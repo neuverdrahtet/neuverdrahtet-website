@@ -863,6 +863,12 @@ export const DEFAULT_KANBAN_SPALTEN = [
   { id: 'reklamation', titel: 'Reklamation', reihenfolge: 12, geschlossen: false, farbe: STATUS_AUTO_PALETTE[4] },
   { id: 'abgeschlossen', titel: 'Abgeschlossen', reihenfolge: 13, geschlossen: true, farbe: STATUS_AUTO_PALETTE[1] },
   { id: 'archiviert', titel: 'Archiviert', reihenfolge: 14, geschlossen: true, farbe: STATUS_AUTO_PALETTE[11] },
+  // Auf Dannys Wunsch (November 2026): verlorene/abgesagte Projekte/Aufträge
+  // nicht mit aktiven mischen - "geschlossen" blendet sie bereits aus "Alle
+  // offenen" aus (siehe projekte.js ALLE_OFFEN), über den eigenen Ordner oben
+  // aber weiterhin gezielt einsehbar. Gleiche Farbe wie "Verloren" bei den
+  // Kunden-Status (DEFAULT_KUNDEN_STATUS), für denselben Signalwert.
+  { id: 'verloren', titel: 'Verloren', reihenfolge: 15, geschlossen: true, farbe: '#95a5a6' },
 ];
 
 export const BEREICHE = [

@@ -223,7 +223,16 @@ export async function render(container, route) {
   const kategorienById = Object.fromEntries(kategorien.map((k) => [k.id, k]));
   const markenById = Object.fromEntries(marken.map((m) => [m.id, m]));
   let filtered = kunden;
+  // Sichtbarkeit (Maßnahme auf Dannys Wunsch, November 2026): verlorene Kunden
+  // (Status mit istVerlustStatus, siehe DEFAULT_KUNDEN_STATUS/leadpipeline.js)
+  // standardmäßig aus der Hauptliste ausblenden statt sie mit aktiven Kunden
+  // zu mischen - über die Auswahl oben aber weiterhin einsehbar.
+  let sichtbarkeit = 'aktiv';
   const bulk = createBulkSelect('kunden', { label: 'Kunden' });
+
+  function istVerlorenerKunde(k) {
+    return !!kundenStatusListe.find((s) => s.id === (k.status || 'kunde'))?.istVerlustStatus;
+  }
 
   container.innerHTML = `
     <div class="view-header">
@@ -237,11 +246,27 @@ export async function render(container, route) {
     </div>
     <div class="search-bar">
       <input type="search" id="search" placeholder="Suche nach Firma, Kundennummer, Ansprechpartner, Ort ...">
+      <select id="sichtbarkeit-filter">
+        <option value="aktiv">Aktive Kunden</option>
+        <option value="verloren">Verlorene Kunden</option>
+        <option value="alle">Alle Kunden</option>
+      </select>
     </div>
     <div id="table-host"></div>
   `;
 
   const tableHost = container.querySelector('#table-host');
+
+  function applyFilter() {
+    const basis = sichtbarkeit === 'alle' ? kunden
+      : sichtbarkeit === 'verloren' ? kunden.filter(istVerlorenerKunde)
+      : kunden.filter((k) => !istVerlorenerKunde(k));
+    const q = container.querySelector('#search').value.trim().toLowerCase();
+    filtered = !q ? basis : basis.filter((k) =>
+      [k.firma, k.kundennummer, k.ansprechpartner, k.ort, k.email, k.telefon].filter(Boolean).join(' ').toLowerCase().includes(q)
+    );
+    renderTable();
+  }
 
   function renderTable() {
     if (filtered.length === 0) {
@@ -312,7 +337,7 @@ export async function render(container, route) {
         kunde.status = select.value;
         await put('kunden', kunde);
         toast('Status aktualisiert', 'success');
-        renderTable();
+        applyFilter();
       });
     });
     tableHost.querySelectorAll('.btn-notiz-toggle').forEach((btn) => {
@@ -356,12 +381,10 @@ export async function render(container, route) {
     });
   }
 
-  container.querySelector('#search').addEventListener('input', (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    filtered = kunden.filter((k) =>
-      [k.firma, k.kundennummer, k.ansprechpartner, k.ort, k.email, k.telefon].filter(Boolean).join(' ').toLowerCase().includes(q)
-    );
-    renderTable();
+  container.querySelector('#search').addEventListener('input', applyFilter);
+  container.querySelector('#sichtbarkeit-filter').addEventListener('change', (e) => {
+    sichtbarkeit = e.target.value;
+    applyFilter();
   });
 
   container.querySelector('#btn-new').addEventListener('click', () => openForm());
@@ -1324,5 +1347,5 @@ export async function render(container, route) {
   // der Liste.
   const zielKunde = route ? kunden.find((k) => k.id === route) : null;
   if (zielKunde) renderKundenakte(zielKunde);
-  else renderTable();
+  else applyFilter();
 }

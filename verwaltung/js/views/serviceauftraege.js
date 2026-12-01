@@ -285,7 +285,14 @@ export async function render(container) {
         <tbody>${auslastungProTechniker.map((t) => `<tr><td>${escapeHtml(t.name)}</td><td>${t.anzahl}</td></tr>`).join('')}</tbody>
       </table>
     ` : ''}
-    <h3 style="margin-top:20px">Alle Serviceaufträge</h3>
+    <div class="flex-row" style="margin-top:20px">
+      <h3 style="margin:0">Alle Serviceaufträge</h3>
+      <select id="sichtbarkeit-filter">
+        <option value="aktiv">Aktive Aufträge</option>
+        <option value="abgebrochen">Abgebrochene Aufträge</option>
+        <option value="alle">Alle Aufträge</option>
+      </select>
+    </div>
     <div id="liste-host"></div>
   `;
 
@@ -303,6 +310,10 @@ export async function render(container) {
     'kpi-gekuerzt': { label: 'nur mit evtl. gekürzter Auftragsnummer', pruefe: (a) => wirktAuftragsnummerAbgeschnitten(a.externeAuftragsnummer) },
   };
   let aktiverKpiFilter = null;
+  // Auf Dannys Wunsch (November 2026): abgebrochene (verlorene) Aufträge
+  // standardmäßig nicht mit aktiven mischen, über die Auswahl oben aber
+  // weiterhin einsehbar (gleiches Muster wie kunden.js).
+  let sichtbarkeit = 'aktiv';
   // Mehrfachauswahl+Löschen über das App-weit gemeinsame bulkselect.js-Modul
   // (gleiche Leiste/Checkboxen wie in kunden.js/aufgaben.js/projekte.js usw.)
   // statt einer eigenen Implementierung - "serviceauftraege" steht NICHT in
@@ -317,14 +328,17 @@ export async function render(container) {
 
   function renderListe() {
     const host = container.querySelector('#liste-host');
+    const sichtbarkeitsBasis = sichtbarkeit === 'alle' ? auftraege
+      : sichtbarkeit === 'abgebrochen' ? auftraege.filter((a) => a.status === 'abgebrochen')
+      : auftraege.filter((a) => a.status !== 'abgebrochen');
     const filterDef = aktiverKpiFilter ? KPI_FILTER[aktiverKpiFilter] : null;
-    const sichtbareAuftraege = filterDef ? auftraege.filter(filterDef.pruefe) : auftraege;
+    const sichtbareAuftraege = filterDef ? sichtbarkeitsBasis.filter(filterDef.pruefe) : sichtbarkeitsBasis;
     const filterHinweis = filterDef
       ? `<p class="hint">Gefiltert: ${filterDef.label} (${sichtbareAuftraege.length} von ${auftraege.length}). <button type="button" class="btn btn-sm" id="btn-filter-reset">Filter zurücksetzen</button></p>`
       : '';
 
     if (sichtbareAuftraege.length === 0) {
-      host.innerHTML = filterDef
+      host.innerHTML = filterDef || sichtbarkeit !== 'aktiv' || auftraege.length > 0
         ? `${bulk.barHtml()}${filterHinweis}<div class="empty-state">Keine Serviceaufträge für diesen Filter.</div>`
         : `${bulk.barHtml()}<div class="empty-state">Noch keine Serviceaufträge erfasst.</div>`;
       host.querySelector('#btn-filter-reset')?.addEventListener('click', () => { aktiverKpiFilter = null; markActiveKpi(); renderListe(); });
@@ -718,6 +732,10 @@ export async function render(container) {
   container.querySelector('#btn-dubletten').addEventListener('click', openDublettenModal);
   container.querySelector('#btn-new').addEventListener('click', () => openForm());
   container.querySelector('#kpi-dubletten').addEventListener('click', openDublettenModal);
+  container.querySelector('#sichtbarkeit-filter').addEventListener('change', (e) => {
+    sichtbarkeit = e.target.value;
+    renderListe();
+  });
   Object.keys(KPI_FILTER).forEach((kpiId) => {
     container.querySelector(`#${kpiId}`).addEventListener('click', () => {
       aktiverKpiFilter = aktiverKpiFilter === kpiId ? null : kpiId;
