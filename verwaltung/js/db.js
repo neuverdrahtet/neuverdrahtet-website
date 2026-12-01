@@ -2887,6 +2887,15 @@ export async function ensureSeeded() {
       await put('kanbanSpalten', s);
     }
   }
+  // Gleiche Korrektur wie oben bei kundenStatus: ein VOR dieser Maßnahme
+  // bereits selbst angelegter Projekt-/Auftrags-Status "Verloren" bekommt das
+  // geschlossen-Flag sonst nie automatisch - und würde dadurch weiterhin in
+  // "Alle offenen" (projekte.js) auftauchen.
+  for (const s of spalten) {
+    if ((s.titel || '').trim().toLowerCase().includes('verloren') && !s.geschlossen) {
+      await put('kanbanSpalten', { ...s, geschlossen: true });
+    }
+  }
   if (kategorien.length === 0) {
     for (const k of DEFAULT_KATEGORIEN) {
       await put('kategorien', k);
@@ -2929,6 +2938,18 @@ export async function ensureSeeded() {
   const missingKundenStatus = DEFAULT_KUNDEN_STATUS.filter((s) => !kundenStatusIds.has(s.id));
   for (const s of missingKundenStatus) {
     await put('kundenStatus', s);
+  }
+  // Nachträgliche Korrektur (Maßnahme "Verlorene ausblenden", November 2026):
+  // wer schon VOR dieser Maßnahme einen eigenen Status "Verloren" angelegt
+  // hatte (eigene uid(), siehe statusManager.js "+ Status"), dessen Zeile
+  // bekommt das istVerlustStatus-Flag sonst NIE automatisch gesetzt - das
+  // Backfill oben trägt nur fehlende IDs nach, patcht aber keine bestehenden
+  // Zeilen. Ohne diese Korrektur bliebe der neue Sichtbarkeitsfilter in
+  // kunden.js wirkungslos für genau die Kunden, die eigentlich gemeint sind.
+  for (const s of kundenStatus) {
+    if ((s.titel || '').trim().toLowerCase().includes('verloren') && !s.istVerlustStatus) {
+      await put('kundenStatus', { ...s, istVerlustStatus: true });
+    }
   }
   if (lieferanten.length === 0) {
     await put('lieferanten', {
