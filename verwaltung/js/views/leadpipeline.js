@@ -1,5 +1,5 @@
 import { getAll, put, remove } from '../db.js';
-import { uid, escapeHtml, toast, farbeAusText, openDokumentMitVorbelegung } from '../utils.js';
+import { uid, escapeHtml, toast, farbeAusText, openDokumentMitVorbelegung, openTerminMitVorbelegung } from '../utils.js';
 import { openModal, confirmDelete } from '../ui.js';
 import { openStatusManager } from '../statusManager.js';
 import { render as renderProjekteKanban } from './kanban.js';
@@ -118,6 +118,7 @@ async function renderLeads(container) {
                 ${k.notizen ? `<div class="meta text-mute" style="white-space:pre-wrap">${escapeHtml(kuerzeText(k.notizen, 140))}</div>` : ''}
                 ${istVerlustStatusId(k.status) && k.verlustgrund ? `<div class="meta"><span class="badge badge-danger">Verloren: ${escapeHtml(verlustgrundTitel(k.verlustgrund))}</span></div>` : ''}
                 <div class="card-quick-actions">
+                  <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="termin" title="Termin erstellen">📅</button>
                   <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="angebote" title="Angebot erstellen">📄</button>
                   <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="rechnungen" title="Rechnung erstellen">🧾</button>
                   <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="auftragsbestaetigung" title="Auftragsbestätigung erstellen">✅</button>
@@ -148,7 +149,18 @@ async function renderLeads(container) {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const kunde = kunden.find((k) => k.id === btn.dataset.id);
-        if (kunde) openDokumentMitVorbelegung(btn.dataset.action, { kundeId: kunde.id });
+        if (!kunde) return;
+        if (btn.dataset.action === 'termin') {
+          // Adresse direkt mit übergeben (wie schon bei Projekten/Aufträgen,
+          // siehe projekte.js akte-neuer-termin) - sonst müsste sie in der
+          // Plantafel erneut von Hand eingetragen werden.
+          openTerminMitVorbelegung({
+            titel: kunde.firma, kundeId: kunde.id,
+            ort: [kunde.strasse, kunde.plz, kunde.ort].filter((s) => s && s.trim()).join(', '),
+          });
+          return;
+        }
+        openDokumentMitVorbelegung(btn.dataset.action, { kundeId: kunde.id });
       });
     });
 

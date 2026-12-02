@@ -581,6 +581,16 @@ export async function render(container) {
     body.querySelector('select[name="kundeId"]').addEventListener('change', (e) => {
       const sel = body.querySelector('select[name="anlagenId"]');
       sel.innerHTML = anlagenOptionen(e.target.value, '');
+      // Auf Dannys Wunsch (Dezember 2026): Einsatzadresse direkt vom
+      // gewählten Kunden übernehmen statt immer von Hand einzutragen - nur
+      // wenn das Feld noch leer ist, damit eine bewusst abweichende Adresse
+      // (z.B. Serviceempfänger ungleich Kunde) nicht überschrieben wird.
+      const adresseInput = body.querySelector('input[name="einsatzadresse"]');
+      const kunde = kunden.find((k) => k.id === e.target.value);
+      if (adresseInput && !adresseInput.value.trim() && kunde) {
+        const adresse = [kunde.strasse, kunde.plz, kunde.ort].filter((s) => s && s.trim()).join(', ');
+        if (adresse) adresseInput.value = adresse;
+      }
     });
     body.querySelector('#sa-standard-checkliste').addEventListener('click', () => {
       body.querySelector('textarea[name="checklistenPunkteText"]').value = STANDARD_WARTUNGSCHECKLISTE.join('\n');
