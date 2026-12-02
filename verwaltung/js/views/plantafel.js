@@ -887,6 +887,18 @@ export async function render(container, route, { autoSync = true } = {}) {
         const checkedIds = Array.from(body.querySelectorAll('input[name="mitarbeiterIds"]:checked')).map((cb) => cb.value);
         updateProjektBereichHint(checkedIds);
       },
+      // Auf Dannys Wunsch (Dezember 2026): Adresse direkt vom gewählten
+      // Kunden übernehmen, statt sie bei jedem neuen Termin von Hand
+      // einzutragen - nur wenn das Ort-Feld noch leer ist, damit eine
+      // bewusst abweichende/manuell eingetragene Adresse nicht überschrieben wird.
+      onKundeChange: (kundeId) => {
+        const ortInput = body.querySelector('input[name="ort"]');
+        if (ortInput.value.trim()) return;
+        const kunde = kundenById[kundeId];
+        if (!kunde) return;
+        const adresse = [kunde.strasse, kunde.plz, kunde.ort].filter((s) => s && s.trim()).join(', ');
+        if (adresse) ortInput.value = adresse;
+      },
     });
     function updateProjektBereichHint(checkedIds) {
       const projekt = projekteById[projektPicker.getValue()];
