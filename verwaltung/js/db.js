@@ -816,7 +816,11 @@ const DEFAULT_SETTINGS = {
   aiAppSecret: '',
   kiBuerokraftApiUrl: '',
   kiWebhookUrl: '',
-  lexofficeApiKey: '',
+  // lexofficeApiKey ersatzlos entfernt (Dezember 2026) - der API-Key liegt
+  // jetzt nur noch als Secret im cloudflare-worker-lexoffice/-Worker, siehe
+  // lexoffice.js. lexofficeWorkerUrl/lexofficeAppSecret ersetzen ihn.
+  lexofficeWorkerUrl: '',
+  lexofficeAppSecret: '',
   lexofficeArbeitsstundeArtikelId: '',
   lexofficeArbeitsstundeArtikelName: '',
   metaAppId: '',

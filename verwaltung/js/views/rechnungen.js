@@ -435,7 +435,7 @@ export async function render(container, route) {
    */
   async function uebertrageAnLexoffice(rechnung) {
     if (!(await lexoffice.isConfigured())) {
-      toast('Bitte zuerst in den Einstellungen den lexoffice-API-Key hinterlegen.', 'danger');
+      toast('Bitte zuerst in den Einstellungen die lexoffice-Verbindung einrichten.', 'danger');
       return;
     }
     const kunde = kundenById[rechnung.kundeId];

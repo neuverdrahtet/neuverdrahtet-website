@@ -579,7 +579,7 @@ export async function render(container, opts = {}) {
 
   async function uebertrageAnLexoffice(projekt) {
     if (!(await lexoffice.isConfigured())) {
-      toast('Bitte zuerst in den Einstellungen den lexoffice-API-Key hinterlegen.', 'danger');
+      toast('Bitte zuerst in den Einstellungen die lexoffice-Verbindung einrichten.', 'danger');
       return;
     }
     const kunde = kundenById[projekt.kundeId];
