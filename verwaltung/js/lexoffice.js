@@ -1,12 +1,23 @@
 import { getSettings } from './db.js';
 
 // lexoffice (Lexware Office) Public API: Auth läuft über einen persönlichen
-// API-Key (Bearer-Token), den der Nutzer einmalig in seinem lexoffice-Konto
-// unter "Einstellungen -> Öffentliche API" erzeugt - kein OAuth2-Flow nötig,
+// API-Key (Bearer-Token), den der Nutzer einmalig unter
+// https://app.lexware.de/addons/public-api erzeugt - kein OAuth2-Flow nötig,
 // da es sich um eine reine Ein-Konto-Anbindung handelt (kein Multi-Tenant-
 // Marktplatz-Produkt). Der Key wird wie andere Verbindungsdaten (Google
 // Client-ID, KI-Worker-Secret) direkt in den Settings gespeichert.
-const API_BASE = 'https://api.lexoffice.io/v1';
+//
+// WICHTIG (Dezember 2026): der alte Host "api.lexoffice.io" wurde von
+// Lexware am 26.05.2025 durch "api.lexware.io" ersetzt und war nur noch bis
+// Ende 2025 übergangsweise erreichbar - seitdem endgültig abgeschaltet. Das
+// war die Ursache dafür, dass die Anbindung plötzlich nicht mehr ging
+// (jede Anfrage lief ins Leere, ohne hilfreiche Fehlermeldung). Ein
+// bestehender API-Key aus der Zeit vor der Umstellung funktioniert laut
+// Lexware-Doku zwar unverändert weiter, kann aber nicht in dieser Sandbox
+// (api.lexware.io ist von hier aus nicht erreichbar) gegen den echten
+// Server getestet werden - bitte nach dem Deploy einmal auf "Verbindung
+// testen" klicken und bei Fehlern einen neuen Key unter obigem Link erzeugen.
+const API_BASE = 'https://api.lexware.io/v1';
 
 export async function isConfigured() {
   const settings = await getSettings();
