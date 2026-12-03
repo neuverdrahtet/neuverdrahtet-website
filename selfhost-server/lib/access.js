@@ -33,6 +33,11 @@ const MITARBEITER_GESPERRTE_COLLECTIONS = new Set([
   // von admin) setzen lässt, solange sie gültig sind - über die generische
   // API dürfen die niemand außer admin/büro sehen oder anlegen können.
   'passwordResets',
+  // _fileMime steuert, mit welchem Content-Type eine hochgeladene Datei
+  // ausgeliefert wird (siehe server.js serveFileUpload) - über die
+  // generische API frei schreibbar, könnte das missbraucht werden, um einer
+  // bestehenden Datei nachträglich einen anderen Content-Type unterzuschieben.
+  '_fileMime',
 ]);
 
 function gehoertZuKunde(collection, row, kundeId) {

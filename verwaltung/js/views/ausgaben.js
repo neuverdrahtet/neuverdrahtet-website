@@ -2,7 +2,6 @@ import { getAll, put, remove, getSettings, KALK_KATEGORIEN, USTSAETZE } from '..
 import { uid, escapeHtml, formatCurrency, formatDate, todayISO, compressImage, toast, toCsv, downloadTextFile, textColorForBg } from '../utils.js';
 import { openModal, confirmDelete, mountKundeProjektPicker, ermittleOderErstelleLieferant } from '../ui.js';
 import { openBelegImport, guessAusgabenKategorie } from '../belegimport.js';
-import { buildZipBlob } from '../zipwriter.js';
 import { downloadBlob } from '../docexport.js';
 import { createBulkSelect } from '../bulkselect.js';
 import { analyzeBeleg } from '../ai.js';
@@ -110,7 +109,7 @@ export async function render(container) {
         <button class="btn" id="btn-beleg-scan">📷 Beleg scannen</button>
         <input type="file" id="beleg-scan-input" accept="image/*" capture="environment" hidden>
         <button class="btn" id="btn-export">⇩ Export (CSV)</button>
-        <button class="btn" id="btn-export-belege">⇩ Belege exportieren (ZIP)</button>
+        <button class="btn" id="btn-export-belege">⇩ Belege exportieren (einzeln)</button>
         <button class="btn" id="btn-ausgaben-pruefen">🔍 Belege & Rechnungen prüfen</button>
         <button class="btn btn-primary" id="btn-new">+ Ausgabe erfassen</button>
       </div>
@@ -386,11 +385,20 @@ export async function render(container) {
         files.push({ name, blob });
       }
       if (files.length === 0) { toast('Keine Belegdateien abrufbar', 'danger'); return; }
-      downloadBlob(await buildZipBlob(files), `neuverdrahtet-belege-${new Date().toISOString().slice(0, 10)}.zip`);
-      toast(`${files.length} Beleg(e) exportiert`, 'success');
+      // Einzelne Dateien statt ZIP (auf Dannys Wunsch, Dezember 2026) - direkt
+      // zum Reinziehen in den Beleg-Upload von lexoffice, ohne vorher
+      // entpacken zu müssen. Mit kurzer Pause zwischen jedem Download, sonst
+      // blockt Chrome ab ca. 10 automatischen Downloads in Folge ("mehrere
+      // Dateien herunterladen?").
+      for (let i = 0; i < files.length; i++) {
+        exportBtn.textContent = `Lade herunter ... (${i + 1}/${files.length})`;
+        downloadBlob(files[i].blob, files[i].name);
+        if (i < files.length - 1) await new Promise((r) => setTimeout(r, 300));
+      }
+      toast(`${files.length} Beleg(e) heruntergeladen`, 'success');
     } finally {
       exportBtn.disabled = false;
-      exportBtn.textContent = '⇩ Belege exportieren (ZIP)';
+      exportBtn.textContent = '⇩ Belege exportieren (einzeln)';
     }
   });
   container.querySelector('#btn-beleg-import').addEventListener('click', () => {
