@@ -451,14 +451,16 @@ export async function render(container) {
           <h2>lexoffice-Verbindung</h2>
           <p class="hint">
             Überträgt Zeiterfassung und verwendete Leistungen/Material je Auftrag als Rechnungsentwurf nach lexoffice – die eigentlichen Preise kommen dabei aus deinem lexoffice-Artikelstamm, nicht aus dieser App.
-            Den API-Key erzeugst du unter <a href="https://app.lexware.de/addons/public-api" target="_blank" rel="noopener">app.lexware.de/addons/public-api</a> (seit der Umstellung auf die neue Lexware-API Ende Mai 2025 nicht mehr in den alten lexoffice-Einstellungen).
+            lexoffice lehnt Aufrufe direkt aus dem Browser ab (CORS) - dafür wird ein kleiner, separater Cloud-Vermittler (Cloudflare Worker) benötigt, der den lexoffice-API-Schlüssel sicher verwahrt. Details/Einrichtung: Ordner <code>cloudflare-worker-lexoffice/</code> im Projekt bzw. frag im Chat nach.
+            Den API-Key dafür erzeugst du unter <a href="https://app.lexware.de/addons/public-api" target="_blank" rel="noopener">app.lexware.de/addons/public-api</a>.
           </p>
           <form id="lexoffice-form">
             <div class="form-grid">
-              <div class="field col-span-2"><label>API-Key</label><input type="password" name="lexofficeApiKey" value="${escapeHtml(settings.lexofficeApiKey || '')}"></div>
+              <div class="field col-span-2"><label>Worker-URL</label><input name="lexofficeWorkerUrl" placeholder="https://neuverdrahtet-lexoffice.DEIN-SUBDOMAIN.workers.dev" value="${escapeHtml(settings.lexofficeWorkerUrl || '')}"></div>
+              <div class="field col-span-2"><label>App-Secret (im Worker als APP_SECRET hinterlegt)</label><input type="password" name="lexofficeAppSecret" value="${escapeHtml(settings.lexofficeAppSecret || '')}"></div>
             </div>
             <div class="modal-actions" style="border:none;padding-top:10px">
-              <span id="lexoffice-status" class="badge ${settings.lexofficeApiKey ? 'badge-success' : 'badge'}">${settings.lexofficeApiKey ? 'Key hinterlegt' : 'Kein Key hinterlegt'}</span>
+              <span id="lexoffice-status" class="badge ${settings.lexofficeWorkerUrl && settings.lexofficeAppSecret ? 'badge-success' : 'badge'}">${settings.lexofficeWorkerUrl && settings.lexofficeAppSecret ? 'Eingerichtet' : 'Noch nicht eingerichtet'}</span>
               <span class="spacer"></span>
               <button type="button" class="btn" id="btn-lexoffice-test">Verbindung testen</button>
               <button type="submit" class="btn btn-primary">Speichern</button>
@@ -1027,7 +1029,10 @@ export async function render(container) {
   container.querySelector('#lexoffice-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    await setSettings({ lexofficeApiKey: (fd.get('lexofficeApiKey') || '').toString().trim() });
+    await setSettings({
+      lexofficeWorkerUrl: (fd.get('lexofficeWorkerUrl') || '').toString().trim(),
+      lexofficeAppSecret: (fd.get('lexofficeAppSecret') || '').toString().trim(),
+    });
     toast('lexoffice-Einstellungen gespeichert', 'success');
     render(container);
   });

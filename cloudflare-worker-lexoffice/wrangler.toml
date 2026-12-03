@@ -1,0 +1,6 @@
+name = "neuverdrahtet-lexoffice"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Secrets (LEXOFFICE_API_KEY, APP_SECRET) werden NICHT hier eingetragen,
+# sondern per "wrangler secret put" bzw. im Cloudflare-Dashboard gesetzt.
