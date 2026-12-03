@@ -274,9 +274,18 @@ async function handleApi(req, res, url) {
     if (req.method === 'PUT') {
       const buffer = await readBody(req);
       const meta = await files.save(relPath, buffer);
-      return sendJson(res, 200, { url: `/files/${relPath}`, path: relPath, mime: req.headers['content-type'] || '', size: meta.size });
+      // Hochgeladene Belege/Fotos landen ohne Dateiendung im Pfad (z.B.
+      // "ausgaben/<id>"), die reine Endungs-Erkennung beim Ausliefern (siehe
+      // serveFileUpload) würde sie also immer als application/octet-stream
+      // zurückgeben - das hat z.B. den Beleg-Export für lexoffice/Lexware
+      // lahmgelegt, weil die Dateien dort ohne erkennbares Format ankamen.
+      // Den tatsächlich hochgeladenen Content-Type deshalb separat merken.
+      const mime = req.headers['content-type'] || '';
+      if (mime) store.put('_fileMime', { id: relPath, mime });
+      return sendJson(res, 200, { url: `/files/${relPath}`, path: relPath, mime, size: meta.size });
     }
     if (req.method === 'DELETE') {
+      store.remove('_fileMime', relPath);
       await files.remove(relPath);
       return sendJson(res, 200, { ok: true });
     }
@@ -366,7 +375,8 @@ async function serveFileUpload(req, res, url) {
     return;
   }
   const ext = path.extname(relPath);
-  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+  const gemerkterMime = store.get('_fileMime', relPath)?.mime;
+  res.writeHead(200, { 'Content-Type': gemerkterMime || MIME[ext] || 'application/octet-stream' });
   const stream = files.streamFor(relPath);
   stream.on('error', () => res.destroy());
   stream.pipe(res);
