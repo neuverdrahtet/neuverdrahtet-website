@@ -451,7 +451,7 @@ export async function render(container) {
           <h2>lexoffice-Verbindung</h2>
           <p class="hint">
             Überträgt Zeiterfassung und verwendete Leistungen/Material je Auftrag als Rechnungsentwurf nach lexoffice – die eigentlichen Preise kommen dabei aus deinem lexoffice-Artikelstamm, nicht aus dieser App.
-            Den API-Key erzeugst du einmalig in deinem lexoffice-Konto unter Einstellungen → Öffentliche API.
+            Den API-Key erzeugst du unter <a href="https://app.lexware.de/addons/public-api" target="_blank" rel="noopener">app.lexware.de/addons/public-api</a> (seit der Umstellung auf die neue Lexware-API Ende Mai 2025 nicht mehr in den alten lexoffice-Einstellungen).
           </p>
           <form id="lexoffice-form">
             <div class="form-grid">
