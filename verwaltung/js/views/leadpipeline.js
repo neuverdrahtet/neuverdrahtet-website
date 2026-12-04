@@ -52,6 +52,7 @@ async function renderLeads(container) {
     <div class="kanban-board" id="board"></div>
   `;
   const board = container.querySelector('#board');
+  const eingeklapptExpandedIds = new Set();
 
   function istVerlustStatusId(statusId) {
     return !!spalten.find((s) => s.id === statusId)?.istVerlustStatus;
@@ -101,38 +102,81 @@ async function renderLeads(container) {
     });
   }
 
-  function renderBoard() {
-    board.innerHTML = spalten.map((s) => {
-      const cards = kunden.filter((k) => (k.status || 'kunde') === s.id);
-      return `
-        <div class="kanban-col" data-col="${s.id}" style="--col-color:${escapeHtml(s.farbe || 'var(--border)')}">
-          <div class="kanban-col-header">
-            <span class="col-title"><span class="col-dot"></span>${escapeHtml(s.titel)}</span>
+  function spalteVollHtml(s, { collapseButton } = {}) {
+    const cards = kunden.filter((k) => (k.status || 'kunde') === s.id);
+    return `
+      <div class="kanban-col" data-col="${s.id}" style="--col-color:${escapeHtml(s.farbe || 'var(--border)')}">
+        <div class="kanban-col-header">
+          <span class="col-title"><span class="col-dot"></span>${escapeHtml(s.titel)}</span>
+          <span class="flex-row" style="gap:6px;align-items:center">
             <span class="count">${cards.length}</span>
-          </div>
-          <div class="kanban-cards" data-col-body="${s.id}">
-            ${cards.map((k) => `
-              <div class="kanban-card" draggable="true" data-id="${k.id}" style="border-left-color:${escapeHtml(k.farbe || 'var(--accent)')}">
-                <div class="title">${escapeHtml(k.firma)}</div>
-                ${k.ansprechpartner ? `<div class="meta">${escapeHtml(k.ansprechpartner)}</div>` : ''}
-                ${k.telefon ? `<div class="meta">${escapeHtml(k.telefon)}</div>` : ''}
-                ${k.notizen ? `<div class="meta text-mute" style="white-space:pre-wrap">${escapeHtml(kuerzeText(k.notizen, 140))}</div>` : ''}
-                ${istVerlustStatusId(k.status) && k.verlustgrund ? `<div class="meta"><span class="badge badge-danger">Verloren: ${escapeHtml(verlustgrundTitel(k.verlustgrund))}</span></div>` : ''}
-                <div class="card-quick-actions">
-                  <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="termin" title="Termin erstellen">📅</button>
-                  <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="angebote" title="Angebot erstellen">📄</button>
-                  <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="rechnungen" title="Rechnung erstellen">🧾</button>
-                  <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="auftragsbestaetigung" title="Auftragsbestätigung erstellen">✅</button>
-                </div>
-                <select class="card-move" data-id="${k.id}" title="Status wechseln (auch per Ziehen möglich)">
-                  ${spalten.map((s2) => `<option value="${s2.id}" ${s2.id === (k.status || 'kunde') ? 'selected' : ''}>${escapeHtml(s2.titel)}</option>`).join('')}
-                </select>
-              </div>
-            `).join('')}
-          </div>
+            ${collapseButton ? `<button type="button" class="btn-collapse-col" data-collapse-col="${s.id}" title="Spalte einklappen">»</button>` : ''}
+          </span>
         </div>
-      `;
-    }).join('');
+        <div class="kanban-cards" data-col-body="${s.id}">
+          ${cards.map((k) => `
+            <div class="kanban-card" draggable="true" data-id="${k.id}" style="border-left-color:${escapeHtml(k.farbe || 'var(--accent)')}">
+              <div class="title">${escapeHtml(k.firma)}</div>
+              ${k.ansprechpartner ? `<div class="meta">${escapeHtml(k.ansprechpartner)}</div>` : ''}
+              ${k.telefon ? `<div class="meta">${escapeHtml(k.telefon)}</div>` : ''}
+              ${k.notizen ? `<div class="meta text-mute" style="white-space:pre-wrap">${escapeHtml(kuerzeText(k.notizen, 140))}</div>` : ''}
+              ${istVerlustStatusId(k.status) && k.verlustgrund ? `<div class="meta"><span class="badge badge-danger">Verloren: ${escapeHtml(verlustgrundTitel(k.verlustgrund))}</span></div>` : ''}
+              <div class="card-quick-actions">
+                <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="termin" title="Termin erstellen">📅</button>
+                <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="angebote" title="Angebot erstellen">📄</button>
+                <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="rechnungen" title="Rechnung erstellen">🧾</button>
+                <button type="button" class="btn btn-sm card-quick-action" data-id="${k.id}" data-action="auftragsbestaetigung" title="Auftragsbestätigung erstellen">✅</button>
+              </div>
+              <select class="card-move" data-id="${k.id}" title="Status wechseln (auch per Ziehen möglich)">
+                ${spalten.map((s2) => `<option value="${s2.id}" ${s2.id === (k.status || 'kunde') ? 'selected' : ''}>${escapeHtml(s2.titel)}</option>`).join('')}
+              </select>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function spalteEingeklapptHtml(s) {
+    const count = kunden.filter((k) => (k.status || 'kunde') === s.id).length;
+    return `
+      <button type="button" class="kanban-col-collapsed" data-expand-col="${s.id}" style="--col-color:${escapeHtml(s.farbe || 'var(--border)')}" title="${escapeHtml(s.titel)} aufklappen">
+        <span class="count">${count}</span>
+        <span class="collapsed-label">${escapeHtml(s.titel)}</span>
+      </button>
+    `;
+  }
+
+  function renderBoard() {
+    // Geschlossene Status (Abgeschlossen/Storniert/Verloren - s.geschlossen)
+    // werden als schmale Leiste eingeklappt dargestellt statt als volle
+    // Spalte, da man sie nach Abschluss selten anschaut (Dannys Wunsch
+    // 4.12.2026, nach Vorbild eines anderen Tools) - außer der Nutzer hat sie
+    // in dieser Sitzung bereits aufgeklappt (eingeklapptExpandedIds).
+    const offeneSpalten = spalten.filter((s) => !s.geschlossen);
+    const geschlosseneSpalten = spalten.filter((s) => s.geschlossen);
+    board.innerHTML = offeneSpalten.map((s) => spalteVollHtml(s)).join('')
+      + geschlosseneSpalten.map((s) => (eingeklapptExpandedIds.has(s.id) ? spalteVollHtml(s, { collapseButton: true }) : spalteEingeklapptHtml(s))).join('');
+
+    board.querySelectorAll('[data-expand-col]').forEach((btn) => {
+      btn.addEventListener('click', () => { eingeklapptExpandedIds.add(btn.dataset.expandCol); renderBoard(); });
+    });
+    board.querySelectorAll('[data-collapse-col]').forEach((btn) => {
+      btn.addEventListener('click', () => { eingeklapptExpandedIds.delete(btn.dataset.collapseCol); renderBoard(); });
+    });
+    board.querySelectorAll('.kanban-col-collapsed').forEach((el) => {
+      el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drag-over'); });
+      el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+      el.addEventListener('drop', (e) => {
+        e.preventDefault();
+        el.classList.remove('drag-over');
+        const id = e.dataTransfer.getData('text/plain');
+        const kunde = kunden.find((k) => k.id === id);
+        const newStatus = el.dataset.expandCol;
+        if (!kunde || !newStatus) return;
+        wechsleStatus(kunde, newStatus);
+      });
+    });
 
     board.querySelectorAll('.kanban-card').forEach((card) => {
       card.addEventListener('dragstart', (e) => {
