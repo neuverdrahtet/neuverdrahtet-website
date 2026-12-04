@@ -98,6 +98,17 @@ export async function render(container) {
       await remove('ausgaben', id);
       try { await journal.entferneBuchungFuerAusgabe(id); } catch { /* Verbuchung ist ein Komfort-Feature */ }
     },
+    // Auf Dannys Wunsch (4.12.2026): Belege gezielt nur für die per
+    // Checkbox ausgewählten Ausgaben exportieren, statt immer alle
+    // gefilterten (siehe #btn-export-belege oben in der Toolbar).
+    extraActions: [{
+      id: 'bulk-export-belege',
+      label: '⇩ Belege exportieren',
+      onClick: (ids) => {
+        const ausgewaehlt = ausgaben.filter((a) => ids.includes(a.id));
+        exportBelegeFuerAusgaben(ausgewaehlt, tableHost.querySelector('#bulk-export-belege'));
+      },
+    }],
   });
 
   const heute = todayISO();
@@ -351,10 +362,17 @@ export async function render(container) {
     downloadTextFile(`neuverdrahtet-ausgaben-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(rows));
     toast('Export erstellt', 'success');
   });
-  container.querySelector('#btn-export-belege').addEventListener('click', async () => {
-    const mitBeleg = filtered.filter((a) => a.beleg);
-    if (mitBeleg.length === 0) { toast('Keine Ausgabe mit angehängtem Beleg in der aktuellen Auswahl', 'info'); return; }
-    const exportBtn = container.querySelector('#btn-export-belege');
+  /**
+   * Lädt die Beleg-Dateien der übergebenen Ausgaben einzeln herunter (nicht
+   * als ZIP, siehe Kommentar unten) - gemeinsam genutzt vom Toolbar-Button
+   * (exportiert die aktuell gefilterte Liste) und der Sammelauswahl-Leiste
+   * (exportiert nur die per Checkbox ausgewählten Ausgaben, Dannys Wunsch
+   * 4.12.2026: "möchte das man alle oder mehrere exportieren kann").
+   */
+  async function exportBelegeFuerAusgaben(liste, exportBtn) {
+    const mitBeleg = liste.filter((a) => a.beleg);
+    if (mitBeleg.length === 0) { toast('Keine Ausgabe mit angehängtem Beleg in der Auswahl', 'info'); return; }
+    const urspruenglicherText = exportBtn.textContent;
     exportBtn.disabled = true;
     try {
       const usedNames = new Set();
@@ -399,8 +417,11 @@ export async function render(container) {
       toast(`${files.length} Beleg(e) heruntergeladen`, 'success');
     } finally {
       exportBtn.disabled = false;
-      exportBtn.textContent = '⇩ Belege exportieren (einzeln)';
+      exportBtn.textContent = urspruenglicherText;
     }
+  }
+  container.querySelector('#btn-export-belege').addEventListener('click', () => {
+    exportBelegeFuerAusgaben(filtered, container.querySelector('#btn-export-belege'));
   });
   container.querySelector('#btn-beleg-import').addEventListener('click', () => {
     openBelegImport({ onImported: () => render(container) });
