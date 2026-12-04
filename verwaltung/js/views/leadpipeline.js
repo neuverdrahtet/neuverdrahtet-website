@@ -7,6 +7,8 @@ import { render as renderProjekteBereich } from './projekte.js';
 import { openWhatsApp } from '../whatsapp.js';
 import { openReplyOrNewEmailComposer } from '../emailsend.js';
 import { openKundeInfoPanel } from '../kundenpanel.js';
+import { openStichpunkteSprachModal } from '../voicenote.js';
+import { generateEntityFromStichpunkte } from '../ai.js';
 
 const KUNDEN_FARBEN = ['#6b7280', '#2b7fd6', '#1f8a4c', '#f0a020', '#8e44ad', '#c0392b', '#14b8a6', '#e91e8c'];
 
@@ -275,6 +277,7 @@ async function renderLeads(container) {
       title: isEdit ? 'Lead bearbeiten' : 'Neuer Lead',
       bodyHtml: `
         <form id="lead-form">
+          ${!isEdit ? '<div class="flex-row" style="margin-bottom:10px"><button type="button" class="btn btn-sm" id="btn-ki-sprache">✨ Mit KI aus Sprache erstellen</button></div>' : ''}
           <div class="form-grid">
             <div class="field col-span-2"><label>Firma / Name *</label><input name="firma" required value="${escapeHtml(data.firma)}"></div>
             <div class="field"><label>Ansprechpartner</label><input name="ansprechpartner" value="${escapeHtml(data.ansprechpartner || '')}"></div>
@@ -308,6 +311,33 @@ async function renderLeads(container) {
       `,
     });
     body.querySelector('#btn-cancel').addEventListener('click', close);
+    if (!isEdit) {
+      body.querySelector('#btn-ki-sprache').addEventListener('click', () => {
+        openStichpunkteSprachModal({
+          title: 'Lead per Sprache anlegen',
+          placeholder: 'z.B. "Neuer Lead Max Mustermann, interessiert sich für Elektroinstallation, Telefon 0201 1234567" - sprechen oder tippen',
+          onSubmit: async (stichpunkte) => {
+            const btn = body.querySelector('#btn-ki-sprache');
+            btn.disabled = true;
+            btn.textContent = 'KI erstellt Leaddaten ...';
+            try {
+              const result = await generateEntityFromStichpunkte({ entityType: 'kunde', stichpunkte });
+              const form = body.querySelector('#lead-form');
+              if (result.firma) form.firma.value = result.firma;
+              if (result.ansprechpartner) form.ansprechpartner.value = result.ansprechpartner;
+              if (result.telefon) form.telefon.value = result.telefon;
+              if (result.email) form.email.value = result.email;
+              if (result.notizen) form.notizen.value = result.notizen;
+              toast('Leaddaten von der KI übernommen - bitte prüfen', 'success');
+            } catch (err) {
+              toast(err.message, 'danger');
+            }
+            btn.disabled = false;
+            btn.textContent = '✨ Mit KI aus Sprache erstellen';
+          },
+        });
+      });
+    }
     body.querySelector('select[name="status"]').addEventListener('change', (e) => {
       body.querySelector('#verlust-grund-section').hidden = !istVerlustStatusId(e.target.value);
     });
