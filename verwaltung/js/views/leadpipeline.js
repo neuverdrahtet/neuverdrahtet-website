@@ -6,6 +6,7 @@ import { render as renderProjekteKanban } from './kanban.js';
 import { render as renderProjekteBereich } from './projekte.js';
 import { openWhatsApp } from '../whatsapp.js';
 import { openReplyOrNewEmailComposer } from '../emailsend.js';
+import { openKundeInfoPanel } from '../kundenpanel.js';
 
 const KUNDEN_FARBEN = ['#6b7280', '#2b7fd6', '#1f8a4c', '#f0a020', '#8e44ad', '#c0392b', '#14b8a6', '#e91e8c'];
 
@@ -141,7 +142,7 @@ async function renderLeads(container) {
       card.addEventListener('dragend', () => card.classList.remove('dragging'));
       card.addEventListener('click', (e) => {
         if (e.target.closest('.card-move') || e.target.closest('.card-quick-action')) return;
-        openCardForm(kunden.find((k) => k.id === card.dataset.id));
+        openKundeInfoPanel(card.dataset.id, { onEdit: () => openCardForm(kunden.find((k) => k.id === card.dataset.id)) });
       });
     });
 

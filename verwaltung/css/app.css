@@ -870,6 +870,30 @@ table.data-table td .badge,
   .modal-actions .btn { width: 100%; justify-content: center; }
 }
 
+/* Seiten-Panel (z.B. Kunden-Schnellansicht, siehe kundenpanel.js): dockt
+   rechts an, statt wie ein normales Modal mittig zu schweben - damit bleibt
+   die darunterliegende Liste/Kanban-Spalte sichtbar und der Nutzer verliert
+   beim Nachschlagen nicht seine Stelle (Dannys Wunsch 4.12.2026, "an der
+   Seite eine Maske"). Teilt sich Schließen/Escape/Backdrop-Klick mit dem
+   normalen Modal (gleiche openModal()-Implementierung). */
+.modal-backdrop.modal-backdrop-panel { align-items: stretch; justify-content: flex-end; padding: 0; }
+.modal.modal-panel {
+  max-width: 420px;
+  width: 100%;
+  min-height: 100%;
+  border-radius: 0;
+  box-shadow: -8px 0 32px rgba(0,0,0,0.3);
+  overflow-y: auto;
+  animation: panel-slide-in 0.18s ease-out;
+}
+@keyframes panel-slide-in {
+  from { transform: translateX(24px); opacity: 0.4; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@media (max-width: 600px) {
+  .modal.modal-panel { max-width: 100%; }
+}
+
 /* Forms */
 .form-grid {
   display: grid;
