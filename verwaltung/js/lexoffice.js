@@ -36,6 +36,16 @@ async function workerFetch(action, params = {}) {
   return data;
 }
 
+/** Wandelt einen Blob in eine Base64-Zeichenkette um (für den JSON-Transport zum Worker - der macht daraus den eigentlichen multipart/form-data-Upload an lexoffice). */
+async function blobToBase64(blob) {
+  const buffer = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  return btoa(binary);
+}
+
 export async function isConfigured() {
   const settings = await getSettings();
   return !!(settings.lexofficeWorkerUrl && settings.lexofficeAppSecret);
@@ -67,4 +77,20 @@ export async function searchContacts(name) {
  */
 export async function createInvoiceDraft({ contactId, lineItems, remark }) {
   return workerFetch('invoice-draft', { contactId, lineItems, remark });
+}
+
+/**
+ * Legt einen Beleg (Blob, max. 5 MB - lexoffice-Limit für Beleg-Dateien) als
+ * Einkaufs-Beleg ("purchaseinvoice"-Voucher, ohne Kontakt-Verknüpfung) in
+ * lexoffice an - Gegenstück zur manuellen Belegerfassung in lexoffice
+ * selbst, hier automatisch ausgelöst (siehe ausgaben.js). Gibt die
+ * lexoffice-Voucher-ID zurück (wird in Werkora an der Ausgabe gespeichert,
+ * um eine doppelte Übertragung desselben Belegs zu verhindern).
+ */
+export async function createExpenseVoucher({ blob, mime, totalGrossAmount, totalTaxAmount, taxRatePercent, voucherDate, remark }) {
+  const fileBase64 = await blobToBase64(blob);
+  const data = await workerFetch('voucher-create', {
+    fileBase64, fileMime: mime, totalGrossAmount, totalTaxAmount, taxRatePercent, voucherDate, remark,
+  });
+  return data.voucherId;
 }

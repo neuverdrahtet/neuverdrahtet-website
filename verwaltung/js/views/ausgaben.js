@@ -9,6 +9,7 @@ import { FIREBASE_ENABLED, uploadBlobToStorage } from '../blobstore.js';
 import * as journal from '../journal.js';
 import { freigebenBelegVorschlag, ablehnenBelegVorschlag, freigebenBelegVorschlaegeSammel, BelegVorschlagVeraltetError } from '../belegvorschlaege.js';
 import { getSession } from '../auth.js';
+import * as lexoffice from '../lexoffice.js';
 
 export const KATEGORIEN = ['Material', 'Werkzeug/Maschinen', 'Fahrzeug/Sprit', 'Miete', 'Versicherung', 'Büro/Verwaltung', 'Werbung/Marketing', 'Personal', 'Sonstiges'];
 // Dieselben Farben wie die bisher ungenutzten .badge-kat-*-Klassen in
@@ -1130,6 +1131,37 @@ export async function render(container) {
       updated.istInvestition = body.querySelector('#ausgabe-investition-checkbox')?.checked || false;
       await put('ausgaben', updated);
       try { await journal.syncBuchungFuerAusgabe(updated, settings); } catch { /* Verbuchung ist ein Komfort-Feature, darf das Speichern nicht blockieren */ }
+
+      // Automatische Beleg-Übertragung nach lexoffice (Werkora -> lexoffice,
+      // siehe lexoffice.js createExpenseVoucher) - nur beim ERSTEN Mal
+      // (lexofficeVoucherId noch nicht gesetzt), damit ein Beleg nicht bei
+      // jedem erneuten Speichern doppelt als Voucher angelegt wird. Komfort-
+      // Feature wie die Verbuchung oben - ein Fehler hier (z.B. lexoffice
+      // nicht eingerichtet, Datei zu groß) darf das Speichern der Ausgabe
+      // selbst nicht verhindern.
+      if (updated.beleg?.url && !updated.lexofficeVoucherId) {
+        try {
+          if (await lexoffice.isConfigured()) {
+            const belegBlob = newBelegBlob || await (await fetch(updated.beleg.url)).blob();
+            if (belegBlob && belegBlob.size > 0 && belegBlob.size <= 5 * 1024 * 1024) {
+              const voucherId = await lexoffice.createExpenseVoucher({
+                blob: belegBlob,
+                mime: updated.beleg.mime || belegBlob.type || 'application/octet-stream',
+                totalGrossAmount: updated.betragBrutto,
+                totalTaxAmount: Math.round((updated.betragBrutto - updated.betragNetto) * 100) / 100,
+                taxRatePercent: updated.steuersatz,
+                voucherDate: updated.datum,
+                remark: updated.beschreibung || updated.lieferant || '',
+              });
+              if (voucherId) {
+                const mitVoucher = { ...updated, lexofficeVoucherId: voucherId };
+                await put('ausgaben', mitVoucher);
+                Object.assign(updated, mitVoucher);
+              }
+            }
+          }
+        } catch { /* lexoffice-Übertragung ist ein Komfort-Feature, darf das Speichern nicht blockieren */ }
+      }
 
       if (updated.istInvestition && !isEdit) {
         // Als Anlagevermögen markiert: keine eigene Aufwandsbuchung (siehe

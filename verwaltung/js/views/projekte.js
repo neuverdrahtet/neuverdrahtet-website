@@ -63,6 +63,7 @@ export async function render(container, opts = {}) {
     <div class="view-header">
       <h1>${escapeHtml(opts.titel || 'Projekte')}</h1>
       <div class="actions">
+        <button class="btn" id="btn-lexoffice-alle">🧾 Alle offenen an lexoffice übertragen</button>
         <button class="btn" id="btn-duplikate">🧹 Duplikate zusammenführen</button>
         <button class="btn" id="btn-status-manage">⚙️ Status verwalten</button>
         <button class="btn" id="btn-export">⇩ Export (CSV)</button>
@@ -246,6 +247,7 @@ export async function render(container, opts = {}) {
       openForm(null, JSON.parse(prefillRaw));
     }
   } catch { /* sessionStorage evtl. nicht verfügbar */ }
+  container.querySelector('#btn-lexoffice-alle').addEventListener('click', () => uebertrageAlleOffeneAnLexoffice());
   container.querySelector('#btn-duplikate').addEventListener('click', () => openProjektDuplikateModal());
   container.querySelector('#btn-export').addEventListener('click', () => {
     const header = ['Titel', 'Kunde', 'Bereich', 'Status', 'Gewerk', 'Beschreibung', 'Start', 'Ende', 'Erstellt am'];
@@ -577,26 +579,26 @@ export async function render(container, opts = {}) {
     });
   }
 
-  async function uebertrageAnLexoffice(projekt) {
-    if (!(await lexoffice.isConfigured())) {
-      toast('Bitte zuerst in den Einstellungen die lexoffice-Verbindung einrichten.', 'danger');
-      return;
-    }
+  /**
+   * Kernlogik der lexoffice-Übertragung eines einzelnen Projekts - liefert
+   * ein Ergebnis-Objekt statt direkt Toasts/Tabs auszulösen, damit sowohl der
+   * Einzel-Button (uebertrageAnLexoffice) als auch die Stapel-Übertragung
+   * (uebertrageAlleOffeneAnLexoffice) dieselbe Logik nutzen können. Bei
+   * mehrdeutigem lexoffice-Kontakt fragt sie im interaktiven Einzel-Modus
+   * nach (Modal); im Stapel-Modus (interaktiv:false) wird das Projekt
+   * stattdessen übersprungen und muss einzeln nachgeholt werden - sonst
+   * müsste die Stapel-Übertragung pro Projekt einen Dialog öffnen.
+   */
+  async function transferProjektAnLexofficeIntern(projekt, { interaktiv }) {
     const kunde = kundenById[projekt.kundeId];
-    if (!kunde) { toast('Diesem Projekt ist kein Kunde zugewiesen.', 'danger'); return; }
+    if (!kunde) return { status: 'kein-kunde' };
 
     const offeneZeiten = zeiterfassung.filter((z) => z.projektId === projekt.id && !z.lexofficeExportiert);
     const offeneVerwendungen = verwendungen.filter((v) => v.projektId === projekt.id && !v.lexofficeExportiert);
     const gesamtStunden = offeneZeiten.reduce((s, z) => s + (z.dauerMinuten || 0), 0) / 60;
 
-    if (!offeneZeiten.length && !offeneVerwendungen.length) {
-      toast('Keine offenen Zeiterfassungs- oder Verwendungs-Einträge für dieses Projekt.', 'danger');
-      return;
-    }
-    if (gesamtStunden > 0 && !settings.lexofficeArbeitsstundeArtikelId) {
-      toast('Bitte zuerst in den Einstellungen einen lexoffice-Artikel für "Arbeitsstunde" auswählen.', 'danger');
-      return;
-    }
+    if (!offeneZeiten.length && !offeneVerwendungen.length) return { status: 'keine-offenen' };
+    if (gesamtStunden > 0 && !settings.lexofficeArbeitsstundeArtikelId) return { status: 'kein-arbeitsstunde-artikel' };
 
     const lineItems = [];
     if (gesamtStunden > 0) {
@@ -609,10 +611,7 @@ export async function render(container, opts = {}) {
       if (!k?.lexofficeArtikelId) { fehlendeArtikel.push(k?.bezeichnung || v.katalogId); continue; }
       lineItems.push({ type: 'material', id: k.lexofficeArtikelId, quantity: v.menge, unitName: k.einheit || undefined });
     }
-    if (fehlendeArtikel.length) {
-      toast(`Folgende Artikel sind noch nicht mit lexoffice verknüpft: ${fehlendeArtikel.join(', ')}. Bitte im Katalog abgleichen.`, 'danger');
-      return;
-    }
+    if (fehlendeArtikel.length) return { status: 'fehlende-artikel', detail: fehlendeArtikel };
 
     const berichte = dokumente.filter((d) => d.bezugTyp === 'projekt' && d.bezugId === projekt.id && d.kategorie === 'bericht')
       .sort((a, b) => (b.erstelltAm || '').localeCompare(a.erstelltAm || ''));
@@ -626,17 +625,17 @@ export async function render(container, opts = {}) {
       try {
         contacts = await lexoffice.searchContacts(kunde.firma);
       } catch (err) {
-        toast(err.message, 'danger');
-        return;
+        return { status: 'api-fehler', detail: err.message };
       }
       if (contacts.length === 1) {
         contactId = contacts[0].id;
       } else if (contacts.length === 0) {
-        toast(`Kein lexoffice-Kontakt für "${kunde.firma}" gefunden. Bitte in lexoffice anlegen.`, 'danger');
-        return;
+        return { status: 'kein-kontakt' };
+      } else if (!interaktiv) {
+        return { status: 'mehrdeutiger-kontakt' };
       } else {
         contactId = await pickLexofficeContact(contacts, kunde.firma);
-        if (!contactId) return;
+        if (!contactId) return { status: 'abgebrochen' };
       }
       const updatedKunde = { ...kunde, lexofficeContactId: contactId };
       await put('kunden', updatedKunde);
@@ -655,11 +654,88 @@ export async function render(container, opts = {}) {
         await put('verwendungen', updatedV);
         Object.assign(v, updatedV);
       }
-      toast('Rechnungsentwurf in lexoffice erstellt.', 'success');
-      if (result?.id) window.open(`https://app.lexoffice.io/rechnungen/edit/${result.id}`, '_blank', 'noopener');
+      return { status: 'ok', url: result?.id ? `https://app.lexoffice.io/rechnungen/edit/${result.id}` : null };
     } catch (err) {
-      toast(err.message, 'danger');
+      return { status: 'api-fehler', detail: err.message };
     }
+  }
+
+  function lexofficeFehlertextFuer(res, kunde) {
+    switch (res.status) {
+      case 'kein-kunde': return 'Diesem Projekt ist kein Kunde zugewiesen.';
+      case 'keine-offenen': return 'Keine offenen Zeiterfassungs- oder Verwendungs-Einträge für dieses Projekt.';
+      case 'kein-arbeitsstunde-artikel': return 'Bitte zuerst in den Einstellungen einen lexoffice-Artikel für "Arbeitsstunde" auswählen.';
+      case 'fehlende-artikel': return `Folgende Artikel sind noch nicht mit lexoffice verknüpft: ${res.detail.join(', ')}. Bitte im Katalog abgleichen.`;
+      case 'kein-kontakt': return `Kein lexoffice-Kontakt für "${kunde?.firma || '?'}" gefunden. Bitte in lexoffice anlegen.`;
+      case 'mehrdeutiger-kontakt': return `Mehrere lexoffice-Kontakte für "${kunde?.firma || '?'}" gefunden - bitte einzeln übertragen und den richtigen auswählen.`;
+      case 'api-fehler': return res.detail || 'Unbekannter Fehler.';
+      default: return 'Unbekannter Fehler.';
+    }
+  }
+
+  async function uebertrageAnLexoffice(projekt) {
+    if (!(await lexoffice.isConfigured())) {
+      toast('Bitte zuerst in den Einstellungen die lexoffice-Verbindung einrichten.', 'danger');
+      return;
+    }
+    const res = await transferProjektAnLexofficeIntern(projekt, { interaktiv: true });
+    if (res.status === 'abgebrochen') return;
+    if (res.status === 'ok') {
+      toast('Rechnungsentwurf in lexoffice erstellt.', 'success');
+      if (res.url) window.open(res.url, '_blank', 'noopener');
+      return;
+    }
+    toast(lexofficeFehlertextFuer(res, kundenById[projekt.kundeId]), 'danger');
+  }
+
+  /**
+   * Stapel-Übertragung: überträgt alle Projekte dieses Bereichs (Projekte/
+   * Aufträge/Service/Wartung - je nach aktuellem Tab) mit offenen Zeiten/
+   * Verwendungen nacheinander an lexoffice, statt dass Danny jedes einzeln
+   * anklicken muss. Läuft bewusst sequentiell (nicht parallel) - vermeidet
+   * lexoffice-Ratenlimits und hält kundenById/zeiterfassung/verwendungen
+   * beim Mutieren konsistent. Öffnet NICHT pro Projekt einen eigenen Tab
+   * (würde bei vielen Projekten den Browser zuspammen) - stattdessen eine
+   * Zusammenfassung mit anklickbaren Links am Ende.
+   */
+  async function uebertrageAlleOffeneAnLexoffice() {
+    if (!(await lexoffice.isConfigured())) {
+      toast('Bitte zuerst in den Einstellungen die lexoffice-Verbindung einrichten.', 'danger');
+      return;
+    }
+    const kandidaten = projekte.filter((p) => {
+      const hatOffeneZeiten = zeiterfassung.some((z) => z.projektId === p.id && !z.lexofficeExportiert);
+      const hatOffeneVerwendungen = verwendungen.some((v) => v.projektId === p.id && !v.lexofficeExportiert);
+      return hatOffeneZeiten || hatOffeneVerwendungen;
+    });
+    if (!kandidaten.length) {
+      toast('Keine offenen Zeiten/Verwendungen zum Übertragen gefunden.', 'success');
+      return;
+    }
+    if (!confirmDelete(`${kandidaten.length} Projekt(e) werden nacheinander als Rechnungsentwürfe an lexoffice übertragen. Fortfahren?`)) return;
+
+    const erfolgreich = [];
+    const uebersprungen = [];
+    for (const projekt of kandidaten) {
+      const res = await transferProjektAnLexofficeIntern(projekt, { interaktiv: false });
+      if (res.status === 'ok') {
+        erfolgreich.push({ projekt, url: res.url });
+      } else {
+        uebersprungen.push({ projekt, text: lexofficeFehlertextFuer(res, kundenById[projekt.kundeId]) });
+      }
+    }
+
+    const { body, close } = openModal({
+      title: 'lexoffice-Stapel-Übertragung abgeschlossen',
+      wide: true,
+      bodyHtml: `
+        <p>✅ ${erfolgreich.length} Rechnungsentwurf/entwürfe erstellt${uebersprungen.length ? `, ⚠️ ${uebersprungen.length} übersprungen` : ''}.</p>
+        ${erfolgreich.length ? `<ul class="cal-event-list">${erfolgreich.map((e) => `<li>${escapeHtml(e.projekt.titel)}${e.url ? ` – <a href="${escapeHtml(e.url)}" target="_blank" rel="noopener">in lexoffice öffnen</a>` : ''}</li>`).join('')}</ul>` : ''}
+        ${uebersprungen.length ? `<p class="hint">Übersprungen (bitte einzeln in der Projekt-Akte prüfen):</p><ul class="cal-event-list">${uebersprungen.map((u) => `<li>${escapeHtml(u.projekt.titel)}: ${escapeHtml(u.text)}</li>`).join('')}</ul>` : ''}
+        <div class="modal-actions"><span class="spacer"></span><button type="button" class="btn" id="btn-close">Schließen</button></div>
+      `,
+    });
+    body.querySelector('#btn-close').addEventListener('click', close);
   }
 
   function openForm(p, prefill) {
