@@ -9,6 +9,7 @@ import { renderNachkalkulation } from '../nachkalkulation.js';
 import { renderTeamchat } from '../teamchat.js';
 import { createBulkSelect } from '../bulkselect.js';
 import * as lexoffice from '../lexoffice.js';
+import { openKundeInfoPanel } from '../kundenpanel.js';
 import { openStichpunkteSprachModal } from '../voicenote.js';
 import { generateEntityFromStichpunkte } from '../ai.js';
 import { verschiebeProjektReferenzen } from '../projektMerge.js';
@@ -993,7 +994,7 @@ export async function render(container, opts = {}) {
               </div>
               <p class="text-mute" style="margin-top:2px">${escapeHtml(spaltenById[p.status]?.titel || p.status || '')}</p>
               <div class="akte-info-rows">
-                ${kunde ? `<div class="akte-info-row"><span class="text-mute">Kunde</span><span>${escapeHtml(kunde.firma)}</span></div>` : ''}
+                ${kunde ? `<div class="akte-info-row"><span class="text-mute">Kunde</span><span><a href="#" class="akte-kunde-link" data-id="${kunde.id}">${escapeHtml(kunde.firma)}</a></span></div>` : ''}
                 <div class="akte-info-row"><span class="text-mute">Bereich</span><span>${escapeHtml(BEREICHE.find((b) => b.id === effektiverBereich(p)).titel)}</span></div>
                 ${kategorienById[p.kategorieId] ? `<div class="akte-info-row"><span class="text-mute">Kategorie</span><span>${escapeHtml(kategorienById[p.kategorieId].titel)}</span></div>` : ''}
                 ${p.gewerk ? `<div class="akte-info-row"><span class="text-mute">Gewerk</span><span>${escapeHtml(GEWERKE.find((g) => g.id === p.gewerk)?.titel || p.gewerk)}</span></div>` : ''}
@@ -1057,6 +1058,10 @@ export async function render(container, opts = {}) {
 
     const close = () => render(container, opts);
     container.querySelector('#akte-back').addEventListener('click', close);
+    container.querySelector('.akte-kunde-link')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      openKundeInfoPanel(e.target.dataset.id);
+    });
     // Reiter-Umschalter "Details"/"Dokumentation" - nur auf dem Handy sichtbar
     // (siehe app.css @media 760px), auf dem Desktop bleiben beide Spalten wie
     // gehabt komplett sichtbar und die Reiter-Leiste ist ausgeblendet.
