@@ -2,5 +2,13 @@ name = "neuverdrahtet-lexoffice"
 main = "worker.js"
 compatibility_date = "2026-01-01"
 
-# Secrets (LEXOFFICE_API_KEY, APP_SECRET) werden NICHT hier eingetragen,
-# sondern per "wrangler secret put" bzw. im Cloudflare-Dashboard gesetzt.
+# Secrets (LEXOFFICE_API_KEY, APP_SECRET, FIREBASE_SERVICE_ACCOUNT_JSON)
+# werden NICHT hier eingetragen, sondern per "wrangler secret put" bzw. im
+# Cloudflare-Dashboard gesetzt.
+
+# Alle 15 Minuten: Bezahlt-Status-Rücksync + Beleg-Pull (siehe
+# scheduled()-Handler in worker.js). Läuft ohne FIREBASE_SERVICE_ACCOUNT_JSON
+# einfach nicht (kein Fehler) - der Browser-Teil (Verbindung testen/Rechnungs-
+# entwurf/Beleg-Push) funktioniert davon unabhängig immer.
+[triggers]
+crons = ["*/15 * * * *"]
