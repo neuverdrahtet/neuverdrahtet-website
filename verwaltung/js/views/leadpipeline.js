@@ -54,7 +54,13 @@ async function renderLeads(container) {
     <div class="kanban-board" id="board"></div>
   `;
   const board = container.querySelector('#board');
-  const eingeklapptExpandedIds = new Set();
+  // Welche Spalten gerade eingeklappt sind - JEDE Spalte lässt sich manuell
+  // ein-/ausklappen (Dannys Wunsch 4.12.2026: "alle Karten eingeklappt
+  // werden können"), nicht nur die geschlossenen Status. Start-Zustand:
+  // geschlossene Status (Verloren) sind anfangs eingeklappt, alle anderen
+  // offen - der Nutzer kann das in dieser Sitzung für jede Spalte frei
+  // umschalten.
+  const eingeklapptIds = new Set(spalten.filter((s) => s.geschlossen).map((s) => s.id));
 
   function istVerlustStatusId(statusId) {
     return !!spalten.find((s) => s.id === statusId)?.istVerlustStatus;
@@ -104,7 +110,7 @@ async function renderLeads(container) {
     });
   }
 
-  function spalteVollHtml(s, { collapseButton } = {}) {
+  function spalteVollHtml(s) {
     const cards = kunden.filter((k) => (k.status || 'kunde') === s.id);
     return `
       <div class="kanban-col" data-col="${s.id}" style="--col-color:${escapeHtml(s.farbe || 'var(--border)')}">
@@ -112,7 +118,7 @@ async function renderLeads(container) {
           <span class="col-title"><span class="col-dot"></span>${escapeHtml(s.titel)}</span>
           <span class="flex-row" style="gap:6px;align-items:center">
             <span class="count">${cards.length}</span>
-            ${collapseButton ? `<button type="button" class="btn-collapse-col" data-collapse-col="${s.id}" title="Spalte einklappen">»</button>` : ''}
+            <button type="button" class="btn-collapse-col" data-collapse-col="${s.id}" title="Spalte einklappen">»</button>
           </span>
         </div>
         <div class="kanban-cards" data-col-body="${s.id}">
@@ -150,21 +156,13 @@ async function renderLeads(container) {
   }
 
   function renderBoard() {
-    // Geschlossene Status (Abgeschlossen/Storniert/Verloren - s.geschlossen)
-    // werden als schmale Leiste eingeklappt dargestellt statt als volle
-    // Spalte, da man sie nach Abschluss selten anschaut (Dannys Wunsch
-    // 4.12.2026, nach Vorbild eines anderen Tools) - außer der Nutzer hat sie
-    // in dieser Sitzung bereits aufgeklappt (eingeklapptExpandedIds).
-    const offeneSpalten = spalten.filter((s) => !s.geschlossen);
-    const geschlosseneSpalten = spalten.filter((s) => s.geschlossen);
-    board.innerHTML = offeneSpalten.map((s) => spalteVollHtml(s)).join('')
-      + geschlosseneSpalten.map((s) => (eingeklapptExpandedIds.has(s.id) ? spalteVollHtml(s, { collapseButton: true }) : spalteEingeklapptHtml(s))).join('');
+    board.innerHTML = spalten.map((s) => (eingeklapptIds.has(s.id) ? spalteEingeklapptHtml(s) : spalteVollHtml(s))).join('');
 
     board.querySelectorAll('[data-expand-col]').forEach((btn) => {
-      btn.addEventListener('click', () => { eingeklapptExpandedIds.add(btn.dataset.expandCol); renderBoard(); });
+      btn.addEventListener('click', () => { eingeklapptIds.delete(btn.dataset.expandCol); renderBoard(); });
     });
     board.querySelectorAll('[data-collapse-col]').forEach((btn) => {
-      btn.addEventListener('click', () => { eingeklapptExpandedIds.delete(btn.dataset.collapseCol); renderBoard(); });
+      btn.addEventListener('click', (e) => { e.stopPropagation(); eingeklapptIds.add(btn.dataset.collapseCol); renderBoard(); });
     });
     board.querySelectorAll('.kanban-col-collapsed').forEach((el) => {
       el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drag-over'); });
