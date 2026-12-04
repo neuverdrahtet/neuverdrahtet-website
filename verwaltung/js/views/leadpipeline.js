@@ -186,7 +186,11 @@ async function renderLeads(container) {
       card.addEventListener('dragend', () => card.classList.remove('dragging'));
       card.addEventListener('click', (e) => {
         if (e.target.closest('.card-move') || e.target.closest('.card-quick-action')) return;
-        openKundeInfoPanel(card.dataset.id, { onEdit: () => openCardForm(kunden.find((k) => k.id === card.dataset.id)) });
+        openKundeInfoPanel(card.dataset.id, {
+          onEdit: () => openCardForm(kunden.find((k) => k.id === card.dataset.id)),
+          zeigeNaechsterSchritt: true,
+          onStatusChanged: renderBoard,
+        });
       });
     });
 

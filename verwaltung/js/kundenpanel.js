@@ -1,4 +1,4 @@
-import { getAll } from './db.js';
+import { getAll, put } from './db.js';
 import { escapeHtml, formatDate, formatCurrency, offenerRestbetrag } from './utils.js';
 import { openModal } from './ui.js';
 
@@ -18,7 +18,7 @@ import { openModal } from './ui.js';
  * ein Button auf #/kunden/<id> - dieser Deep-Link existiert in kunden.js
  * bereits (dort "Direktsprung auf einen einzelnen Kunden").
  */
-export async function openKundeInfoPanel(kundeId, { onEdit } = {}) {
+export async function openKundeInfoPanel(kundeId, { onEdit, zeigeNaechsterSchritt = false, onStatusChanged } = {}) {
   const [kunden, projekte, angebote, rechnungen, termine, kanbanSpalten, kundenStatus] = await Promise.all([
     getAll('kunden'), getAll('projekte'), getAll('angebote'), getAll('rechnungen'), getAll('termine'), getAll('kanbanSpalten'), getAll('kundenStatus'),
   ]);
@@ -37,6 +37,17 @@ export async function openKundeInfoPanel(kundeId, { onEdit } = {}) {
     .filter((t) => t.kundeId === kunde.id && (t.start || '') >= heute)
     .sort((a, b) => (a.start || '').localeCompare(b.start || ''))[0];
   const adresse = [kunde.strasse, [kunde.plz, kunde.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+
+  // "Nächster Schritt" (nur in der Lead-Pipeline relevant, siehe
+  // leadpipeline.js) - die nächste offene (nicht geschlossene) Spalte nach
+  // der aktuellen Reihenfolge, als Ein-Klick-Vorschlag zum Weiterschieben.
+  // Befindet sich der Kunde bereits in einer geschlossenen Spalte (Verloren),
+  // gibt es keinen sinnvollen "nächsten" Schritt mehr.
+  const aktuelleSpalte = statusById[kunde.status];
+  const offeneSpalten = kundenStatus.filter((s) => !s.geschlossen).sort((a, b) => (a.reihenfolge || 0) - (b.reihenfolge || 0));
+  const naechsteSpalte = (zeigeNaechsterSchritt && !aktuelleSpalte?.geschlossen)
+    ? offeneSpalten.find((s) => (s.reihenfolge || 0) > (aktuelleSpalte?.reihenfolge || 0))
+    : null;
 
   const { body, modal, close } = openModal({
     title: escapeHtml(kunde.firma),
@@ -60,6 +71,12 @@ export async function openKundeInfoPanel(kundeId, { onEdit } = {}) {
         ${kunde.email ? `<div class="akte-info-row"><span class="text-mute">E-Mail</span><span>${escapeHtml(kunde.email)}</span></div>` : ''}
         ${adresse ? `<div class="akte-info-row"><span class="text-mute">Adresse</span><span>${escapeHtml(adresse)}</span></div>` : ''}
       </div>
+      ${zeigeNaechsterSchritt && !aktuelleSpalte?.geschlossen ? `
+        <div class="divider"></div>
+        <h2 style="font-size:13px;margin:0 0 6px">Nächster Schritt</h2>
+        <textarea id="kpanel-naechster-schritt" rows="2" placeholder="z.B. Termin vereinbaren" style="width:100%">${escapeHtml(kunde.naechsterSchritt || '')}</textarea>
+        ${naechsteSpalte ? `<button type="button" class="btn btn-sm btn-primary" id="kpanel-schritt-erledigt" style="margin-top:6px">✓ Erledigt → ${escapeHtml(naechsteSpalte.titel)}</button>` : ''}
+      ` : ''}
       <div class="divider"></div>
       <h2 style="font-size:13px;margin:0 0 8px">Aufträge &amp; Projekte (${kProjekte.length}, ${offenCount} offen)</h2>
       ${kProjekte.length ? `<ul class="cal-event-list">${kProjekte.slice(0, 5).map((p) => `
@@ -88,5 +105,13 @@ export async function openKundeInfoPanel(kundeId, { onEdit } = {}) {
   modal.querySelector('#kpanel-edit')?.addEventListener('click', () => {
     close();
     onEdit(kunde);
+  });
+  modal.querySelector('#kpanel-naechster-schritt')?.addEventListener('change', async (e) => {
+    await put('kunden', { ...kunde, naechsterSchritt: e.target.value });
+  });
+  modal.querySelector('#kpanel-schritt-erledigt')?.addEventListener('click', async () => {
+    await put('kunden', { ...kunde, status: naechsteSpalte.id, naechsterSchritt: '' });
+    close();
+    if (onStatusChanged) onStatusChanged();
   });
 }
