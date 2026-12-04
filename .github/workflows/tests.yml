@@ -26,9 +26,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Node 22+ (nicht mehr 20) - selfhost-server/ nutzt node:sqlite, das es
+      # erst ab Node 22 gibt. Mit Node 20 schlugen 3 selfhost-server-Tests mit
+      # "ERR_UNKNOWN_BUILTIN_MODULE: node:sqlite" fehl, was HIER zwar als
+      # "test:all fehlgeschlagen" sichtbar wurde, aber den eigentlich
+      # beabsichtigten Deploy-Stopp für JEDEN Worker ausgelöst hat (gefunden
+      # Dezember 2026, nachdem dadurch der Jarvis/ki-check-Modellwechsel auf
+      # Sonnet nie tatsächlich deployt wurde - siehe Git-Historie).
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       # Der Firestore-Emulator (für "npm run test:rules" und
       # "npm run test:rechnungsnummer-concurrency") braucht eine JRE.
       - uses: actions/setup-java@v4
@@ -36,6 +43,13 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - run: npm ci
+      # selfhost-server/ ist ein EIGENES package.json (nicht Teil des
+      # Root-Workspaces) - "npm ci" oben installiert dessen einzige
+      # Abhängigkeit (web-push) deshalb NICHT mit. Ohne diesen Schritt
+      # schlugen die selfhost-server-Push-Tests mit
+      # "Cannot find package 'web-push'" fehl.
+      - run: npm ci
+        working-directory: selfhost-server
       # browser-smoke.test.mjs (Teil von "npm run test:unit") startet einen
       # echten, headless Chromium per Playwright - der Actions-Runner bringt
       # das anders als die lokale Entwicklungsumgebung nicht vorinstalliert
