@@ -1,6 +1,6 @@
 # BERGER SERVICE SOLUTIONS
 
-> Handwerk. Service. Lösungen. Dienstleistungsunternehmen aus Essen (Nordrhein-Westfalen) für Elektrotechnik mit Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten, Hausmeister- und Objektservice sowie Entrümpelung, Haushaltsauflösung und Rückbau. Einsatzgebiet: rund 50 km um Essen.
+> Handwerk. Service. Lösungen. Dienstleistungsunternehmen aus Essen (Nordrhein-Westfalen) für Elektrotechnik mit Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten, Hausmeister- und Objektservice. Räumung und Entrümpelung nur als Zusatz bei Mieterwechsel oder Sanierung. Einsatzgebiet: rund 50 km um Essen.
 
 Wichtige Fakten:
 - Standort: Essen. Einsatzgebiet u. a.: Essen, Mülheim an der Ruhr, Oberhausen, Gelsenkirchen, Bottrop, Duisburg, Bochum, Gladbeck, Recklinghausen, Herne, Castrop-Rauxel, Velbert, Hattingen sowie weitere Orte im Radius (siehe Einsatzgebiet).
@@ -11,9 +11,14 @@ Wichtige Fakten:
 
 ## Leistungsbereiche
 - [Elektrotechnik, Prüfung & Wartung](https://berger-servicesolution.de/elektrotechnik.html): Installation, Sanierung, Reparatur, Prüfungen nach DGUV V3 und DIN VDE, Wartung von Wärmepumpen und Klimaanlagen, PV, Wallbox, Smart Home.
-- [Handwerk, Renovierung & Sanierung](https://berger-servicesolution.de/handwerk-sanierung.html): Komplett- und Wohnungssanierung, Bad, Fliesen, Maler- und Trockenbauarbeiten, Innenausbau, Renovierung bei Mieterwechsel und Bodenlegearbeiten.
+- [Handwerk, Renovierung & Sanierung](https://berger-servicesolution.de/handwerk-sanierung.html): Komplett- und Wohnungssanierung, Bad, Fliesen, Maler- und Trockenbauarbeiten, Innenausbau, Rückbau und Entkernung, Renovierung bei Mieterwechsel und Bodenlegearbeiten.
 - [Hausmeister- & Objektservice](https://berger-servicesolution.de/hausmeisterservice-objektservice.html): Hausmeisterservice, technische Objektbetreuung, Reinigung, Gartenpflege, Winterdienst, Wohnungsübergaben und regelmäßige Betreuungsverträge.
-- [Rückbau, Entrümpelung & Haushaltsauflösung](https://berger-servicesolution.de/entruempelung-rueckbau.html): Entrümpelungen, Haushalts- und Wohnungsauflösungen, Rückbau, Demontage und Entkernung – mit fachgerechter Entsorgung und dokumentierter Übergabe.
+
+## Ratgeber
+- [DGUV V3: Welche Prüffristen gelten?](https://berger-servicesolution.de/ratgeber-dguv-v3-pruefristen.html): Richtwerte für ortsfeste Anlagen, ortsveränderliche Geräte und FI-Schutzschalter – und warum am Ende die Gefährdungsbeurteilung entscheidet.
+- [Elektroprüfung für Vermieter: Pflicht oder Empfehlung?](https://berger-servicesolution.de/ratgeber-elektropruefung-vermieter.html): Was die Rechtsprechung zur Prüfpflicht sagt, wann eine Prüfung trotzdem sinnvoll ist und was Sie als Vermieter davon haben.
+- [Wohnungsübergabe beim Mieterwechsel: Checkliste für Vermieter](https://berger-servicesolution.de/ratgeber-wohnungsuebergabe-checkliste.html): Protokoll, Zählerstände, Schlüssel, Rauchmelder und Elektrik – was Sie bei Auszug und Einzug prüfen und festhalten sollten.
+- [Vinyl, Laminat oder Parkett? Bodenbeläge im Vergleich](https://berger-servicesolution.de/ratgeber-vinyl-laminat-parkett.html): Unterschiede bei Feuchtigkeit, Haltbarkeit, Pflege und Fußbodenheizung – und welcher Boden in welchen Raum passt.
 
 ## Leistungen
 - [Elektroinstallation](https://berger-servicesolution.de/elektroinstallation.html): Neue Elektroinstallation für Neubau, Anbau, Umbau und Erweiterung – geplant, normgerecht ausgeführt und dokumentiert.

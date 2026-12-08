@@ -12,7 +12,7 @@ export const ORTSSEITEN = [
       'Gerade in den dicht bebauten Stadtteilen mit vielen Mehrfamilienhäusern verbinden wir Elektrotechnik, Renovierung und Objektbetreuung: Wer einen Hausmeisterservice beauftragt, hat für die Elektroprüfung bei Mieterwechsel und die anschließende Renovierung denselben Ansprechpartner.',
     ],
     stadtteile: ['Rüttenscheid', 'Holsterhausen', 'Frohnhausen', 'Altenessen', 'Borbeck', 'Frintrop', 'Steele', 'Kray', 'Schonnebeck', 'Stoppenberg', 'Katernberg', 'Karnap', 'Huttrop', 'Bredeney', 'Werden', 'Kettwig', 'Heisingen', 'Kupferdreh', 'Überruhr', 'Burgaltendorf'],
-    schwerpunkte: ['elektro-reparatur-stoerung', 'e-check', 'hausmeisterservice', 'renovierung-mieterwechsel', 'bodenlegearbeiten', 'entruempelung'],
+    schwerpunkte: ['elektro-reparatur-stoerung', 'e-check', 'hausmeisterservice', 'renovierung-mieterwechsel', 'bodenlegearbeiten', 'badsanierung'],
   },
   {
     slug: 'muelheim-an-der-ruhr',
@@ -27,10 +27,10 @@ export const ORTSSEITEN = [
     slug: 'oberhausen',
     intro: [
       'Oberhausen liegt westlich von Essen, erreichbar über A40 und A42. Wir sind in allen drei Stadtbezirken tätig – Alt-Oberhausen, Sterkrade und Osterfeld.',
-      'Für Vermieter und Verwaltungen in Oberhausen kombinieren wir Wohnungsübergaben, Elektroprüfung, Renovierung und Entrümpelung zu einem Ablauf, damit Wohnungen zwischen zwei Mietverhältnissen nicht unnötig lange leer stehen.',
+      'Für Vermieter und Verwaltungen in Oberhausen kombinieren wir Wohnungsübergaben, Elektroprüfung und Renovierung – bei Bedarf inklusive Räumung – zu einem Ablauf, damit Wohnungen zwischen zwei Mietverhältnissen nicht unnötig lange leer stehen.',
     ],
     stadtteile: ['Alt-Oberhausen', 'Sterkrade', 'Osterfeld', 'Holten', 'Schmachtendorf', 'Lirich', 'Styrum', 'Alstaden', 'Königshardt'],
-    schwerpunkte: ['wohnungsuebergabe-mieterwechsel', 'renovierung-mieterwechsel', 'e-check', 'entruempelung'],
+    schwerpunkte: ['wohnungsuebergabe-mieterwechsel', 'renovierung-mieterwechsel', 'e-check', 'wohnungssanierung'],
   },
   {
     slug: 'gelsenkirchen',
@@ -72,10 +72,10 @@ export const ORTSSEITEN = [
     slug: 'gladbeck',
     intro: [
       'Gladbeck liegt nördlich von Essen zwischen Bottrop und Gelsenkirchen. Die Stadt ist kompakt, sodass wir Termine in Zweckel, Rentfort oder Brauck gut mit Einsätzen in den Nachbarstädten verbinden können.',
-      'Für Eigentümer und Vermieter in Gladbeck übernehmen wir Haushaltsauflösungen, Entrümpelungen und die anschließende Renovierung bis zur Neuvermietung.',
+      'Für Eigentümer und Vermieter in Gladbeck renovieren wir Wohnungen nach Auszug oder Erbfall bis zur Neuvermietung – die vorherige Räumung übernehmen wir auf Wunsch gleich mit.',
     ],
     stadtteile: ['Mitte', 'Zweckel', 'Rentfort', 'Brauck', 'Butendorf', 'Ellinghorst', 'Schultendorf', 'Rosenhügel'],
-    schwerpunkte: ['haushaltsaufloesung', 'entruempelung', 'renovierung-mieterwechsel', 'elektro-reparatur-stoerung'],
+    schwerpunkte: ['renovierung-mieterwechsel', 'wohnungssanierung', 'wohnungsuebergabe-mieterwechsel', 'elektro-reparatur-stoerung'],
   },
   {
     slug: 'recklinghausen',

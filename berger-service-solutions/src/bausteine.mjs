@@ -79,7 +79,7 @@ ${CONFIG.kontakt.telefon || CONFIG.kontakt.email ? `<div class="info-leiste"><di
       <ul class="nav-liste">
         <li class="hat-mega">
           <button class="mega-schalter" type="button" aria-expanded="false" aria-controls="mega">Leistungen</button>
-          <div class="mega" id="mega"><div class="mega-raster">${spalten}</div><a class="mega-alle" href="leistungen.html">Alle Leistungen im Überblick ${icon('pfeil')}</a></div>
+          <div class="mega" id="mega"><div class="mega-raster">${spalten}</div><a class="mega-alle" href="leistungen.html">Alle Leistungen im Überblick ${icon('pfeil')}</a><a class="mega-alle" href="entruempelung-rueckbau.html">Zusätzlich: Räumung & Entrümpelung bei Mieterwechsel oder Sanierung ${icon('pfeil')}</a></div>
         </li>
         <li><a href="einsatzgebiet.html">Einsatzgebiet</a></li>
         <li><a href="hausverwaltungen.html">Hausverwaltungen</a></li>
@@ -129,7 +129,7 @@ export function fuss(leistungenNachBereich, orteSeiten, ortName) {
     </div>
     <div><p class="fuss-titel">Leistungsbereiche</p><ul class="fuss-liste">${bereiche}<li><a href="bodenlegearbeiten.html">Bodenlegearbeiten</a></li><li><a href="leistungen.html">Alle Leistungen</a></li></ul></div>
     <div><p class="fuss-titel">Einsatzgebiet</p><ul class="fuss-liste fuss-orte">${orte}<li><a href="einsatzgebiet.html">Alle Orte im 50-km-Radius</a></li></ul></div>
-    <div><p class="fuss-titel">Unternehmen</p><ul class="fuss-liste"><li><a href="ueber-uns.html">Über uns</a></li><li><a href="ablauf.html">So arbeiten wir</a></li><li><a href="hausverwaltungen.html">Für Hausverwaltungen</a></li><li><a href="gewerbekunden.html">Für Gewerbekunden</a></li><li><a href="faq.html">Häufige Fragen</a></li><li><a href="kontakt.html">Kontakt</a></li><li><a href="impressum.html">Impressum</a></li><li><a href="datenschutz.html">Datenschutz</a></li><li><a href="agb.html">AGB</a></li><li><a href="widerruf.html">Widerrufsbelehrung</a></li></ul></div>
+    <div><p class="fuss-titel">Unternehmen</p><ul class="fuss-liste"><li><a href="ueber-uns.html">Über uns</a></li><li><a href="ablauf.html">So arbeiten wir</a></li><li><a href="referenzen.html">Referenzen</a></li><li><a href="ratgeber.html">Ratgeber</a></li><li><a href="hausverwaltungen.html">Für Hausverwaltungen</a></li><li><a href="gewerbekunden.html">Für Gewerbekunden</a></li><li><a href="faq.html">Häufige Fragen</a></li><li><a href="kontakt.html">Kontakt</a></li><li><a href="impressum.html">Impressum</a></li><li><a href="datenschutz.html">Datenschutz</a></li><li><a href="agb.html">AGB</a></li><li><a href="widerruf.html">Widerrufsbelehrung</a></li></ul></div>
   </div>
   <div class="huelle fuss-unten"><p>© ${new Date().getFullYear()} ${esc(CONFIG.firma.name)} · Essen · Einsatzgebiet rund 50 km um Essen</p></div>
 </footer>
@@ -155,7 +155,7 @@ export function unternehmenJsonLd(orte) {
     url: absUrl('index.html'),
     logo: absUrl('assets/img/logo-hell-gross.png'),
     image: absUrl('assets/img/og-bild.jpg'),
-    description: 'Elektrotechnik, Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten, Hausmeister- und Objektservice sowie Entrümpelung und Rückbau in Essen und im Umkreis von rund 50 Kilometern.',
+    description: 'Elektrotechnik, Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten, Hausmeister- und Objektservice in Essen und im Umkreis von rund 50 Kilometern.',
     areaServed: [
       { '@type': 'GeoCircle', geoMidpoint: { '@type': 'GeoCoordinates', latitude: CONFIG.einsatzgebiet.zentrum.lat, longitude: CONFIG.einsatzgebiet.zentrum.lon }, geoRadius: String(CONFIG.einsatzgebiet.radiusKm * 1000) },
       ...orte.map((o) => ({ '@type': 'City', name: o.name })),

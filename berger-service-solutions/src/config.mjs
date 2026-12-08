@@ -1,3 +1,5 @@
+import { offeneReferenzangaben } from './daten/referenzen.mjs';
+
 // Zentrale Konfiguration der Website BERGER SERVICE SOLUTIONS.
 //
 // Alles, was vor dem Go-live durch den Inhaber bestätigt oder ergänzt werden
@@ -69,6 +71,19 @@ export const CONFIG = {
     preiseFreigegeben: false,
   },
 
+  // Richtpreise („ab …“) für Standardleistungen. Werden nur angezeigt, wenn ein
+  // Betrag eingetragen ist (Euro, Endpreis inkl. MwSt. für Privatkunden, PAngV).
+  // Beträge legt ausschließlich der Inhaber fest.
+  richtpreise: {
+    'elektro-reparatur-stoerung': { ab: null, einheit: 'für die erste Arbeitsstunde' },
+    'dguv-v3-pruefung': { ab: null, einheit: 'pro Gerät' },
+    'e-check': { ab: null, einheit: 'pro Wohnung' },
+    'waermepumpenwartung': { ab: null, einheit: 'pro Wartung' },
+    'klimaanlagenwartung': { ab: null, einheit: 'pro Innengerät' },
+    'vinyl-designboden-verlegen': { ab: null, einheit: 'pro m² Verlegung' },
+    'laminat-verlegen': { ab: null, einheit: 'pro m² Verlegung' },
+  },
+
   buchung: {
     // Ziel der Online-Buchung. null + E-Mail-Empfänger gesetzt = PHP-Skript
     // api/anfrage.php (E-Mail-Versand, z. B. bei IONOS). Beides leer = Demo-Modus.
@@ -113,6 +128,10 @@ export function offeneKonfigurationspunkte(cfg = CONFIG) {
     pruefe(cfg.buchung.email.absender, 'E-Mail-Absender (Postfach der eigenen Domain)');
   }
   if (!cfg.einsatzgebiet.preiseFreigegeben) offen.push('Anfahrtspauschalen je Zone (Preisfreigabe)');
+  const ohnePreis = Object.entries(cfg.richtpreise || {}).filter(([, p]) => p.ab == null).map(([s]) => s);
+  if (ohnePreis.length) offen.push(`Richtpreise „ab …“ (${ohnePreis.join(', ')})`);
+  const refOffen = offeneReferenzangaben();
+  if (refOffen.length) offen.push(`Referenzprojekte: Ort/Stadtteil und Dauer (${refOffen.join(', ')})`);
   if (!cfg.website.indexierbar) offen.push('Go-live-Schalter website.indexierbar (derzeit noindex)');
   return offen;
 }

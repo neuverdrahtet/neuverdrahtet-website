@@ -376,3 +376,14 @@ input:focus, select:focus, textarea:focus { border-color: var(--marke-3); outlin
 .mobil-leiste .icon { width: 22px; height: 22px; }
 @media (min-width: 900px) { .mobil-leiste { display: none; } }
 @media print { .kopf, .mobil-leiste, .cta-band, .fuss { display: none; } }
+.zusatz-hinweis { display: flex; gap: 12px; align-items: flex-start; margin: 22px 0 0; padding: 14px 18px; background: #eef5fd; border-left: 4px solid var(--akzent); border-radius: var(--radius-klein); }
+.zusatz-hinweis .icon { flex: none; margin-top: 2px; color: var(--marke-3); }
+.quellen { padding-left: 1.2em; color: var(--text-leise); font-size: .95rem; }
+.quellen li { margin-bottom: 4px; }
+
+/* Referenzprojekte */
+.referenzen { display: grid; gap: 3rem; }
+.referenz { border-top: 1px solid var(--linie, #d9dee5); padding-top: 2rem; }
+.referenz:first-child { border-top: 0; padding-top: 0; }
+.referenz h2 { margin-top: 0; }
+.referenz-fakten { margin-bottom: 1.25rem; }

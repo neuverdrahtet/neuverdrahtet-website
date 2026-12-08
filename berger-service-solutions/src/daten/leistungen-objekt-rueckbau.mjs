@@ -243,7 +243,7 @@ export const LEISTUNGEN_RUECKBAU = [
   },
   {
     slug: 'rueckbau-entkernung',
-    bereich: 'rueckbau',
+    bereich: 'handwerk',
     name: 'Rückbau, Demontage & Entkernung',
     h1: 'Rückbau, Demontage und Entkernung',
     title: 'Rückbau & Entkernung in Essen – vor der Sanierung',
