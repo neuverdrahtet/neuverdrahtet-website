@@ -11,7 +11,7 @@ export const RATGEBER = [
     description: 'Prüffristen nach DGUV Vorschrift 3: Richtwerte für ortsfeste Anlagen, ortsveränderliche Geräte und FI-Schutzschalter – und wer die Fristen festlegt.',
     kurz: 'Richtwerte für ortsfeste Anlagen, ortsveränderliche Geräte und FI-Schutzschalter – und warum am Ende die Gefährdungsbeurteilung entscheidet.',
     stand: '2026-12-08',
-    leistungen: ['dguv-v3-pruefung', 'e-check'],
+    leistungen: ['dguv-v3-pruefung', 'elektropruefung-din-vde'],
     intro: [
       'Wer Mitarbeiter beschäftigt, muss dafür sorgen, dass elektrische Anlagen und Geräte im Betrieb sicher sind. Die Unfallverhütungsvorschrift DGUV Vorschrift 3 verlangt deshalb regelmäßige Prüfungen. Eine feste, für alle Betriebe gleiche Frist schreibt sie aber nicht vor.',
       'Die Fristen legt der Arbeitgeber in seiner Gefährdungsbeurteilung fest (Betriebssicherheitsverordnung). Als Orientierung dienen die Richtwerte aus den Durchführungsanweisungen zur DGUV Vorschrift 3. Diese Richtwerte fassen wir hier zusammen.',
@@ -71,7 +71,7 @@ export const RATGEBER = [
     description: 'Müssen Vermieter die Elektrik ihrer Mietwohnung regelmäßig prüfen lassen? Was der BGH sagt, wann eine Prüfung sinnvoll ist und was sie Ihnen bringt.',
     kurz: 'Was die Rechtsprechung zur Prüfpflicht sagt, wann eine Prüfung trotzdem sinnvoll ist und was Sie als Vermieter davon haben.',
     stand: '2026-12-08',
-    leistungen: ['e-check', 'elektrosanierung', 'renovierung-mieterwechsel'],
+    leistungen: ['elektropruefung-din-vde', 'elektrosanierung', 'renovierung-mieterwechsel'],
     intro: [
       'Viele Vermieter fragen sich, ob sie die Elektroinstallation ihrer Mietwohnung regelmäßig prüfen lassen müssen. Die kurze Antwort: Eine allgemeine gesetzliche Pflicht zu wiederkehrenden Prüfungen gibt es für private Vermieter nicht. Trotzdem gibt es gute Gründe und klare Anlässe für eine Prüfung.',
     ],
@@ -107,7 +107,7 @@ export const RATGEBER = [
       },
     ],
     faq: [
-      ['Muss ich als Vermieter einen E-Check machen lassen?', 'Eine allgemeine Pflicht zu regelmäßigen Prüfungen ohne Anlass gibt es für private Vermieter nach der Rechtsprechung des BGH nicht. Bei Hinweisen auf Mängel müssen Sie aber handeln.'],
+      ['Muss ich als Vermieter eine Elektroprüfung machen lassen?', 'Eine allgemeine Pflicht zu regelmäßigen Prüfungen ohne Anlass gibt es für private Vermieter nach der Rechtsprechung des BGH nicht. Bei Hinweisen auf Mängel müssen Sie aber handeln.'],
       ['Wer zahlt die Elektroprüfung?', 'Ob Kosten einer regelmäßigen Prüfung als Betriebskosten umgelegt werden können, hängt vom Mietvertrag und der Rechtsprechung ab. Lassen Sie das im Einzelfall prüfen, zum Beispiel bei Ihrem Haus- und Grundbesitzerverein.'],
       ['Wie lange dauert eine Prüfung in einer Wohnung?', 'Das hängt von Größe und Zustand der Anlage ab. Eine durchschnittliche Wohnung ist meist an einem Termin erledigt.'],
     ],
@@ -121,7 +121,7 @@ export const RATGEBER = [
     description: 'Checkliste für die Wohnungsübergabe beim Mieterwechsel: Protokoll, Zählerstände, Schlüssel, Rauchmelder, Elektrik und Renovierung – Schritt für Schritt.',
     kurz: 'Protokoll, Zählerstände, Schlüssel, Rauchmelder und Elektrik – was Sie bei Auszug und Einzug prüfen und festhalten sollten.',
     stand: '2026-12-08',
-    leistungen: ['wohnungsuebergabe-mieterwechsel', 'renovierung-mieterwechsel', 'e-check'],
+    leistungen: ['wohnungsuebergabe-mieterwechsel', 'renovierung-mieterwechsel', 'elektropruefung-din-vde'],
     intro: [
       'Zwischen Auszug und Einzug entscheidet sich, wie lange eine Wohnung leer steht und ob es später Streit gibt. Mit einer festen Reihenfolge behalten Sie den Überblick. Diese Checkliste fasst zusammen, was sich in der Praxis bewährt hat.',
     ],

@@ -32,6 +32,12 @@ if (!defined('ABSPATH')) { exit; }
         header('Location: https://' . BSS_DOMAIN . ($_SERVER['REQUEST_URI'] ?? '/'), true, 301);
         exit;
     }
+    // Umbenannte Seiten dauerhaft weiterleiten
+    $umbenannt = ['/e-check.html' => '/elektropruefung-din-vde.html'];
+    if (isset($umbenannt[$pfad])) {
+        header('Location: ' . $umbenannt[$pfad], true, 301);
+        exit;
+    }
     if (strpos($pfad, "\0") !== false || preg_match('#(^|/)\.\.?(/|$)#', $pfad)) { $pfad = '/404.html'; }
 
     if (substr($pfad, -1) === '/') { $pfad .= 'index.html'; }

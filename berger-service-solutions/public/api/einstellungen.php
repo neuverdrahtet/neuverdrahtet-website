@@ -19,7 +19,7 @@ return [
     'elektro-reparatur-stoerung' => ['name' => 'Elektroreparatur & Störungsbeseitigung', 'buchung' => 'direkt', 'bereich' => 'elektro', 'zusatzRaeumung' => false],
     'zaehlerschrank-unterverteilung' => ['name' => 'Zählerschrank & Unterverteilung', 'buchung' => 'anfrage', 'bereich' => 'elektro', 'zusatzRaeumung' => false],
     'dguv-v3-pruefung' => ['name' => 'DGUV-V3-Prüfung', 'buchung' => 'direkt', 'bereich' => 'elektro', 'zusatzRaeumung' => false],
-    'e-check' => ['name' => 'E-Check & Elektroprüfung nach DIN VDE', 'buchung' => 'direkt', 'bereich' => 'elektro', 'zusatzRaeumung' => false],
+    'elektropruefung-din-vde' => ['name' => 'Elektroprüfung nach DIN VDE', 'buchung' => 'direkt', 'bereich' => 'elektro', 'zusatzRaeumung' => false],
     'waermepumpenwartung' => ['name' => 'Wärmepumpenwartung', 'buchung' => 'direkt', 'bereich' => 'elektro', 'zusatzRaeumung' => false],
     'klimaanlagenwartung' => ['name' => 'Klimaanlagenwartung', 'buchung' => 'direkt', 'bereich' => 'elektro', 'zusatzRaeumung' => false],
     'photovoltaik-batteriespeicher' => ['name' => 'Photovoltaik & Batteriespeicher', 'buchung' => 'anfrage', 'bereich' => 'elektro', 'zusatzRaeumung' => false],

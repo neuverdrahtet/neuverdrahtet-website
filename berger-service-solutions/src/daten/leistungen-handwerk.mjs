@@ -202,7 +202,7 @@ export const LEISTUNGEN_HANDWERK = [
       ['Gibt es Pakete für mehrere Wohnungen?', 'Ja, für Verwaltungen und Vermieter mit mehreren Einheiten stimmen wir Rahmenvereinbarungen ab.'],
     ],
     keywords: { haupt: 'renovierung mieterwechsel essen', neben: ['wohnung renovieren nach auszug', 'renovierung zwischen mietern', 'wohnung herrichten neuvermietung'], fragen: ['was muss bei mieterwechsel renoviert werden'], intent: 'kommerziell (B2B)' },
-    verwandt: ['wohnungsuebergabe-mieterwechsel', 'e-check', 'entruempelung', 'maler-tapezierarbeiten'],
+    verwandt: ['wohnungsuebergabe-mieterwechsel', 'elektropruefung-din-vde', 'entruempelung', 'maler-tapezierarbeiten'],
   },
 ];
 

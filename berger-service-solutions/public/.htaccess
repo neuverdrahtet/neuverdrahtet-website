@@ -11,6 +11,8 @@ AddDefaultCharset utf-8
   RewriteEngine On
   RewriteCond %{HTTPS} off
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+  # Umbenannte Seiten
+  RewriteRule ^e-check\.html$ /elektropruefung-din-vde.html [L,R=301]
 </IfModule>
 
 <IfModule mod_headers.c>
