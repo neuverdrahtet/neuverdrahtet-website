@@ -198,7 +198,7 @@ function leistungsuebersicht() {
 ${BEREICHE.map((b) => `<section class="abschnitt" aria-labelledby="b-${b.id}"><div class="huelle"><h2 id="b-${b.id}"><a href="${b.slug}.html">${esc(b.name)}</a></h2><p class="unterzeile">${esc(b.kurz)}</p><div class="raster raster-3">${NACH_BEREICH[b.id].map(karte).join('')}</div></div></section>`).join('')}
 ${(() => { const z = ALLE_BEREICHE.find((b) => b.zusatz); return `<section class="abschnitt abschnitt-hell" aria-labelledby="b-zusatz"><div class="huelle"><h2 id="b-zusatz"><a href="${z.slug}.html">Zusatzleistung: ${esc(z.kurzname)}</a></h2><p class="unterzeile">${esc(z.kurz)}</p><div class="raster raster-3">${NACH_BEREICH[z.id].map(karte).join('')}</div></div></section>`; })()}
 ${ctaBand()}`;
-  seite({ pfad: 'leistungen.html', titel: 'Leistungen: Elektrotechnik, Sanierung & Objektservice', beschreibung: 'Alle Leistungen in Essen und Umgebung: Elektrotechnik, Prüfung, Wartung, Sanierung, Bodenleger, Hausmeisterservice und Reinigung – Räumung als Zusatz.', inhalt, krumen: [['Leistungen', 'leistungen.html']], jsonld: [brotkrumenJsonLd([['Leistungen', 'leistungen.html']])], prioritaet: 0.9 });
+  seite({ pfad: 'leistungen.html', titel: 'Leistungen in Essen: Elektro, Sanierung & Objektservice', beschreibung: 'Alle Leistungen in Essen und Umgebung: Elektrotechnik, Prüfung, Wartung, Sanierung, Bodenleger, Hausmeisterservice und Reinigung – Räumung als Zusatz.', inhalt, krumen: [['Leistungen', 'leistungen.html']], jsonld: [brotkrumenJsonLd([['Leistungen', 'leistungen.html']])], prioritaet: 0.9 });
 }
 
 function bereichsseite(b) {
@@ -472,7 +472,7 @@ function buchungsseite() {
 </aside>
 </div></section>
 <script type="application/json" id="katalog">${JSON.stringify(katalog).replace(/</g, '\\u003c')}</script>`;
-  seite({ pfad: 'buchen.html', titel: 'Online buchen & Angebot anfragen', beschreibung: 'Prüf- und Wartungstermine online buchen oder Sanierung und Objektservice anfragen – mit Einsatzgebietsprüfung, Wunschtermin und Foto-Upload.', inhalt, krumen, prioritaet: 0.9, jsonld: [brotkrumenJsonLd(krumen)], skripte: ['assets/js/buchung.mjs'] });
+  seite({ pfad: 'buchen.html', titel: 'Online buchen & Angebot anfragen – Essen und Umgebung', beschreibung: 'Prüf- und Wartungstermine online buchen oder Sanierung und Objektservice anfragen – mit Einsatzgebietsprüfung, Wunschtermin und Foto-Upload.', inhalt, krumen, prioritaet: 0.9, jsonld: [brotkrumenJsonLd(krumen)], skripte: ['assets/js/buchung.mjs'] });
 }
 
 // ---------------------------------------------------------------------------
@@ -543,7 +543,7 @@ function ablaufseite() {
 ${Object.keys(PROZESSE).map((id) => ablaufHtml(id, zuordnung[id])).join('')}
 <section class="abschnitt"><div class="huelle schmal"><h2>Dokumentation und Transparenz</h2><p>Fotos, Prüfprotokolle, Leistungsnachweise und Entsorgungsbelege werden digital der jeweiligen Auftrags- bzw. Objektakte zugeordnet. So ist jederzeit nachvollziehbar, was wann von wem erledigt wurde.</p><p>Weitere digitale Funktionen, etwa Statusmeldungen per Nachricht oder ein Kundenportal für Hausverwaltungen, kündigen wir erst an, wenn sie zuverlässig getestet sind.</p></div></section>
 ${ctaBand()}`;
-  seite({ pfad: 'ablauf.html', titel: 'So arbeiten wir – Abläufe von Anfrage bis Rechnung', beschreibung: 'Feste Abläufe für Wartung und Prüfung, Sanierung und Objektservice – von der Anfrage über Angebot und Ausführung bis zur Dokumentation.', inhalt, krumen, jsonld: [brotkrumenJsonLd(krumen)] });
+  seite({ pfad: 'ablauf.html', titel: 'So arbeiten wir: Ablauf von Anfrage bis Rechnung – Essen', beschreibung: 'Feste Abläufe für Wartung und Prüfung, Sanierung und Objektservice – von der Anfrage über Angebot und Ausführung bis zur Dokumentation.', inhalt, krumen, jsonld: [brotkrumenJsonLd(krumen)] });
 }
 
 function zielgruppenseite({ pfad, titel, beschreibung, h1, intro, punkte, leistungen, faq, krumenName, fotoBlock = '' }) {
@@ -577,7 +577,7 @@ ${ansprechpartnerKarte()}
 ${galerie([...GALERIE_START.map((id) => FOTO[id]), ...['bad-mosaik-doppelwaschtisch', 'dachgaube-einbaustrahler', 'dachausbau-holzoptik'].map((id) => FOTO[id])], 'Fotos von unseren Baustellen', 'Elektroinstallation, Zählerschränke, Photovoltaik, Bad, Boden, Rückbau und Sanierung.')}
 ${vorherNachherHtml()}
 ${ctaBand()}`;
-  seite({ pfad: 'ueber-uns.html', titel: 'Über uns – Handwerk. Service. Lösungen.', beschreibung: 'BERGER SERVICE SOLUTIONS aus Essen verbindet Elektrotechnik, Renovierung, Sanierung und Objektservice – mit festen Abläufen und digitaler Dokumentation.', inhalt, krumen, jsonld: [brotkrumenJsonLd(krumen), { '@type': 'AboutPage', name: 'Über BERGER SERVICE SOLUTIONS', about: { '@id': ORG['@id'] } }] });
+  seite({ pfad: 'ueber-uns.html', titel: 'Über uns – Ihr Handwerks- und Servicebetrieb aus Essen', beschreibung: 'BERGER SERVICE SOLUTIONS aus Essen verbindet Elektrotechnik, Renovierung, Sanierung und Objektservice – mit festen Abläufen und digitaler Dokumentation.', inhalt, krumen, jsonld: [brotkrumenJsonLd(krumen), { '@type': 'AboutPage', name: 'Über BERGER SERVICE SOLUTIONS', about: { '@id': ORG['@id'] } }] });
 }
 
 function faqSeite() {
@@ -588,7 +588,7 @@ function faqSeite() {
 <section class="seitenkopf"><div class="huelle"><h1>Häufige Fragen</h1><p class="lead">Antworten auf häufige Fragen zu unseren Leistungen, zur Online-Buchung und zum Einsatzgebiet. Ausführliche Informationen finden Sie auf den jeweiligen Leistungsseiten.</p></div></section>
 ${gruppen.map(({ b, fragen }) => `<section class="abschnitt"><div class="huelle schmal"><h2>${esc(b.name)}</h2><div class="faq">${fragen.map(([q, a, l]) => `<details><summary>${esc(q)}</summary><p>${esc(a)} <a href="${l.slug}.html">Mehr zu ${esc(l.name)}</a></p></details>`).join('')}</div></div></section>`).join('')}
 ${ctaBand()}`;
-  seite({ pfad: 'faq.html', titel: 'Häufige Fragen zu Elektro, Sanierung & Objektservice', beschreibung: 'Antworten auf häufige Fragen zu Elektroprüfung, Wartung, Sanierung, Bodenlegearbeiten, Hausmeisterservice, Entrümpelung, Online-Buchung und Einsatzgebiet.', inhalt, krumen, jsonld: [brotkrumenJsonLd(krumen), faqJsonLd(alle)] });
+  seite({ pfad: 'faq.html', titel: 'FAQ: Elektro, Sanierung & Objektservice in Essen', beschreibung: 'Antworten auf häufige Fragen zu Elektroprüfung, Wartung, Sanierung, Bodenlegearbeiten, Hausmeisterservice, Entrümpelung, Online-Buchung und Einsatzgebiet.', inhalt, krumen, jsonld: [brotkrumenJsonLd(krumen), faqJsonLd(alle)] });
 }
 
 function kontaktSeite() {
@@ -618,6 +618,8 @@ function impressum() {
 <h2>Kontakt</h2><p>Telefon: ${fehlt(k.telefon, 'Telefon')}<br>E-Mail: ${fehlt(k.email, 'E-Mail')}</p>
 <h2>Umsatzsteuer-ID</h2><p>Umsatzsteuer-Identifikationsnummer gemäß § 27a UStG: ${fehlt(f.ustId, 'USt-IdNr., falls vorhanden')}</p>
 <h2>Angaben zur Handwerksrolle und Berufsrecht</h2><p>Zuständige Kammer: ${fehlt(f.kammer, 'Handwerkskammer')}<br>Eingetragene Handwerke / Berufsbezeichnung: ${fehlt(f.handwerksrolle, 'Handwerke laut Handwerkskarte')}<br>Berufsbezeichnung verliehen in: Deutschland<br>Berufsrechtliche Regelungen: Handwerksordnung (HwO), abrufbar unter <a href="https://www.gesetze-im-internet.de/hwo/" rel="noopener">gesetze-im-internet.de/hwo</a></p>
+<h2>Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV</h2><p>${fehlt(f.inhaber, 'Inhaber')}, ${fehlt(k.strasse, 'Straße und Hausnummer')}, ${fehlt(k.plz, 'PLZ')} ${esc(k.ort)}</p>
+<h2>Bildnachweis</h2><p>Alle Projektfotos auf dieser Website sind eigene Aufnahmen von ${esc(f.name)}.</p>
 <h2>Verbraucherstreitbeilegung</h2><p>Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.</p>
 </div></section>`;
   seite({ pfad: 'impressum.html', titel: 'Impressum', beschreibung: 'Impressum von BERGER SERVICE SOLUTIONS, Essen – Anbieterkennzeichnung, Kontakt und Angaben zur Handwerksrolle.', inhalt, krumen: [['Impressum', 'impressum.html']], noindex: true });
@@ -786,11 +788,18 @@ ${CONFIG.website.indexierbar ? '' : '  # Prototyp: Suchmaschinen ausschließen, 
 > ${CONFIG.firma.slogan} Dienstleistungsunternehmen aus Essen (Nordrhein-Westfalen) für Elektrotechnik mit Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten, Hausmeister- und Objektservice. Räumung und Entrümpelung nur als Zusatz bei Mieterwechsel oder Sanierung. Einsatzgebiet: rund ${CONFIG.einsatzgebiet.radiusKm} km um Essen.
 
 Wichtige Fakten:
+- Unternehmen: ${CONFIG.firma.name}, Inhaber ${CONFIG.firma.inhaber} (${CONFIG.firma.rechtsform}).
+- Anschrift: ${CONFIG.kontakt.strasse}, ${CONFIG.kontakt.plz} ${CONFIG.kontakt.ort}. Telefon ${CONFIG.kontakt.telefon}, E-Mail ${CONFIG.kontakt.email}.
+- Erreichbarkeit: ${CONFIG.kontakt.oeffnungszeiten.map((o) => `${o.tage[0]}–${o.tage.at(-1)} ${o.von}–${o.bis} Uhr`).join(', ')}.
+- Eingetragene Handwerke (${CONFIG.firma.kammer.split(',')[0]}): ${CONFIG.firma.handwerksrolle}.
+- Stand der Angaben: ${CONFIG.website.stand}.
 - Standort: Essen. Einsatzgebiet u. a.: ${ORTSSEITEN.map((o) => ortName(o.slug)).join(', ')} sowie weitere Orte im Radius (siehe Einsatzgebiet).
 - Direkt online buchbar: ${LEISTUNGEN.filter((l) => l.buchung === 'direkt').map((l) => l.name).join(', ')}.
 - Alle anderen Leistungen: Anfrage, Besichtigung, schriftliches Angebot.
 - Arbeiten in zulassungspflichtigen Handwerken nur im Rahmen der Eintragung oder über eingetragene Partnerbetriebe.
 - Es werden keine Pauschalpreise, Garantien oder Platzierungen versprochen.
+
+Wichtige Seiten: [Online buchen/anfragen](${absUrl('buchen.html')}), [Referenzen](${absUrl('referenzen.html')}), [Ratgeber](${absUrl('ratgeber.html')}), [Häufige Fragen](${absUrl('faq.html')}), [Kontakt](${absUrl('kontakt.html')}), [Impressum](${absUrl('impressum.html')}).
 
 ## Leistungsbereiche
 ${BEREICHE.map((b) => `- [${b.name}](${absUrl(b.slug + '.html')}): ${b.kurz}`).join('\n')}
@@ -864,7 +873,7 @@ export function bauen() {
   RATGEBER.forEach(ratgeberSeite);
   zielgruppenseite({
     pfad: 'hausverwaltungen.html', krumenName: 'Für Hausverwaltungen',
-    titel: 'Für Hausverwaltungen & Vermieter – Objektservice',
+    titel: 'Hausverwaltungen & Vermieter in Essen – Objektservice',
     beschreibung: 'Für Hausverwaltungen und Vermieter in Essen: Hausmeisterservice, Treppenhausreinigung, Winterdienst, Mieterwechsel, Elektroprüfung und Renovierung.',
     h1: 'Ein Dienstleister für Ihre Objekte: Technik, Pflege und Mieterwechsel',
     intro: ['Hausverwaltungen koordinieren für jedes Objekt eine Vielzahl von Dienstleistern. Wir bündeln Hausmeisterservice, Reinigung, Grünpflege, Winterdienst, Elektroprüfungen, Renovierungen und Entrümpelungen – mit einer Objektakte pro Liegenschaft und digitalen Leistungsnachweisen.'],
@@ -874,7 +883,7 @@ export function bauen() {
   });
   zielgruppenseite({
     pfad: 'gewerbekunden.html', krumenName: 'Für Gewerbekunden',
-    titel: 'Für Gewerbekunden – Prüfung, Wartung, Reinigung',
+    titel: 'Gewerbekunden in Essen – Prüfung, Wartung, Reinigung',
     beschreibung: 'Für Gewerbekunden in Essen: DGUV-V3-Prüfung, Klima- und Wärmepumpenwartung, Büroreinigung, Umbauten und Rückbau – planbar und dokumentiert.',
     h1: 'Prüfung, Wartung, Reinigung und Umbau für Gewerbekunden',
     intro: ['Für Betriebe zählen Planbarkeit und Nachweise. Wir übernehmen wiederkehrende Prüfungen und Wartungen mit Fristüberwachung, die Reinigung Ihrer Räume sowie Umbauten und Räumungen – mit festen Ansprechpartnern und vollständiger Dokumentation.'],

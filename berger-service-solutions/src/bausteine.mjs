@@ -192,8 +192,16 @@ export function faqHtml(faq, titel = 'Häufige Fragen') {
 // ---------------------------------------------------------------------------
 export function layout({ pfad, titel, beschreibung, inhalt, krumen = [], jsonld = [], noindex = false, skripte = [], kopf, fussHtml, ogTyp = 'website' }) {
   const indexierbar = CONFIG.website.indexierbar && !noindex;
-  const graph = { '@context': 'https://schema.org', '@graph': jsonld.filter(Boolean) };
   const vollTitel = seitenTitel(titel);
+  const knoten = jsonld.filter(Boolean).map((k) => ({ ...k }));
+  // Aktualisierungsdatum für Suchmaschinen und KI-Systeme (Aktualität)
+  const stand = CONFIG.website.stand;
+  const seitenKnoten = knoten.find((k) => ['WebPage', 'ContactPage', 'AboutPage', 'CollectionPage'].includes(k['@type']));
+  if (seitenKnoten) { seitenKnoten.dateModified ||= stand; }
+  else if (!knoten.some((k) => k['@type'] === 'Article')) {
+    knoten.push({ '@type': 'WebPage', '@id': `${absUrl(pfad)}#webseite`, url: absUrl(pfad), name: vollTitel, description: beschreibung, inLanguage: 'de-DE', dateModified: stand, isPartOf: { '@id': `${absUrl('index.html')}#website` }, publisher: { '@id': `${absUrl('index.html')}#unternehmen` } });
+  }
+  const graph = { '@context': 'https://schema.org', '@graph': knoten };
   return `<!doctype html>
 <html lang="de">
 <head>
@@ -210,6 +218,7 @@ export function layout({ pfad, titel, beschreibung, inhalt, krumen = [], jsonld 
 <meta property="og:description" content="${esc(beschreibung)}">
 <meta property="og:url" content="${esc(absUrl(pfad))}">
 <meta property="og:image" content="${esc(absUrl('assets/img/og-bild.jpg'))}">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0a2654">
 <link rel="icon" href="assets/img/favicon.ico" sizes="any">
 <link rel="icon" href="assets/img/favicon-48.png" type="image/png">

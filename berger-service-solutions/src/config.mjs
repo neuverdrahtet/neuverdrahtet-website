@@ -44,6 +44,8 @@ export const CONFIG = {
     // OFFEN: endgültige Domain. Wird für canonical, Sitemap und JSON-LD genutzt.
     url: 'https://berger-servicesolution.de',
     sprache: 'de-DE',
+    // Inhaltlicher Stand (dateModified in strukturierten Daten). Bei Textänderungen anpassen.
+    stand: '2026-12-08',
     // Solange false: jede Seite trägt "noindex", robots.txt sperrt Crawler.
     // Erst auf true setzen, wenn Impressum, Datenschutz und Kontaktdaten
     // vollständig und geprüft sind (siehe docs/11-umsetzungsplan-qualitaetssicherung.md).

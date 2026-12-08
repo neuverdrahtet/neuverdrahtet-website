@@ -56,7 +56,7 @@ export const ALLE_BEREICHE = [
     name: 'Räumung & Entrümpelung – Zusatz bei Mieterwechsel und Sanierung',
     kurzname: 'Räumung & Entrümpelung',
     icon: 'kiste',
-    title: 'Räumung & Entrümpelung bei Mieterwechsel und Sanierung',
+    title: 'Räumung & Entrümpelung in Essen – bei Mieterwechsel & Sanierung',
     description: 'Räumung, Entrümpelung und Haushaltsauflösung als Zusatzleistung zu Mieterwechsel, Renovierung und Sanierung in Essen und Umgebung – aus einer Hand.',
     h1: 'Räumung und Entrümpelung als Zusatz bei Mieterwechsel und Sanierung',
     kurz: 'Räumung, Entrümpelung und Haushaltsauflösung bieten wir als Zusatz an, wenn wir die Wohnung anschließend renovieren, sanieren oder für den Mieterwechsel vorbereiten.',

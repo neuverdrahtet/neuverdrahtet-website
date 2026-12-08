@@ -220,8 +220,8 @@ export const LEISTUNGEN_BODEN = [
     name: 'Bodenlegearbeiten',
     h1: 'Bodenleger in Essen: Vinyl, Laminat, Designboden, Teppich und mehr',
     title: 'Bodenleger in Essen – Vinyl, Laminat, Designboden',
-    description: 'Bodenleger in Essen und Umgebung: Vinyl, Designboden, Laminat, PVC, Teppich und Parkett – inkl. Entfernung alter Beläge, Untergrund und Sockelleisten.',
-    kurz: 'Vinyl, Designboden, Laminat, PVC, Teppich, Parkett – inklusive Entfernung alter Beläge, Untergrundvorbereitung, Ausgleich und Sockelleisten.',
+    description: 'Bodenleger in Essen und Umgebung: Vinyl, Designboden, Laminat, PVC und Teppich, Parkett über Partnerbetrieb – inkl. Untergrund und Sockelleisten.',
+    kurz: 'Vinyl, Designboden, Laminat, PVC, Teppich, Parkett über Partnerbetrieb – inklusive Entfernung alter Beläge, Untergrundvorbereitung, Ausgleich und Sockelleisten.',
     prozess: 'handwerk',
     buchung: 'anfrage',
     intro: [
