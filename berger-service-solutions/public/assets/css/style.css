@@ -293,8 +293,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--marke-3); outlin
 .datei-liste { list-style: none; padding: 0; margin: 8px 0 0; font-size: .9rem; display: grid; gap: 4px; }
 .zusammenfassung { background: var(--hell); border-radius: var(--radius-klein); padding: 16px; margin-bottom: 18px; }
 .zusammenfassung dl { margin: 0; display: grid; grid-template-columns: minmax(110px, 34%) 1fr; gap: 8px 14px; }
-.zusammenfassung dt { font-weight: 700; color: var(--text-leise); font-size: .9rem; }
+.zusammenfassung dt { font-weight: 700; color: var(--text-leise); font-size: .9rem; overflow-wrap: anywhere; hyphens: auto; }
 .zusammenfassung dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 479px) { .zusammenfassung dl { grid-template-columns: 1fr; gap: 2px; } .zusammenfassung dd { margin-bottom: 10px; } }
 .zusammenfassung h3 { margin: 16px 0 8px; font-size: 1rem; display: flex; justify-content: space-between; gap: 8px; }
 .zusammenfassung h3:first-child { margin-top: 0; }
 .zusammenfassung button { background: none; border: 0; color: var(--marke-3); text-decoration: underline; cursor: pointer; font: inherit; font-size: .9rem; padding: 0; }
