@@ -537,7 +537,7 @@ ${ctaBand()}`;
 // ---------------------------------------------------------------------------
 function ablaufseite() {
   const krumen = [['So arbeiten wir', 'ablauf.html']];
-  const zuordnung = { wartung: 'Prüfungen und Wartungen (z. B. DGUV V3, Elektroprüfung, Wärmepumpe, Klimaanlage)', service: 'Reparaturen und Störungsbeseitigung', handwerk: 'Handwerk, Sanierung, Bodenlegearbeiten und Elektro-Projekte', objekt: 'Hausmeister- und Objektservice', rueckbau: 'Rückbau und Entkernung sowie Räumung als Zusatz bei Mieterwechsel oder Sanierung' };
+  const zuordnung = { wartung: 'Prüfungen und Wartungen (z. B. DGUV V3, E-Check, Wärmepumpe, Klimaanlage)', service: 'Reparaturen und Störungsbeseitigung', handwerk: 'Handwerk, Sanierung, Bodenlegearbeiten und Elektro-Projekte', objekt: 'Hausmeister- und Objektservice', rueckbau: 'Rückbau und Entkernung sowie Räumung als Zusatz bei Mieterwechsel oder Sanierung' };
   const inhalt = `
 <section class="seitenkopf"><div class="huelle"><h1>So arbeiten wir: klare Abläufe für jeden Auftrag</h1><p class="lead">Jeder Leistungsbereich hat einen eigenen, festen Ablauf – von der Anfrage bis zur Rechnung. Jeder Vorgang erhält eine eindeutige Vorgangsnummer, jeder Statuswechsel wird dokumentiert.</p></div></section>
 ${Object.keys(PROZESSE).map((id) => ablaufHtml(id, zuordnung[id])).join('')}
@@ -763,8 +763,6 @@ AddDefaultCharset utf-8
   RewriteEngine On
   RewriteCond %{HTTPS} off
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
-  # Umbenannte Seiten
-  RewriteRule ^e-check\\.html$ /elektropruefung-din-vde.html [L,R=301]
 </IfModule>
 
 <IfModule mod_headers.c>
@@ -871,7 +869,7 @@ export function bauen() {
     h1: 'Ein Dienstleister für Ihre Objekte: Technik, Pflege und Mieterwechsel',
     intro: ['Hausverwaltungen koordinieren für jedes Objekt eine Vielzahl von Dienstleistern. Wir bündeln Hausmeisterservice, Reinigung, Grünpflege, Winterdienst, Elektroprüfungen, Renovierungen und Entrümpelungen – mit einer Objektakte pro Liegenschaft und digitalen Leistungsnachweisen.'],
     punkte: [['Objektakte je Liegenschaft', 'Stammdaten, Zugänge, Checklisten, Prüffristen und Historie an einem Ort.'], ['Wiederkehrende Einsätze', 'Intervalle werden automatisch geplant, Abweichungen dokumentiert.'], ['Mängel mit Foto', 'Auffälligkeiten melden wir mit Foto und Einordnung – und beheben sie nach Freigabe häufig selbst.'], ['Abrechnung nach Objekt', 'Umlagefähige und nicht umlagefähige Leistungen werden getrennt ausgewiesen.']],
-    leistungen: ['hausmeisterservice', 'treppenhausreinigung', 'winterdienst', 'wohnungsuebergabe-mieterwechsel', 'renovierung-mieterwechsel', 'elektropruefung-din-vde'],
+    leistungen: ['hausmeisterservice', 'treppenhausreinigung', 'winterdienst', 'wohnungsuebergabe-mieterwechsel', 'renovierung-mieterwechsel', 'e-check'],
     faq: [['Können wir mehrere Objekte über einen Rahmenvertrag betreuen lassen?', 'Ja. Leistungen, Intervalle und Preise werden je Objekt in einem Leistungsverzeichnis festgelegt.'], ['Wie erhalten wir Leistungsnachweise?', 'Digital je Einsatz mit Datum, Uhrzeit, Checkliste und Fotos; gesammelt mit der Abrechnung.'], ['Wie werden Mängel gemeldet?', 'Mit Foto, Beschreibung und Dringlichkeit an den vereinbarten Ansprechpartner; Reparaturen erfolgen nach Ihrer Freigabe.']],
   });
   zielgruppenseite({

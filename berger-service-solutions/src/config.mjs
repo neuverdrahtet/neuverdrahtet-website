@@ -77,7 +77,7 @@ export const CONFIG = {
   richtpreise: {
     'elektro-reparatur-stoerung': { ab: null, einheit: 'für die erste Arbeitsstunde' },
     'dguv-v3-pruefung': { ab: null, einheit: 'pro Gerät' },
-    'elektropruefung-din-vde': { ab: null, einheit: 'pro Wohnung' },
+    'e-check': { ab: null, einheit: 'pro Wohnung' },
     'waermepumpenwartung': { ab: null, einheit: 'pro Wartung' },
     'klimaanlagenwartung': { ab: null, einheit: 'pro Innengerät' },
     'vinyl-designboden-verlegen': { ab: null, einheit: 'pro m² Verlegung' },

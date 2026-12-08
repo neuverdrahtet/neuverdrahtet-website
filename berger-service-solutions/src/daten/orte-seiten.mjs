@@ -12,7 +12,7 @@ export const ORTSSEITEN = [
       'Gerade in den dicht bebauten Stadtteilen mit vielen Mehrfamilienhäusern verbinden wir Elektrotechnik, Renovierung und Objektbetreuung: Wer einen Hausmeisterservice beauftragt, hat für die Elektroprüfung bei Mieterwechsel und die anschließende Renovierung denselben Ansprechpartner.',
     ],
     stadtteile: ['Rüttenscheid', 'Holsterhausen', 'Frohnhausen', 'Altenessen', 'Borbeck', 'Frintrop', 'Steele', 'Kray', 'Schonnebeck', 'Stoppenberg', 'Katernberg', 'Karnap', 'Huttrop', 'Bredeney', 'Werden', 'Kettwig', 'Heisingen', 'Kupferdreh', 'Überruhr', 'Burgaltendorf'],
-    schwerpunkte: ['elektro-reparatur-stoerung', 'elektropruefung-din-vde', 'hausmeisterservice', 'renovierung-mieterwechsel', 'bodenlegearbeiten', 'badsanierung'],
+    schwerpunkte: ['elektro-reparatur-stoerung', 'e-check', 'hausmeisterservice', 'renovierung-mieterwechsel', 'bodenlegearbeiten', 'badsanierung'],
   },
   {
     slug: 'muelheim-an-der-ruhr',
@@ -30,7 +30,7 @@ export const ORTSSEITEN = [
       'Für Vermieter und Verwaltungen in Oberhausen kombinieren wir Wohnungsübergaben, Elektroprüfung und Renovierung – bei Bedarf inklusive Räumung – zu einem Ablauf, damit Wohnungen zwischen zwei Mietverhältnissen nicht unnötig lange leer stehen.',
     ],
     stadtteile: ['Alt-Oberhausen', 'Sterkrade', 'Osterfeld', 'Holten', 'Schmachtendorf', 'Lirich', 'Styrum', 'Alstaden', 'Königshardt'],
-    schwerpunkte: ['wohnungsuebergabe-mieterwechsel', 'renovierung-mieterwechsel', 'elektropruefung-din-vde', 'wohnungssanierung'],
+    schwerpunkte: ['wohnungsuebergabe-mieterwechsel', 'renovierung-mieterwechsel', 'e-check', 'wohnungssanierung'],
   },
   {
     slug: 'gelsenkirchen',
@@ -93,7 +93,7 @@ export const ORTSSEITEN = [
       'Herne ist eine der am dichtesten besiedelten Städte Deutschlands. Für die vielen Mehrfamilienhäuser bieten wir Treppenhausreinigung, Hausmeisterdienste und Elektroprüfungen bei Mieterwechsel aus einer Hand.',
     ],
     stadtteile: ['Herne-Mitte', 'Wanne', 'Eickel', 'Sodingen', 'Holsterhausen', 'Horsthausen', 'Börnig', 'Baukau', 'Crange', 'Röhlinghausen'],
-    schwerpunkte: ['treppenhausreinigung', 'hausmeisterservice', 'elektropruefung-din-vde', 'elektrosanierung'],
+    schwerpunkte: ['treppenhausreinigung', 'hausmeisterservice', 'e-check', 'elektrosanierung'],
   },
   {
     slug: 'castrop-rauxel',

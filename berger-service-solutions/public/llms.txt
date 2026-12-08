@@ -4,7 +4,7 @@
 
 Wichtige Fakten:
 - Standort: Essen. Einsatzgebiet u. a.: Essen, Mülheim an der Ruhr, Oberhausen, Gelsenkirchen, Bottrop, Duisburg, Bochum, Gladbeck, Recklinghausen, Herne, Castrop-Rauxel, Velbert, Hattingen sowie weitere Orte im Radius (siehe Einsatzgebiet).
-- Direkt online buchbar: Elektroreparatur & Störungsbeseitigung, DGUV-V3-Prüfung, Elektroprüfung nach DIN VDE, Wärmepumpenwartung, Klimaanlagenwartung.
+- Direkt online buchbar: Elektroreparatur & Störungsbeseitigung, DGUV-V3-Prüfung, E-Check & Elektroprüfung nach DIN VDE, Wärmepumpenwartung, Klimaanlagenwartung.
 - Alle anderen Leistungen: Anfrage, Besichtigung, schriftliches Angebot.
 - Arbeiten in zulassungspflichtigen Handwerken nur im Rahmen der Eintragung oder über eingetragene Partnerbetriebe.
 - Es werden keine Pauschalpreise, Garantien oder Platzierungen versprochen.
@@ -26,7 +26,7 @@ Wichtige Fakten:
 - [Elektroreparatur & Störungsbeseitigung](https://berger-servicesolution.de/elektro-reparatur-stoerung.html): Sicherung löst aus, Steckdose ohne Strom, Licht flackert: systematische Fehlersuche und Reparatur – Termin direkt online buchbar.
 - [Zählerschrank & Unterverteilung](https://berger-servicesolution.de/zaehlerschrank-unterverteilung.html): Neuer Zählerplatz nach den technischen Anschlussbedingungen, Unterverteilungen mit ausreichend Platz für Wallbox, PV und Wärmepumpe.
 - [DGUV-V3-Prüfung](https://berger-servicesolution.de/dguv-v3-pruefung.html): Prüfung ortsveränderlicher Betriebsmittel und ortsfester Anlagen mit Prüfprotokoll, Prüfplakette und automatischer Erinnerung an die nächste Prüfung.
-- [Elektroprüfung nach DIN VDE](https://berger-servicesolution.de/elektropruefung-din-vde.html): Elektrische Sicherheitsprüfung für Wohnungen, Häuser und Gewerbe nach DIN VDE – mit Messprotokoll und verständlichem Mängelbericht.
+- [E-Check & Elektroprüfung nach DIN VDE](https://berger-servicesolution.de/e-check.html): Elektrische Sicherheitsprüfung für Wohnungen, Häuser und Gewerbe nach DIN VDE – mit Messprotokoll und verständlichem Mängelbericht.
 - [Wärmepumpenwartung](https://berger-servicesolution.de/waermepumpenwartung.html): Regelmäßige Wartung nach Herstellervorgaben: Elektrik, Außeneinheit, Filter, Kondensat, Betriebsdaten – mit Protokoll und Erinnerung.
 - [Klimaanlagenwartung](https://berger-servicesolution.de/klimaanlagenwartung.html): Reinigung, Hygiene und Funktionsprüfung von Split- und Multisplit-Klimageräten mit Wartungsprotokoll.
 - [Photovoltaik & Batteriespeicher](https://berger-servicesolution.de/photovoltaik-batteriespeicher.html): PV-Anlage und Stromspeicher: Planung, elektrischer Anschluss, Zählerplatz, Anmeldung beim Netzbetreiber – auch Nachrüstung von Speichern.
