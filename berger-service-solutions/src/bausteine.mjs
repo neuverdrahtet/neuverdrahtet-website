@@ -79,7 +79,7 @@ ${CONFIG.kontakt.telefon || CONFIG.kontakt.email ? `<div class="info-leiste"><di
       <ul class="nav-liste">
         <li class="hat-mega">
           <button class="mega-schalter" type="button" aria-expanded="false" aria-controls="mega">Leistungen</button>
-          <div class="mega" id="mega"><div class="mega-raster">${spalten}</div><a class="mega-alle" href="leistungen.html">Alle Leistungen im Überblick ${icon('pfeil')}</a><a class="mega-alle" href="entruempelung-rueckbau.html">Zusätzlich: Räumung & Entrümpelung bei Mieterwechsel oder Sanierung ${icon('pfeil')}</a></div>
+          <div class="mega" id="mega"><div class="mega-raster">${spalten}</div><a class="mega-alle" href="leistungen.html">Alle Leistungen im Überblick ${icon('pfeil')}</a></div>
         </li>
         <li><a href="einsatzgebiet.html">Einsatzgebiet</a></li>
         <li><a href="hausverwaltungen.html">Hausverwaltungen</a></li>
@@ -160,7 +160,7 @@ export function unternehmenJsonLd(orte) {
       { '@type': 'GeoCircle', geoMidpoint: { '@type': 'GeoCoordinates', latitude: CONFIG.einsatzgebiet.zentrum.lat, longitude: CONFIG.einsatzgebiet.zentrum.lon }, geoRadius: String(CONFIG.einsatzgebiet.radiusKm * 1000) },
       ...orte.map((o) => ({ '@type': 'City', name: o.name })),
     ],
-    knowsAbout: ['Elektroinstallation', 'DGUV-V3-Prüfung', 'Wärmepumpenwartung', 'Klimaanlagenwartung', 'Photovoltaik', 'Wallbox', 'Badsanierung', 'Bodenlegearbeiten', 'Hausmeisterservice', 'Gebäudereinigung', 'Winterdienst', 'Entrümpelung', 'Haushaltsauflösung', 'Rückbau'],
+    knowsAbout: ['Elektroinstallation', 'DGUV-V3-Prüfung', 'Wärmepumpenwartung', 'Klimaanlagenwartung', 'Photovoltaik', 'Wallbox', 'Badsanierung', 'Bodenlegearbeiten', 'Hausmeisterservice', 'Gebäudereinigung', 'Winterdienst'],
   };
   if (k.strasse && k.plz) {
     org.address = { '@type': 'PostalAddress', streetAddress: k.strasse, postalCode: k.plz, addressLocality: k.ort, addressRegion: k.region, addressCountry: k.land };

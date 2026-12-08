@@ -1,5 +1,5 @@
 // Leistungsseiten Bereich C (Hausmeister- und Objektservice) und
-// Bereich D (Rückbau, Entrümpelung und Haushaltsauflösung).
+// (Bereich D wurde entfernt.)
 
 const HINWEIS_OBJEKT = 'Leistungsumfang, Intervalle und Zuständigkeiten werden objektbezogen schriftlich festgelegt. Jeder Einsatz wird mit Datum, Uhrzeit, Checkliste und Fotos dokumentiert.';
 const HINWEIS_ENTSORGUNG = 'Die Sammlung und Beförderung von Abfällen erfolgt unter Beachtung des Kreislaufwirtschaftsgesetzes. Gefährliche Abfälle (z. B. asbesthaltige Materialien, Farb- und Lösemittelreste, Altöl) werden nicht ohne gesonderte Prüfung übernommen und nur über zugelassene Entsorgungsfachbetriebe entsorgt.';
@@ -165,7 +165,7 @@ export const LEISTUNGEN_OBJEKT = [
       'Wohnungsübergaben kosten Verwaltungen viel Zeit: Termin mit dem Mieter, Protokoll, Zählerstände, Schlüssel, Fotos. Wir übernehmen diese Termine in Ihrem Auftrag und dokumentieren den Zustand vollständig.',
       'Stellen wir Renovierungs- oder Reparaturbedarf fest, erhalten Sie direkt ein Angebot – auf Wunsch übernehmen wir die Arbeiten bis zur erneuten Übergabe an den neuen Mieter.',
     ],
-    leistungen: ['Vorabnahme und Endabnahme', 'Übergabeprotokoll mit Fotos', 'Erfassung der Zählerstände', 'Schlüsselübergabe und -dokumentation', 'Mängelaufnahme mit Angebot', 'Koordination von Renovierung, Entrümpelung und Reinigung'],
+    leistungen: ['Vorabnahme und Endabnahme', 'Übergabeprotokoll mit Fotos', 'Erfassung der Zählerstände', 'Schlüsselübergabe und -dokumentation', 'Mängelaufnahme mit Angebot', 'Koordination von Renovierung und Reinigung'],
     abschnitte: [],
     zielgruppen: ['Hausverwaltungen', 'Private Vermieter'],
     kostenfaktoren: ['Anzahl der Termine', 'Wohnungsgröße', 'Folgearbeiten'],
@@ -175,100 +175,9 @@ export const LEISTUNGEN_OBJEKT = [
       ['Erhalte ich die Fotos?', 'Ja, Protokoll und Fotos werden digital übermittelt und in der Objektakte gespeichert.'],
     ],
     keywords: { haupt: 'wohnungsübergabe service', neben: ['wohnungsabnahme dienstleister', 'übergabeprotokoll wohnung', 'mieterwechsel service essen'], fragen: ['was gehört in ein wohnungsübergabeprotokoll'], intent: 'kommerziell (B2B)' },
-    verwandt: ['renovierung-mieterwechsel', 'hausmeisterservice', 'entruempelung'],
+    verwandt: ['renovierung-mieterwechsel', 'hausmeisterservice', 'e-check'],
   },
 ];
 
-export const LEISTUNGEN_RUECKBAU = [
-  {
-    slug: 'entruempelung',
-    bereich: 'rueckbau',
-    name: 'Entrümpelung',
-    h1: 'Entrümpelung von Wohnung, Keller, Dachboden, Garage und Gewerbe',
-    title: 'Entrümpelung in Essen – Wohnung, Keller, Gewerbe',
-    description: 'Entrümpelung in Essen und Umgebung: Wohnungen, Keller, Dachböden, Garagen und Gewerbeflächen räumen, fachgerecht entsorgen und besenrein übergeben.',
-    kurz: 'Wohnung, Keller, Dachboden, Garage oder Gewerbefläche: räumen, sortieren, fachgerecht entsorgen, besenrein übergeben.',
-    prozess: 'rueckbau',
-    buchung: 'anfrage',
-    intro: [
-      'Ob einzelner Kellerraum oder komplette Gewerbefläche: Eine Entrümpelung braucht Planung, Personal und die richtigen Entsorgungswege. Wir sortieren nach Materialarten, entsorgen fachgerecht und übergeben die Räume besenrein.',
-      'Für ein schriftliches Angebot genügen in vielen Fällen aussagekräftige Fotos. Bei größeren Objekten sehen wir uns die Räume vor Ort an.',
-    ],
-    leistungen: ['Wohnungsentrümpelung', 'Kellerentrümpelung', 'Dachbodenentrümpelung', 'Garagenentrümpelung', 'Gewerbeentrümpelung', 'Sortierung nach Materialarten', 'Fachgerechte Entsorgung mit Nachweisen', 'Besenreine Übergabe mit Fotoprotokoll'],
-    abschnitte: [
-      { h2: 'Was mit den Gegenständen passiert', p: ['Wir trennen Sperrmüll, Holz, Metall, Elektroaltgeräte, Papier und Restmüll. Elektroaltgeräte werden über die vorgesehenen Rücknahmestellen nach Elektro- und Elektronikgerätegesetz entsorgt. Verwertbare Gegenstände können nach Absprache gespendet oder angerechnet werden.'] },
-      { h2: 'Was wir nicht übernehmen', liste: ['Asbesthaltige Materialien und künstliche Mineralfasern ohne vorherige Untersuchung', 'Chemikalien, Farb- und Lösemittelreste in größeren Mengen', 'Munition, Waffen und Gefahrstoffe'] },
-    ],
-    zielgruppen: ['Privatpersonen', 'Vermieter und Hausverwaltungen', 'Gewerbebetriebe'],
-    kostenfaktoren: ['Volumen und Materialarten', 'Etage und Aufzug', 'Trageweg und Parkmöglichkeit', 'Entsorgungskosten'],
-    hinweis: HINWEIS_ENTSORGUNG,
-    intern: 'Anzeige als Sammler/Beförderer von Abfällen nach § 53 KrWG bei der zuständigen Behörde vor Aufnahme der Tätigkeit; für gefährliche Abfälle Erlaubnis nach § 54 KrWG. Gewerbeabfallverordnung (Getrennthaltung) beachten.',
-    faq: [
-      ['Wie schnell ist eine Wohnung entrümpelt?', 'Eine durchschnittliche Wohnung meist an einem bis zwei Arbeitstagen, abhängig von Volumen und Zugang.'],
-      ['Reichen Fotos für ein Angebot?', 'Für kleinere Räumungen oft ja. Bei größeren Objekten oder unklarer Menge besichtigen wir vor Ort.'],
-      ['Erhalte ich einen Entsorgungsnachweis?', 'Ja, Entsorgungs- bzw. Wiegebelege werden Ihrem Auftrag zugeordnet und auf Wunsch ausgehändigt.'],
-    ],
-    keywords: { haupt: 'entrümpelung essen', neben: ['wohnungsentrümpelung', 'keller entrümpeln lassen', 'entrümpelung kosten', 'dachboden entrümpeln', 'gewerbeentrümpelung', 'garage entrümpeln'], fragen: ['was kostet eine entrümpelung pro m3', 'wie läuft eine entrümpelung ab'], intent: 'transaktional' },
-    verwandt: ['haushaltsaufloesung', 'rueckbau-entkernung', 'renovierung-mieterwechsel'],
-  },
-  {
-    slug: 'haushaltsaufloesung',
-    bereich: 'rueckbau',
-    name: 'Haushaltsauflösung & Wohnungsauflösung',
-    h1: 'Haushaltsauflösung und Wohnungsauflösung',
-    title: 'Haushaltsauflösung in Essen – einfühlsam & besenrein',
-    description: 'Haushalts- und Wohnungsauflösung in Essen und Umgebung: diskret und einfühlsam, mit fachgerechter Entsorgung und besenreiner Übergabe an den Vermieter.',
-    kurz: 'Diskrete Haushalts- und Wohnungsauflösung, z. B. nach Umzug ins Pflegeheim oder im Erbfall – bis zur besenreinen Übergabe.',
-    prozess: 'rueckbau',
-    buchung: 'anfrage',
-    intro: [
-      'Eine Haushaltsauflösung findet oft in belastenden Situationen statt: nach einem Todesfall, beim Umzug in eine Pflegeeinrichtung oder bei einer Trennung. Wir arbeiten diskret und stimmen mit Ihnen ab, welche persönlichen Gegenstände, Dokumente und Erinnerungsstücke gesichert werden.',
-      'Auf Wunsch kümmern wir uns anschließend um Renovierung und Übergabe an den Vermieter.',
-    ],
-    leistungen: ['Besichtigung und Abstimmung mit Angehörigen oder Betreuern', 'Sicherung von Dokumenten und Wertgegenständen nach Absprache', 'Komplette Räumung inklusive Keller und Dachboden', 'Demontage von Möbeln und Küchen', 'Fachgerechte Entsorgung', 'Besenreine Übergabe', 'Optional: Renovierung und Übergabe an den Vermieter'],
-    abschnitte: [
-      { h2: 'Wertanrechnung', p: ['Verwertbare Gegenstände können – sofern vorhanden und marktgängig – auf den Preis angerechnet werden. Wir weisen eine Anrechnung transparent im Angebot aus und versprechen keine pauschalen Gutschriften.'] },
-    ],
-    zielgruppen: ['Angehörige und Erbengemeinschaften', 'Rechtliche Betreuer und Nachlassverwalter', 'Vermieter'],
-    kostenfaktoren: ['Wohnungsgröße und Füllgrad', 'Etage und Zugang', 'Anteil verwertbarer Gegenstände', 'Zusatzleistungen'],
-    hinweis: HINWEIS_ENTSORGUNG,
-    intern: 'Bei Ankauf/Anrechnung gebrauchter Gegenstände Gewerbeanmeldung (Handel mit Gebrauchtwaren) prüfen.',
-    faq: [
-      ['Wer kann eine Haushaltsauflösung beauftragen?', 'Die verfügungsberechtigte Person, etwa Erben, Bevollmächtigte oder rechtliche Betreuer im Rahmen ihres Aufgabenkreises. Wir bitten um einen entsprechenden Nachweis.'],
-      ['Was passiert mit persönlichen Unterlagen?', 'Persönliche Dokumente, Fotos und gefundene Wertgegenstände werden nach Absprache gesichert und übergeben, nicht entsorgt.'],
-      ['Übergeben Sie die Wohnung an den Vermieter?', 'Auf Wunsch ja, besenrein mit Fotoprotokoll, bei Bedarf nach Renovierung.'],
-    ],
-    keywords: { haupt: 'haushaltsauflösung essen', neben: ['wohnungsauflösung essen', 'wohnungsauflösung kosten', 'haushaltsauflösung nach todesfall', 'wohnung auflösen pflegeheim'], fragen: ['was kostet eine haushaltsauflösung', 'wer zahlt haushaltsauflösung'], intent: 'transaktional' },
-    verwandt: ['entruempelung', 'renovierung-mieterwechsel', 'wohnungsuebergabe-mieterwechsel'],
-  },
-  {
-    slug: 'rueckbau-entkernung',
-    bereich: 'handwerk',
-    name: 'Rückbau, Demontage & Entkernung',
-    h1: 'Rückbau, Demontage und Entkernung',
-    title: 'Rückbau & Entkernung in Essen – vor der Sanierung',
-    description: 'Rückbau und Entkernung in Essen: Küchen, Einbauten, Bodenbeläge und nichttragende Wände zurückbauen – sortenrein entsorgt, bereit für die Sanierung.',
-    kurz: 'Küchen, Einbauten, Bodenbeläge, nichttragende Wände und alte Installationen zurückbauen – sortenrein entsorgt, bereit für die Sanierung.',
-    prozess: 'rueckbau',
-    buchung: 'anfrage',
-    intro: [
-      'Vor jeder Sanierung steht der Rückbau. Je sauberer und sortenreiner er erfolgt, desto reibungsloser laufen die folgenden Gewerke – und desto geringer sind die Entsorgungskosten.',
-      'Als Elektrofachbetrieb setzen wir alte Elektroinstallationen fachgerecht spannungsfrei und sichern verbleibende Stromkreise, bevor zurückgebaut wird.',
-    ],
-    leistungen: ['Rückbau von Küchen und Einbauten', 'Entfernung alter Bodenbeläge', 'Demontage von Sanitärobjekten nach Absperrung', 'Rückbau nichttragender Wände und Verkleidungen', 'Entkernung von Wohnungen und Gewerbeflächen', 'Spannungsfreischaltung und Sicherung der Elektroinstallation', 'Sortenreine Entsorgung'],
-    abschnitte: [
-      { h2: 'Grenzen des Rückbaus', p: ['Tragende Bauteile werden nur nach statischer Prüfung und Planung durch Fachleute verändert. Bei Gebäuden aus der Zeit vor 1993 ist mit asbesthaltigen Materialien zu rechnen (z. B. Bodenplatten, Kleber, Spachtelmassen, Faserzementplatten); vor dem Rückbau sollte eine Schadstofferkundung erfolgen. Arbeiten an asbesthaltigen Materialien dürfen nur Fachbetriebe mit Sachkunde nach TRGS 519 ausführen.'] },
-    ],
-    zielgruppen: ['Eigentümer vor Sanierung', 'Investoren', 'Gewerbemieter bei Auszug'],
-    kostenfaktoren: ['Umfang und Materialarten', 'Schadstoffverdacht', 'Zugang und Transportwege', 'Entsorgungskosten'],
-    hinweis: HINWEIS_ENTSORGUNG,
-    intern: 'Keine Arbeiten an asbesthaltigen Materialien ohne TRGS-519-Sachkunde und Anzeige bei der Bezirksregierung. Rückbau tragender Teile nur mit Statik.',
-    faq: [
-      ['Was ist der Unterschied zwischen Entrümpelung und Entkernung?', 'Bei der Entrümpelung werden bewegliche Gegenstände entfernt. Bei der Entkernung werden fest eingebaute Bauteile wie Böden, Verkleidungen, Einbauten und Installationen zurückgebaut.'],
-      ['Entfernen Sie auch Wände?', 'Nichttragende Wände ja. Tragende Bauteile nur nach statischer Planung.'],
-      ['Was passiert bei Asbestverdacht?', 'Wir unterbrechen die Arbeiten und empfehlen eine Schadstoffuntersuchung. Die Sanierung asbesthaltiger Bauteile erfolgt durch zugelassene Fachbetriebe.'],
-    ],
-    keywords: { haupt: 'entkernung essen', neben: ['rückbau innenausbau', 'küche demontieren lassen', 'wohnung entkernen', 'demontagearbeiten', 'bodenbelag entfernen lassen'], fragen: ['was kostet eine entkernung pro qm'], intent: 'kommerziell' },
-    verwandt: ['entruempelung', 'komplettsanierung', 'bodenlegearbeiten'],
-  },
-];
+// Sparte Räumung/Entrümpelung/Rückbau wurde auf Wunsch des Inhabers entfernt.
+export const LEISTUNGEN_RUECKBAU = [];

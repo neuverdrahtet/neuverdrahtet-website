@@ -59,7 +59,7 @@ function bueroMail() {
   return { text, lead, betreff };
 }
 
-async function durchlauf(geraet, einstieg, { bereich, leistung, leistungName, direkt, zusatz, person, adresse }) {
+async function durchlauf(geraet, einstieg, { bereich, leistung, leistungName, direkt, person, adresse }) {
   for (const f of readdirSync(POST)) rmSync(path.join(POST, f));
   const ctx = await browser.newContext(GERAETE[geraet]);
   const page = await ctx.newPage();
@@ -78,7 +78,6 @@ async function durchlauf(geraet, einstieg, { bereich, leistung, leistungName, di
   const leistungen = await page.$$eval('#f-leistung option', (o) => o.map((x) => x.textContent).join('|'));
   assert.doesNotMatch(leistungen, /Entrümpelung|Haushaltsauflösung|Umzug|Transport/);
   await page.selectOption('#f-leistung', leistung);
-  if (zusatz) await page.check('#f-zusatz-raeumung');
   await page.click('[data-weiter]');
 
   // Schritt 2: Einsatzadresse
@@ -124,36 +123,31 @@ async function durchlauf(geraet, einstieg, { bereich, leistung, leistungName, di
   assert.deepEqual([lead.einsatzort.strasse, lead.einsatzort.hausnummer, lead.einsatzort.plz, lead.einsatzort.ort], [adresse.strasse, adresse.hausnummer, adresse.plz, adresse.ort]);
   assert.equal(lead.leistung.slug, leistung); assert.equal(lead.leistung.name, leistungName);
   assert.equal(lead.vorgangsart, direkt ? 'buchung' : 'anfrage');
-  if (zusatz) { assert.match(text, /Zusatz: Räumung \/ Entrümpelung/); assert.deepEqual(lead.details.zusatzleistungen, ['raeumung-entruempelung']); }
-  else assert.deepEqual(lead.details.zusatzleistungen, []);
+  assert.doesNotMatch(text, /Räumung|Entrümpelung/);
+  assert.equal(lead.details.zusatzleistungen, undefined);
 }
 
 const DIREKT = { bereich: 'elektro', leistung: 'dguv-v3-pruefung', leistungName: 'DGUV-V3-Prüfung', direkt: true };
-const PROJEKT = { bereich: 'handwerk', leistung: 'wohnungssanierung', leistungName: 'Wohnungssanierung', direkt: false, zusatz: true };
+const PROJEKT = { bereich: 'handwerk', leistung: 'wohnungssanierung', leistungName: 'Wohnungssanierung', direkt: false };
 
 try {
   for (const geraet of Object.keys(GERAETE)) {
     await test(`${geraet}: „Wunschtermin anfragen“ → DGUV-V3-Prüfung, Name/Adresse/Leistung kommen an`, () => durchlauf(geraet, 'Wunschtermin anfragen', {
       ...DIREKT, person: { vorname: 'Testa', nachname: `Kundin-${geraet}` }, adresse: { strasse: 'Musterstraße', hausnummer: '12a', plz: '45127', ort: 'Essen' } }));
-    await test(`${geraet}: „Projekt anfragen“ → Wohnungssanierung + Räumung, Name/Adresse/Leistung kommen an`, () => durchlauf(geraet, 'Projekt anfragen', {
+    await test(`${geraet}: „Projekt anfragen“ → Wohnungssanierung, Name/Adresse/Leistung kommen an`, () => durchlauf(geraet, 'Projekt anfragen', {
       ...PROJEKT, person: { vorname: 'Max', nachname: `Testmann-${geraet}` }, adresse: { strasse: 'Teststraße', hausnummer: '7', plz: '45879', ort: 'Gelsenkirchen' } }));
   }
 
-  await test('Entrümpelung nur als Zusatz: Link von der Entrümpelungsseite zeigt Hinweis und merkt Räumung vor', async () => {
+  await test('Keine Räumung/Entrümpelung mehr: kein Zusatzfeld, alter Link landet im normalen Formular', async () => {
     const page = await browser.newPage();
     await page.goto(`${B}/buchen.html?leistung=entruempelung`);
-    assert.ok(await page.isVisible('[data-raeumung-hinweis]'));
+    assert.equal(await page.$('#f-zusatz-raeumung'), null);
+    assert.equal(await page.$('[data-raeumung-hinweis]'), null);
     assert.equal(await page.inputValue('#f-leistung'), '');
-    await page.selectOption('#f-bereich', 'objekt');
-    await page.selectOption('#f-leistung', 'wohnungsuebergabe-mieterwechsel');
-    assert.ok(await page.isChecked('#f-zusatz-raeumung'));
-    assert.ok(await page.isHidden('[data-raeumung-hinweis]'));
-    await page.selectOption('#f-leistung', 'hausmeisterservice');
-    assert.ok(await page.isHidden('[data-zusatz-raeumung]'));
     await page.close();
   });
 
-  await test('Server lehnt Räumung als eigene Leistung ab und ignoriert Zusatz bei unpassender Leistung', async () => {
+  await test('Server lehnt Entrümpelung/Haushaltsauflösung/Rückbau ab und ignoriert alte Zusatzfelder', async () => {
     const lead = (slug, zusatz) => ({
       schemaVersion: 'bss-lead/1', idempotenzSchluessel: `t-${Math.random()}`, quelle: { kanal: 'website' }, vorgangsart: 'anfrage',
       leistung: { slug }, einsatzort: { strasse: 'Teststraße', hausnummer: '1', plz: '45127', ort: 'Essen', einsatzgebiet: { status: 'im-gebiet', zone: 'A' } },
@@ -162,10 +156,10 @@ try {
       einwilligungen: { datenschutz: { erteilt: true }, whatsapp: { erteilt: false } }, dubletten: {}, spamSchutz: { honeypot: '', ausfuellzeitMs: 30000 },
     });
     const senden = async (l) => { const fd = new FormData(); fd.append('lead', new Blob([JSON.stringify(l)], { type: 'application/json' })); const r = await fetch(`${B}/api/anfrage.php`, { method: 'POST', body: fd, headers: { Origin: B } }); return { s: r.status, j: await r.json() }; };
-    for (const slug of ['entruempelung', 'haushaltsaufloesung']) { const r = await senden(lead(slug, [])); assert.equal(r.s, 400, slug); assert.ok(r.j.fehler.leistung); }
+    for (const slug of ['entruempelung', 'haushaltsaufloesung', 'rueckbau-entkernung']) { const r = await senden(lead(slug, [])); assert.equal(r.s, 400, slug); assert.ok(r.j.fehler.leistung); }
     for (const f of readdirSync(POST)) rmSync(path.join(POST, f));
     const r = await senden(lead('hausmeisterservice', ['raeumung-entruempelung'])); assert.equal(r.s, 200);
-    assert.deepEqual(bueroMail().lead.details.zusatzleistungen, []);
+    assert.equal(bueroMail().lead.details.zusatzleistungen, undefined);
   });
 } finally {
   await browser.close();

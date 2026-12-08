@@ -1,4 +1,4 @@
-// Die drei Hauptbereiche (plus Räumung/Entrümpelung als Zusatzleistung) und die Prozessmodelle (Abschnitt 2 und 8 der Projektanweisung).
+// Die drei Hauptbereiche und die Prozessmodelle (Abschnitt 2 und 8 der Projektanweisung).
 
 export const ALLE_BEREICHE = [
   {
@@ -26,7 +26,7 @@ export const ALLE_BEREICHE = [
     title: 'Renovierung & Sanierung in Essen: Bad, Boden, Innenausbau',
     description: 'Komplett- und Wohnungssanierung, Bad, Fliesen, Maler- und Trockenbauarbeiten sowie Bodenlegearbeiten in Essen und Umgebung – koordiniert aus einer Hand.',
     h1: 'Handwerk, Renovierung und Sanierung aus einer Hand',
-    kurz: 'Komplett- und Wohnungssanierung, Bad, Fliesen, Maler- und Trockenbauarbeiten, Innenausbau, Rückbau und Entkernung, Renovierung bei Mieterwechsel und Bodenlegearbeiten.',
+    kurz: 'Komplett- und Wohnungssanierung, Bad, Fliesen, Maler- und Trockenbauarbeiten, Innenausbau, Renovierung bei Mieterwechsel und Bodenlegearbeiten.',
     intro: [
       'Eine Sanierung berührt fast immer mehrere Gewerke: Elektro, Trockenbau, Fliesen, Boden, Malerarbeiten. Wir koordinieren diese Arbeiten in einer sinnvollen Reihenfolge, damit Termine ineinandergreifen und Sie einen festen Ansprechpartner haben.',
       'Jedes Projekt beginnt mit einer Besichtigung und einem Aufmaß. Danach erhalten Sie eine nachvollziehbare Kalkulation und ein schriftliches Angebot. Gewerke, die eine besondere handwerksrechtliche Berechtigung erfordern, führen wir nur im Rahmen unserer Eintragungen oder mit qualifizierten Partnerbetrieben aus – das legen wir im Angebot offen.',
@@ -49,23 +49,7 @@ export const ALLE_BEREICHE = [
     ],
     zielgruppen: ['Hausverwaltungen und WEG-Verwalter', 'Private Vermieter von Mehrfamilienhäusern', 'Eigentümer von Gewerbeimmobilien', 'Büros, Praxen und Gewerbebetriebe'],
   },
-  {
-    id: 'rueckbau',
-    zusatz: true,
-    slug: 'entruempelung-rueckbau',
-    name: 'Räumung & Entrümpelung – Zusatz bei Mieterwechsel und Sanierung',
-    kurzname: 'Räumung & Entrümpelung',
-    icon: 'kiste',
-    title: 'Räumung & Entrümpelung in Essen – bei Mieterwechsel & Sanierung',
-    description: 'Räumung, Entrümpelung und Haushaltsauflösung als Zusatzleistung zu Mieterwechsel, Renovierung und Sanierung in Essen und Umgebung – aus einer Hand.',
-    h1: 'Räumung und Entrümpelung als Zusatz bei Mieterwechsel und Sanierung',
-    kurz: 'Räumung, Entrümpelung und Haushaltsauflösung bieten wir als Zusatz an, wenn wir die Wohnung anschließend renovieren, sanieren oder für den Mieterwechsel vorbereiten.',
-    intro: [
-      'Bevor renoviert oder saniert werden kann, muss die Wohnung oft erst leer sein. Deshalb übernehmen wir Räumung und Entrümpelung als Zusatz zu unseren Leistungen bei Mieterwechsel, Renovierung und Sanierung – ein Ansprechpartner, ein Ablauf, keine Abstimmung zwischen mehreren Firmen.',
-      'Wählen Sie in der Anfrage einfach die Hauptleistung, zum Beispiel Wohnungssanierung oder Renovierung bei Mieterwechsel, und setzen Sie das Häkchen „Räumung / Entrümpelung vorab“. Reine Entrümpelungen ohne anschließende Arbeiten bieten wir nicht als eigene Leistung an.',
-    ],
-    zielgruppen: ['Vermieter und Hausverwaltungen beim Mieterwechsel', 'Eigentümer vor einer Sanierung', 'Erbengemeinschaften, die eine Wohnung renovieren und neu vermieten'],
-  },
+
 ];
 
 export const PROZESSE = {
@@ -115,18 +99,7 @@ export const PROZESSE = {
       ['Regelmäßige Abrechnung', 'Abrechnung monatlich, quartalsweise oder je Einsatz – wie vereinbart.'],
     ],
   },
-  rueckbau: {
-    name: 'Rückbau, Räumung und Entrümpelung',
-    schritte: [
-      ['Anfrage mit Fotos', 'Fotos der Räume helfen uns, den Umfang realistisch einzuschätzen.'],
-      ['Besichtigung', 'Bei größeren Objekten sehen wir uns alles vor Ort an.'],
-      ['Mengenermittlung', 'Volumen, Materialarten und Zugangssituation werden erfasst.'],
-      ['Entsorgungskalkulation und Angebot', 'Sie erhalten ein schriftliches Angebot inklusive Entsorgungswegen.'],
-      ['Durchführung', 'Räumung, Demontage und Abtransport zum vereinbarten Termin.'],
-      ['Entsorgungsnachweise', 'Wiege- bzw. Entsorgungsbelege werden der Auftragsakte zugeordnet.'],
-      ['Dokumentierte Übergabe', 'Besenreine Übergabe mit Fotoprotokoll.'],
-    ],
-  },
+
 };
 
 /** Die drei Hauptbereiche für Navigation, Startseite und Formular. */

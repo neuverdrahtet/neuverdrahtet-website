@@ -175,14 +175,14 @@ test('Bilder: Alternativtext, feste Maße, Projektfotos lazy geladen', () => {
   }
   assert.ok(anzahl > 100, String(anzahl));
 });
-test('Buchungsseite: drei Hauptbereiche, Räumung/Entrümpelung nur als Zusatz, direkte Buchung nur für Standardleistungen', () => {
+test('Buchungsseite: drei Hauptbereiche, keine Räumung/Entrümpelung, direkte Buchung nur für Standardleistungen', () => {
   const k = JSON.parse(erstes(html['buchen.html'], /<script type="application\/json" id="katalog">([\s\S]*?)<\/script>/));
   assert.deepEqual(k.bereiche.map((b) => b.id), ['elektro', 'handwerk', 'objekt']);
   const slugs = k.leistungen.map((l) => l.slug);
-  assert.deepEqual(leistungen.map((l) => l.slug).filter((s) => !slugs.includes(s)).sort(), ['entruempelung', 'haushaltsaufloesung']);
+  assert.deepEqual(leistungen.map((l) => l.slug).filter((s) => !slugs.includes(s)), []);
   for (const l of k.leistungen) assert.ok(k.bereiche.some((b) => b.id === l.bereich), l.slug);
-  assert.ok(!k.leistungen.some((l) => /umzug|transport/i.test(l.slug + l.name)));
-  assert.deepEqual(k.leistungen.filter((l) => l.zusatzRaeumung).map((l) => l.slug).sort(), ['komplettsanierung', 'renovierung-mieterwechsel', 'rueckbau-entkernung', 'wohnungssanierung', 'wohnungsuebergabe-mieterwechsel']);
+  assert.ok(!k.leistungen.some((l) => /umzug|transport|entr[uü]|haushaltsaufl|r[uü]ckbau/i.test(l.slug + l.name)));
+  assert.doesNotMatch(Object.values(html).join(''), /Entrümpelung|Haushaltsauflösung|entruempelung\.html|rueckbau-entkernung\.html/);
   const direkt = k.leistungen.filter((l) => l.buchung === 'direkt');
   assert.ok(direkt.length >= 4);
   for (const l of direkt) assert.ok(['wartung', 'service'].includes(l.prozess), l.slug);

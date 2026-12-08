@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, copyFileSync } from 'node:fs';
 import { CONFIG, offeneKonfigurationspunkte, buchungsEndpunkt } from './config.mjs';
-import { BEREICHE, ALLE_BEREICHE, PROZESSE } from './daten/bereiche.mjs';
+import { BEREICHE, PROZESSE } from './daten/bereiche.mjs';
 import { RATGEBER } from './daten/ratgeber.mjs';
 import { REFERENZEN } from './daten/referenzen.mjs';
 import { LEISTUNGEN_ELEKTRO } from './daten/leistungen-elektro.mjs';
@@ -27,8 +27,8 @@ const DOCS_GEN = path.join(WURZEL, 'docs', 'generiert');
 
 export const LEISTUNGEN = [...LEISTUNGEN_ELEKTRO, ...LEISTUNGEN_HANDWERK, ...LEISTUNGEN_BODEN, ...LEISTUNGEN_OBJEKT, ...LEISTUNGEN_RUECKBAU];
 const NACH_SLUG = Object.fromEntries(LEISTUNGEN.map((l) => [l.slug, l]));
-const NACH_BEREICH = Object.fromEntries(ALLE_BEREICHE.map((b) => [b.id, LEISTUNGEN.filter((l) => l.bereich === b.id)]));
-const BEREICH = Object.fromEntries(ALLE_BEREICHE.map((b) => [b.id, b]));
+const NACH_BEREICH = Object.fromEntries(BEREICHE.map((b) => [b.id, LEISTUNGEN.filter((l) => l.bereich === b.id)]));
+const BEREICH = Object.fromEntries(BEREICHE.map((b) => [b.id, b]));
 const ORT = Object.fromEntries(ORTE.map((o) => [o.slug, o]));
 const ortName = (slug) => ORT[slug]?.name || slug;
 const optEG = { zentrum: CONFIG.einsatzgebiet.zentrum, radiusKm: CONFIG.einsatzgebiet.radiusKm, strassenFaktor: CONFIG.einsatzgebiet.strassenFaktor, durchschnittKmh: CONFIG.einsatzgebiet.durchschnittKmh, zonen: CONFIG.einsatzgebiet.zonen };
@@ -115,7 +115,7 @@ function startseite() {
   }).join('');
   const direkt = LEISTUNGEN.filter((l) => l.buchung === 'direkt');
   const faq = [
-    ['Welche Leistungen bietet BERGER SERVICE SOLUTIONS an?', 'Drei Bereiche: Elektrotechnik mit Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten sowie Hausmeister- und Objektservice. Räumung und Entrümpelung übernehmen wir zusätzlich, wenn wir eine Wohnung anschließend renovieren, sanieren oder für den Mieterwechsel vorbereiten.'],
+    ['Welche Leistungen bietet BERGER SERVICE SOLUTIONS an?', 'Drei Bereiche: Elektrotechnik mit Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten sowie Hausmeister- und Objektservice.'],
     ['In welchem Gebiet sind Sie tätig?', 'Unser Standort ist Essen. Das reguläre Einsatzgebiet umfasst einen Radius von rund 50 Kilometern – unter anderem Mülheim an der Ruhr, Oberhausen, Duisburg, Gelsenkirchen, Bottrop, Gladbeck, Bochum, Herne, Recklinghausen, Castrop-Rauxel, Velbert und Hattingen.'],
     ['Welche Leistungen kann ich direkt online buchen?', `Standardleistungen wie ${direkt.map((l) => l.name).join(', ')}. Individuelle Projekte fragen Sie online an; danach folgen Besichtigung und Angebot.`],
     ['Wie schnell erhalte ich eine Rückmeldung?', 'Wir prüfen jede Anfrage persönlich. Online gebuchte Termine gelten erst nach unserer Bestätigung als verbindlich.'],
@@ -128,7 +128,7 @@ function startseite() {
     <div class="held-textblock">
       <p class="dachzeile">${esc(CONFIG.firma.slogan)}</p>
       <h1>Elektrotechnik, Sanierung und Objektservice – in Essen und 50 km Umkreis</h1>
-      <p class="held-text">Ein Betrieb, ein Ansprechpartner, klare Abläufe: Wir prüfen und warten elektrische Anlagen, sanieren Wohnungen und Bäder, verlegen Böden und betreuen Objekte – bei Mieterwechsel auf Wunsch inklusive Räumung.</p>
+      <p class="held-text">Ein Betrieb, ein Ansprechpartner, klare Abläufe: Wir prüfen und warten elektrische Anlagen, sanieren Wohnungen und Bäder, verlegen Böden und betreuen Objekte.</p>
       <div class="knopf-gruppe"><a class="knopf knopf-akzent knopf-gross" href="buchen.html">${icon('kalender')}Wunschtermin anfragen</a><a class="knopf knopf-hell knopf-gross" href="buchen.html?art=anfrage">${icon('dokument')}Projekt anfragen</a></div>
       <ul class="held-punkte"><li>${icon('haken')}Prüf- und Wartungstermine direkt buchbar</li><li>${icon('haken')}Schriftliche Angebote nach Besichtigung</li><li>${icon('haken')}Digitale Dokumentation jedes Einsatzes</li></ul>
     </div>
@@ -140,7 +140,6 @@ function startseite() {
   <h2 id="bereiche-titel">Unsere drei Leistungsbereiche</h2>
   <p class="unterzeile">Von der Elektroprüfung bis zur fertig renovierten Wohnung – abgestimmt und aus einer Hand.</p>
   <div class="raster raster-3">${bereichKarten}</div>
-  <p class="zusatz-hinweis">${icon('kiste')}<span><strong>Zusätzlich:</strong> Räumung und Entrümpelung bei Mieterwechsel oder Sanierung – einfach in der Anfrage mit anhaken. <a href="entruempelung-rueckbau.html">Mehr erfahren</a></span></p>
 </div></section>
 <section class="abschnitt abschnitt-hell" aria-labelledby="direkt-titel"><div class="huelle">
   <h2 id="direkt-titel">Direkt online buchbar</h2>
@@ -194,11 +193,10 @@ ${ctaBand()}`;
 // ---------------------------------------------------------------------------
 function leistungsuebersicht() {
   const inhalt = `
-<section class="seitenkopf"><div class="huelle"><h1>Alle Leistungen im Überblick</h1><p class="lead">Drei Leistungsbereiche – von der DGUV-V3-Prüfung über die Badsanierung bis zum Hausmeisterservice. Räumung und Entrümpelung bieten wir als Zusatz bei Mieterwechsel oder Sanierung an. Direkt buchbare Standardleistungen sind gekennzeichnet.</p></div></section>
+<section class="seitenkopf"><div class="huelle"><h1>Alle Leistungen im Überblick</h1><p class="lead">Drei Leistungsbereiche – von der DGUV-V3-Prüfung über die Badsanierung bis zum Hausmeisterservice. Direkt buchbare Standardleistungen sind gekennzeichnet.</p></div></section>
 ${BEREICHE.map((b) => `<section class="abschnitt" aria-labelledby="b-${b.id}"><div class="huelle"><h2 id="b-${b.id}"><a href="${b.slug}.html">${esc(b.name)}</a></h2><p class="unterzeile">${esc(b.kurz)}</p><div class="raster raster-3">${NACH_BEREICH[b.id].map(karte).join('')}</div></div></section>`).join('')}
-${(() => { const z = ALLE_BEREICHE.find((b) => b.zusatz); return `<section class="abschnitt abschnitt-hell" aria-labelledby="b-zusatz"><div class="huelle"><h2 id="b-zusatz"><a href="${z.slug}.html">Zusatzleistung: ${esc(z.kurzname)}</a></h2><p class="unterzeile">${esc(z.kurz)}</p><div class="raster raster-3">${NACH_BEREICH[z.id].map(karte).join('')}</div></div></section>`; })()}
 ${ctaBand()}`;
-  seite({ pfad: 'leistungen.html', titel: 'Leistungen in Essen: Elektro, Sanierung & Objektservice', beschreibung: 'Alle Leistungen in Essen und Umgebung: Elektrotechnik, Prüfung, Wartung, Sanierung, Bodenleger, Hausmeisterservice und Reinigung – Räumung als Zusatz.', inhalt, krumen: [['Leistungen', 'leistungen.html']], jsonld: [brotkrumenJsonLd([['Leistungen', 'leistungen.html']])], prioritaet: 0.9 });
+  seite({ pfad: 'leistungen.html', titel: 'Leistungen in Essen: Elektro, Sanierung & Objektservice', beschreibung: 'Alle Leistungen in Essen und Umgebung: Elektrotechnik, Prüfung, Wartung, Sanierung, Bodenleger, Hausmeisterservice und Reinigung.', inhalt, krumen: [['Leistungen', 'leistungen.html']], jsonld: [brotkrumenJsonLd([['Leistungen', 'leistungen.html']])], prioritaet: 0.9 });
 }
 
 function bereichsseite(b) {
@@ -207,7 +205,7 @@ function bereichsseite(b) {
   const faq = leistungen.filter((l) => !l.eltern).slice(0, 6).map((l) => l.faq[0]);
   const krumen = [['Leistungen', 'leistungen.html'], [b.kurzname, `${b.slug}.html`]];
   const inhalt = `
-<section class="seitenkopf seitenkopf-${b.id}"><div class="huelle"><p class="dachzeile">${icon(b.icon)} ${b.zusatz ? 'Zusatzleistung' : 'Leistungsbereich'}</p><h1>${esc(b.h1)}</h1>${b.intro.map((p) => `<p class="lead">${esc(p)}</p>`).join('')}<div class="knopf-gruppe"><a class="knopf knopf-akzent" href="buchen.html?bereich=${b.id}">${icon('kalender')}Buchen oder anfragen</a></div></div></section>
+<section class="seitenkopf seitenkopf-${b.id}"><div class="huelle"><p class="dachzeile">${icon(b.icon)} Leistungsbereich</p><h1>${esc(b.h1)}</h1>${b.intro.map((p) => `<p class="lead">${esc(p)}</p>`).join('')}<div class="knopf-gruppe"><a class="knopf knopf-akzent" href="buchen.html?bereich=${b.id}">${icon('kalender')}Buchen oder anfragen</a></div></div></section>
 <section class="abschnitt"><div class="huelle"><h2>Leistungen im Bereich ${esc(b.kurzname)}</h2><div class="raster raster-3">${leistungen.map(karte).join('')}</div></div></section>
 ${galerie(fotosFuer(leistungen.map((l) => l.slug)).slice(0, 6))}
 <section class="abschnitt abschnitt-hell"><div class="huelle schmal"><h2>Für wen?</h2>${liste(b.zielgruppen)}</div></section>
@@ -245,8 +243,7 @@ function leistungsseite(l) {
   const orteLinks = ORTSSEITEN.filter((o) => o.schwerpunkte.includes(l.slug));
   const inhalt = `
 <section class="seitenkopf seitenkopf-${l.bereich}"><div class="huelle seitenkopf-raster">
-  <div><p class="dachzeile">${icon(b.icon)} ${esc(b.zusatz ? 'Zusatzleistung bei Mieterwechsel und Sanierung' : b.name)}</p><h1>${esc(l.h1)}</h1>${l.intro.map((p) => `<p class="lead">${esc(p)}</p>`).join('')}
-  ${b.zusatz ? `<p class="hinweis">Diese Leistung bieten wir als Zusatz an, wenn wir die Räume anschließend renovieren, sanieren oder für den Mieterwechsel vorbereiten. Wählen Sie in der Anfrage die Hauptleistung und setzen Sie das Häkchen „Räumung / Entrümpelung vorab“.</p>` : ''}
+  <div><p class="dachzeile">${icon(b.icon)} ${esc(b.name)}</p><h1>${esc(l.h1)}</h1>${l.intro.map((p) => `<p class="lead">${esc(p)}</p>`).join('')}
   <div class="knopf-gruppe">${buchungsKnopf(l)}<a class="knopf knopf-hell" href="#leistungsumfang">Leistungsumfang</a></div></div>
   <aside class="infokasten" aria-label="Auf einen Blick"><p class="infokasten-titel">Auf einen Blick</p><dl>
     <dt>Buchung</dt><dd>${l.buchung === 'direkt' ? 'Direkt online buchbar' : 'Anfrage, Besichtigung, schriftliches Angebot'}</dd>
@@ -334,7 +331,7 @@ function ortsseite(os) {
       ? [`Wo ist Ihr Standort in Essen?`, `Unser Unternehmenssitz ist in Essen. Von hier aus erreichen wir alle Essener Stadtteile – von ${os.stadtteile[0]} bis ${os.stadtteile[os.stadtteile.length - 1]}.`]
       : [`Kommen Sie für Aufträge nach ${o.name}?`, `Ja. ${o.name} liegt rund ${String(a.luftlinieKm).replace('.', ',')} km Luftlinie von unserem Standort in Essen entfernt und gehört zu ${a.zoneLabel}.`],
     [`Welche Anfahrtskosten fallen in ${o.name} an?`, `${o.name} liegt in ${a.zoneLabel}. Die Anfahrtspauschale dieser Zone wird bei der Online-Buchung bzw. im Angebot ausgewiesen.`],
-    [`Welche Leistungen bieten Sie in ${o.name} an?`, `Alle drei Leistungsbereiche: Elektrotechnik mit Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten sowie Hausmeister- und Objektservice. Räumung und Entrümpelung übernehmen wir zusätzlich bei Mieterwechsel oder Sanierung.`],
+    [`Welche Leistungen bieten Sie in ${o.name} an?`, `Alle drei Leistungsbereiche: Elektrotechnik mit Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten sowie Hausmeister- und Objektservice.`],
   ];
   const inhalt = `
 <section class="seitenkopf"><div class="huelle seitenkopf-raster"><div><p class="dachzeile">${icon('pin')} Einsatzgebiet ${esc(o.kreis === 'kreisfreie Stadt' ? '' : o.kreis)}</p><h1>${istEssen ? 'Handwerk, Elektro und Objektservice in Essen' : `Elektro, Sanierung und Objektservice in ${esc(o.name)}`}</h1>${os.intro.map((p) => `<p class="lead">${esc(p)}</p>`).join('')}<div class="knopf-gruppe"><a class="knopf knopf-akzent" href="buchen.html?ort=${os.slug}">${icon('kalender')}Termin in ${esc(o.name)} anfragen</a></div></div>
@@ -362,18 +359,14 @@ ${ctaBand(`Beschreiben Sie Ihr Vorhaben in ${o.name} – wir melden uns mit eine
 // ---------------------------------------------------------------------------
 // Online-Buchung
 // ---------------------------------------------------------------------------
-// Online-Formular: drei Hauptbereiche. Räumung/Entrümpelung nur als Zusatz bei
-// Mieterwechsel oder Sanierung.
-const FORMULAR_OHNE = ['entruempelung', 'haushaltsaufloesung'];
-const ZUSATZ_RAEUMUNG = ['komplettsanierung', 'wohnungssanierung', 'renovierung-mieterwechsel', 'wohnungsuebergabe-mieterwechsel', 'rueckbau-entkernung'];
-export const FORMULAR_LEISTUNGEN = LEISTUNGEN.filter((l) => !FORMULAR_OHNE.includes(l.slug))
-  .map((l) => ({ slug: l.slug, name: l.name, bereich: l.bereich, buchung: l.buchung, dauerMin: l.dauerMin || null, prozess: l.prozess, zusatzRaeumung: ZUSATZ_RAEUMUNG.includes(l.slug) }));
+// Online-Formular: die drei Hauptbereiche mit allen Leistungen.
+export const FORMULAR_LEISTUNGEN = LEISTUNGEN
+  .map((l) => ({ slug: l.slug, name: l.name, bereich: l.bereich, buchung: l.buchung, dauerMin: l.dauerMin || null, prozess: l.prozess }));
 
 function buchungsseite() {
   const katalog = {
     bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name })),
     leistungen: FORMULAR_LEISTUNGEN,
-    nurZusatz: { leistungen: FORMULAR_OHNE, bereiche: ['rueckbau'] },
     orte: ORTE.map((o) => ({ slug: o.slug, name: o.name })),
     einsatzgebiet: optEG,
     preiseFreigegeben: CONFIG.einsatzgebiet.preiseFreigegeben,
@@ -395,8 +388,6 @@ function buchungsseite() {
     <div class="feld"><label for="f-bereich">Leistungsbereich</label><select id="f-bereich" name="bereich" required><option value="">Bitte wählen</option></select></div>
     <div class="feld"><label for="f-leistung">Leistung</label><select id="f-leistung" name="leistung" required disabled><option value="">Zuerst Bereich wählen</option></select><p class="feld-fehler" data-fehler="leistung"></p></div>
     <p class="buchungsart" data-buchungsart hidden></p>
-    <p class="hinweis" data-raeumung-hinweis hidden>Räumung und Entrümpelung bieten wir als Zusatz bei Mieterwechsel oder Sanierung an. Bitte wählen Sie die passende Hauptleistung – die Räumung merken wir dann gleich mit vor.</p>
-    <div class="feld" data-zusatz-raeumung hidden><label class="checkbox"><input type="checkbox" name="zusatzRaeumung" id="f-zusatz-raeumung"> Zusätzlich: Räumung / Entrümpelung vorab (z. B. Möbel, Hausrat, Keller)</label></div>
   </fieldset>
 
   <fieldset class="schritt" data-schritt="2" hidden>
@@ -526,7 +517,7 @@ function referenzenSeite() {
   const inhalt = `
 <section class="seitenkopf"><div class="huelle"><h1>Referenzprojekte aus Essen und Umgebung</h1><p class="lead">Ausgewählte Projekte mit eigenen Fotos von der Baustelle – ohne Stockbilder. Kundennamen und genaue Adressen veröffentlichen wir nicht.</p></div></section>
 <section class="abschnitt"><div class="huelle referenzen">${REFERENZEN.map(referenzHtml).join('')}</div></section>
-${galerie([...GALERIE_START.map((id) => FOTO[id])], 'Weitere Einblicke', 'Fotos aus weiteren Aufträgen: Photovoltaik, Bad, Boden, Dachausbau und Rückbau.')}
+${galerie([...GALERIE_START.map((id) => FOTO[id])], 'Weitere Einblicke', 'Fotos aus weiteren Aufträgen: Photovoltaik, Bad, Boden, Dachausbau und Sanierung.')}
 ${ctaBand()}`;
   seite({ pfad: 'referenzen.html', titel: 'Referenzen: Projekte in Essen und Umgebung', beschreibung: 'Referenzprojekte von BERGER SERVICE SOLUTIONS: Ladenlokal-Umbau, Raumsanierung vom Rohbau bis zur Übergabe und Zählerschrank-Neuaufbau mit eigenen Fotos.', inhalt, krumen, prioritaet: 0.7,
     jsonld: [brotkrumenJsonLd(krumen)] });
@@ -569,7 +560,7 @@ function ueberUns() {
 <section class="seitenkopf"><div class="huelle"><h1>Über BERGER SERVICE SOLUTIONS</h1><p class="lead">${esc(CONFIG.firma.slogan)} – drei Worte, die beschreiben, wie wir arbeiten: handwerklich sauber, serviceorientiert und mit Lösungen, die über ein einzelnes Gewerk hinausgehen.</p></div></section>
 <section class="abschnitt"><div class="huelle schmal">
 ${ansprechpartnerKarte()}
-<h2>Wer wir sind</h2><p>BERGER SERVICE SOLUTIONS ist ein Dienstleistungsunternehmen aus Essen. Wir verbinden Elektrotechnik mit Renovierung, Sanierung und Objektbetreuung – bei Mieterwechsel auf Wunsch inklusive Räumung. Für unsere Kunden bedeutet das: weniger Abstimmungsaufwand, weniger Schnittstellen und ein Ansprechpartner, der das ganze Objekt im Blick hat.</p>
+<h2>Wer wir sind</h2><p>BERGER SERVICE SOLUTIONS ist ein Dienstleistungsunternehmen aus Essen. Wir verbinden Elektrotechnik mit Renovierung, Sanierung und Objektbetreuung. Für unsere Kunden bedeutet das: weniger Abstimmungsaufwand, weniger Schnittstellen und ein Ansprechpartner, der das ganze Objekt im Blick hat.</p>
 <h2>Wie wir arbeiten</h2>${liste(['Feste Abläufe für jeden Leistungsbereich', 'Schriftliche Angebote nach Besichtigung und Aufmaß', 'Digitale Dokumentation mit Fotos, Protokollen und Leistungsnachweisen', 'Arbeiten in zulassungspflichtigen Gewerken nur mit entsprechender Berechtigung oder eingetragenen Partnerbetrieben', 'Keine Versprechen, die wir nicht belegen können'])}
 <h2>Referenzen</h2><p>Die Fotos auf dieser Website stammen von eigenen Baustellen. Ausführliche Projektberichte mit Ort und Umfang veröffentlichen wir nur mit Zustimmung der Auftraggeber; dieser Bereich wird ergänzt, sobald freigegebene Berichte vorliegen.</p>
 <h2>Qualifikationen</h2><p>Angaben zu Handwerksrolleneintragungen, Zertifizierungen und Versicherungen veröffentlichen wir hier nach Abschluss der Prüfung vollständig und mit Nachweis.</p>
@@ -588,7 +579,7 @@ function faqSeite() {
 <section class="seitenkopf"><div class="huelle"><h1>Häufige Fragen</h1><p class="lead">Antworten auf häufige Fragen zu unseren Leistungen, zur Online-Buchung und zum Einsatzgebiet. Ausführliche Informationen finden Sie auf den jeweiligen Leistungsseiten.</p></div></section>
 ${gruppen.map(({ b, fragen }) => `<section class="abschnitt"><div class="huelle schmal"><h2>${esc(b.name)}</h2><div class="faq">${fragen.map(([q, a, l]) => `<details><summary>${esc(q)}</summary><p>${esc(a)} <a href="${l.slug}.html">Mehr zu ${esc(l.name)}</a></p></details>`).join('')}</div></div></section>`).join('')}
 ${ctaBand()}`;
-  seite({ pfad: 'faq.html', titel: 'FAQ: Elektro, Sanierung & Objektservice in Essen', beschreibung: 'Antworten auf häufige Fragen zu Elektroprüfung, Wartung, Sanierung, Bodenlegearbeiten, Hausmeisterservice, Entrümpelung, Online-Buchung und Einsatzgebiet.', inhalt, krumen, jsonld: [brotkrumenJsonLd(krumen), faqJsonLd(alle)] });
+  seite({ pfad: 'faq.html', titel: 'FAQ: Elektro, Sanierung & Objektservice in Essen', beschreibung: 'Antworten auf häufige Fragen zu Elektroprüfung, Wartung, Sanierung, Bodenlegearbeiten, Hausmeisterservice, Online-Buchung und Einsatzgebiet.', inhalt, krumen, jsonld: [brotkrumenJsonLd(krumen), faqJsonLd(alle)] });
 }
 
 function kontaktSeite() {
@@ -603,7 +594,7 @@ function kontaktSeite() {
   <div class="kontakt-karte">${icon('kalender', 'icon icon-gross')}<h2>Erreichbarkeit</h2><ul class="einfach">${zeiten}</ul>${k.email ? `<p><a href="mailto:${esc(k.email)}">${esc(k.email)}</a></p>` : ''}</div>
 </div></section>
 <section class="abschnitt abschnitt-hell"><div class="huelle schmal">${ansprechpartnerKarte()}</div></section>`;
-  seite({ pfad: 'kontakt.html', titel: 'Kontakt – BERGER SERVICE SOLUTIONS Essen', beschreibung: 'Kontakt zu BERGER SERVICE SOLUTIONS in Essen: Online-Buchung, Telefon, E-Mail und Erreichbarkeit für Elektro, Sanierung, Objektservice und Entrümpelung.', inhalt, krumen, jsonld: [brotkrumenJsonLd(krumen), { '@type': 'ContactPage', name: 'Kontakt', about: { '@id': ORG['@id'] } }] });
+  seite({ pfad: 'kontakt.html', titel: 'Kontakt – BERGER SERVICE SOLUTIONS Essen', beschreibung: 'Kontakt zu BERGER SERVICE SOLUTIONS in Essen: Online-Buchung, Telefon, E-Mail und Erreichbarkeit für Elektro, Sanierung und Objektservice.', inhalt, krumen, jsonld: [brotkrumenJsonLd(krumen), { '@type': 'ContactPage', name: 'Kontakt', about: { '@id': ORG['@id'] } }] });
 }
 
 const fehlt = (wert, label) => wert ? esc(wert) : `<span class="platzhalter">[${esc(label)} wird ergänzt]</span>`;
@@ -629,7 +620,7 @@ function anbieterBlock() {
   const k = CONFIG.kontakt; const f = CONFIG.firma;
   return `${esc(f.name)}<br>Inhaber: ${fehlt(f.inhaber, 'Inhaber')}<br>${fehlt(k.strasse, 'Straße und Hausnummer')}<br>${fehlt(k.plz, 'PLZ')} ${esc(k.ort)}<br>${k.telefon ? `Telefon: ${esc(k.telefon)}<br>` : ''}E-Mail: ${fehlt(k.email, 'E-Mail')}`;
 }
-const STAND = 'November 2026';
+const STAND = 'Dezember 2026';
 
 function datenschutz() {
   const inhalt = `
@@ -688,7 +679,7 @@ function widerruf() {
 function agb() {
   const p = (t) => `<p>${t}</p>`;
   const abschnitte = [
-    ['1. Geltungsbereich', [`Diese Allgemeinen Geschäftsbedingungen gelten für alle Verträge zwischen ${esc(CONFIG.firma.name)}, Inhaber ${esc(CONFIG.firma.inhaber || '')}, (nachfolgend „wir“) und unseren Kunden über Leistungen aus den Bereichen Elektrotechnik, Prüfung und Wartung, Handwerk und Sanierung, Hausmeister- und Objektservice sowie Entrümpelung und Rückbau. Abweichende Bedingungen des Kunden gelten nur, wenn wir ihnen ausdrücklich zustimmen.`, 'Verbraucher ist jede natürliche Person, die einen Vertrag zu Zwecken abschließt, die überwiegend weder ihrer gewerblichen noch ihrer selbständigen beruflichen Tätigkeit zugerechnet werden können (§ 13 BGB).']],
+    ['1. Geltungsbereich', [`Diese Allgemeinen Geschäftsbedingungen gelten für alle Verträge zwischen ${esc(CONFIG.firma.name)}, Inhaber ${esc(CONFIG.firma.inhaber || '')}, (nachfolgend „wir“) und unseren Kunden über Leistungen aus den Bereichen Elektrotechnik, Prüfung und Wartung, Handwerk und Sanierung, sowie Hausmeister- und Objektservice. Abweichende Bedingungen des Kunden gelten nur, wenn wir ihnen ausdrücklich zustimmen.`, 'Verbraucher ist jede natürliche Person, die einen Vertrag zu Zwecken abschließt, die überwiegend weder ihrer gewerblichen noch ihrer selbständigen beruflichen Tätigkeit zugerechnet werden können (§ 13 BGB).']],
     ['2. Vertragsschluss', ['Anfragen und Terminbuchungen über unsere Website, per E-Mail oder Telefon sind unverbindliche Anfragen des Kunden. Ein online gewählter Termin ist zunächst vorläufig.', 'Der Vertrag kommt zustande, wenn wir einen Termin oder Auftrag ausdrücklich bestätigen (z. B. per E-Mail) oder der Kunde ein schriftliches Angebot von uns annimmt. Angebote sind, soweit nicht anders angegeben, 30 Tage gültig.']],
     ['3. Leistungsumfang', ['Der Leistungsumfang ergibt sich aus der Auftragsbestätigung bzw. dem angenommenen Angebot. Zusätzliche oder geänderte Leistungen, die sich erst bei der Ausführung als notwendig herausstellen, stimmen wir vor ihrer Ausführung mit dem Kunden ab; das gilt nicht, wenn zur Abwendung einer unmittelbaren Gefahr sofortiges Handeln erforderlich ist.', 'Arbeiten in zulassungspflichtigen Handwerken führen wir im Rahmen unserer Eintragungen in die Handwerksrolle aus oder lassen sie durch eingetragene Fachbetriebe ausführen.']],
     ['4. Preise und Zahlung', ['Es gelten die im Angebot bzw. in der Auftragsbestätigung genannten Preise. Gegenüber Verbrauchern sind alle Preise Endpreise einschließlich der gesetzlichen Umsatzsteuer. Ist kein Festpreis vereinbart, wird nach tatsächlichem Aufwand (Arbeitszeit, Material, Anfahrt, Entsorgung) zu den vereinbarten Sätzen abgerechnet.', 'Rechnungen sind innerhalb von 14 Tagen nach Zugang ohne Abzug zahlbar. Bei größeren Aufträgen können Abschlagszahlungen entsprechend dem Baufortschritt vereinbart werden (§ 632a BGB).']],
@@ -708,7 +699,7 @@ function agb() {
 ${abschnitte.map(([h, ps]) => `<h2>${h}</h2>${ps.map(p).join('')}`).join('\n')}
 <p class="klein">Stand: ${STAND}</p>
 </div></section>`;
-  seite({ pfad: 'agb.html', titel: 'Allgemeine Geschäftsbedingungen (AGB)', beschreibung: 'Allgemeine Geschäftsbedingungen von BERGER SERVICE SOLUTIONS für Elektrotechnik, Sanierung, Objektservice und Entrümpelung: Vertragsschluss, Preise, Termine, Haftung.', inhalt, krumen: [['AGB', 'agb.html']], noindex: true });
+  seite({ pfad: 'agb.html', titel: 'Allgemeine Geschäftsbedingungen (AGB)', beschreibung: 'Allgemeine Geschäftsbedingungen von BERGER SERVICE SOLUTIONS für Elektrotechnik, Sanierung und Objektservice: Vertragsschluss, Preise, Termine, Haftung.', inhalt, krumen: [['AGB', 'agb.html']], noindex: true });
 }
 
 function fehlerseite() {
@@ -727,7 +718,7 @@ function technischeDateien() {
   mkdirSync(path.join(PUBLIC, 'api'), { recursive: true });
   copyFileSync(path.join(WURZEL, 'src', 'php', 'anfrage.php'), path.join(PUBLIC, 'api', 'anfrage.php'));
   const phpWert = (v) => (v === null || v === undefined ? 'null' : typeof v === 'boolean' || typeof v === 'number' ? String(v) : `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`);
-  const phpKatalog = FORMULAR_LEISTUNGEN.map((l) => `    ${phpWert(l.slug)} => ['name' => ${phpWert(l.name)}, 'buchung' => ${phpWert(l.buchung)}, 'bereich' => ${phpWert(l.bereich)}, 'zusatzRaeumung' => ${phpWert(l.zusatzRaeumung)}],`).join('\n');
+  const phpKatalog = FORMULAR_LEISTUNGEN.map((l) => `    ${phpWert(l.slug)} => ['name' => ${phpWert(l.name)}, 'buchung' => ${phpWert(l.buchung)}, 'bereich' => ${phpWert(l.bereich)}],`).join('\n');
   writeFileSync(path.join(PUBLIC, 'api', 'einstellungen.php'), `<?php
 // Erzeugt von src/build.mjs aus src/config.mjs – nicht von Hand ändern.
 return [
@@ -765,6 +756,9 @@ AddDefaultCharset utf-8
   RewriteEngine On
   RewriteCond %{HTTPS} off
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+  # Entfernte Seiten
+  RewriteRule ^(entruempelung-rueckbau|entruempelung|haushaltsaufloesung)\\.html$ /leistungen.html [L,R=301]
+  RewriteRule ^rueckbau-entkernung\\.html$ /komplettsanierung.html [L,R=301]
 </IfModule>
 
 <IfModule mod_headers.c>
@@ -785,7 +779,7 @@ ${CONFIG.website.indexierbar ? '' : '  # Prototyp: Suchmaschinen ausschließen, 
     : `# Prototyp: Indexierung gesperrt, bis CONFIG.website.indexierbar = true\nUser-agent: *\nDisallow: /\n`);
   const llms = `# ${CONFIG.firma.name}
 
-> ${CONFIG.firma.slogan} Dienstleistungsunternehmen aus Essen (Nordrhein-Westfalen) für Elektrotechnik mit Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten, Hausmeister- und Objektservice. Räumung und Entrümpelung nur als Zusatz bei Mieterwechsel oder Sanierung. Einsatzgebiet: rund ${CONFIG.einsatzgebiet.radiusKm} km um Essen.
+> ${CONFIG.firma.slogan} Dienstleistungsunternehmen aus Essen (Nordrhein-Westfalen) für Elektrotechnik mit Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten, Hausmeister- und Objektservice. Einsatzgebiet: rund ${CONFIG.einsatzgebiet.radiusKm} km um Essen.
 
 Wichtige Fakten:
 - Unternehmen: ${CONFIG.firma.name}, Inhaber ${CONFIG.firma.inhaber} (${CONFIG.firma.rechtsform}).
@@ -862,7 +856,7 @@ export function bauen() {
   seiten.length = 0;
   startseite();
   leistungsuebersicht();
-  ALLE_BEREICHE.forEach(bereichsseite);
+  BEREICHE.forEach(bereichsseite);
   LEISTUNGEN.forEach(leistungsseite);
   einsatzgebietHub();
   ORTSSEITEN.forEach(ortsseite);
@@ -876,7 +870,7 @@ export function bauen() {
     titel: 'Hausverwaltungen & Vermieter in Essen – Objektservice',
     beschreibung: 'Für Hausverwaltungen und Vermieter in Essen: Hausmeisterservice, Treppenhausreinigung, Winterdienst, Mieterwechsel, Elektroprüfung und Renovierung.',
     h1: 'Ein Dienstleister für Ihre Objekte: Technik, Pflege und Mieterwechsel',
-    intro: ['Hausverwaltungen koordinieren für jedes Objekt eine Vielzahl von Dienstleistern. Wir bündeln Hausmeisterservice, Reinigung, Grünpflege, Winterdienst, Elektroprüfungen, Renovierungen und Entrümpelungen – mit einer Objektakte pro Liegenschaft und digitalen Leistungsnachweisen.'],
+    intro: ['Hausverwaltungen koordinieren für jedes Objekt eine Vielzahl von Dienstleistern. Wir bündeln Hausmeisterservice, Reinigung, Grünpflege, Winterdienst, Elektroprüfungen, Renovierungen – mit einer Objektakte pro Liegenschaft und digitalen Leistungsnachweisen.'],
     punkte: [['Objektakte je Liegenschaft', 'Stammdaten, Zugänge, Checklisten, Prüffristen und Historie an einem Ort.'], ['Wiederkehrende Einsätze', 'Intervalle werden automatisch geplant, Abweichungen dokumentiert.'], ['Mängel mit Foto', 'Auffälligkeiten melden wir mit Foto und Einordnung – und beheben sie nach Freigabe häufig selbst.'], ['Abrechnung nach Objekt', 'Umlagefähige und nicht umlagefähige Leistungen werden getrennt ausgewiesen.']],
     leistungen: ['hausmeisterservice', 'treppenhausreinigung', 'winterdienst', 'wohnungsuebergabe-mieterwechsel', 'renovierung-mieterwechsel', 'e-check'],
     faq: [['Können wir mehrere Objekte über einen Rahmenvertrag betreuen lassen?', 'Ja. Leistungen, Intervalle und Preise werden je Objekt in einem Leistungsverzeichnis festgelegt.'], ['Wie erhalten wir Leistungsnachweise?', 'Digital je Einsatz mit Datum, Uhrzeit, Checkliste und Fotos; gesammelt mit der Abrechnung.'], ['Wie werden Mängel gemeldet?', 'Mit Foto, Beschreibung und Dringlichkeit an den vereinbarten Ansprechpartner; Reparaturen erfolgen nach Ihrer Freigabe.']],
@@ -884,9 +878,9 @@ export function bauen() {
   zielgruppenseite({
     pfad: 'gewerbekunden.html', krumenName: 'Für Gewerbekunden',
     titel: 'Gewerbekunden in Essen – Prüfung, Wartung, Reinigung',
-    beschreibung: 'Für Gewerbekunden in Essen: DGUV-V3-Prüfung, Klima- und Wärmepumpenwartung, Büroreinigung, Umbauten und Rückbau – planbar und dokumentiert.',
+    beschreibung: 'Für Gewerbekunden in Essen: DGUV-V3-Prüfung, Klima- und Wärmepumpenwartung, Büroreinigung und Umbauten – planbar und dokumentiert.',
     h1: 'Prüfung, Wartung, Reinigung und Umbau für Gewerbekunden',
-    intro: ['Für Betriebe zählen Planbarkeit und Nachweise. Wir übernehmen wiederkehrende Prüfungen und Wartungen mit Fristüberwachung, die Reinigung Ihrer Räume sowie Umbauten und Räumungen – mit festen Ansprechpartnern und vollständiger Dokumentation.'],
+    intro: ['Für Betriebe zählen Planbarkeit und Nachweise. Wir übernehmen wiederkehrende Prüfungen und Wartungen mit Fristüberwachung, die Reinigung Ihrer Räume sowie Umbauten – mit festen Ansprechpartnern und vollständiger Dokumentation.'],
     punkte: [['Fristüberwachung', 'Prüf- und Wartungsfristen werden hinterlegt; wir erinnern rechtzeitig.'], ['Prüfprotokolle', 'Digitale Protokolle für Ihre Dokumentationspflichten, z. B. gegenüber Berufsgenossenschaft und Versicherer.'], ['Termine außerhalb der Kernzeiten', 'Nach Absprache auch früh morgens oder abends, damit der Betrieb weiterläuft.'], ['Ein Vertrag, mehrere Leistungen', 'Prüfung, Wartung und Reinigung in einer Vereinbarung.'], ['Umbau von Gewerbeflächen', 'Elektroinstallation und Innenausbau für Ladenlokale, Büros und Praxen – koordiniert, damit die Fläche schnell nutzbar ist.']],
     leistungen: ['elektroinstallation', 'trockenbau-innenausbau', 'dguv-v3-pruefung', 'klimaanlagenwartung', 'gebaeudereinigung', 'beleuchtungstechnik'],
     fotoBlock: galerie(GEWERBE_FOTOS, 'Projekt: Umbau eines Ladenlokals', 'Elektroinstallation und Innenausbau für ein leerstehendes Ladenlokal – hier der Ausgangszustand vor Beginn der Arbeiten.').replace('</div></div></section>', '</div><p><a class="mehr" href="referenzen.html">Alle Referenzprojekte ansehen</a></p></div></section>'),

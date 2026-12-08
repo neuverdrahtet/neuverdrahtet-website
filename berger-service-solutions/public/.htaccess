@@ -11,6 +11,9 @@ AddDefaultCharset utf-8
   RewriteEngine On
   RewriteCond %{HTTPS} off
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+  # Entfernte Seiten
+  RewriteRule ^(entruempelung-rueckbau|entruempelung|haushaltsaufloesung)\.html$ /leistungen.html [L,R=301]
+  RewriteRule ^rueckbau-entkernung\.html$ /komplettsanierung.html [L,R=301]
 </IfModule>
 
 <IfModule mod_headers.c>

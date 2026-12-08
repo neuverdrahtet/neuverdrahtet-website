@@ -27,7 +27,7 @@ export const ORTSSEITEN = [
     slug: 'oberhausen',
     intro: [
       'Oberhausen liegt westlich von Essen, erreichbar über A40 und A42. Wir sind in allen drei Stadtbezirken tätig – Alt-Oberhausen, Sterkrade und Osterfeld.',
-      'Für Vermieter und Verwaltungen in Oberhausen kombinieren wir Wohnungsübergaben, Elektroprüfung und Renovierung – bei Bedarf inklusive Räumung – zu einem Ablauf, damit Wohnungen zwischen zwei Mietverhältnissen nicht unnötig lange leer stehen.',
+      'Für Vermieter und Verwaltungen in Oberhausen kombinieren wir Wohnungsübergaben, Elektroprüfung und Renovierung zu einem Ablauf, damit Wohnungen zwischen zwei Mietverhältnissen nicht unnötig lange leer stehen.',
     ],
     stadtteile: ['Alt-Oberhausen', 'Sterkrade', 'Osterfeld', 'Holten', 'Schmachtendorf', 'Lirich', 'Styrum', 'Alstaden', 'Königshardt'],
     schwerpunkte: ['wohnungsuebergabe-mieterwechsel', 'renovierung-mieterwechsel', 'e-check', 'wohnungssanierung'],
@@ -57,7 +57,7 @@ export const ORTSSEITEN = [
       'Aufgrund der Entfernung planen wir Einsätze in Duisburg möglichst gebündelt. Für wiederkehrende Leistungen wie DGUV-V3-Prüfungen, Wartungen und Objektbetreuung legen wir feste Tourentage fest.',
     ],
     stadtteile: ['Altstadt', 'Neudorf', 'Duissern', 'Hochfeld', 'Meiderich', 'Ruhrort', 'Hamborn', 'Marxloh', 'Walsum', 'Rheinhausen', 'Homberg', 'Huckingen', 'Buchholz', 'Wedau'],
-    schwerpunkte: ['dguv-v3-pruefung', 'gebaeudereinigung', 'hausmeisterservice', 'rueckbau-entkernung'],
+    schwerpunkte: ['dguv-v3-pruefung', 'gebaeudereinigung', 'hausmeisterservice', 'trockenbau-innenausbau'],
   },
   {
     slug: 'bochum',
@@ -72,7 +72,7 @@ export const ORTSSEITEN = [
     slug: 'gladbeck',
     intro: [
       'Gladbeck liegt nördlich von Essen zwischen Bottrop und Gelsenkirchen. Die Stadt ist kompakt, sodass wir Termine in Zweckel, Rentfort oder Brauck gut mit Einsätzen in den Nachbarstädten verbinden können.',
-      'Für Eigentümer und Vermieter in Gladbeck renovieren wir Wohnungen nach Auszug oder Erbfall bis zur Neuvermietung – die vorherige Räumung übernehmen wir auf Wunsch gleich mit.',
+      'Für Eigentümer und Vermieter in Gladbeck renovieren wir Wohnungen nach Auszug oder Erbfall bis zur Neuvermietung.',
     ],
     stadtteile: ['Mitte', 'Zweckel', 'Rentfort', 'Brauck', 'Butendorf', 'Ellinghorst', 'Schultendorf', 'Rosenhügel'],
     schwerpunkte: ['renovierung-mieterwechsel', 'wohnungssanierung', 'wohnungsuebergabe-mieterwechsel', 'elektro-reparatur-stoerung'],

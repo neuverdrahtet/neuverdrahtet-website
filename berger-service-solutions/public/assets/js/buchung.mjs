@@ -11,7 +11,6 @@ const MAX = 5;
 let schritt = 1;
 let idempotenzSchluessel = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 let sendetGerade = false;
-let raeumungGewuenscht = false;
 
 const $ = (sel, root = form) => root.querySelector(sel);
 const $$ = (sel, root = form) => [...root.querySelectorAll(sel)];
@@ -23,7 +22,6 @@ function daten() {
   d.rechnungAbweichend = form.rechnungAbweichend.checked;
   d.datenschutz = form.datenschutz.checked;
   d.whatsappEinwilligung = form.whatsappEinwilligung.checked;
-  d.zusatzRaeumung = form.zusatzRaeumung.checked && !!aktuelleLeistung()?.zusatzRaeumung;
   return d;
 }
 const aktuelleLeistung = () => LEISTUNG[form.leistung.value] || null;
@@ -42,10 +40,6 @@ function leistungenFuellen(bereichId) {
 function leistungGeaendert() {
   const l = aktuelleLeistung();
   const box = $('[data-buchungsart]');
-  const zusatz = $('[data-zusatz-raeumung]');
-  zusatz.hidden = !l?.zusatzRaeumung;
-  form.zusatzRaeumung.checked = !zusatz.hidden && (form.zusatzRaeumung.checked || raeumungGewuenscht);
-  $('[data-raeumung-hinweis]').hidden = !raeumungGewuenscht || !!l?.zusatzRaeumung;
   if (!l) { box.hidden = true; return; }
   box.hidden = false;
   box.textContent = l.buchung === 'direkt'
@@ -164,7 +158,7 @@ function zusammenfassung() {
   const termin = l.buchung === 'direkt'
     ? (sd ? `${new Date(sd + 'T00:00:00Z').toLocaleDateString('de-DE', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}, ${sz} Uhr (vorläufig)` : '')
     : (d.wunschtermin ? `${new Date(d.wunschtermin + 'T00:00:00Z').toLocaleDateString('de-DE', { timeZone: 'UTC' })} (${d.zeitfenster})` : 'kein Wunschtermin');
-  block('Leistung', 1, [['Bereich', BEREICH[l.bereich].name], ['Leistung', l.name], ['Zusatz', d.zusatzRaeumung ? 'Räumung / Entrümpelung vorab' : ''], ['Art', l.buchung === 'direkt' ? 'Direktbuchung' : 'Anfrage mit Besichtigung']]);
+  block('Leistung', 1, [['Bereich', BEREICH[l.bereich].name], ['Leistung', l.name], ['Art', l.buchung === 'direkt' ? 'Direktbuchung' : 'Anfrage mit Besichtigung']]);
   block('Einsatzort', 2, [
     ['Adresse', `${d.strasse} ${d.hausnummer}, ${d.plz} ${d.ort}${d.adresszusatz ? ' (' + d.adresszusatz + ')' : ''}`],
     ['Einsatzgebiet', eg.status === 'im-gebiet' ? eg.zoneLabel : (eg.status === 'ausserhalb' ? 'außerhalb – individuelle Prüfung' : 'wird manuell geprüft')],
@@ -287,8 +281,6 @@ form.addEventListener('submit', async (e) => {
 (function vorbelegen() {
   const p = new URLSearchParams(location.search);
   const l = LEISTUNG[p.get('leistung')];
-  // Räumung/Entrümpelung gibt es nur als Zusatz: Hinweis zeigen und Zusatz vormerken.
-  raeumungGewuenscht = katalog.nurZusatz.leistungen.includes(p.get('leistung')) || katalog.nurZusatz.bereiche.includes(p.get('bereich'));
   const bereich = l?.bereich || (BEREICH[p.get('bereich')] ? p.get('bereich') : '');
   if (bereich) { form.bereich.value = bereich; leistungenFuellen(bereich); }
   if (l) { form.leistung.value = l.slug; }

@@ -57,10 +57,9 @@ export const LEISTUNGEN_HANDWERK = [
     hinweis: HINWEIS_GEWERKE,
     faq: [
       ['Können Sie die Sanierung zwischen zwei Mietverhältnissen umsetzen?', 'Ja, darauf ist unser Ablauf ausgelegt. Die realistische Dauer hängt vom Umfang ab und steht im Angebot.'],
-      ['Übernehmen Sie auch die Entrümpelung vorher?', 'Ja. Entrümpelung, Sanierung und Endreinigung können in einem Auftrag kombiniert werden.'],
     ],
     keywords: { haupt: 'wohnungssanierung essen', neben: ['wohnung sanieren', 'wohnung renovieren lassen', 'sanierung mietwohnung', 'wohnung modernisieren'], fragen: ['was kostet eine wohnungssanierung pro qm'], intent: 'kommerziell' },
-    verwandt: ['renovierung-mieterwechsel', 'komplettsanierung', 'entruempelung', 'bodenlegearbeiten'],
+    verwandt: ['renovierung-mieterwechsel', 'komplettsanierung', 'bodenlegearbeiten', 'elektrosanierung'],
   },
   {
     slug: 'badsanierung',
@@ -182,15 +181,15 @@ export const LEISTUNGEN_HANDWERK = [
     name: 'Renovierung bei Mieterwechsel',
     h1: 'Renovierung bei Mieterwechsel',
     title: 'Renovierung bei Mieterwechsel – Essen & Ruhrgebiet',
-    description: 'Renovierung bei Mieterwechsel in Essen und Umgebung: Malerarbeiten, Boden, Elektroprüfung, Kleinreparaturen, Entrümpelung und Endreinigung in einem Ablauf.',
-    kurz: 'Alles für die schnelle Wiedervermietung: Malerarbeiten, Böden, Elektroprüfung, Kleinreparaturen, Entrümpelung und Endreinigung in einem Ablauf.',
+    description: 'Renovierung bei Mieterwechsel in Essen und Umgebung: Malerarbeiten, Boden, Elektroprüfung, Kleinreparaturen und Endreinigung in einem Ablauf.',
+    kurz: 'Alles für die schnelle Wiedervermietung: Malerarbeiten, Böden, Elektroprüfung, Kleinreparaturen und Endreinigung in einem Ablauf.',
     prozess: 'handwerk',
     buchung: 'anfrage',
     intro: [
-      'Zwischen Auszug und Einzug ist die Zeit knapp. Statt mehrere Firmen einzeln zu beauftragen, koordinieren wir alle notwendigen Arbeiten in einem Ablauf: Entrümpelung, Malerarbeiten, Bodenbeläge, Elektroprüfung, Kleinreparaturen und Endreinigung.',
+      'Zwischen Auszug und Einzug ist die Zeit knapp. Statt mehrere Firmen einzeln zu beauftragen, koordinieren wir alle notwendigen Arbeiten in einem Ablauf: Malerarbeiten, Bodenbeläge, Elektroprüfung, Kleinreparaturen und Endreinigung.',
       'Sie erhalten ein Angebot nach Besichtigung und nach Abschluss eine Übergabe mit Fotoprotokoll.',
     ],
-    leistungen: ['Besichtigung bei oder nach Auszug', 'Entrümpelung zurückgelassener Gegenstände', 'Malerarbeiten und Spachtelarbeiten', 'Bodenbeläge erneuern', 'Elektrische Sicherheitsprüfung', 'Kleinreparaturen an Türen, Fenstern und Beschlägen', 'Endreinigung und Übergabe'],
+    leistungen: ['Besichtigung bei oder nach Auszug', 'Malerarbeiten und Spachtelarbeiten', 'Bodenbeläge erneuern', 'Elektrische Sicherheitsprüfung', 'Kleinreparaturen an Türen, Fenstern und Beschlägen', 'Endreinigung und Übergabe'],
     abschnitte: [
       { h2: 'Für Hausverwaltungen', p: ['Für Verwaltungen mit regelmäßigen Mieterwechseln bieten wir abgestimmte Leistungspakete und eine einheitliche Dokumentation je Wohnung. Jede Wohnung erhält eine eigene Dokumentation mit Fotos, die Sie für die Übergabe an neue Mieter nutzen können.'] },
     ],
@@ -202,7 +201,7 @@ export const LEISTUNGEN_HANDWERK = [
       ['Gibt es Pakete für mehrere Wohnungen?', 'Ja, für Verwaltungen und Vermieter mit mehreren Einheiten stimmen wir Rahmenvereinbarungen ab.'],
     ],
     keywords: { haupt: 'renovierung mieterwechsel essen', neben: ['wohnung renovieren nach auszug', 'renovierung zwischen mietern', 'wohnung herrichten neuvermietung'], fragen: ['was muss bei mieterwechsel renoviert werden'], intent: 'kommerziell (B2B)' },
-    verwandt: ['wohnungsuebergabe-mieterwechsel', 'e-check', 'entruempelung', 'maler-tapezierarbeiten'],
+    verwandt: ['wohnungsuebergabe-mieterwechsel', 'e-check', 'maler-tapezierarbeiten'],
   },
 ];
 
@@ -243,7 +242,7 @@ export const LEISTUNGEN_BODEN = [
       { id: 'vorbereitung', h2: 'Entfernung alter Beläge und Untergrundvorbereitung', p: ['Alte Teppiche, PVC-Beläge oder Laminat entfernen wir inklusive Kleberesten und entsorgen sie fachgerecht. Danach prüfen wir den Untergrund auf Ebenheit, Festigkeit und Restfeuchte. Unebenheiten gleichen wir mit Spachtel- und Ausgleichsmassen aus, damit der neue Belag dauerhaft hält.'], liste: ['Restfeuchtemessung bei Estrich', 'Grundierung und Spachtelung', 'Ausgleich größerer Höhenunterschiede', 'Trittschall- und Feuchtigkeitsschutz je nach Belag'] },
       { id: 'altbelaege', h2: 'Vorsicht bei sehr alten Belägen', p: ['Ältere Bodenbeläge und Kleber, insbesondere sogenannte Floor-Flex-Platten und schwarze Kleber aus der Zeit vor 1993, können Asbest enthalten. Solche Beläge entfernen wir nicht ohne vorherige Untersuchung. Besteht ein Verdacht, ist eine Probenahme erforderlich; Arbeiten an asbesthaltigen Materialien dürfen nur Fachbetriebe mit Sachkunde nach TRGS 519 ausführen.'] },
       { id: 'sockelleisten', h2: 'Sockelleisten und Übergänge', p: ['Passende Sockelleisten, Übergangs- und Abschlussprofile sowie Treppenkanten runden den Boden ab. Wir montieren sie geklebt, geclipst oder geschraubt – je nach Wand und Belag.'] },
-      { id: 'renovierung', h2: 'Bodenrenovierung bei Mieterwechsel', p: ['Bei Mieterwechseln ist ein neuer, robuster Bodenbelag oft der wirkungsvollste Einzelschritt. Wir kombinieren die Bodenarbeiten mit Entrümpelung, Malerarbeiten und Endreinigung, damit die Wohnung schnell wieder vermietet werden kann.'] },
+      { id: 'renovierung', h2: 'Bodenrenovierung bei Mieterwechsel', p: ['Bei Mieterwechseln ist ein neuer, robuster Bodenbelag oft der wirkungsvollste Einzelschritt. Wir kombinieren die Bodenarbeiten mit Malerarbeiten und Endreinigung, damit die Wohnung schnell wieder vermietet werden kann.'] },
     ],
     zielgruppen: ['Eigentümer und Selbstnutzer', 'Vermieter und Hausverwaltungen', 'Büros, Praxen und Ladenlokale'],
     kostenfaktoren: ['Fläche und Raumzuschnitt', 'Art und Qualität des Belags', 'Aufwand für Entfernung alter Beläge', 'Zustand des Untergrunds (Spachtel- und Ausgleichsarbeiten)', 'Sockelleisten, Profile, Treppen'],

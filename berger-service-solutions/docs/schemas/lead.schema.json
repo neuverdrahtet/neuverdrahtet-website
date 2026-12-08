@@ -16,7 +16,7 @@
     "vorgangsart": { "enum": ["buchung", "anfrage"], "description": "buchung = direkt buchbare Standardleistung mit vorläufigem Slot; anfrage = individuelles Projekt mit Besichtigung" },
     "leistung": {
       "type": "object", "required": ["slug", "name", "bereich", "prozess"],
-      "properties": { "slug": { "type": "string" }, "name": { "type": "string" }, "bereich": { "enum": ["elektro", "handwerk", "objekt", "rueckbau"] }, "prozess": { "enum": ["wartung", "service", "handwerk", "objekt", "rueckbau"] } }
+      "properties": { "slug": { "type": "string" }, "name": { "type": "string" }, "bereich": { "enum": ["elektro", "handwerk", "objekt"] }, "prozess": { "enum": ["wartung", "service", "handwerk", "objekt"] } }
     },
     "einsatzort": {
       "type": "object", "required": ["strasse", "hausnummer", "plz", "ort", "einsatzgebiet"],
@@ -35,7 +35,7 @@
     },
     "details": {
       "type": "object", "required": ["beschreibung"],
-      "properties": { "beschreibung": { "type": "string", "minLength": 15 }, "anzahlGeraete": { "type": ["integer", "null"] }, "anlage": { "type": ["string", "null"] }, "flaecheM2": { "type": ["number", "null"] }, "zusatzleistungen": { "type": "array", "items": { "enum": ["raeumung-entruempelung"] }, "description": "Räumung/Entrümpelung nur als Zusatz bei Mieterwechsel oder Sanierung" } }
+      "properties": { "beschreibung": { "type": "string", "minLength": 15 }, "anzahlGeraete": { "type": ["integer", "null"] }, "anlage": { "type": ["string", "null"] }, "flaecheM2": { "type": ["number", "null"] } }
     },
     "termin": {
       "type": "object", "required": ["art", "status"],

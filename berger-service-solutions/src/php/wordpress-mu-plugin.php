@@ -32,6 +32,17 @@ if (!defined('ABSPATH')) { exit; }
         header('Location: https://' . BSS_DOMAIN . ($_SERVER['REQUEST_URI'] ?? '/'), true, 301);
         exit;
     }
+    // Entfernte Seiten dauerhaft auf passende Seiten weiterleiten
+    $weiter = [
+        '/entruempelung-rueckbau.html' => '/leistungen.html',
+        '/entruempelung.html' => '/leistungen.html',
+        '/haushaltsaufloesung.html' => '/leistungen.html',
+        '/rueckbau-entkernung.html' => '/komplettsanierung.html',
+    ];
+    if (isset($weiter[$pfad])) {
+        header('Location: ' . $weiter[$pfad], true, 301);
+        exit;
+    }
     if (strpos($pfad, "\0") !== false || preg_match('#(^|/)\.\.?(/|$)#', $pfad)) { $pfad = '/404.html'; }
 
     if (substr($pfad, -1) === '/') { $pfad .= 'index.html'; }

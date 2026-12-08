@@ -13,7 +13,7 @@ export function zusatzfelder(leistungSlug) {
   const felder = [];
   if (leistungSlug === 'dguv-v3-pruefung') felder.push('geraete');
   if (['waermepumpenwartung', 'klimaanlagenwartung', 'photovoltaik-batteriespeicher'].includes(leistungSlug)) felder.push('anlage');
-  if (/boden|laminat|parkett|vinyl|teppich|sanierung|fliesen|maler|trockenbau|entruempelung|haushaltsaufloesung|entkernung|reinigung|gartenpflege|winterdienst/.test(leistungSlug)) felder.push('flaeche');
+  if (/boden|laminat|parkett|vinyl|teppich|sanierung|fliesen|maler|trockenbau|reinigung|gartenpflege|winterdienst/.test(leistungSlug)) felder.push('flaeche');
   return felder;
 }
 
@@ -24,7 +24,6 @@ export function beschreibungsHilfe(leistung) {
     case 'service': return 'Hilfreich: Was funktioniert nicht? Seit wann? Welche Sicherung bzw. welcher Raum ist betroffen?';
     case 'handwerk': return 'Hilfreich: Räume, ungefähre Größe, gewünschtes Ergebnis, Zeitrahmen. Fotos beschleunigen das Angebot.';
     case 'objekt': return 'Hilfreich: Objektart, Anzahl der Einheiten, gewünschte Leistungen und Intervalle.';
-    case 'rueckbau': return 'Hilfreich: Räume, Etage, Aufzug, ungefähre Menge. Fotos aller Räume sind sehr hilfreich.';
     default: return '';
   }
 }
@@ -116,7 +115,6 @@ export async function baueLead(d, ctx) {
       anzahlGeraete: d.anzahlGeraete ? Number(d.anzahlGeraete) : null,
       anlage: String(d.anlage || '').trim() || null,
       flaecheM2: d.flaecheM2 ? Number(d.flaecheM2) : null,
-      zusatzleistungen: d.zusatzRaeumung && leistung.zusatzRaeumung ? ['raeumung-entruempelung'] : [],
     },
     termin: direkt
       ? { art: 'slot', datum: slotDatum || null, zeit: slotZeit || null, dauerMinRichtwert: leistung.dauerMin || null, status: 'vorlaeufig' }

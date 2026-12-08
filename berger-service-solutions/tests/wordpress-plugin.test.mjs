@@ -91,6 +91,13 @@ try {
     r = await anfrage('berger-servicesolution.de', { 'X-Forwarded-Proto': 'https' }); assert.equal(r.statusCode, 200); assert.match(r.headers['strict-transport-security'] || '', /max-age=/);
     r = await anfrage('127.0.0.1'); assert.equal(r.statusCode, 200);
   });
+  await test('entfernte Seiten (Entrümpelung, Haushaltsauflösung, Rückbau) leiten per 301 weiter', async () => {
+    const http = await import('node:http');
+    const hole = (p) => new Promise((ok, err) => http.get({ host: '127.0.0.1', port, path: p }, (r) => { r.resume(); ok(r); }).on('error', err));
+    for (const [alt, neu] of [['/entruempelung-rueckbau.html', '/leistungen.html'], ['/entruempelung.html', '/leistungen.html'], ['/haushaltsaufloesung.html', '/leistungen.html'], ['/rueckbau-entkernung.html', '/komplettsanierung.html']]) {
+      const r = await hole(alt); assert.equal(r.statusCode, 301, alt); assert.equal(r.headers.location, neu, alt);
+    }
+  });
   await test('Online-Buchung über das Plugin: E-Mail mit Anhang wird versendet', async () => {
     const lead = {
       schemaVersion: 'bss-lead/1', idempotenzSchluessel: 'wp-test-12345678', quelle: { kanal: 'website' }, vorgangsart: 'anfrage',

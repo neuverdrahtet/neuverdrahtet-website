@@ -152,8 +152,7 @@ $details = [
     'beschreibung' => txt($d['beschreibung'] ?? '', 5000),
     'anzahlGeraete' => (is_int($d['anzahlGeraete'] ?? null) && $d['anzahlGeraete'] > 0 && $d['anzahlGeraete'] <= 5000) ? $d['anzahlGeraete'] : null,
     'anlage' => txt($d['anlage'] ?? '', 200),
-    'flaecheM2' => (is_numeric($d['flaecheM2'] ?? null) && $d['flaecheM2'] > 0 && $d['flaecheM2'] <= 100000) ? $d['flaecheM2'] + 0 : null,    // Räumung/Entrümpelung nur als Zusatz zu Mieterwechsel- oder Sanierungsleistungen
-    'zusatzleistungen' => (!empty($leistung['zusatzRaeumung']) && in_array('raeumung-entruempelung', (array)($d['zusatzleistungen'] ?? []), true)) ? ['raeumung-entruempelung'] : [],
+    'flaecheM2' => (is_numeric($d['flaecheM2'] ?? null) && $d['flaecheM2'] > 0 && $d['flaecheM2'] <= 100000) ? $d['flaecheM2'] + 0 : null,
 ];
 if (mb_strlen($details['beschreibung']) < 15) { $fehler['beschreibung'] = 'Bitte beschreiben Sie die Arbeiten etwas genauer.'; }
 
@@ -219,7 +218,6 @@ $zeilen = [
     ($istDirekt ? 'NEUE TERMINBUCHUNG' : 'NEUE ANFRAGE') . " – Vorgang $nummer",
     str_repeat('=', 60),
     '', 'LEISTUNG', "  {$leistung['name']}" . ($istDirekt ? ' (direkt buchbar)' : ' (Besichtigung & Angebot)'),
-    ...($details['zusatzleistungen'] ? ['  + Zusatz: Räumung / Entrümpelung vorab'] : []),
     "  Termin: $terminText",
     '', 'EINSATZORT',
     "  {$ort['strasse']} {$ort['hausnummer']}, {$ort['plz']} {$ort['ort']}" . ($ort['zusatz'] ? " ({$ort['zusatz']})" : ''),
@@ -274,7 +272,7 @@ function sendeMail(string $an, string $von, string $vonName, ?string $antwortAn,
     return mail($an, mb_encode_mimeheader($betreff, 'UTF-8', 'Q'), $rumpf, implode("\r\n", $kopf), '-f' . $von);
 }
 
-$betreff = '[Website] ' . ($istDirekt ? 'Terminbuchung' : 'Anfrage') . ": {$leistung['name']}" . ($details['zusatzleistungen'] ? ' + Räumung' : '') . " – {$ort['plz']} {$ort['ort']}" . ($egZone ? " (Zone $egZone)" : '') . " – $nummer";
+$betreff = '[Website] ' . ($istDirekt ? 'Terminbuchung' : 'Anfrage') . ": {$leistung['name']}" . " – {$ort['plz']} {$ort['ort']}" . ($egZone ? " (Zone $egZone)" : '') . " – $nummer";
 if (!sendeMail($E['empfaenger'], $absender, "$firmaName Website", $kunde['email'], $betreff, $text, $anhaenge)) {
     error_log("BSS: Versand der Anfrage $nummer fehlgeschlagen");
     antwort(500, ['fehler' => ['allgemein' => 'Die Anfrage konnte gerade nicht versendet werden. Bitte versuchen Sie es erneut oder rufen Sie uns an.']]);

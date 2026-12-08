@@ -149,7 +149,7 @@ export const RATGEBER = [
         h2: 'Zwischen Auszug und Einzug',
         liste: [
           'Elektrik prüfen lassen, solange die Wohnung leer ist. Steckdosen, Schalter und FI-Schutzschalter lassen sich so ohne Möbel und ohne Terminabsprache prüfen.',
-          'Reparaturen und Renovierung in sinnvoller Reihenfolge planen: erst Räumung und Rückbau, dann Elektro und Trockenbau, danach Maler und zum Schluss der Boden.',
+          'Reparaturen und Renovierung in sinnvoller Reihenfolge planen: erst die Vorarbeiten, dann Elektro und Trockenbau, danach Maler und zum Schluss der Boden.',
           'Grundreinigung nach den Arbeiten einplanen.',
           'Fotos vom fertigen Zustand für das Einzugsprotokoll machen.',
         ],
