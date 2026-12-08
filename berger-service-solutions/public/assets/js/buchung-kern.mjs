@@ -116,6 +116,7 @@ export async function baueLead(d, ctx) {
       anzahlGeraete: d.anzahlGeraete ? Number(d.anzahlGeraete) : null,
       anlage: String(d.anlage || '').trim() || null,
       flaecheM2: d.flaecheM2 ? Number(d.flaecheM2) : null,
+      zusatzleistungen: d.zusatzRaeumung && leistung.zusatzRaeumung ? ['raeumung-entruempelung'] : [],
     },
     termin: direkt
       ? { art: 'slot', datum: slotDatum || null, zeit: slotZeit || null, dauerMinRichtwert: leistung.dauerMin || null, status: 'vorlaeufig' }

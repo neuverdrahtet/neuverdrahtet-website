@@ -35,7 +35,7 @@
     },
     "details": {
       "type": "object", "required": ["beschreibung"],
-      "properties": { "beschreibung": { "type": "string", "minLength": 15 }, "anzahlGeraete": { "type": ["integer", "null"] }, "anlage": { "type": ["string", "null"] }, "flaecheM2": { "type": ["number", "null"] } }
+      "properties": { "beschreibung": { "type": "string", "minLength": 15 }, "anzahlGeraete": { "type": ["integer", "null"] }, "anlage": { "type": ["string", "null"] }, "flaecheM2": { "type": ["number", "null"] }, "zusatzleistungen": { "type": "array", "items": { "enum": ["raeumung-entruempelung"] }, "description": "Räumung/Entrümpelung nur als Zusatz bei Mieterwechsel oder Sanierung" } }
     },
     "termin": {
       "type": "object", "required": ["art", "status"],

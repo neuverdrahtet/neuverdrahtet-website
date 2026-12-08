@@ -124,7 +124,7 @@ function startseite() {
       <p class="dachzeile">${esc(CONFIG.firma.slogan)}</p>
       <h1>Elektrotechnik, Sanierung, Objektservice und Entrümpelung – in Essen und 50 km Umkreis</h1>
       <p class="held-text">Ein Betrieb, ein Ansprechpartner, klare Abläufe: Wir prüfen und warten elektrische Anlagen, sanieren Wohnungen und Bäder, verlegen Böden, betreuen Objekte und räumen Wohnungen besenrein.</p>
-      <div class="knopf-gruppe"><a class="knopf knopf-akzent knopf-gross" href="buchen.html">${icon('kalender')}Termin online buchen</a><a class="knopf knopf-hell knopf-gross" href="buchen.html?art=anfrage">${icon('dokument')}Projekt anfragen</a></div>
+      <div class="knopf-gruppe"><a class="knopf knopf-akzent knopf-gross" href="buchen.html">${icon('kalender')}Wunschtermin anfragen</a><a class="knopf knopf-hell knopf-gross" href="buchen.html?art=anfrage">${icon('dokument')}Projekt anfragen</a></div>
       <ul class="held-punkte"><li>${icon('haken')}Prüf- und Wartungstermine direkt buchbar</li><li>${icon('haken')}Schriftliche Angebote nach Besichtigung</li><li>${icon('haken')}Digitale Dokumentation jedes Einsatzes</li></ul>
     </div>
   </div>
@@ -343,10 +343,19 @@ ${ctaBand(`Beschreiben Sie Ihr Vorhaben in ${o.name} – wir melden uns mit eine
 // ---------------------------------------------------------------------------
 // Online-Buchung
 // ---------------------------------------------------------------------------
+// Online-Formular: drei Hauptbereiche. Räumung/Entrümpelung nur als Zusatz bei
+// Mieterwechsel oder Sanierung; Rückbau/Entkernung zählt zu Handwerk & Sanierung.
+const FORMULAR_OHNE = ['entruempelung', 'haushaltsaufloesung'];
+const FORMULAR_BEREICH = { 'rueckbau-entkernung': 'handwerk' };
+const ZUSATZ_RAEUMUNG = ['komplettsanierung', 'wohnungssanierung', 'renovierung-mieterwechsel', 'wohnungsuebergabe-mieterwechsel', 'rueckbau-entkernung'];
+export const FORMULAR_LEISTUNGEN = LEISTUNGEN.filter((l) => !FORMULAR_OHNE.includes(l.slug))
+  .map((l) => ({ slug: l.slug, name: l.name, bereich: FORMULAR_BEREICH[l.slug] || l.bereich, buchung: l.buchung, dauerMin: l.dauerMin || null, prozess: l.prozess, zusatzRaeumung: ZUSATZ_RAEUMUNG.includes(l.slug) }));
+
 function buchungsseite() {
   const katalog = {
-    bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name })),
-    leistungen: LEISTUNGEN.map((l) => ({ slug: l.slug, name: l.name, bereich: l.bereich, buchung: l.buchung, dauerMin: l.dauerMin || null, prozess: l.prozess })),
+    bereiche: BEREICHE.filter((b) => b.id !== 'rueckbau').map((b) => ({ id: b.id, name: b.name })),
+    leistungen: FORMULAR_LEISTUNGEN,
+    nurZusatz: { leistungen: FORMULAR_OHNE, bereiche: ['rueckbau'] },
     orte: ORTE.map((o) => ({ slug: o.slug, name: o.name })),
     einsatzgebiet: optEG,
     preiseFreigegeben: CONFIG.einsatzgebiet.preiseFreigegeben,
@@ -368,6 +377,8 @@ function buchungsseite() {
     <div class="feld"><label for="f-bereich">Leistungsbereich</label><select id="f-bereich" name="bereich" required><option value="">Bitte wählen</option></select></div>
     <div class="feld"><label for="f-leistung">Leistung</label><select id="f-leistung" name="leistung" required disabled><option value="">Zuerst Bereich wählen</option></select><p class="feld-fehler" data-fehler="leistung"></p></div>
     <p class="buchungsart" data-buchungsart hidden></p>
+    <p class="hinweis" data-raeumung-hinweis hidden>Räumung und Entrümpelung bieten wir als Zusatz bei Mieterwechsel oder Sanierung an. Bitte wählen Sie die passende Hauptleistung – die Räumung merken wir dann gleich mit vor.</p>
+    <div class="feld" data-zusatz-raeumung hidden><label class="checkbox"><input type="checkbox" name="zusatzRaeumung" id="f-zusatz-raeumung"> Zusätzlich: Räumung / Entrümpelung vorab (z. B. Möbel, Hausrat, Keller)</label></div>
   </fieldset>
 
   <fieldset class="schritt" data-schritt="2" hidden>
@@ -639,7 +650,7 @@ function technischeDateien() {
   mkdirSync(path.join(PUBLIC, 'api'), { recursive: true });
   copyFileSync(path.join(WURZEL, 'src', 'php', 'anfrage.php'), path.join(PUBLIC, 'api', 'anfrage.php'));
   const phpWert = (v) => (v === null || v === undefined ? 'null' : typeof v === 'boolean' || typeof v === 'number' ? String(v) : `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`);
-  const phpKatalog = LEISTUNGEN.map((l) => `    ${phpWert(l.slug)} => ['name' => ${phpWert(l.name)}, 'buchung' => ${phpWert(l.buchung)}, 'bereich' => ${phpWert(l.bereich)}],`).join('\n');
+  const phpKatalog = FORMULAR_LEISTUNGEN.map((l) => `    ${phpWert(l.slug)} => ['name' => ${phpWert(l.name)}, 'buchung' => ${phpWert(l.buchung)}, 'bereich' => ${phpWert(l.bereich)}, 'zusatzRaeumung' => ${phpWert(l.zusatzRaeumung)}],`).join('\n');
   writeFileSync(path.join(PUBLIC, 'api', 'einstellungen.php'), `<?php
 // Erzeugt von src/build.mjs aus src/config.mjs – nicht von Hand ändern.
 return [

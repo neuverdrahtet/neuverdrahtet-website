@@ -175,9 +175,14 @@ test('Bilder: Alternativtext, feste Maße, Projektfotos lazy geladen', () => {
   }
   assert.ok(anzahl > 100, String(anzahl));
 });
-test('Buchungsseite: Katalog-JSON enthält alle Leistungen, direkte Buchung nur für Standardleistungen', () => {
+test('Buchungsseite: drei Hauptbereiche, Räumung/Entrümpelung nur als Zusatz, direkte Buchung nur für Standardleistungen', () => {
   const k = JSON.parse(erstes(html['buchen.html'], /<script type="application\/json" id="katalog">([\s\S]*?)<\/script>/));
-  assert.equal(k.leistungen.length, leistungen.length);
+  assert.deepEqual(k.bereiche.map((b) => b.id), ['elektro', 'handwerk', 'objekt']);
+  const slugs = k.leistungen.map((l) => l.slug);
+  assert.deepEqual(leistungen.map((l) => l.slug).filter((s) => !slugs.includes(s)).sort(), ['entruempelung', 'haushaltsaufloesung']);
+  for (const l of k.leistungen) assert.ok(k.bereiche.some((b) => b.id === l.bereich), l.slug);
+  assert.ok(!k.leistungen.some((l) => /umzug|transport/i.test(l.slug + l.name)));
+  assert.deepEqual(k.leistungen.filter((l) => l.zusatzRaeumung).map((l) => l.slug).sort(), ['komplettsanierung', 'renovierung-mieterwechsel', 'rueckbau-entkernung', 'wohnungssanierung', 'wohnungsuebergabe-mieterwechsel']);
   const direkt = k.leistungen.filter((l) => l.buchung === 'direkt');
   assert.ok(direkt.length >= 4);
   for (const l of direkt) assert.ok(['wartung', 'service'].includes(l.prozess), l.slug);
