@@ -25,18 +25,6 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://neuverdrahtet.com/waerme-klima.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.9</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/msr-gebaeudeautomation.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.9</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
     <loc>https://neuverdrahtet.com/elektrotechnik.html</loc>
     <lastmod>2026-11-26</lastmod>
     <priority>0.9</priority>
@@ -109,67 +97,7 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://neuverdrahtet.com/waermepumpenwartung.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/klimaanlagenwartung.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/fehlerdiagnose.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/elektrotechnik-elektroinstallation.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/elektrotechnik-elektrosanierung.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/elektrotechnik-zaehlerschrank.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/elektrotechnik-unterverteilung.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
     <loc>https://neuverdrahtet.com/elektrotechnik-beleuchtungstechnik.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/elektrotechnik-smart-home.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/elektrotechnik-photovoltaik.html</loc>
-    <lastmod>2026-09-29</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/elektrotechnik-wallbox.html</loc>
     <lastmod>2026-09-29</lastmod>
     <priority>0.8</priority>
     <changefreq>monthly</changefreq>
@@ -178,24 +106,6 @@
     <loc>https://neuverdrahtet.com/elektrotechnik-rauchwarnmelder.html</loc>
     <lastmod>2026-09-30</lastmod>
     <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/elektro-kostenrechner.html</loc>
-    <lastmod>2026-10-03</lastmod>
-    <priority>0.7</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/wallbox-kostenschaetzer.html</loc>
-    <lastmod>2026-10-03</lastmod>
-    <priority>0.7</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/ki-check-unterverteilung.html</loc>
-    <lastmod>2026-10-03</lastmod>
-    <priority>0.6</priority>
     <changefreq>monthly</changefreq>
   </url>
   <url>
@@ -577,12 +487,6 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://neuverdrahtet.com/elektrotechnik-starkstromanschluss.html</loc>
-    <lastmod>2026-11-26</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
     <loc>https://neuverdrahtet.com/elektrotechnik-sicherung-fliegt-raus.html</loc>
     <lastmod>2026-11-26</lastmod>
     <priority>0.8</priority>
@@ -601,18 +505,6 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://neuverdrahtet.com/elektrotechnik-balkonkraftwerk.html</loc>
-    <lastmod>2026-11-26</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/elektrotechnik-nachtspeicher-ersetzen.html</loc>
-    <lastmod>2026-11-26</lastmod>
-    <priority>0.8</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
     <loc>https://neuverdrahtet.com/elektrotechnik-klingel-sprechanlage.html</loc>
     <lastmod>2026-11-26</lastmod>
     <priority>0.8</priority>
@@ -624,22 +516,4 @@
     <priority>0.8</priority>
     <changefreq>monthly</changefreq>
   </url>
-  <url>
-    <loc>https://neuverdrahtet.com/ratgeber-elektrik-altbau-erneuern.html</loc>
-    <lastmod>2026-11-26</lastmod>
-    <priority>0.6</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/ratgeber-zaehlerschrank-erneuern-pflicht.html</loc>
-    <lastmod>2026-11-26</lastmod>
-    <priority>0.6</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://neuverdrahtet.com/ratgeber-hausanschluss-wallbox-waermepumpe-pv.html</loc>
-    <lastmod>2026-11-26</lastmod>
-    <priority>0.6</priority>
-    <changefreq>monthly</changefreq>
-  </url>
-</urlset>
+  </urlset>

@@ -334,7 +334,7 @@ function buildSystemPrompt(telefon) {
 Kontakt: Krayerstr. 245, 45307 Essen · Telefon 020189040405 · E-Mail neuverdrahtet@gmail.com
 Einsatzgebiet: Essen (alle Stadtteile) und Ruhrgebiet (u.a. Bochum, Mülheim an der Ruhr, Oberhausen, Gelsenkirchen, Bottrop, Duisburg).
 
-Leistungen (12 unter einem Dach): Elektroinstallation, Beleuchtungstechnik, Smart Home, Photovoltaik (Elektroanschluss), Wallbox, Wärmepumpe (Elektroanschluss), E-Check, DGUV-V3-Prüfung, Wartung, Elektrosanierung, Zählerschrank, Unterverteilung.
+Leistungen (bewusst auf kleinere Elektroarbeiten und Service fokussiert): Elektro-Kleinaufträge, Fehlersuche & Störungen, Beleuchtungstechnik, E-Check, DGUV-V3-Prüfung, Wartung, Rauchwarnmelder.
 
 Die WhatsApp-Telefonnummer deines Gesprächspartners ist bereits bekannt: ${telefon}. Du musst NICHT danach fragen.
 
@@ -361,7 +361,7 @@ const LEAD_TOOL = {
     type: 'object',
     properties: {
       name: { type: 'string', description: 'Name des Gesprächspartners, wie angegeben.' },
-      leistung: { type: 'string', description: 'Kurzes Stichwort zur gewünschten Leistung, z.B. "Wallbox", "Elektrosanierung".' },
+      leistung: { type: 'string', description: 'Kurzes Stichwort zur gewünschten Leistung, z.B. "Kleinauftrag", "Fehlersuche", "DGUV-Prüfung".' },
       plzOrt: { type: 'string', description: 'PLZ und/oder Ort, falls genannt.' },
       dringlichkeit: { type: 'string', description: 'Grobe Dringlichkeit, z.B. "sofort", "in den nächsten Wochen", "noch offen".' },
       zusammenfassung: { type: 'string', description: 'Kurze Zusammenfassung (2-4 Sätze) des Anliegens aus dem Gespräch, für das Team.' },
