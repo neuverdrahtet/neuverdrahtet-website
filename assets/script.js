@@ -124,7 +124,7 @@ document.querySelectorAll('.hero-slider').forEach(slider => {
    ========================================================= */
 const scriptLoadedAt = Date.now();
 
-// Derselbe Cloudflare-Worker wie der Wallbox-Kostenschätzer (siehe
+// Cloudflare-Worker für die Lead-Erfassung (siehe
 // cloudflare-worker-kostenschaetzer/worker.js) - erkennt formTyp:"kontakt"
 // und legt daraus einen Lead in Werkora an. Läuft rein additiv neben
 // Formspree her: schlägt dieser Aufruf fehl, bleibt die Formspree-

@@ -12,9 +12,6 @@
   // Welche Zusatzfelder-Gruppe (data-service-group) zu welchem service-Wert gehört.
   var SERVICE_GROUPS = {
     'DGUV / Prüftechnik': 'pruefung',
-    'Wärmepumpe': 'waermepumpe',
-    'Klimaanlage': 'waermepumpe',
-    'Wallbox': 'wallbox',
   };
 
   document.querySelectorAll('.wizard').forEach(function (form) {

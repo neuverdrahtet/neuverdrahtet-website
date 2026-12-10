@@ -1,8 +1,8 @@
 # neuverdrahtet
 
-> Technischer Servicebetrieb in Essen (Nordrhein-Westfalen, Deutschland). Geschäftsführer: Danny Berger.
-> Slogan: "Smarte Elektrokonzepte für Alt & Neubau".
-> Prüftechnik, Wartung, Wärme & Klima, MSR/Gebäudeautomation und Elektrotechnik unter einem Dach — ein Ansprechpartner für das gesamte Projekt.
+> Elektriker-Service in Essen (Nordrhein-Westfalen, Deutschland). Geschäftsführer: Danny Berger.
+> Slogan: "Technik, die weiterdenkt.".
+> Elektro-Kleinaufträge, Fehlersuche & Störungen, Prüftechnik (DGUV V3, VDE, E-Check), Wartung, Beleuchtung und Rauchwarnmelder — ein Ansprechpartner für das gesamte Anliegen.
 
 ## Kontakt
 - Adresse: Krayerstr. 245, 45307 Essen
@@ -22,33 +22,15 @@
 - [Prüfung ortsfester Anlagen](https://neuverdrahtet.com/prueftechnik-ortsfeste-anlagen.html): Prüfung nach DIN VDE 0105-100.
 - [Prüfung elektrischer Maschinenausrüstung](https://neuverdrahtet.com/prueftechnik-maschinen.html): Prüfung nach DIN EN 60204-1.
 
-## Wartung
-- [Technische Wartung](https://neuverdrahtet.com/wartung-service.html): Elektroanlagen, Schaltschränke, Wärmepumpen, Klimaanlagen, MSR-Komponenten, Thermografie, Fehlerdiagnose.
+## Wartung & Fehlersuche
+- [Technische Wartung](https://neuverdrahtet.com/wartung-service.html): Elektroanlagen, Schaltschränke, Verteilungen, Thermografie, Fehlerdiagnose.
 - [Wartungsverträge](https://neuverdrahtet.com/wartungsvertraege.html): Basic, Service und Full Service — individuell kalkuliert.
-
-## Wärme & Klima
-- [Wärme & Klima Übersicht](https://neuverdrahtet.com/waerme-klima.html)
-- [Wärmepumpenwartung](https://neuverdrahtet.com/waermepumpenwartung.html)
-- [Klimaanlagenwartung](https://neuverdrahtet.com/klimaanlagenwartung.html)
-- [Fehlerdiagnose Wärmepumpe & Klimaanlage](https://neuverdrahtet.com/fehlerdiagnose.html)
-
-## MSR & Gebäudeautomation
-- [MSR-Technik & Gebäudeautomation](https://neuverdrahtet.com/msr-gebaeudeautomation.html): Feldtechnik, Fehlersuche, BACnet/Modbus/KNX, Inbetriebnahme-Unterstützung.
+- [Sicherung fliegt raus](https://neuverdrahtet.com/elektrotechnik-sicherung-fliegt-raus.html): Fehlersuche bei Kurzschluss, Stromausfall, auslösender Sicherung oder FI.
 
 ## Elektrotechnik
 - [Elektrotechnik-Übersicht](https://neuverdrahtet.com/elektrotechnik.html)
-- [Elektroinstallation](https://neuverdrahtet.com/elektrotechnik-elektroinstallation.html)
-- [Elektrosanierung](https://neuverdrahtet.com/elektrotechnik-elektrosanierung.html)
-- [Zählerschrank](https://neuverdrahtet.com/elektrotechnik-zaehlerschrank.html)
-- [Unterverteilung](https://neuverdrahtet.com/elektrotechnik-unterverteilung.html)
 - [Beleuchtungstechnik](https://neuverdrahtet.com/elektrotechnik-beleuchtungstechnik.html)
-- [Smart Home](https://neuverdrahtet.com/elektrotechnik-smart-home.html)
-- [Photovoltaik](https://neuverdrahtet.com/elektrotechnik-photovoltaik.html)
-- [Wallbox](https://neuverdrahtet.com/elektrotechnik-wallbox.html)
 - [Rauchwarnmelder](https://neuverdrahtet.com/elektrotechnik-rauchwarnmelder.html)
-- [Elektro-Kostenrechner](https://neuverdrahtet.com/elektro-kostenrechner.html): Interaktiver Konfigurator für Beleuchtung, Photovoltaik, Wallbox, Smart Home u. v. m.
-- [Wallbox-Kostenschätzer](https://neuverdrahtet.com/wallbox-kostenschaetzer.html)
-- [KI-Check Unterverteilung](https://neuverdrahtet.com/ki-check-unterverteilung.html): Kostenloser KI-gestützter Foto-Check mit unverbindlicher Ersteinschätzung.
 
 ## Elektro-Kleinaufträge (Haushalt)
 - [Elektriker für Kleinaufträge in Essen](https://neuverdrahtet.com/elektrotechnik-kleinauftraege.html): Auch einzelne kleine Elektroarbeiten. Kein Notdienst, Termine nach Vereinbarung.
@@ -56,25 +38,19 @@
 - [Steckdosen & Lichtschalter](https://neuverdrahtet.com/elektrotechnik-steckdosen-lichtschalter.html): Steckdosen nachrüsten, Schalter tauschen, Außensteckdose, Dimmer.
 - [Herd anschließen](https://neuverdrahtet.com/elektrotechnik-herd-anschliessen.html): Elektroherd, Backofen und Induktionskochfeld anschließen.
 - [Durchlauferhitzer anschließen](https://neuverdrahtet.com/elektrotechnik-durchlauferhitzer-anschliessen.html): Anschluss und Tausch von Durchlauferhitzern.
-- [Starkstromanschluss](https://neuverdrahtet.com/elektrotechnik-starkstromanschluss.html): Drehstrom 400 V für Küche, Garage, Werkstatt und Sauna.
 - [Sicherung fliegt raus](https://neuverdrahtet.com/elektrotechnik-sicherung-fliegt-raus.html): Fehlersuche, wenn Sicherung oder FI immer wieder auslöst.
 - [FI-Schutzschalter nachrüsten](https://neuverdrahtet.com/elektrotechnik-fi-schutzschalter-nachruesten.html): Schutz vor Stromschlag – auch im Altbau.
 - [Überspannungsschutz](https://neuverdrahtet.com/elektrotechnik-ueberspannungsschutz.html): Schutz für Elektronik vor Blitz- und Schaltüberspannungen.
-- [Balkonkraftwerk](https://neuverdrahtet.com/elektrotechnik-balkonkraftwerk.html): Stromkreis prüfen, Einspeisesteckdose, Anmeldung.
-- [Nachtspeicher ersetzen](https://neuverdrahtet.com/elektrotechnik-nachtspeicher-ersetzen.html): Rückbau, Zähleranlage und Anschluss der neuen Heizung.
 - [Klingel- & Sprechanlage](https://neuverdrahtet.com/elektrotechnik-klingel-sprechanlage.html): Klingel, Video- und Smartphone-Sprechanlagen.
 - [Netzwerk & LAN](https://neuverdrahtet.com/elektrotechnik-netzwerk-lan-verkabelung.html): LAN-Kabel, Netzwerkdosen und Patchfeld.
 
 ## Ratgeber-Artikel
-- [Elektrik im Altbau: Wann muss sie erneuert werden?](https://neuverdrahtet.com/ratgeber-elektrik-altbau-erneuern.html)
-- [Zählerschrank erneuern: Wann ist es Pflicht?](https://neuverdrahtet.com/ratgeber-zaehlerschrank-erneuern-pflicht.html)
-- [Wallbox, Wärmepumpe und PV: Reicht mein Hausanschluss?](https://neuverdrahtet.com/ratgeber-hausanschluss-wallbox-waermepumpe-pv.html)
 
 ## Privatkunden
-- [Privatkunden](https://neuverdrahtet.com/privatkunden.html): Elektroinstallation, Smart Home, Photovoltaik, Wallbox u.v.m. für Eigenheim, Eigentumswohnung, Neubau und Sanierung.
+- [Privatkunden](https://neuverdrahtet.com/privatkunden.html): Elektro-Kleinaufträge, Fehlersuche, Prüftechnik, Wartung und Beleuchtung für Eigenheim und Eigentumswohnung.
 
 ## Geschäftskunden
-- [Geschäftskunden](https://neuverdrahtet.com/geschaeftskunden.html): Ein Ansprechpartner für Prüftechnik, Wartung, Wärme & Klima, MSR und Elektrotechnik.
+- [Geschäftskunden](https://neuverdrahtet.com/geschaeftskunden.html): Ein Ansprechpartner für Prüftechnik, Wartung und Fehlersuche.
 
 ## Stadtteile in Essen
 - [Alle Stadtteile im Überblick](https://neuverdrahtet.com/einsatzgebiet.html)
