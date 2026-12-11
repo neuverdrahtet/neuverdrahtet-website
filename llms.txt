@@ -2,7 +2,7 @@
 
 > Elektriker-Service in Essen (Nordrhein-Westfalen, Deutschland). Geschäftsführer: Danny Berger.
 > Slogan: "Technik, die weiterdenkt.".
-> Elektro-Kleinaufträge, Fehlersuche & Störungen, Prüftechnik (DGUV V3, VDE, E-Check), Wartung, Beleuchtung und Rauchwarnmelder — ein Ansprechpartner für das gesamte Anliegen.
+> Elektro-Kleinaufträge, Fehlersuche & Störungen, Mess- und Prüftechnik (DGUV V3, VDE, E-Check), Wartung (inkl. Wärmepumpen- und Klimaanlagenwartung), Beleuchtung, Rauchwarnmelder, Wallbox (privat) und Smart Home (Nachrüstung im Bestand) — ein Ansprechpartner für das gesamte Anliegen.
 
 ## Kontakt
 - Adresse: Krayerstr. 245, 45307 Essen
@@ -13,8 +13,8 @@
 - Einsatzgebiet: Essen und Ruhrgebiet (u. a. Bochum, Mülheim an der Ruhr, Oberhausen, Gelsenkirchen, Bottrop, Duisburg)
 - [Kontakt / Anfrage](https://neuverdrahtet.com/kontakt.html)
 
-## Prüftechnik
-- [Prüftechnik-Übersicht](https://neuverdrahtet.com/prueftechnik-uebersicht.html)
+## Mess- und Prüftechnik
+- [Mess- und Prüftechnik-Übersicht](https://neuverdrahtet.com/prueftechnik-uebersicht.html)
 - [DGUV V3 Prüfung](https://neuverdrahtet.com/prueftechnik-dguv-v3.html): Organisation, Durchführung und Dokumentation elektrischer Prüfungen für Unternehmen.
 - [Prüfmanagement](https://neuverdrahtet.com/prueftechnik-pruefmanagement.html): Inventarisierung, Prüfkennzeichnung, digitale Dokumentation, Mängellisten, Wiederholungsfristen.
 - [Ortsveränderliche Betriebsmittel (E-Check)](https://neuverdrahtet.com/prueftechnik-ortsveraenderliche-betriebsmittel.html): E-Check nach VDE 0701-0702.
@@ -25,12 +25,16 @@
 ## Wartung & Fehlersuche
 - [Technische Wartung](https://neuverdrahtet.com/wartung-service.html): Elektroanlagen, Schaltschränke, Verteilungen, Thermografie, Fehlerdiagnose.
 - [Wartungsverträge](https://neuverdrahtet.com/wartungsvertraege.html): Basic, Service und Full Service — individuell kalkuliert.
+- [Wärmepumpenwartung](https://neuverdrahtet.com/wartung-waermepumpe.html): Wartung bestehender Wärmepumpenanlagen — keine Neuinstallation.
+- [Klimaanlagenwartung](https://neuverdrahtet.com/klimaanlagenwartung.html): Wartung bestehender Klimaanlagen — keine Neuinstallation.
 - [Sicherung fliegt raus](https://neuverdrahtet.com/elektrotechnik-sicherung-fliegt-raus.html): Fehlersuche bei Kurzschluss, Stromausfall, auslösender Sicherung oder FI.
 
 ## Elektrotechnik
 - [Elektrotechnik-Übersicht](https://neuverdrahtet.com/elektrotechnik.html)
 - [Beleuchtungstechnik](https://neuverdrahtet.com/elektrotechnik-beleuchtungstechnik.html)
 - [Rauchwarnmelder](https://neuverdrahtet.com/elektrotechnik-rauchwarnmelder.html)
+- [Wallbox](https://neuverdrahtet.com/wallbox.html): Wallbox-Installation für private Stellplätze, Garage oder Carport.
+- [Smart Home](https://neuverdrahtet.com/elektrotechnik-smart-home.html): Einrichtung, Nachrüstung und Fehlersuche bei Licht- und Rollladensteuerung im Bestand.
 
 ## Elektro-Kleinaufträge (Haushalt)
 - [Elektriker für Kleinaufträge in Essen](https://neuverdrahtet.com/elektrotechnik-kleinauftraege.html): Auch einzelne kleine Elektroarbeiten. Kein Notdienst, Termine nach Vereinbarung.
@@ -47,10 +51,10 @@
 ## Ratgeber-Artikel
 
 ## Privatkunden
-- [Privatkunden](https://neuverdrahtet.com/privatkunden.html): Elektro-Kleinaufträge, Fehlersuche, Prüftechnik, Wartung und Beleuchtung für Eigenheim und Eigentumswohnung.
+- [Privatkunden](https://neuverdrahtet.com/privatkunden.html): Elektro-Kleinaufträge, Wallbox, Smart Home, Fehlersuche, Mess- und Prüftechnik sowie Wartung für Eigenheim und Eigentumswohnung.
 
 ## Geschäftskunden
-- [Geschäftskunden](https://neuverdrahtet.com/geschaeftskunden.html): Ein Ansprechpartner für Prüftechnik, Wartung und Fehlersuche.
+- [Geschäftskunden](https://neuverdrahtet.com/geschaeftskunden.html): Ein Ansprechpartner für Mess- und Prüftechnik, Wartung und Fehlersuche.
 
 ## Stadtteile in Essen
 - [Alle Stadtteile im Überblick](https://neuverdrahtet.com/einsatzgebiet.html)
