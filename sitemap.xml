@@ -25,6 +25,30 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
+    <loc>https://neuverdrahtet.com/wallbox.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>0.9</priority>
+    <changefreq>monthly</changefreq>
+  </url>
+  <url>
+    <loc>https://neuverdrahtet.com/elektrotechnik-smart-home.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>0.9</priority>
+    <changefreq>monthly</changefreq>
+  </url>
+  <url>
+    <loc>https://neuverdrahtet.com/wartung-waermepumpe.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>0.8</priority>
+    <changefreq>monthly</changefreq>
+  </url>
+  <url>
+    <loc>https://neuverdrahtet.com/klimaanlagenwartung.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>0.8</priority>
+    <changefreq>monthly</changefreq>
+  </url>
+  <url>
     <loc>https://neuverdrahtet.com/elektrotechnik.html</loc>
     <lastmod>2026-11-26</lastmod>
     <priority>0.9</priority>

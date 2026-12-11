@@ -11,7 +11,7 @@
 
   // Welche Zusatzfelder-Gruppe (data-service-group) zu welchem service-Wert gehört.
   var SERVICE_GROUPS = {
-    'DGUV / Prüftechnik': 'pruefung',
+    'DGUV / Mess- und Prüftechnik': 'pruefung',
   };
 
   document.querySelectorAll('.wizard').forEach(function (form) {
