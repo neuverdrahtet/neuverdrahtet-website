@@ -15,7 +15,9 @@ function test(name, fn) {
 }
 
 const { leistungen } = bauen();
-const dateien = readdirSync(PUBLIC).filter((f) => f.endsWith('.html'));
+const { ENTFERNTE_SEITEN } = await import('../src/build.mjs');
+// Weiterleitungsseiten entfernter Adressen sind keine Inhaltsseiten
+const dateien = readdirSync(PUBLIC).filter((f) => f.endsWith('.html') && !(f in ENTFERNTE_SEITEN));
 const html = Object.fromEntries(dateien.map((f) => [f, readFileSync(path.join(PUBLIC, f), 'utf8')]));
 const erstes = (s, re) => (s.match(re) || [])[1];
 const titel = (s) => erstes(s, /<title>([^<]*)<\/title>/)?.replace(/&amp;/g, '&');
@@ -174,6 +176,13 @@ test('Bilder: Alternativtext, feste Maße, Projektfotos lazy geladen', () => {
     if (a.includes('/projekte/')) { assert.match(a, /alt="[^"]{20,}"/, `${f}: Projektfoto mit zu kurzem alt`); assert.match(a, /loading="lazy"/, `${f}: Projektfoto nicht lazy`); }
   }
   assert.ok(anzahl > 100, String(anzahl));
+});
+test('entfernte Seiten: Weiterleitungsseiten mit noindex, canonical und Ziel', () => {
+  for (const [alt, neu] of Object.entries(ENTFERNTE_SEITEN)) {
+    const h = readFileSync(path.join(PUBLIC, alt), 'utf8');
+    assert.match(h, /noindex/); assert.ok(h.includes(`url=${neu}`), alt); assert.ok(existsSync(path.join(PUBLIC, neu)), neu);
+  }
+  assert.doesNotMatch(readFileSync(path.join(PUBLIC, 'sitemap.xml'), 'utf8'), /entruempelung|haushaltsaufloesung|rueckbau-entkernung/);
 });
 test('Buchungsseite: drei Hauptbereiche, keine Räumung/Entrümpelung, direkte Buchung nur für Standardleistungen', () => {
   const k = JSON.parse(erstes(html['buchen.html'], /<script type="application\/json" id="katalog">([\s\S]*?)<\/script>/));

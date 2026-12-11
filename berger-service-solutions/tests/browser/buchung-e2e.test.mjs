@@ -132,7 +132,8 @@ try {
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     assert.equal(await page.isVisible('#hauptnav'), false);
     const zuBreit = [];
-    for (const f of readdirSync(PUBLIC).filter((x) => x.endsWith('.html'))) {
+    const { ENTFERNTE_SEITEN } = await import('../../src/build.mjs');
+    for (const f of readdirSync(PUBLIC).filter((x) => x.endsWith('.html') && !(x in ENTFERNTE_SEITEN))) {
       await page.goto(`${basis}/${f}`);
       const w = await page.evaluate(() => document.documentElement.scrollWidth);
       if (w > 390) zuBreit.push(`${f}: ${w}px`);

@@ -18,6 +18,8 @@ export const CONFIG = {
     rechtsform: 'Einzelunternehmen',
     ustId: 'DE456245279',
     // Steuernummer bewusst NICHT hier: gehört nicht ins Impressum (Missbrauchsrisiko).
+    // Öffentliche Profile (Google-Unternehmensprofil, Facebook, Instagram …) – erst eintragen, wenn sie existieren.
+    profile: [],
     kammer: 'Handwerkskammer Düsseldorf, Georg-Schulhoff-Platz 1, 40221 Düsseldorf',
     // Eingetragene Handwerke laut Handwerkskarte (Handwerkskammer Düsseldorf)
     handwerksrolle: 'Elektrotechniker-Handwerk; Fliesen-, Platten- und Mosaikleger; Bodenleger; Holz- und Bautenschutz; Mess- und Prüftechnik',
@@ -45,7 +47,7 @@ export const CONFIG = {
     url: 'https://berger-servicesolution.de',
     sprache: 'de-DE',
     // Inhaltlicher Stand (dateModified in strukturierten Daten). Bei Textänderungen anpassen.
-    stand: '2026-12-08',
+    stand: '2026-12-11',
     // Solange false: jede Seite trägt "noindex", robots.txt sperrt Crawler.
     // Erst auf true setzen, wenn Impressum, Datenschutz und Kontaktdaten
     // vollständig und geprüft sind (siehe docs/11-umsetzungsplan-qualitaetssicherung.md).

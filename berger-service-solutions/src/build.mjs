@@ -710,10 +710,27 @@ function fehlerseite() {
 // ---------------------------------------------------------------------------
 // Sitemap, robots.txt, llms.txt, generierte Dokumentation
 // ---------------------------------------------------------------------------
+/** Entfernte Seiten → Ziel der Weiterleitung (muss zum mu-plugin passen). */
+export const ENTFERNTE_SEITEN = {
+  'entruempelung-rueckbau.html': 'leistungen.html',
+  'entruempelung.html': 'leistungen.html',
+  'haushaltsaufloesung.html': 'leistungen.html',
+  'rueckbau-entkernung.html': 'komplettsanierung.html',
+};
+
 function technischeDateien() {
   const heute = new Date().toISOString().slice(0, 10);
   const indexierbare = seiten.filter((s) => !s.noindex);
-  writeFileSync(path.join(PUBLIC, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${indexierbare.map((s) => `  <url><loc>${absUrl(s.pfad)}</loc><lastmod>${heute}</lastmod><priority>${s.prioritaet.toFixed(1)}</priority></url>`).join('\n')}\n</urlset>\n`);
+  // Sitemap mit Projektfotos je Seite (Google-Bildersuche)
+  const bilderVon = (pfad) => [...new Set([...readFileSync(path.join(PUBLIC, pfad), 'utf8').matchAll(/href="(assets\/img\/projekte\/[^"]+-gross\.webp)"/g)].map((m) => m[1]))].slice(0, 20);
+  const stand = CONFIG.website.stand || heute;
+  writeFileSync(path.join(PUBLIC, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${indexierbare.map((s) => `  <url><loc>${absUrl(s.pfad)}</loc><lastmod>${stand}</lastmod><priority>${s.prioritaet.toFixed(1)}</priority>${bilderVon(s.pfad).map((b) => `<image:image><image:loc>${absUrl(b)}</image:loc></image:image>`).join('')}</url>`).join('\n')}\n</urlset>\n`);
+  // Weiterleitungsseiten für entfernte Adressen (greifen auch, falls das Plugin noch alt ist; mit aktuellem Plugin kommt vorher eine 301-Weiterleitung)
+  for (const [alt, neu] of Object.entries(ENTFERNTE_SEITEN)) {
+    writeFileSync(path.join(PUBLIC, alt), `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Weitergeleitet</title><meta name="robots" content="noindex, follow"><link rel="canonical" href="${absUrl(neu)}"><meta http-equiv="refresh" content="0; url=${neu}"></head><body><p>Diese Seite gibt es nicht mehr. Weiter zu <a href="${neu}">${neu}</a>.</p></body></html>\n`);
+  }
+  // Versionsdatei: zeigt nach dem Hochladen, welcher Stand online ist
+  writeFileSync(path.join(PUBLIC, 'version.txt'), `BERGER SERVICE SOLUTIONS – Website\nErstellt: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC\nInhaltsstand: ${stand}\nSeiten: ${seiten.length}\n`);
   // PHP-Empfang der Online-Buchung (E-Mail-Versand) für klassisches Webhosting.
   mkdirSync(path.join(PUBLIC, 'api'), { recursive: true });
   copyFileSync(path.join(WURZEL, 'src', 'php', 'anfrage.php'), path.join(PUBLIC, 'api', 'anfrage.php'));
@@ -775,7 +792,7 @@ ${CONFIG.website.indexierbar ? '' : '  # Prototyp: Suchmaschinen ausschließen, 
 </IfModule>
 `);
   writeFileSync(path.join(PUBLIC, 'robots.txt'), CONFIG.website.indexierbar
-    ? `User-agent: *\nAllow: /\n\nSitemap: ${absUrl('sitemap.xml')}\n`
+    ? `# Suchmaschinen und KI-Assistenten sind ausdrücklich willkommen.\nUser-agent: *\nAllow: /\nDisallow: /api/\n\n${['Googlebot', 'Bingbot', 'Google-Extended', 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Applebot', 'Applebot-Extended', 'DuckAssistBot', 'meta-externalagent'].map((b) => `User-agent: ${b}`).join('\n')}\nAllow: /\nDisallow: /api/\n\nSitemap: ${absUrl('sitemap.xml')}\n`
     : `# Prototyp: Indexierung gesperrt, bis CONFIG.website.indexierbar = true\nUser-agent: *\nDisallow: /\n`);
   const llms = `# ${CONFIG.firma.name}
 
@@ -792,6 +809,8 @@ Wichtige Fakten:
 - Alle anderen Leistungen: Anfrage, Besichtigung, schriftliches Angebot.
 - Arbeiten in zulassungspflichtigen Handwerken nur im Rahmen der Eintragung oder über eingetragene Partnerbetriebe.
 - Es werden keine Pauschalpreise, Garantien oder Platzierungen versprochen.
+
+Ausführliche Fassung mit allen Leistungen und FAQ: ${absUrl('llms-full.txt')}
 
 Wichtige Seiten: [Online buchen/anfragen](${absUrl('buchen.html')}), [Referenzen](${absUrl('referenzen.html')}), [Ratgeber](${absUrl('ratgeber.html')}), [Häufige Fragen](${absUrl('faq.html')}), [Kontakt](${absUrl('kontakt.html')}), [Impressum](${absUrl('impressum.html')}).
 
@@ -815,6 +834,15 @@ ${ORTSSEITEN.map((o) => `- [${ortName(o.slug)}](${absUrl('einsatzgebiet-' + o.sl
 - [Kontakt](${absUrl('kontakt.html')})
 `;
   writeFileSync(path.join(PUBLIC, 'llms.txt'), llms);
+  // Ausführliche Fassung für KI-Assistenten: alle Leistungen mit Umfang und FAQ, Ratgeber-Kernaussagen
+  const llmsFull = [llms.split('\n## Leistungsbereiche')[0].trim(), '',
+    ...BEREICHE.flatMap((b) => [`## ${b.name}`, b.kurz, '', ...NACH_BEREICH[b.id].flatMap((l) => [
+      `### ${l.name}`, `URL: ${absUrl(l.slug + '.html')}`, `Buchung: ${l.buchung === 'direkt' ? 'direkt online buchbar (vorläufiger Termin, Bestätigung nach Kalenderabgleich)' : 'Anfrage, Besichtigung, schriftliches Angebot'}`,
+      ...(l.intro || []), ...(l.leistungen?.length ? ['Leistungsumfang:', ...l.leistungen.map((x) => `- ${x}`)] : []),
+      ...(l.faq || []).flatMap(([q, a]) => [`F: ${q}`, `A: ${a}`]), ''])]),
+    '## Ratgeber', ...RATGEBER.flatMap((r) => [`### ${r.titel}`, `URL: ${absUrl(r.slug + '.html')}`, `Stand: ${r.stand}`, ...r.intro, ...(r.faq || []).flatMap(([q, a]) => [`F: ${q}`, `A: ${a}`]), '']),
+  ].join('\n');
+  writeFileSync(path.join(PUBLIC, 'llms-full.txt'), llmsFull + '\n');
 
   mkdirSync(DOCS_GEN, { recursive: true });
   const kw = `# Keyword-Matrix (generiert)

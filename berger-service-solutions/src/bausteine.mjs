@@ -165,6 +165,10 @@ export function unternehmenJsonLd(orte) {
   if (k.strasse && k.plz) {
     org.address = { '@type': 'PostalAddress', streetAddress: k.strasse, postalCode: k.plz, addressLocality: k.ort, addressRegion: k.region, addressCountry: k.land };
   }
+  if (k.strasse && k.plz) org.hasMap = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${CONFIG.firma.name}, ${k.strasse}, ${k.plz} ${k.ort}`)}`;
+  if (CONFIG.firma.inhaber) org.founder = { '@type': 'Person', name: CONFIG.firma.inhaber };
+  if (CONFIG.firma.ustId) org.vatID = CONFIG.firma.ustId;
+  if (CONFIG.firma.profile?.length) org.sameAs = CONFIG.firma.profile;
   if (k.telefon) org.telephone = k.telefon;
   if (k.email) org.email = k.email;
   if (k.oeffnungszeiten?.length) {

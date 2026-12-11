@@ -1,0 +1,665 @@
+# BERGER SERVICE SOLUTIONS
+
+> Handwerk. Service. Lösungen. Dienstleistungsunternehmen aus Essen (Nordrhein-Westfalen) für Elektrotechnik mit Prüfung und Wartung, Handwerk und Sanierung inklusive Bodenlegearbeiten, Hausmeister- und Objektservice. Einsatzgebiet: rund 50 km um Essen.
+
+Wichtige Fakten:
+- Unternehmen: BERGER SERVICE SOLUTIONS, Inhaber Danny Berger (Einzelunternehmen).
+- Anschrift: Krayer Straße 245, 45307 Essen. Telefon +49 201 89040405, E-Mail info@berger-servicesolution.de.
+- Erreichbarkeit: Mo–Fr 07:30–17:00 Uhr.
+- Eingetragene Handwerke (Handwerkskammer Düsseldorf): Elektrotechniker-Handwerk; Fliesen-, Platten- und Mosaikleger; Bodenleger; Holz- und Bautenschutz; Mess- und Prüftechnik.
+- Stand der Angaben: 2026-12-11.
+- Standort: Essen. Einsatzgebiet u. a.: Essen, Mülheim an der Ruhr, Oberhausen, Gelsenkirchen, Bottrop, Duisburg, Bochum, Gladbeck, Recklinghausen, Herne, Castrop-Rauxel, Velbert, Hattingen sowie weitere Orte im Radius (siehe Einsatzgebiet).
+- Direkt online buchbar: Elektroreparatur & Störungsbeseitigung, DGUV-V3-Prüfung, E-Check & Elektroprüfung nach DIN VDE, Wärmepumpenwartung, Klimaanlagenwartung.
+- Alle anderen Leistungen: Anfrage, Besichtigung, schriftliches Angebot.
+- Arbeiten in zulassungspflichtigen Handwerken nur im Rahmen der Eintragung oder über eingetragene Partnerbetriebe.
+- Es werden keine Pauschalpreise, Garantien oder Platzierungen versprochen.
+
+Ausführliche Fassung mit allen Leistungen und FAQ: https://berger-servicesolution.de/llms-full.txt
+
+Wichtige Seiten: [Online buchen/anfragen](https://berger-servicesolution.de/buchen.html), [Referenzen](https://berger-servicesolution.de/referenzen.html), [Ratgeber](https://berger-servicesolution.de/ratgeber.html), [Häufige Fragen](https://berger-servicesolution.de/faq.html), [Kontakt](https://berger-servicesolution.de/kontakt.html), [Impressum](https://berger-servicesolution.de/impressum.html).
+
+## Elektrotechnik, Prüfung & Wartung
+Installation, Sanierung, Reparatur, Prüfungen nach DGUV V3 und DIN VDE, Wartung von Wärmepumpen und Klimaanlagen, PV, Wallbox, Smart Home.
+
+### Elektroinstallation
+URL: https://berger-servicesolution.de/elektroinstallation.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Eine Elektroinstallation wird für Jahrzehnte geplant. Deshalb klären wir vor Beginn, wie Räume genutzt werden, wo Steckdosen, Schalter, Netzwerk- und Lichtanschlüsse gebraucht werden und welche Reserven für Wallbox, Wärmepumpe oder Photovoltaik sinnvoll sind.
+Wir installieren im Neubau, bei An- und Umbauten sowie bei Erweiterungen bestehender Anlagen. Nach Fertigstellung wird die Anlage geprüft und die Messergebnisse werden dokumentiert.
+Leistungsumfang:
+- Elektroplanung und Stromkreisaufteilung
+- Leitungsverlegung Auf- und Unterputz
+- Steckdosen, Schalter, Auslässe für Beleuchtung
+- Unterverteilungen mit Fehlerstrom- und Leitungsschutz
+- Potentialausgleich und Erdung
+- Vorbereitung für Wallbox, Wärmepumpe, PV und Netzwerk
+- Erstprüfung nach DIN VDE 0100-600 mit Prüfprotokoll
+F: Wie lange dauert eine Elektroinstallation im Einfamilienhaus?
+A: Das hängt von Größe, Ausstattung und Bauablauf ab. Die Rohinstallation dauert in der Regel mehrere Arbeitstage, die Fertiginstallation erfolgt später nach Putz- und Malerarbeiten. Einen konkreten Zeitplan erhalten Sie mit dem Angebot.
+F: Wird die Anlage nach der Installation geprüft?
+A: Ja. Jede neue oder erweiterte Anlage wird vor der Inbetriebnahme nach DIN VDE 0100-600 geprüft. Sie erhalten ein Prüfprotokoll.
+F: Kann ich eine bestehende Installation erweitern lassen?
+A: Oft ja. Vorher prüfen wir, ob Unterverteilung, Schutzeinrichtungen und Leitungen für die Erweiterung geeignet sind.
+F: Planen Sie Reserven für Wallbox oder Wärmepumpe ein?
+A: Auf Wunsch ja. Leerrohre, Platz in der Verteilung und ausreichend dimensionierte Zuleitungen sind beim Bau günstiger als eine spätere Nachrüstung.
+
+### Elektrosanierung
+URL: https://berger-servicesolution.de/elektrosanierung.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Viele Elektroanlagen in Bestandsgebäuden stammen aus einer Zeit, in der weder Fehlerstrom-Schutzschalter noch die heutige Zahl an Geräten üblich waren. Typische Anzeichen sind auslösende Sicherungen, zweiadrige Leitungen ohne Schutzleiter, Schraubsicherungen oder warme Steckdosen.
+Wir beginnen mit einer Bestandsaufnahme und Messung. Danach entscheiden Sie, ob die Anlage komplett erneuert oder in sinnvollen Abschnitten modernisiert wird – etwa wohnungsweise bei Mieterwechsel.
+Leistungsumfang:
+- Bestandsaufnahme und Messung der vorhandenen Anlage
+- Erneuerung von Leitungen und Stromkreisen
+- Nachrüstung von Fehlerstrom-Schutzeinrichtungen
+- Erneuerung von Zählerplatz und Unterverteilung
+- Wohnungsweise Sanierung in Mehrfamilienhäusern
+- Prüfung und Dokumentation nach Abschluss
+F: Woran erkenne ich, dass meine Elektroanlage saniert werden sollte?
+A: Häufige Hinweise sind fehlende FI-Schutzschalter, Schraubsicherungen, zweiadrige Leitungen ohne Schutzleiter, häufig auslösende Sicherungen oder verfärbte Steckdosen. Eine Messung schafft Klarheit.
+F: Muss die ganze Wohnung aufgestemmt werden?
+A: Nicht zwingend. Je nach Bestand lassen sich vorhandene Leitungswege oder Leerrohre nutzen. Das klären wir bei der Besichtigung.
+F: Kann die Sanierung in Etappen erfolgen?
+A: Ja. Häufig wird zuerst der Zählerplatz und die Verteilung erneuert, danach folgen die Stromkreise raumweise.
+F: Gibt es Fördermittel?
+A: Elektrosanierungen können im Rahmen umfassender energetischer oder altersgerechter Sanierungen förderfähig sein. Die Förderbedingungen ändern sich regelmäßig – bitte prüfen Sie diese vor Auftragserteilung bei der jeweiligen Förderstelle.
+
+### Elektroreparatur & Störungsbeseitigung
+URL: https://berger-servicesolution.de/elektro-reparatur-stoerung.html
+Buchung: direkt online buchbar (vorläufiger Termin, Bestätigung nach Kalenderabgleich)
+Elektrische Störungen haben viele Ursachen: ein defektes Gerät, eine lose Klemme, ein Isolationsfehler in einer Leitung oder eine überlastete Steckdosenleiste. Wir suchen den Fehler systematisch mit Messtechnik, statt auf Verdacht Bauteile zu tauschen.
+Kleinere Reparaturen erledigen wir in der Regel direkt beim Termin. Stellt sich heraus, dass größere Arbeiten notwendig sind, erhalten Sie dafür ein separates Angebot.
+Leistungsumfang:
+- Fehlersuche bei auslösenden Sicherungen und FI-Schutzschaltern
+- Reparatur und Austausch von Steckdosen, Schaltern und Leuchten
+- Isolationsfehler und Kurzschlüsse finden
+- Austausch defekter Schutzorgane
+- Anschluss von Herd, Durchlauferhitzer und Festanschlussgeräten
+- Dokumentation der Messergebnisse
+F: Der FI-Schutzschalter löst immer wieder aus. Woran liegt das?
+A: Häufig ist ein angeschlossenes Gerät mit Isolationsfehler die Ursache, manchmal Feuchtigkeit in einer Außensteckdose oder ein Leitungsschaden. Wir grenzen den Fehler mit Messungen ein.
+F: Kann ich den Termin online buchen?
+A: Ja. Wählen Sie im Buchungsformular „Elektroreparatur & Störungsbeseitigung“, beschreiben Sie die Störung und wählen Sie einen Wunschtermin. Wir bestätigen den Termin nach Kalenderabgleich.
+F: Bieten Sie einen Notdienst an?
+A: Derzeit nicht. Bei akuter Gefahr wählen Sie 112 bzw. die Störungsnummer Ihres Netzbetreibers.
+
+### Zählerschrank & Unterverteilung
+URL: https://berger-servicesolution.de/zaehlerschrank-unterverteilung.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Der Zählerschrank ist die Schnittstelle zwischen Netz des Netzbetreibers und Ihrer Hausinstallation. Ältere Zählerplätze erfüllen häufig nicht mehr die aktuellen technischen Anschlussbedingungen. Spätestens wenn eine Wallbox, eine Wärmepumpe oder eine Photovoltaikanlage hinzukommt, ist eine Erneuerung meist erforderlich.
+Wir übernehmen die Abstimmung mit dem Netzbetreiber, den Aufbau des neuen Zählerplatzes, die Umverdrahtung der Stromkreise und die Inbetriebnahme.
+Leistungsumfang:
+- Zählerplatz nach VDE-AR-N 4100 und TAB des Netzbetreibers
+- Vorbereitung für intelligente Messsysteme (Smart Meter)
+- Unterverteilungen mit Fehlerstrom- und Überspannungsschutz
+- Anmeldung beim Netzbetreiber und Terminabstimmung
+- Umverdrahtung und Kennzeichnung aller Stromkreise
+- Prüfprotokoll
+F: Wie lange bin ich ohne Strom?
+A: Die stromlose Zeit hängt vom Umfang ab und beträgt bei einem Einfamilienhaus meist einen Arbeitstag. Wir planen die Arbeiten so, dass die Unterbrechung möglichst kurz ist.
+F: Brauche ich für eine Wallbox einen neuen Zählerschrank?
+A: Nicht immer. Es hängt davon ab, ob Platz, Absicherung und Anschlussbedingungen ausreichen. Das prüfen wir vorab.
+F: Wer meldet den Zählerschrank beim Netzbetreiber an?
+A: Die Anmeldung erfolgt durch einen im Installateurverzeichnis des Netzbetreibers eingetragenen Elektrofachbetrieb.
+
+### DGUV-V3-Prüfung
+URL: https://berger-servicesolution.de/dguv-v3-pruefung.html
+Buchung: direkt online buchbar (vorläufiger Termin, Bestätigung nach Kalenderabgleich)
+Unternehmer sind nach der DGUV Vorschrift 3 und der Betriebssicherheitsverordnung verpflichtet, elektrische Anlagen und Betriebsmittel in festgelegten Fristen prüfen zu lassen. Die Prüffristen ergeben sich aus der Gefährdungsbeurteilung des Betriebs; die Durchführungsanweisungen der DGUV nennen dafür Richtwerte.
+Wir prüfen ortsveränderliche Geräte – vom Wasserkocher bis zum Bohrhammer – sowie ortsfeste Anlagen. Jedes geprüfte Gerät erhält eine Prüfplakette, Sie erhalten ein Prüfprotokoll mit allen Messwerten.
+Leistungsumfang:
+- Prüfung ortsveränderlicher Betriebsmittel nach DIN EN 50678 (VDE 0701) und DIN EN 50699 (VDE 0702)
+- Prüfung ortsfester Anlagen nach DIN VDE 0105-100
+- Sichtprüfung, Messung und Funktionsprüfung
+- Prüfplaketten und Geräteverzeichnis
+- Digitales Prüfprotokoll
+- Erinnerung an den Wiederholungstermin
+F: Wer muss eine DGUV-V3-Prüfung durchführen lassen?
+A: Jeder Unternehmer, der elektrische Anlagen oder Betriebsmittel einsetzt, die von Beschäftigten genutzt werden. Die konkreten Pflichten ergeben sich aus DGUV Vorschrift 3 und Betriebssicherheitsverordnung.
+F: Wie oft muss geprüft werden?
+A: Die Fristen legt der Unternehmer auf Basis der Gefährdungsbeurteilung fest. Richtwerte sind z. B. 24 Monate für Bürogeräte und 4 Jahre für ortsfeste Anlagen.
+F: Was passiert mit Geräten, die die Prüfung nicht bestehen?
+A: Sie werden gekennzeichnet und im Protokoll dokumentiert. Reparatur oder Ersatz besprechen wir mit Ihnen.
+F: Kann ich die Prüfung online buchen?
+A: Ja. Geben Sie die ungefähre Anzahl der Geräte an und wählen Sie einen Wunschtermin. Bei großen Gerätebeständen stimmen wir die Termine vorab ab.
+
+### E-Check & Elektroprüfung nach DIN VDE
+URL: https://berger-servicesolution.de/e-check.html
+Buchung: direkt online buchbar (vorläufiger Termin, Bestätigung nach Kalenderabgleich)
+Eine wiederkehrende Prüfung zeigt, ob eine elektrische Anlage noch sicher ist: Funktionieren die Fehlerstrom-Schutzschalter? Sind Schutzleiter durchgängig? Ist die Isolation in Ordnung? Für Vermieter dokumentiert die Prüfung außerdem, dass sie ihrer Verkehrssicherungspflicht nachkommen.
+Wir prüfen nach DIN VDE 0105-100 und den einschlägigen Teilen der DIN VDE 0100. Sie erhalten ein Messprotokoll und einen verständlichen Bericht mit Einstufung der Mängel.
+Leistungsumfang:
+- Sichtprüfung der Anlage und Verteilungen
+- Messung von Isolationswiderstand, Schleifenimpedanz und Schutzleiter
+- Auslöseprüfung der Fehlerstrom-Schutzschalter
+- Prüfung bei Mieterwechsel
+- Prüfprotokoll und Mängelbericht
+- Erinnerung an die nächste Prüfung
+F: Ist ein E-Check für Privathaushalte Pflicht?
+A: Für private Eigentümer gibt es keine allgemeine gesetzliche Prüffrist. Vermieter haben jedoch eine Verkehrssicherungspflicht; eine regelmäßige Prüfung ist dafür ein anerkannter Nachweis.
+F: Wie lange dauert die Prüfung einer Wohnung?
+A: Bei einer üblichen Wohnung meist ein bis zwei Stunden, abhängig von der Zahl der Stromkreise.
+F: Was passiert, wenn Mängel gefunden werden?
+A: Sie erhalten einen Bericht mit Einstufung. Gefährliche Mängel besprechen wir sofort vor Ort. Die Beseitigung bieten wir separat an.
+
+### Wärmepumpenwartung
+URL: https://berger-servicesolution.de/waermepumpenwartung.html
+Buchung: direkt online buchbar (vorläufiger Termin, Bestätigung nach Kalenderabgleich)
+Eine Wärmepumpe arbeitet am effizientesten, wenn Außeneinheit, Filter, Kondensatablauf und Regelung in Ordnung sind. Regelmäßige Wartung hilft, Störungen früh zu erkennen, und ist bei vielen Herstellern Voraussetzung für Garantieleistungen.
+Wir warten Luft-Wasser-Wärmepumpen nach den Vorgaben des jeweiligen Herstellers und dokumentieren Betriebsdaten und Auffälligkeiten in einem Wartungsprotokoll.
+Leistungsumfang:
+- Sichtprüfung von Innen- und Außeneinheit
+- Reinigung von Verdampfer-Lamellen und Kondensatablauf
+- Prüfung der elektrischen Anschlüsse und Schutzeinrichtungen
+- Auslesen von Betriebsdaten und Fehlerspeicher
+- Kontrolle von Heizkreis-Druck, Filtern und Schmutzfängern
+- Wartungsprotokoll und Erinnerung an die nächste Wartung
+F: Muss eine Wärmepumpe gewartet werden?
+A: Hersteller empfehlen in der Regel eine jährliche Wartung, oft als Bedingung für Garantieleistungen. Gesetzliche Dichtheitskontrollen hängen von Kältemittel und Füllmenge ab.
+F: Welche Wärmepumpen warten Sie?
+A: Wir warten gängige Luft-Wasser-Wärmepumpen. Bitte geben Sie bei der Buchung Hersteller und Modell an, damit wir die passenden Unterlagen vorbereiten können.
+F: Wann ist der beste Zeitpunkt für die Wartung?
+A: Vor der Heizperiode im Spätsommer oder Frühherbst. Dann sind Termine gut planbar und Probleme werden vor der kalten Jahreszeit erkannt.
+
+### Klimaanlagenwartung
+URL: https://berger-servicesolution.de/klimaanlagenwartung.html
+Buchung: direkt online buchbar (vorläufiger Termin, Bestätigung nach Kalenderabgleich)
+Verschmutzte Filter und Wärmetauscher senken die Leistung einer Klimaanlage und können zu Geruch und hygienischen Problemen führen. Eine regelmäßige Wartung hält das Gerät effizient und verlängert die Lebensdauer.
+Wir reinigen Innen- und Außengeräte, prüfen Kondensatablauf und elektrische Anschlüsse und dokumentieren den Zustand im Wartungsprotokoll.
+Leistungsumfang:
+- Reinigung und Desinfektion von Filtern und Innengerät
+- Reinigung des Außengeräts
+- Kontrolle von Kondensatablauf und Kondensatpumpe
+- Prüfung der elektrischen Anschlüsse
+- Funktions- und Temperaturprüfung
+- Wartungsprotokoll
+F: Wie oft sollte eine Klimaanlage gewartet werden?
+A: In der Regel einmal jährlich, bei hoher Nutzung oder staubiger Umgebung häufiger. Hersteller machen dazu konkrete Angaben.
+F: Riecht meine Klimaanlage wegen fehlender Wartung?
+A: Unangenehmer Geruch entsteht häufig durch Ablagerungen in Filter, Wärmetauscher oder Kondensatwanne. Eine Reinigung und Desinfektion schafft meist Abhilfe.
+F: Füllen Sie Kältemittel nach?
+A: Nur durch zertifiziertes Personal. Ein Kältemittelverlust weist zudem auf eine Undichtigkeit hin, die vorher gefunden werden muss.
+
+### Photovoltaik & Batteriespeicher
+URL: https://berger-servicesolution.de/photovoltaik-batteriespeicher.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Eine Photovoltaikanlage lohnt sich vor allem dann, wenn möglichst viel Solarstrom selbst genutzt wird. Batteriespeicher, Wallbox und Wärmepumpe erhöhen den Eigenverbrauch – vorausgesetzt, die Komponenten sind sinnvoll aufeinander abgestimmt.
+Wir übernehmen die elektrotechnische Planung und Installation, den Zählerplatz, die Anmeldung beim Netzbetreiber und die Inbetriebnahme. Auch die Nachrüstung eines Speichers an einer bestehenden Anlage ist möglich.
+Leistungsumfang:
+- Bedarfsanalyse auf Basis Ihres Verbrauchs
+- Elektrische Planung von Wechselrichter, Speicher und Zählerplatz
+- Installation und Inbetriebnahme
+- Anmeldung beim Netzbetreiber
+- Hinweise zur Registrierung im Marktstammdatenregister
+- Nachrüstung von Batteriespeichern
+- Wartung und Prüfung bestehender Anlagen
+F: Lohnt sich ein Batteriespeicher?
+A: Das hängt vom Verbrauchsprofil ab. Ein Speicher erhöht den Eigenverbrauch, wenn tagsüber erzeugter Strom abends genutzt wird. Wir rechnen das mit Ihren Verbrauchsdaten durch, ohne Wirtschaftlichkeit zu versprechen.
+F: Muss eine PV-Anlage angemeldet werden?
+A: Ja. Die Anlage wird beim Netzbetreiber angemeldet und im Marktstammdatenregister der Bundesnetzagentur registriert.
+F: Kann ich einen Speicher nachrüsten?
+A: In vielen Fällen ja – AC-gekoppelt oder abhängig vom vorhandenen Wechselrichter. Wir prüfen die Bestandsanlage.
+
+### Wallbox & Ladeinfrastruktur
+URL: https://berger-servicesolution.de/wallbox-ladeinfrastruktur.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Eine Wallbox lädt Elektrofahrzeuge sicherer und schneller als eine Haushaltssteckdose. Vor der Installation prüfen wir, ob Hausanschluss, Zählerplatz und Leitungswege für die gewünschte Ladeleistung geeignet sind.
+Für Mehrfamilienhäuser, Wohnungseigentümergemeinschaften und Unternehmen planen wir Ladeinfrastruktur mit Lastmanagement, damit mehrere Fahrzeuge geladen werden können, ohne den Hausanschluss zu überlasten.
+Leistungsumfang:
+- Vor-Ort-Prüfung von Hausanschluss und Zählerplatz
+- Installation von Wallboxen mit 11 kW oder 22 kW
+- Zuleitung, Fehlerstrom- und Leitungsschutz
+- Anmeldung bzw. Genehmigung beim Netzbetreiber
+- Lastmanagement für mehrere Ladepunkte
+- Einbindung in PV-Anlagen (Überschussladen)
+- Prüfprotokoll
+F: Muss ich meine Wallbox anmelden?
+A: Ja. Jede Ladeeinrichtung ist beim Netzbetreiber anzumelden. Über 12 kVA – z. B. bei 22 kW – ist zusätzlich die vorherige Zustimmung erforderlich. Die Anmeldung übernehmen wir.
+F: 11 kW oder 22 kW – was ist sinnvoll?
+A: Für die meisten Fahrzeuge und Nutzungsprofile reicht eine 11-kW-Wallbox. Viele Fahrzeuge laden mit Wechselstrom ohnehin nicht schneller als 11 kW.
+F: Kann ich mit Solarstrom laden?
+A: Mit einer passenden Wallbox und einem Energiemanagement kann vorrangig PV-Überschuss genutzt werden.
+
+### Smart Home & Gebäudeautomation
+URL: https://berger-servicesolution.de/smart-home-gebaeudeautomation.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Smart Home bedeutet nicht, möglichst viele Geräte zu vernetzen, sondern Abläufe sinnvoll zu automatisieren: Licht, das sich nach Präsenz richtet, Rollläden, die auf Sonne und Wind reagieren, eine Heizung, die Abwesenheit erkennt.
+Wir beraten herstellerneutral und planen Systeme, die zu Gebäude und Budget passen – kabelgebunden im Neubau oder bei Sanierungen, funkbasiert für die Nachrüstung.
+Leistungsumfang:
+- Bedarfsanalyse und Systemauswahl
+- Kabelgebundene Systeme, z. B. KNX
+- Funkbasierte Nachrüstlösungen
+- Licht-, Rollladen- und Heizungssteuerung
+- Energiemanagement mit PV, Speicher und Wallbox
+- Einweisung und Dokumentation
+F: Kann ich ein Smart Home nachrüsten?
+A: Ja, mit funkbasierten Systemen oft ohne größere Eingriffe. Kabelgebundene Systeme eignen sich besonders bei Neubau oder Sanierung.
+F: Funktioniert das Smart Home ohne Internet?
+A: Viele Systeme arbeiten lokal. Das berücksichtigen wir bei der Auswahl.
+
+### Beleuchtungstechnik
+URL: https://berger-servicesolution.de/beleuchtungstechnik.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Gute Beleuchtung ist eine Frage der Planung: ausreichend Licht am Arbeitsplatz, blendfreie Treppenhäuser, stimmungsvolle Wohnräume und sichere Außenbereiche. Mit LED-Technik und bedarfsgerechter Steuerung lässt sich zudem Energie sparen.
+Wir planen und installieren Beleuchtung für Wohnungen, Gemeinschaftsflächen in Mehrfamilienhäusern, Büros und Außenanlagen.
+Leistungsumfang:
+- LED-Umrüstung bestehender Anlagen
+- Treppenhaus- und Flurbeleuchtung mit Bewegungs- oder Präsenzmeldern
+- Büro- und Arbeitsplatzbeleuchtung
+- Außen- und Wegebeleuchtung
+- Dimmbare und szenenbasierte Lichtsteuerung
+F: Lohnt sich die LED-Umrüstung im Treppenhaus?
+A: Häufig ja, weil Leuchten dort lange und oft eingeschaltet sind. Mit Bewegungsmeldern sinkt der Verbrauch zusätzlich.
+F: Können bestehende Leuchten weiter genutzt werden?
+A: Teilweise mit LED-Leuchtmitteln. Bei älteren Leuchten ist ein Austausch oft sinnvoller.
+
+### Netzwerk- & Datentechnik
+URL: https://berger-servicesolution.de/netzwerk-datentechnik.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Stabiles Internet braucht eine saubere Verkabelung. WLAN allein stößt bei Stahlbetondecken, mehreren Etagen und vielen Geräten schnell an Grenzen.
+Wir verlegen strukturierte Netzwerkverkabelung, bauen Netzwerkschränke und Patchfelder auf und installieren Access Points für eine flächendeckende WLAN-Versorgung.
+Leistungsumfang:
+- Netzwerkverkabelung Cat. 6A / Cat. 7
+- Netzwerkdosen und Patchfelder
+- Netzwerk- und Medienverteiler
+- WLAN-Access-Points mit PoE
+- Glasfaser-Inhouse-Verkabelung bis zum Übergabepunkt
+- Messung und Dokumentation der Strecken
+F: Welches Kabel sollte ich verlegen lassen?
+A: Für neue Installationen empfehlen wir mindestens Cat. 6A, damit auch künftige Bandbreiten möglich sind.
+F: Können Sie Glasfaser im Haus verlegen?
+A: Ja, die Inhouse-Verkabelung bis zum Übergabepunkt des Netzbetreibers stimmen wir mit dem Anbieter ab.
+
+### Sprechanlagen
+URL: https://berger-servicesolution.de/sprechanlagen.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Alte Klingelanlagen sind oft unzuverlässig, Ersatzteile schwer zu bekommen. Moderne Sprechanlagen bieten Video, Smartphone-Anbindung und können vielfach über die vorhandenen Leitungen betrieben werden.
+Wir modernisieren Anlagen in Ein- und Mehrfamilienhäusern und tauschen defekte Innenstationen aus.
+Leistungsumfang:
+- Audio- und Videosprechanlagen
+- Modernisierung über vorhandene Zweidrahtleitungen
+- Türöffner und Zutrittslösungen
+- Austausch einzelner Innenstationen
+- App-Anbindung
+F: Kann die alte Verkabelung genutzt werden?
+A: Häufig ja, mit Zweidraht-Systemen. Wir prüfen das vor Ort.
+F: Können Sie einzelne Innenstationen tauschen?
+A: Wenn das System noch verfügbar ist, ja. Andernfalls beraten wir zu einer Modernisierung.
+
+## Handwerk, Renovierung & Sanierung
+Komplett- und Wohnungssanierung, Bad, Fliesen, Maler- und Trockenbauarbeiten, Innenausbau, Renovierung bei Mieterwechsel und Bodenlegearbeiten.
+
+### Komplettsanierung
+URL: https://berger-servicesolution.de/komplettsanierung.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Bei einer Komplettsanierung greifen viele Arbeiten ineinander: Rückbau, Elektro- und Sanitärinstallation, Trockenbau, Fliesen, Boden und Malerarbeiten. Wenn die Reihenfolge nicht stimmt, entstehen Wartezeiten und Nacharbeiten.
+Wir übernehmen die Koordination: Wir planen die Gewerkefolge, stimmen Termine ab, dokumentieren den Baufortschritt mit Fotos und sind Ihr fester Ansprechpartner von der Besichtigung bis zur Abnahme.
+Leistungsumfang:
+- Bestandsaufnahme, Aufmaß und Sanierungskonzept
+- Rückbau und Entkernung
+- Elektroinstallation als eigenes Kerngewerk
+- Trockenbau und Innenausbau
+- Bad, Fliesen und Bodenbeläge
+- Maler- und Tapezierarbeiten
+- Gewerkeübergreifende Projektkoordination und Bauzeitenplan
+- Abnahme mit Protokoll
+F: Wie lange dauert eine Komplettsanierung?
+A: Das hängt stark vom Umfang ab. Einen realistischen Bauzeitenplan erhalten Sie mit dem Angebot, nachdem wir das Objekt besichtigt haben.
+F: Kann ich einzelne Gewerke selbst übernehmen?
+A: Ja, das stimmen wir im Angebot ab. Wichtig ist, dass Schnittstellen und Termine klar geregelt sind.
+F: Wie wird abgerechnet?
+A: Bei größeren Projekten mit Abschlagsrechnungen nach Baufortschritt und einer Schlussrechnung nach Abnahme.
+
+### Wohnungssanierung
+URL: https://berger-servicesolution.de/wohnungssanierung.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Leerstand kostet Miete. Bei der Sanierung einer Wohnung zwischen zwei Mietverhältnissen kommt es deshalb auf eine realistische Planung und eine verlässliche Gewerkefolge an.
+Wir sanieren Wohnungen in Mehrfamilienhäusern – von der Modernisierung der Elektrik über neue Böden und ein renoviertes Bad bis zum frischen Anstrich. In bewohnten Häusern achten wir auf Rücksicht gegenüber den übrigen Mietparteien.
+Leistungsumfang:
+- Elektrosanierung der Wohnung
+- Bad- und Küchenmodernisierung
+- Bodenbeläge entfernen und neu verlegen
+- Wand- und Deckenflächen instand setzen
+- Maler- und Tapezierarbeiten
+- Endreinigung und Übergabe
+F: Können Sie die Sanierung zwischen zwei Mietverhältnissen umsetzen?
+A: Ja, darauf ist unser Ablauf ausgelegt. Die realistische Dauer hängt vom Umfang ab und steht im Angebot.
+
+### Badsanierung & Badmodernisierung
+URL: https://berger-servicesolution.de/badsanierung.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Ein Bad ist auf kleiner Fläche das anspruchsvollste Projekt einer Wohnung: Wasser, Strom, Abdichtung und Fliesen müssen exakt zusammenpassen. Fehler in der Abdichtung zeigen sich oft erst Jahre später.
+Wir planen das Bad mit Ihnen, stimmen Sanitär-, Elektro-, Trockenbau- und Fliesenarbeiten ab und sorgen für eine saubere Ausführung. Auch barrierearme Lösungen wie bodengleiche Duschen sind möglich, sofern die baulichen Voraussetzungen es zulassen.
+Leistungsumfang:
+- Badplanung und Aufmaß
+- Rückbau des alten Bades
+- Elektroinstallation nach DIN VDE 0100-701 (Schutzbereiche)
+- Vorwandinstallation und Trockenbau
+- Abdichtung nach DIN 18534
+- Fliesen- und Plattenarbeiten
+- Montage von Sanitärobjekten
+- Barrierearme Badgestaltung
+F: Wie lange dauert eine Badsanierung?
+A: Abhängig von Größe und Umfang meist mehrere Wochen inklusive Trocknungszeiten. Den Zeitplan erhalten Sie mit dem Angebot.
+F: Ist eine bodengleiche Dusche immer möglich?
+A: Nicht immer. Entscheidend sind Gefälle, Abflusshöhe und Deckenaufbau. Das prüfen wir bei der Besichtigung.
+F: Wer übernimmt die Sanitärinstallation?
+A: Ein eingetragener Installateur-Fachbetrieb. Wir koordinieren alle Gewerke und sind Ihr Ansprechpartner.
+
+### Fliesen- & Plattenarbeiten
+URL: https://berger-servicesolution.de/fliesenarbeiten.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Fliesen halten Jahrzehnte – wenn Untergrund, Abdichtung und Verlegung stimmen. Großformatige Fliesen stellen besondere Anforderungen an Ebenheit und Verlegetechnik.
+Fliesen-, Platten- und Mosaikleger ist ein zulassungspflichtiges Handwerk. Wir führen diese Arbeiten im Rahmen der handwerksrechtlichen Berechtigung bzw. mit eingetragenen Partnerbetrieben aus und koordinieren sie mit den übrigen Gewerken.
+Leistungsumfang:
+- Untergrundprüfung und -vorbereitung
+- Abdichtung in Nassbereichen
+- Wand- und Bodenfliesen
+- Großformate und Feinsteinzeug
+- Fliesenspiegel in der Küche
+- Silikon- und Wartungsfugen erneuern
+F: Können Fliesen auf Fliesen verlegt werden?
+A: In manchen Fällen ja, wenn der alte Belag fest und tragfähig ist und die Aufbauhöhe passt. Das beurteilen wir vor Ort.
+F: Erneuern Sie auch nur Silikonfugen?
+A: Ja, als Teil von Renovierungs- oder Objektservice-Aufträgen.
+
+### Maler- & Tapezierarbeiten
+URL: https://berger-servicesolution.de/maler-tapezierarbeiten.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Frisch gestrichene Wände sind oft der letzte Schritt vor dem Einzug – und der, der am meisten auffällt. Sorgfältiges Abdecken, eine gute Untergrundvorbereitung und passende Farben machen den Unterschied.
+Wir übernehmen Anstrich, Tapezierarbeiten und Spachtelarbeiten in Wohnungen, Treppenhäusern und Gewerberäumen – im Rahmen unserer handwerksrechtlichen Berechtigung bzw. mit eingetragenen Partnerbetrieben.
+Leistungsumfang:
+- Wände und Decken streichen
+- Tapezieren (Raufaser, Vlies, Malervlies)
+- Spachtelarbeiten und Q-Stufen im Trockenbau
+- Treppenhausanstriche
+- Lackierarbeiten an Türen und Heizkörpern
+- Schimmelbehandlung oberflächlich – Ursachenklärung vorab
+F: Streichen Sie auch Treppenhäuser in bewohnten Häusern?
+A: Ja. Wir planen die Arbeiten so, dass das Treppenhaus nutzbar bleibt, und informieren die Bewohner vorab.
+F: Was ist bei Schimmel zu tun?
+A: Zuerst muss die Ursache geklärt werden – etwa Feuchtigkeit, Wärmebrücken oder Lüftungsverhalten. Ein Überstreichen allein löst das Problem nicht.
+
+### Trockenbau & Innenausbau
+URL: https://berger-servicesolution.de/trockenbau-innenausbau.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Trockenbau ist schnell, sauber und flexibel: neue Raumaufteilungen, abgehängte Decken mit integrierter Beleuchtung oder Vorsatzschalen für Installationen lassen sich ohne lange Trocknungszeiten umsetzen.
+Als Elektrofachbetrieb können wir Leitungen, Einbaudosen und Beleuchtung direkt im Zuge des Trockenbaus planen und installieren – das spart Schnittstellen.
+Leistungsumfang:
+- Ständerwände und Raumteilungen
+- Abgehängte Decken und Deckenabsenkungen
+- Vorsatzschalen und Installationsebenen
+- Dachgeschossausbau
+- Decken- und Wandgestaltung, z. B. indirekte Beleuchtung
+- Schall- und Brandschutzanforderungen nach Planung
+F: Wie schnell ist eine Trockenbauwand fertig?
+A: Eine einfache Wand ist oft in wenigen Tagen inklusive Spachtelarbeiten fertig. Danach kann gestrichen oder tapeziert werden.
+F: Können Leuchten in die Decke integriert werden?
+A: Ja. Einbauleuchten, Lichtvouten und indirekte Beleuchtung planen wir direkt mit.
+
+### Renovierung bei Mieterwechsel
+URL: https://berger-servicesolution.de/renovierung-mieterwechsel.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Zwischen Auszug und Einzug ist die Zeit knapp. Statt mehrere Firmen einzeln zu beauftragen, koordinieren wir alle notwendigen Arbeiten in einem Ablauf: Malerarbeiten, Bodenbeläge, Elektroprüfung, Kleinreparaturen und Endreinigung.
+Sie erhalten ein Angebot nach Besichtigung und nach Abschluss eine Übergabe mit Fotoprotokoll.
+Leistungsumfang:
+- Besichtigung bei oder nach Auszug
+- Malerarbeiten und Spachtelarbeiten
+- Bodenbeläge erneuern
+- Elektrische Sicherheitsprüfung
+- Kleinreparaturen an Türen, Fenstern und Beschlägen
+- Endreinigung und Übergabe
+F: Können Sie kurzfristig starten?
+A: Das hängt von der Auslastung ab. Je früher wir den Auszugstermin kennen, desto besser können wir planen.
+F: Gibt es Pakete für mehrere Wohnungen?
+A: Ja, für Verwaltungen und Vermieter mit mehreren Einheiten stimmen wir Rahmenvereinbarungen ab.
+
+### Bodenlegearbeiten
+URL: https://berger-servicesolution.de/bodenlegearbeiten.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Ein neuer Boden verändert einen Raum sofort. Ob er auch nach Jahren noch gut aussieht, entscheidet sich aber unter der Oberfläche: Ein ebener, trockener und tragfähiger Untergrund ist die Voraussetzung für jeden Belag.
+Wir verlegen elastische Beläge wie Vinyl, Designboden und PVC, Laminat und Teppichboden und übernehmen auf Wunsch die gesamte Vorarbeit – vom Entfernen alter Beläge über Spachtel- und Ausgleichsarbeiten bis zu den Sockelleisten. Für Vermieter und Hausverwaltungen bieten wir die Bodenrenovierung im Rahmen von Mieterwechseln an.
+Leistungsumfang:
+- Vinylboden verlegen (Klick und vollflächig verklebt)
+- Designboden verlegen
+- Laminat verlegen
+- PVC-Boden verlegen
+- Teppichboden verlegen
+- Parkettverlegung im Rahmen der handwerksrechtlichen Berechtigung
+- Entfernung alter Bodenbeläge
+- Untergrundvorbereitung und Feuchtemessung
+- Spachtel- und Ausgleichsarbeiten
+- Sockelleisten montieren
+- Bodenrenovierung bei Mieterwechsel
+F: Kann neuer Boden auf den alten Belag verlegt werden?
+A: Manchmal ja, etwa Klickvinyl auf festem, ebenem Fliesenboden. Teppich, lose oder weiche Beläge müssen in der Regel entfernt werden. Wir prüfen den Untergrund vor Ort.
+F: Wie lange muss ein neuer Estrich trocknen, bevor Boden verlegt wird?
+A: Das hängt von Estrichart, Dicke und Klima ab. Vor der Verlegung messen wir die Restfeuchte; erst wenn die zulässigen Werte erreicht sind, wird verlegt.
+F: Ist Vinyl für das Badezimmer geeignet?
+A: Einige vollflächig verklebte Vinylbeläge und spezielle Klicksysteme sind für Feuchträume freigegeben. Maßgeblich sind die Herstellerangaben.
+F: Entsorgen Sie den alten Bodenbelag?
+A: Ja, die Entfernung und fachgerechte Entsorgung alter Beläge ist auf Wunsch Teil des Angebots. Bei Asbestverdacht ist vorher eine Untersuchung nötig.
+F: Verlegen Sie auch Parkett?
+A: Parkettverlegung bieten wir im Rahmen unserer handwerksrechtlichen Berechtigung bzw. über einen eingetragenen Partnerbetrieb an.
+F: Wie läuft die Anfrage ab?
+A: Sie senden uns Raumgrößen und Fotos. Danach folgen Besichtigung mit Aufmaß und Untergrundprüfung sowie ein schriftliches Angebot.
+
+### Vinyl- & Designboden verlegen
+URL: https://berger-servicesolution.de/vinyl-designboden-verlegen.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Vinyl- und Designböden sind fußwarm, leise und pflegeleicht und bieten realistische Holz- und Steinoptiken. Sie eignen sich für Wohnräume ebenso wie für stark beanspruchte Gewerbeflächen.
+Wir unterscheiden zwischen schwimmend verlegtem Klickvinyl und vollflächig verklebtem Designboden. Welches System passt, hängt von Untergrund, Nutzung und Raumklima ab.
+Leistungsumfang:
+- Klickvinyl schwimmend verlegen
+- Designboden (LVT) vollflächig verkleben
+- Spachtelung für verklebte Beläge
+- Dämmunterlagen nach Herstellervorgabe
+- Sockelleisten und Profile
+- Verlegung in Treppenhäusern und auf Treppen nach Absprache
+F: Kann Vinyl auf Fliesen verlegt werden?
+A: Klickvinyl kann auf festen, ebenen Fliesen verlegt werden, wenn die Fugen das zulassen; sonst werden sie vorher gespachtelt.
+F: Ist Vinyl für Fußbodenheizung geeignet?
+A: Viele Produkte sind dafür freigegeben, vor allem verklebte Designböden. Maßgeblich sind die Herstellerangaben.
+
+### Laminat verlegen
+URL: https://berger-servicesolution.de/laminat-verlegen.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Laminat ist robust und wirtschaftlich. Damit der Boden nicht knarzt oder hohl klingt, kommt es auf einen ebenen Untergrund, die passende Trittschalldämmung und ausreichende Dehnungsfugen an.
+Wir verlegen Laminat in Wohnungen, Häusern und Büros, kürzen Türzargen fachgerecht und montieren passende Sockelleisten und Übergangsprofile.
+Leistungsumfang:
+- Untergrundprüfung und Ausgleich
+- Dampfbremse und Trittschalldämmung
+- Verlegung mit Dehnungsfugen
+- Türzargen kürzen
+- Sockelleisten und Profile
+- Entfernung und Entsorgung des alten Belags
+F: Ist Laminat für die Küche geeignet?
+A: Bedingt. Es gibt feuchtebeständigere Produkte, stehendes Wasser verträgt Laminat aber nicht. In Küche und Bad ist Vinyl oft die bessere Wahl.
+F: Warum braucht Laminat Dehnungsfugen?
+A: Holzwerkstoffe arbeiten bei Temperatur- und Feuchtewechsel. Ohne Fugen kann sich der Boden aufwölben.
+
+### Teppichboden & PVC verlegen
+URL: https://berger-servicesolution.de/teppichboden-pvc-verlegen.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Teppichboden dämpft Schritte, verbessert die Raumakustik und ist angenehm warm. PVC-Beläge sind strapazierfähig, fugenarm und wirtschaftlich – deshalb in Mietwohnungen, Nebenräumen und Gewerbeflächen weit verbreitet.
+Beide Beläge werden in der Regel vollflächig verklebt. Entscheidend ist ein glatter, gespachtelter Untergrund, damit sich keine Unebenheiten abzeichnen.
+Leistungsumfang:
+- Teppichboden verkleben oder verspannen
+- PVC-Bahnenware verlegen
+- Nahtverschweißung bei PVC
+- Treppen mit Teppich belegen
+- Spachtelung des Untergrunds
+- Sockelleisten
+F: Wie lange hält ein PVC-Boden?
+A: Bei passender Nutzungsklasse und Pflege viele Jahre. Wir beraten zur geeigneten Nutzungsklasse.
+F: Können Treppen mit Teppich belegt werden?
+A: Ja, mit passenden Treppenkanten und Profilen.
+
+### Parkettverlegung
+URL: https://berger-servicesolution.de/parkett-verlegen.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Parkett ist langlebig und lässt sich mehrfach abschleifen und renovieren. Als Naturprodukt reagiert es auf Raumklima und Feuchte – Untergrund, Verlegeart und Raumklima müssen deshalb stimmen.
+Parkettleger ist ein zulassungspflichtiges Handwerk. Wir bieten die Verlegung von Fertigparkett ausschließlich im Rahmen der vorliegenden Berechtigung bzw. über einen eingetragenen Partnerbetrieb an und weisen dies im Angebot aus.
+Leistungsumfang:
+- Beratung zu Holzart, Sortierung und Oberfläche
+- Fertigparkett schwimmend verlegt
+- Fertigparkett vollflächig verklebt
+- Restfeuchtemessung
+- Sockelleisten und Übergänge
+F: Kann Parkett auf Fußbodenheizung verlegt werden?
+A: Ja, mit geeigneten Produkten, in der Regel vollflächig verklebt. Holzart und Stärke sind entscheidend.
+F: Schleifen Sie auch alte Parkettböden ab?
+A: Das Abschleifen und Versiegeln bestehender Parkettböden bieten wir über einen Partnerbetrieb an.
+
+## Hausmeister- & Objektservice
+Hausmeisterservice, technische Objektbetreuung, Reinigung, Gartenpflege, Winterdienst, Wohnungsübergaben und regelmäßige Betreuungsverträge.
+
+### Hausmeisterservice & technische Objektbetreuung
+URL: https://berger-servicesolution.de/hausmeisterservice.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Ein guter Hausmeisterservice ist mehr als Glühbirnen tauschen: Er erkennt Schäden früh, sorgt für Ordnung und Sicherheit und ist für Bewohner und Verwaltung erreichbar.
+Wir betreuen Mehrfamilienhäuser und Gewerbeimmobilien mit festen Intervallen. Weil wir selbst Elektro- und Handwerksbetrieb sind, können viele Mängel direkt behoben werden, statt erst einen weiteren Dienstleister zu beauftragen.
+Leistungsumfang:
+- Regelmäßige Objektkontrollen nach Checkliste
+- Kontrolle von Beleuchtung, Türen, Schließanlagen und Gemeinschaftsflächen
+- Kleinreparaturen
+- Technische Objektbetreuung: Zählerstände, Heizungs- und Anlagenkontrolle (Sichtkontrolle)
+- Mängelerfassung mit Foto und Weiterleitung an die Verwaltung
+- Koordination von Fachfirmen
+- Mülltonnen-Service
+- Regelmäßige Betreuungsverträge
+F: Welche Objekte betreuen Sie?
+A: Mehrfamilienhäuser, Wohnanlagen und Gewerbeimmobilien im Raum Essen und im Umkreis von rund 50 Kilometern.
+F: Wie werden Einsätze nachgewiesen?
+A: Digital mit Datum, Uhrzeit, Checkliste und Fotos. Die Nachweise erhalten Sie mit der Abrechnung.
+F: Sind Hausmeisterkosten umlagefähig?
+A: Kosten für typische Hauswartstätigkeiten sind nach Betriebskostenverordnung grundsätzlich umlagefähig, Reparatur- und Verwaltungstätigkeiten nicht. Wir trennen beides in der Abrechnung.
+F: Können Sie auch Einzelaufträge übernehmen?
+A: Ja, zum Beispiel einmalige Objektkontrollen oder Kleinreparaturen.
+
+### Gebäudereinigung
+URL: https://berger-servicesolution.de/gebaeudereinigung.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Saubere Räume sind Visitenkarte und Arbeitsschutz zugleich. Wir reinigen Büros, Praxen, Gewerbeflächen und Gemeinschaftsflächen in festen Intervallen nach einem gemeinsam festgelegten Leistungsverzeichnis.
+Neben der regelmäßigen Unterhaltsreinigung übernehmen wir Grundreinigungen sowie Bauend- und Übergabereinigungen nach Renovierung oder Mieterwechsel.
+Leistungsumfang:
+- Büro- und Gewerbereinigung
+- Unterhaltsreinigung nach Leistungsverzeichnis
+- Sanitär- und Küchenreinigung
+- Grundreinigung
+- Bauendreinigung nach Renovierung
+- Übergabereinigung bei Mieterwechsel
+F: Reinigen Sie auch außerhalb der Geschäftszeiten?
+A: Nach Absprache ja, etwa früh morgens oder abends.
+F: Wer stellt Reinigungsmittel und Geräte?
+A: In der Regel wir. Abweichungen werden im Vertrag geregelt.
+
+### Treppenhausreinigung
+URL: https://berger-servicesolution.de/treppenhausreinigung.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Ein sauberes Treppenhaus ist für Bewohner und Besucher der erste Eindruck eines Hauses. Wenn die Reinigung nicht mehr von den Mietparteien übernommen wird, sorgen wir für regelmäßige, nachvollziehbare Sauberkeit.
+Wir reinigen Treppenhäuser in festen Intervallen und dokumentieren jeden Einsatz digital – so gibt es keine Diskussionen darüber, ob und wann gereinigt wurde.
+Leistungsumfang:
+- Kehren und Wischen von Treppen und Podesten
+- Reinigung von Geländern, Handläufen und Lichtschaltern
+- Eingangsbereich und Briefkastenanlage
+- Keller- und Dachbodenflure
+- Treppenhausfenster nach Vereinbarung
+- Digitaler Reinigungsnachweis
+F: Wie oft sollte ein Treppenhaus gereinigt werden?
+A: Üblich ist eine wöchentliche oder 14-tägliche Reinigung, je nach Anzahl der Parteien und Nutzung.
+F: Sind die Kosten auf Mieter umlegbar?
+A: Kosten der Gebäudereinigung sind nach Betriebskostenverordnung grundsätzlich umlagefähig, sofern dies im Mietvertrag vereinbart ist.
+
+### Gartenpflege & Grünflächenpflege
+URL: https://berger-servicesolution.de/gartenpflege.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Gepflegte Außenanlagen werten jedes Objekt auf. Wir übernehmen die laufende Grünpflege nach Jahresplan – vom Rasenmähen über Hecken- und Strauchschnitt bis zur Laubbeseitigung im Herbst.
+Grünschnitt entsorgen wir fachgerecht. Größere Baumarbeiten und Fällungen gehören nicht zu unserem Leistungsumfang.
+Leistungsumfang:
+- Rasenpflege
+- Hecken- und Strauchschnitt
+- Beetpflege und Unkrautbeseitigung
+- Laubbeseitigung
+- Pflege von Wegen und Plätzen
+- Grünschnittentsorgung
+F: Wann dürfen Hecken geschnitten werden?
+A: Starke Rückschnitte sind nur vom 1. Oktober bis Ende Februar zulässig. Leichte Form- und Pflegeschnitte sind ganzjährig möglich, sofern keine Vögel brüten.
+F: Fällen Sie auch Bäume?
+A: Nein. Baumfällungen erfordern oft eine Genehmigung nach Baumschutzsatzung und spezielle Ausrüstung.
+
+### Winterdienst & Gehwegreinigung
+URL: https://berger-servicesolution.de/winterdienst.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Eigentümer sind in vielen Städten über die Straßenreinigungssatzung zur Räum- und Streupflicht auf Gehwegen verpflichtet. Kommt es zu einem Unfall, ist die Dokumentation entscheidend.
+Wir übernehmen den Winterdienst und die regelmäßige Gehwegreinigung und protokollieren jeden Einsatz mit Uhrzeit, Witterung und durchgeführten Maßnahmen.
+Leistungsumfang:
+- Schneeräumen von Gehwegen, Zugängen und Parkflächen
+- Streuen mit abstumpfenden Mitteln
+- Einsatzprotokoll mit Uhrzeit und Witterung
+- Gehweg- und Rinnsteinreinigung
+- Laub- und Schmutzbeseitigung auf Wegen
+F: Ab wann muss geräumt werden?
+A: Das regelt die Straßenreinigungssatzung Ihrer Stadt; häufig werktags ab 7 Uhr und an Sonn- und Feiertagen etwas später. Wir richten die Einsätze danach aus.
+F: Wie wird der Winterdienst dokumentiert?
+A: Jeder Einsatz wird mit Datum, Uhrzeit, Witterung und Maßnahme protokolliert.
+
+### Wohnungsübergaben & Mieterwechsel
+URL: https://berger-servicesolution.de/wohnungsuebergabe-mieterwechsel.html
+Buchung: Anfrage, Besichtigung, schriftliches Angebot
+Wohnungsübergaben kosten Verwaltungen viel Zeit: Termin mit dem Mieter, Protokoll, Zählerstände, Schlüssel, Fotos. Wir übernehmen diese Termine in Ihrem Auftrag und dokumentieren den Zustand vollständig.
+Stellen wir Renovierungs- oder Reparaturbedarf fest, erhalten Sie direkt ein Angebot – auf Wunsch übernehmen wir die Arbeiten bis zur erneuten Übergabe an den neuen Mieter.
+Leistungsumfang:
+- Vorabnahme und Endabnahme
+- Übergabeprotokoll mit Fotos
+- Erfassung der Zählerstände
+- Schlüsselübergabe und -dokumentation
+- Mängelaufnahme mit Angebot
+- Koordination von Renovierung und Reinigung
+F: Treten Sie gegenüber dem Mieter als Vertreter des Vermieters auf?
+A: Wir führen die Übergabe im Auftrag des Vermieters durch und dokumentieren den Zustand. Rechtliche Erklärungen geben wir nicht ab.
+F: Erhalte ich die Fotos?
+A: Ja, Protokoll und Fotos werden digital übermittelt und in der Objektakte gespeichert.
+
+## Ratgeber
+### DGUV V3: Welche Prüffristen gelten?
+URL: https://berger-servicesolution.de/ratgeber-dguv-v3-pruefristen.html
+Stand: 2026-12-08
+Wer Mitarbeiter beschäftigt, muss dafür sorgen, dass elektrische Anlagen und Geräte im Betrieb sicher sind. Die Unfallverhütungsvorschrift DGUV Vorschrift 3 verlangt deshalb regelmäßige Prüfungen. Eine feste, für alle Betriebe gleiche Frist schreibt sie aber nicht vor.
+Die Fristen legt der Arbeitgeber in seiner Gefährdungsbeurteilung fest (Betriebssicherheitsverordnung). Als Orientierung dienen die Richtwerte aus den Durchführungsanweisungen zur DGUV Vorschrift 3. Diese Richtwerte fassen wir hier zusammen.
+F: Gilt die DGUV V3 auch für kleine Betriebe?
+A: Ja. Sobald Beschäftigte elektrische Anlagen oder Geräte nutzen, gilt die Prüfpflicht unabhängig von der Betriebsgröße. Nur die Fristen können je nach Beanspruchung unterschiedlich ausfallen.
+F: Muss ein neues Gerät sofort geprüft werden?
+A: Neue Geräte gelten als geprüft, wenn der Hersteller bestätigt, dass sie den elektrotechnischen Regeln entsprechen. Ab der Inbetriebnahme läuft dann die im Betrieb festgelegte Frist.
+F: Sind die Fristen gesetzlich festgeschrieben?
+A: Nein. Die Zahlen sind Richtwerte aus den Durchführungsanweisungen. Verbindlich ist die Frist, die der Arbeitgeber in der Gefährdungsbeurteilung festlegt und begründet.
+
+### Elektroprüfung für Vermieter: Pflicht oder Empfehlung?
+URL: https://berger-servicesolution.de/ratgeber-elektropruefung-vermieter.html
+Stand: 2026-12-08
+Viele Vermieter fragen sich, ob sie die Elektroinstallation ihrer Mietwohnung regelmäßig prüfen lassen müssen. Die kurze Antwort: Eine allgemeine gesetzliche Pflicht zu wiederkehrenden Prüfungen gibt es für private Vermieter nicht. Trotzdem gibt es gute Gründe und klare Anlässe für eine Prüfung.
+F: Muss ich als Vermieter einen E-Check machen lassen?
+A: Eine allgemeine Pflicht zu regelmäßigen Prüfungen ohne Anlass gibt es für private Vermieter nach der Rechtsprechung des BGH nicht. Bei Hinweisen auf Mängel müssen Sie aber handeln.
+F: Wer zahlt die Elektroprüfung?
+A: Ob Kosten einer regelmäßigen Prüfung als Betriebskosten umgelegt werden können, hängt vom Mietvertrag und der Rechtsprechung ab. Lassen Sie das im Einzelfall prüfen, zum Beispiel bei Ihrem Haus- und Grundbesitzerverein.
+F: Wie lange dauert eine Prüfung in einer Wohnung?
+A: Das hängt von Größe und Zustand der Anlage ab. Eine durchschnittliche Wohnung ist meist an einem Termin erledigt.
+
+### Wohnungsübergabe beim Mieterwechsel: Checkliste für Vermieter
+URL: https://berger-servicesolution.de/ratgeber-wohnungsuebergabe-checkliste.html
+Stand: 2026-12-08
+Zwischen Auszug und Einzug entscheidet sich, wie lange eine Wohnung leer steht und ob es später Streit gibt. Mit einer festen Reihenfolge behalten Sie den Überblick. Diese Checkliste fasst zusammen, was sich in der Praxis bewährt hat.
+F: Muss das Übergabeprotokoll unterschrieben werden?
+A: Gesetzlich vorgeschrieben ist es nicht. Ein von beiden Seiten unterschriebenes Protokoll ist aber das wichtigste Beweismittel, wenn es später Streit über Schäden oder die Kaution gibt.
+F: Wer ist in NRW für Rauchwarnmelder zuständig?
+A: Für den Einbau sind die Eigentümer verantwortlich. Die Sicherstellung der Betriebsbereitschaft liegt nach der Landesbauordnung grundsätzlich bei den unmittelbaren Besitzern, also meist den Mietern, es sei denn, der Eigentümer übernimmt diese Aufgabe selbst.
+
+### Vinyl, Laminat oder Parkett? Bodenbeläge im Vergleich
+URL: https://berger-servicesolution.de/ratgeber-vinyl-laminat-parkett.html
+Stand: 2026-12-08
+Der richtige Bodenbelag hängt davon ab, wie ein Raum genutzt wird. Ein Flur mit Straßenschuhen braucht etwas anderes als ein Schlafzimmer, ein Bad etwas anderes als ein Wohnzimmer. Hier vergleichen wir die drei häufigsten Beläge.
+F: Kann man Vinyl auf alte Fliesen legen?
+A: Oft ja, wenn die Fliesen fest sitzen und der Untergrund eben ist. Breite Fugen müssen je nach Produkt vorher gespachtelt werden. Das prüfen wir vor Ort.
+F: Was ist langlebiger, Laminat oder Vinyl?
+A: Beide halten bei richtiger Auswahl und Verlegung viele Jahre. Entscheidend sind die Nutzungsklasse und die Qualität der Deckschicht, nicht allein die Belagsart.
+
