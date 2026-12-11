@@ -49,6 +49,7 @@
 - [Netzwerk & LAN](https://neuverdrahtet.com/elektrotechnik-netzwerk-lan-verkabelung.html): LAN-Kabel, Netzwerkdosen und Patchfeld.
 
 ## Ratgeber-Artikel
+- [Elektro-Ratgeber: Häufige Fragen einfach erklärt](https://neuverdrahtet.com/ratgeber.html)
 
 ## Privatkunden
 - [Privatkunden](https://neuverdrahtet.com/privatkunden.html): Elektro-Kleinaufträge, Wallbox, Smart Home, Fehlersuche, Mess- und Prüftechnik sowie Wartung für Eigenheim und Eigentumswohnung.
