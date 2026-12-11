@@ -877,7 +877,12 @@ async function callClaudeEmailClassify({ apiKey, model, emails, heute }) {
     },
     body: JSON.stringify({
       model,
-      max_tokens: 4096,
+      // War 4096 - bei vollen Batches (CLASSIFY_BATCH_SIZE=25 E-Mails, siehe
+      // emailsync.js) reichte das nicht immer: jede E-Mail liefert u.a. ein
+      // "anliegen"-Freitextfeld zurück, in Summe konnte die Antwort das Limit
+      // überschreiten und mitten in einem String abgeschnitten werden -
+      // sichtbar als "Unterminated string in JSON" beim Parsen unten.
+      max_tokens: 8192,
       system: buildEmailKlassifizierungPrompt(heute),
       messages: [{ role: 'user', content: `Ordne folgende E-Mails ein:\n\n${liste}` }],
       output_config: {
@@ -899,7 +904,14 @@ async function callClaudeEmailClassify({ apiKey, model, emails, heute }) {
   if (!textBlock) {
     throw new Error('Keine Antwort erhalten.');
   }
-  return JSON.parse(textBlock.text);
+  if (data.stop_reason === 'max_tokens') {
+    throw new Error('Antwort der KI wurde abgeschnitten (zu viele E-Mails in einem Durchgang) - wird beim nächsten Öffnen des Postfachs automatisch erneut versucht.');
+  }
+  try {
+    return JSON.parse(textBlock.text);
+  } catch {
+    throw new Error('Antwort der KI konnte nicht als JSON gelesen werden.');
+  }
 }
 
 const GAEB_PREISVORSCHLAEGE_SCHEMA = {
