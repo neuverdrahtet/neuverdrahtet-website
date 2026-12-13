@@ -1,0 +1,967 @@
+// Berger KI Software - App-Start, Routing und alle Ansichten.
+import { CONFIG, DEMO_MODUS } from './config.js';
+import { initStore, store, uid } from './store.js';
+import * as auth from './auth.js';
+import { ki } from './ki.js';
+import {
+  STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
+  bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
+  erstelleAngebot, MAX_BILD_ZEICHEN, formatEuro, formatMenge, formatDatum, relativesDatum, kundenName, positionsBetrag,
+} from './logik.js';
+import { esc, toast, sheet, schliesseSheet, bestaetigen, bildAlsDataUrl, formularDaten, ICON } from './ui.js';
+import { plattform } from './plattform.js';
+
+const view = document.getElementById('view');
+const tabbar = document.getElementById('tabbar');
+const ENTWURF_KEY = 'kk-entwurf';
+const ONBOARDING_KEY = 'kk-onboarding-aus';
+
+let nutzer = null;
+let betrieb = null;
+const laufendeKi = new Set();
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+async function start() {
+  document.title = CONFIG.appName;
+  document.querySelectorAll('[data-app-name]').forEach((el) => { el.textContent = CONFIG.appName; });
+  try {
+    nutzer = await auth.aktuellerNutzer();
+  } catch (err) {
+    view.innerHTML = `<div class="leer"><p>Start fehlgeschlagen: ${esc(err.message)}</p></div>`;
+    return;
+  }
+  if (nutzer) await ladeBetrieb();
+  plattform.beiWechsel(route);
+  route();
+  plattform.start();
+}
+
+async function ladeBetrieb() {
+  await initStore(nutzer.uid);
+  betrieb = { ...STANDARD_BETRIEB, ...(await store.getBetrieb() || {}) };
+  if (!betrieb.email && nutzer.email) betrieb.email = nutzer.email;
+}
+
+async function speichereBetrieb(update) {
+  betrieb = { ...betrieb, ...update };
+  await store.setBetrieb(update);
+}
+
+function route() {
+  schliesseSheet();
+  const teile = (plattform.pfad().replace(/^#\/?/, '') || '').split('/').filter(Boolean);
+  if (!nutzer) {
+    tabbar.hidden = true;
+    return renderLogin();
+  }
+  if (!betrieb.eingerichtet && teile[0] !== 'einrichten') {
+    plattform.ersetze('#/einrichten');
+    return;
+  }
+  const routen = {
+    '': [renderProjekte, 'projekte'],
+    neu: [renderNeu, 'neu'],
+    profil: [renderProfil, 'profil'],
+    firma: [renderFirma, ''],
+    kunden: [renderKunden, ''],
+    preise: [renderPreise, ''],
+    einrichten: [renderEinrichten, ''],
+  };
+  let render;
+  let tab = '';
+  if (teile[0] === 'p' && teile[1]) {
+    render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : () => renderProjekt(teile[1]);
+  } else {
+    [render, tab] = routen[teile[0] || ''] || routen[''];
+  }
+  tabbar.hidden = !tab;
+  document.body.classList.toggle('ohne-tabs', !tab);
+  tabbar.querySelectorAll('a').forEach((a) => a.classList.toggle('aktiv', a.dataset.tab === tab));
+  window.scrollTo(0, 0);
+  Promise.resolve(render()).catch((err) => {
+    console.error(err);
+    view.innerHTML = `<div class="leer"><p>${esc(err.message || String(err))}</p><a class="btn" href="#/">Zur Übersicht</a></div>`;
+  });
+}
+
+function geheZu(hash) {
+  plattform.geheZu(hash);
+}
+
+function kopf({ zurueck = '#/', rechts = '' } = {}) {
+  return `<div class="topbar"><a class="rund" href="${zurueck}" aria-label="Zurück">${ICON.zurueck}</a>${rechts}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Login / Registrierung
+// ---------------------------------------------------------------------------
+function renderLogin(modus = 'login') {
+  const titel = { login: 'Anmelden', registrieren: 'Konto erstellen', vergessen: 'Passwort zurücksetzen' }[modus];
+  view.innerHTML = `
+    <div class="login">
+      <div class="login-logo">B</div>
+      <h1 class="h1" style="margin:12px 0 6px">${esc(CONFIG.appName)}</h1>
+      <p class="mute" style="margin:0 0 28px">Für Bau, Handwerk und Dienstleistung: Auftrag beschreiben, Fotos machen – die KI kalkuliert Arbeitsaufwand und Material und erstellt dein Angebot.</p>
+      <form id="login-form" class="karte" style="padding:20px">
+        <h2 class="h2" style="margin-top:0">${titel}</h2>
+        ${modus === 'login' && CONFIG.loginHinweis ? `<p class="mute klein" style="margin:-4px 0 14px">${esc(CONFIG.loginHinweis)}</p>` : ''}
+        <label class="feld"><span>E-Mail</span><input name="email" type="email" autocomplete="username" required></label>
+        ${modus !== 'vergessen' ? `<label class="feld"><span>Passwort</span><input name="passwort" type="password" autocomplete="${modus === 'login' ? 'current-password' : 'new-password'}" minlength="${modus === 'login' ? 6 : 8}" required></label>` : ''}
+        ${modus === 'registrieren' ? `<label class="check"><input type="checkbox" name="agb" required> <span>Ich akzeptiere die ${CONFIG.datenschutzUrl ? `<a href="${esc(CONFIG.datenschutzUrl)}" target="_blank" rel="noopener">Datenschutzerklärung</a>` : 'Datenschutzerklärung'}.</span></label>` : ''}
+        <button class="btn block" type="submit">${titel}</button>
+        <p class="fehler" id="login-fehler" hidden></p>
+        <div class="login-links">
+          ${modus === 'login' ? `${CONFIG.registrierungOffen === false ? '' : '<a href="#" data-modus="registrieren">Neu hier? Kostenlos registrieren</a>'}<a href="#" data-modus="vergessen">Passwort vergessen?</a>` : '<a href="#" data-modus="login">Zurück zur Anmeldung</a>'}
+        </div>
+      </form>
+      <p class="mute klein" style="text-align:center;margin-top:20px">
+        ${CONFIG.impressumUrl ? `<a href="${esc(CONFIG.impressumUrl)}" target="_blank" rel="noopener">Impressum</a>` : ''}
+        ${CONFIG.datenschutzUrl ? ` · <a href="${esc(CONFIG.datenschutzUrl)}" target="_blank" rel="noopener">Datenschutz</a>` : ''}
+      </p>
+    </div>`;
+  view.querySelectorAll('[data-modus]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); renderLogin(a.dataset.modus); }));
+  const form = view.querySelector('#login-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { email, passwort } = formularDaten(form);
+    const fehler = view.querySelector('#login-fehler');
+    const btn = form.querySelector('button[type=submit]');
+    fehler.hidden = true;
+    btn.disabled = true;
+    try {
+      if (modus === 'vergessen') {
+        await auth.passwortVergessen(email);
+        toast('E-Mail zum Zurücksetzen wurde gesendet.', 'ok');
+        renderLogin('login');
+        return;
+      }
+      if (modus === 'registrieren') await auth.registrieren(email, passwort);
+      else await auth.anmelden(email, passwort);
+      nutzer = await auth.aktuellerNutzer();
+      await ladeBetrieb();
+      geheZu('#/');
+    } catch (err) {
+      fehler.textContent = err.message;
+      fehler.hidden = false;
+      btn.disabled = false;
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Ersteinrichtung des Betriebs
+// ---------------------------------------------------------------------------
+function gewerkeChips(ausgewaehlt) {
+  return BEREICHE.map((b) => `
+    <div class="bereich-titel">${esc(b.titel)}</div>
+    <div class="chips-wrap">${b.gewerke.map((g) => `
+      <label class="chip-check"><input type="checkbox" name="gewerk" value="${esc(g)}" ${ausgewaehlt.includes(g) ? 'checked' : ''}><span>${esc(g)}</span></label>`).join('')}</div>`).join('');
+}
+
+function leseGewerke(form) {
+  return Array.from(form.querySelectorAll('input[name="gewerk"]:checked')).map((i) => i.value);
+}
+
+function renderEinrichten() {
+  const b = betrieb;
+  view.innerHTML = `
+    <h1 class="h1">Willkommen!</h1>
+    <p class="mute" style="margin-top:-12px">Ein paar Angaben zu deinem Betrieb – sie stehen später auf deinen Angeboten und die KI kalkuliert damit.</p>
+    <form id="form" class="stack">
+      <div class="label">Betrieb</div>
+      <label class="feld"><span>Firmenname *</span><input name="firmenname" value="${esc(b.firmenname)}" required></label>
+      <label class="feld"><span>Inhaber/in</span><input name="inhaber" value="${esc(b.inhaber)}" autocomplete="name"></label>
+      <label class="feld"><span>Straße und Hausnummer *</span><input name="strasse" value="${esc(b.strasse)}" required autocomplete="address-line1"></label>
+      <div class="reihe">
+        <label class="feld"><span>PLZ *</span><input name="plz" value="${esc(b.plz)}" required inputmode="numeric" autocomplete="postal-code"></label>
+        <label class="feld"><span>Ort *</span><input name="ort" value="${esc(b.ort)}" required autocomplete="address-level2"></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>Telefon</span><input name="telefon" value="${esc(b.telefon)}" type="tel" autocomplete="tel"></label>
+        <label class="feld"><span>E-Mail</span><input name="email" value="${esc(b.email)}" type="email"></label>
+      </div>
+      <div class="label">Was macht dein Betrieb? <span class="mute" style="text-transform:none;letter-spacing:0">(mehrere möglich)</span></div>
+      ${gewerkeChips(b.gewerke || [])}
+      <div class="label">Kalkulation</div>
+      <div class="reihe">
+        <label class="feld"><span>Stundensatz netto (€) *</span><input name="stundensatz" type="number" step="0.5" min="1" value="${esc(b.stundensatz)}" required inputmode="decimal"></label>
+        <label class="feld"><span>Materialaufschlag (%)</span><input name="materialaufschlag" type="number" step="1" min="0" max="100" value="${esc(b.materialaufschlag)}" inputmode="numeric"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="kleinunternehmer" ${b.kleinunternehmer ? 'checked' : ''}> <span>Kleinunternehmer (§ 19 UStG, keine MwSt. auf Angeboten)</span></label>
+      <button class="btn block" type="submit">Los geht's →</button>
+    </form>`;
+  const form = view.querySelector('#form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const daten = formularDaten(form);
+    delete daten.gewerk;
+    await speichereBetrieb({ ...daten, gewerke: leseGewerke(form), eingerichtet: true });
+    toast('Betrieb eingerichtet', 'ok');
+    geheZu('#/');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Projekte
+// ---------------------------------------------------------------------------
+async function renderProjekte() {
+  const [projekte, preise, kunden] = await Promise.all([store.list('projekte'), store.list('preise'), store.list('kunden')]);
+  projekte.sort((a, b) => (b.geaendertAm || '').localeCompare(a.geaendertAm || ''));
+  const kundenById = Object.fromEntries(kunden.map((k) => [k.id, k]));
+
+  const schritte = [
+    { titel: 'Betrieb einrichten', erledigt: betriebVollstaendig(betrieb), href: '#/firma' },
+    { titel: 'Erste Kalkulation erstellen', sub: 'Auftrag beschreiben und die KI rechnen lassen', erledigt: projekte.some((p) => p.ergebnis), href: '#/neu' },
+    { titel: 'Logo und Bankverbindung hinterlegen', sub: 'Erscheinen auf deinen Angeboten', erledigt: !!(betrieb.logoDataUrl && betrieb.iban), href: '#/firma' },
+    { titel: 'Eigene Preise anlegen', sub: 'Die KI nutzt deine Preise zuerst', erledigt: preise.length > 0, href: '#/preise' },
+  ];
+  const erledigt = schritte.filter((s) => s.erledigt).length;
+  const zeigeOnboarding = erledigt < schritte.length && localStorage.getItem(ONBOARDING_KEY) !== '1';
+
+  view.innerHTML = `
+    <h1 class="h1">Projekte</h1>
+    ${DEMO_MODUS ? '<p class="hinweis-band">Demo-Modus: Daten werden nur in diesem Browser gespeichert.</p>' : ''}
+    ${zeigeOnboarding ? `
+      <div class="label"><span>Erste Schritte</span><span>${erledigt}/${schritte.length}<button type="button" class="rund klein-rund" id="onb-zu" aria-label="Ausblenden">✕</button></span></div>
+      <div class="karte" style="margin-bottom:26px">
+        ${schritte.map((s) => `
+          <a class="zeile ${s.erledigt ? 'erledigt' : ''}" href="${s.href}">
+            <span class="haken ${s.erledigt ? 'an' : ''}">${s.erledigt ? '✓' : ''}</span>
+            <span class="zeile-main"><span class="zeile-titel">${esc(s.titel)}</span>${s.erledigt || !s.sub ? '' : `<span class="zeile-sub">${esc(s.sub)}</span>`}</span>
+            ${s.erledigt ? '' : '<span class="pfeil">›</span>'}
+          </a>`).join('')}
+      </div>` : ''}
+    ${projekte.length === 0 ? `
+      <div class="leer">
+        <div class="leer-icon">📐</div>
+        <p>Noch keine Projekte.<br>Beschreibe deinen ersten Auftrag – die KI kalkuliert ihn.</p>
+        <a class="btn" href="#/neu">+ Neue Kalkulation</a>
+      </div>` : projekte.map((p) => {
+      const sum = p.ergebnis ? summen(p.ergebnis.positionen, betrieb) : null;
+      const kunde = kundenById[p.kundeId];
+      return `
+        <a class="projekt" href="#/p/${encodeURIComponent(p.id)}">
+          <span class="thumb" style="${p.bilder?.[0] ? `background-image:url('${esc(p.bilder[0])}')` : ''}">${p.bilder?.[0] ? '' : '📝'}</span>
+          <span class="zeile-main">
+            <span class="zeile-titel ellipsis">${esc(anzeigeTitel(p))}</span>
+            <span class="zeile-sub ellipsis">${kunde ? `${esc(kundenName(kunde))} · ` : ''}${esc(STATUS[p.status] || p.status)} · ${esc(relativesDatum(p.geaendertAm))}</span>
+            ${sum ? `<span class="betrag">${esc(formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto))}</span>` : ''}
+          </span>
+          <span class="pfeil">›</span>
+        </a>`;
+    }).join('')}`;
+  view.querySelector('#onb-zu')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    localStorage.setItem(ONBOARDING_KEY, '1');
+    renderProjekte();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Neues Projekt erfassen
+// ---------------------------------------------------------------------------
+function ladeEntwurf() {
+  try { return JSON.parse(sessionStorage.getItem(ENTWURF_KEY) || 'null') || { beschreibung: '', ort: '', bilder: [] }; } catch { return { beschreibung: '', ort: '', bilder: [] }; }
+}
+function sichereEntwurf(e) {
+  try { sessionStorage.setItem(ENTWURF_KEY, JSON.stringify(e)); } catch { /* Speicher voll - Entwurf bleibt im Speicher */ }
+}
+
+function renderNeu() {
+  const entwurf = ladeEntwurf();
+  view.innerHTML = `
+    <div class="topbar" style="margin-top:8px">
+      <h1 class="h1" style="margin:0">Neue Kalkulation</h1>
+      <button type="button" class="rund primaer" id="los" aria-label="Weiter">${ICON.weiter}</button>
+    </div>
+    <textarea id="text" class="editor" placeholder="Beschreibe den Auftrag – z. B.&#10;• Bad ca. 6 m² komplett sanieren, Wanne raus, bodengleiche Dusche&#10;• Büro 250 m² zweimal pro Woche reinigen&#10;• Garage 6 × 3 m mauern inkl. Fundament&#10;• 3-Zimmer-Wohnung entrümpeln, 2. OG ohne Aufzug">${esc(entwurf.beschreibung)}</textarea>
+    <div id="bilder" class="vorschau"></div>
+    <div class="aktionen">
+      <div id="ort-host"></div>
+      <div class="chips">
+        <label class="chip">＋ Fotos<input type="file" id="foto" accept="image/*" multiple hidden></label>
+        <button type="button" class="chip" id="ort-btn">📍 <span id="ort-label" class="ellipsis">${esc(entwurf.ort || 'Standort')}</span></button>
+        <button type="button" class="chip grau" id="mic" hidden>🎙️ Diktieren</button>
+      </div>
+    </div>`;
+  const text = view.querySelector('#text');
+  const bilderHost = view.querySelector('#bilder');
+  const sichern = () => sichereEntwurf(entwurf);
+  text.addEventListener('input', () => { entwurf.beschreibung = text.value; sichern(); });
+  if (!entwurf.beschreibung) setTimeout(() => text.focus(), 50);
+
+  const zeichneBilder = () => {
+    bilderHost.innerHTML = entwurf.bilder.map((b, i) => `<div class="vorschau-bild" style="background-image:url('${esc(b)}')"><button type="button" data-i="${i}" aria-label="Foto entfernen">✕</button></div>`).join('');
+    bilderHost.querySelectorAll('button').forEach((btn) => btn.addEventListener('click', () => {
+      entwurf.bilder.splice(Number(btn.dataset.i), 1);
+      sichern();
+      zeichneBilder();
+    }));
+  };
+  zeichneBilder();
+
+  view.querySelector('#foto').addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    for (const file of files) {
+      if (entwurf.bilder.length >= MAX_BILDER) { toast(`Maximal ${MAX_BILDER} Fotos pro Projekt.`); break; }
+      try {
+        const gross = await bildAlsDataUrl(file, { maxSeite: 1024, qualitaet: 0.65 });
+        const klein = bildPasstNoch(entwurf.bilder, gross) && gross.length <= MAX_BILD_ZEICHEN ? gross : await bildAlsDataUrl(file, { maxSeite: 720, qualitaet: 0.5 });
+        if (!bildPasstNoch(entwurf.bilder, klein) || klein.length > MAX_BILD_ZEICHEN) { toast('Kein Platz mehr für weitere Fotos.'); break; }
+        entwurf.bilder.push(klein);
+      } catch (err) { toast(err.message, 'fehler'); }
+    }
+    sichern();
+    zeichneBilder();
+  });
+
+  view.querySelector('#ort-btn').addEventListener('click', () => {
+    const host = view.querySelector('#ort-host');
+    if (host.innerHTML) { host.innerHTML = ''; return; }
+    host.innerHTML = `<input class="eingabe" id="ort" placeholder="Adresse des Einsatzorts" value="${esc(entwurf.ort)}" autocomplete="street-address">`;
+    const feld = host.querySelector('#ort');
+    feld.addEventListener('input', () => {
+      entwurf.ort = feld.value.trim();
+      sichern();
+      view.querySelector('#ort-label').textContent = entwurf.ort || 'Standort';
+    });
+    feld.focus();
+  });
+
+  const mic = view.querySelector('#mic');
+  plattform.diktat().then((d) => {
+    if (!d || !mic.isConnected) return;
+    mic.hidden = false;
+    let aktiv = false;
+    let basis = '';
+    mic.addEventListener('click', () => {
+      if (aktiv) { d.stoppe(); return; }
+      basis = text.value.replace(/\s+$/, '');
+      aktiv = true;
+      mic.classList.add('aktiv');
+      mic.textContent = '■ Stopp';
+      d.starte({
+        zwischen: (z) => { text.value = `${basis}${z ? ` ${z}` : ''}`; },
+        fertig: (f) => {
+          basis = `${basis ? `${basis} ` : ''}${f}`;
+          text.value = basis;
+          entwurf.beschreibung = basis;
+          sichern();
+        },
+        ende: (fehler) => {
+          aktiv = false;
+          mic.classList.remove('aktiv');
+          mic.textContent = '🎙️ Diktieren';
+          text.value = basis;
+          entwurf.beschreibung = basis;
+          sichern();
+          if (fehler) toast(`Diktat: ${fehler}`, 'fehler');
+        },
+      });
+    });
+  }).catch(() => {});
+
+  view.querySelector('#los').addEventListener('click', async () => {
+    const beschreibung = text.value.trim();
+    if (beschreibung.length < 10) { toast('Bitte beschreibe den Auftrag etwas genauer.'); text.focus(); return; }
+    const p = neuesProjekt({ id: uid(), beschreibung, ort: entwurf.ort, bilder: entwurf.bilder });
+    await speichereProjekt(p);
+    sessionStorage.removeItem(ENTWURF_KEY);
+    geheZu(`#/p/${p.id}/fragen`);
+  });
+}
+
+async function ladeProjekt(id) {
+  const p = await store.get('projekte', id);
+  if (!p) throw new Error('Dieses Projekt gibt es nicht (mehr).');
+  return p;
+}
+
+async function speichereProjekt(p) {
+  const neu = { ...p, geaendertAm: new Date().toISOString() };
+  await store.put('projekte', neu);
+  return neu;
+}
+
+// ---------------------------------------------------------------------------
+// Rückfragen + Kalkulation
+// ---------------------------------------------------------------------------
+function zeigeLaden(titel, text) {
+  view.innerHTML = `<div class="laden"><div class="spinner"></div><h2 class="h2" style="justify-content:center">${esc(titel)}</h2><p>${esc(text)}</p></div>`;
+}
+
+function zeigeFehler(id, text, aktionen) {
+  view.innerHTML = `${kopf({ zurueck: `#/p/${encodeURIComponent(id)}` })}<div class="leer"><p>${esc(text)}</p><div class="stack">${aktionen.map((a, i) => `<button type="button" class="btn ${i ? 'sekundaer' : ''}" data-i="${i}">${esc(a.text)}</button>`).join('')}</div></div>`;
+  view.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => aktionen[Number(b.dataset.i)].tun()));
+}
+
+async function renderFragen(id) {
+  let p = await ladeProjekt(id);
+  const ziel = `#/p/${id}/fragen`;
+
+  if (p.status === 'entwurf' && p.fragen.length === 0) {
+    zeigeLaden('Die KI liest deinen Auftrag …', 'Gleich kommen ein paar kurze Rückfragen.');
+    if (laufendeKi.has(id)) return;
+    laufendeKi.add(id);
+    try {
+      const antwort = await ki.fragen({ beschreibung: p.beschreibung, ort: p.ort, bilder: p.bilder, gewerke: betrieb.gewerke });
+      p = await speichereProjekt(mitFragen(await ladeProjekt(id), antwort));
+    } catch (err) {
+      zeigeFehler(id, `Die Rückfragen konnten nicht erstellt werden: ${err.message}`, [
+        { text: 'Erneut versuchen', tun: () => renderFragen(id) },
+        { text: 'Ohne Rückfragen kalkulieren', tun: async () => { await speichereProjekt({ ...(await ladeProjekt(id)), status: 'fragen' }); kalkuliere(id); } },
+      ]);
+      return;
+    } finally {
+      laufendeKi.delete(id);
+    }
+    if (plattform.pfad() !== ziel) return;
+  }
+
+  if (alleFragenBeantwortet(p)) { kalkuliere(id); return; }
+
+  const i = p.frageIndex;
+  const frage = p.fragen[i];
+  view.innerHTML = `
+    <div class="topbar"><button type="button" class="rund" id="zurueck" aria-label="Zurück">${ICON.zurueck}</button></div>
+    <h1 class="h1">Ein paar Fragen</h1>
+    <div class="fortschritt"><div style="width:${Math.max(6, Math.round((i / p.fragen.length) * 100))}%"></div></div>
+    <div class="label" style="margin-left:0">Frage ${i + 1} von ${p.fragen.length}</div>
+    <p class="frage">${esc(frage.frage)}</p>
+    ${frage.optionen.map((o) => `<button type="button" class="option" data-antwort="${esc(o)}">${esc(o)}</button>`).join('')}
+    <form class="option-frei" id="frei">
+      <input name="frei" placeholder="Andere Antwort" autocomplete="off" enterkeyhint="send" aria-label="Andere Antwort">
+      <button type="submit" class="rund primaer klein-rund" aria-label="Antwort übernehmen">${ICON.weiter}</button>
+    </form>
+    <div class="fuss"><button type="button" class="btn sekundaer" id="skip">Überspringen →</button></div>`;
+  const weiter = async (antwort) => {
+    view.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    await speichereProjekt(beantworte(await ladeProjekt(id), antwort));
+    renderFragen(id);
+  };
+  view.querySelectorAll('.option').forEach((btn) => btn.addEventListener('click', () => { btn.classList.add('gewaehlt'); weiter(btn.dataset.antwort); }));
+  view.querySelector('#frei').addEventListener('submit', (e) => { e.preventDefault(); const w = e.target.frei.value.trim(); if (w) weiter(w); });
+  view.querySelector('#skip').addEventListener('click', () => weiter(''));
+  view.querySelector('#zurueck').addEventListener('click', async () => {
+    if (i === 0) { geheZu(`#/p/${id}`); return; }
+    await speichereProjekt({ ...(await ladeProjekt(id)), frageIndex: i - 1 });
+    renderFragen(id);
+  });
+}
+
+async function kalkuliere(id) {
+  zeigeLaden('Die KI kalkuliert …', 'Sie schätzt den Arbeitsaufwand je Arbeitsschritt und kalkuliert das Material. Das dauert meist 1–2 Minuten – die App kann so lange offen bleiben.');
+  if (laufendeKi.has(id)) return;
+  laufendeKi.add(id);
+  try {
+    const p = await ladeProjekt(id);
+    const preise = await store.list('preise');
+    const ergebnis = await ki.kalkulation({ beschreibung: p.beschreibung, antworten: p.antworten, ort: p.ort, bilder: p.bilder, betrieb, preise });
+    await speichereProjekt(mitErgebnis(await ladeProjekt(id), ergebnis, uid));
+    toast('Kalkulation fertig', 'ok');
+    geheZu(`#/p/${id}`);
+  } catch (err) {
+    if (!plattform.pfad().startsWith(`#/p/${id}`)) { toast(err.message, 'fehler'); return; }
+    zeigeFehler(id, err.status === 402 ? `${err.message} Im nächsten Monat geht es weiter – oder melde dich für mehr Kalkulationen.` : `Die Kalkulation ist fehlgeschlagen: ${err.message}`,
+      err.status === 402 ? [{ text: 'Zum Projekt', tun: () => geheZu(`#/p/${id}`) }] : [{ text: 'Erneut versuchen', tun: () => kalkuliere(id) }]);
+  } finally {
+    laufendeKi.delete(id);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Projekt-Detail mit Kalkulation und Angebot
+// ---------------------------------------------------------------------------
+async function renderProjekt(id) {
+  const p = await ladeProjekt(id);
+  const kunden = await store.list('kunden');
+  const kunde = kunden.find((k) => k.id === p.kundeId);
+  const pos = p.ergebnis?.positionen || [];
+  const gruppen = gruppiereNachArt(pos);
+  const sum = summen(pos, betrieb);
+
+  view.innerHTML = `
+    ${kopf({ rechts: `<button type="button" class="rund" id="menue" aria-label="Mehr">${ICON.mehr}</button>` })}
+    <h1 class="h1 h1-detail">${esc(anzeigeTitel(p))}</h1>
+    <span class="status status-${esc(p.status)}">${esc(STATUS[p.status] || p.status)}${p.angebot ? ` · ${esc(p.angebot.nummer)}` : ''}</span>
+
+    <h2 class="h2">Beschreibung</h2>
+    <p class="text gekuerzt" id="beschreibung">${esc(p.beschreibung)}</p>
+
+    ${p.bilder?.length ? `<h2 class="h2">Fotos <small>${p.bilder.length}</small></h2><div class="fotos">${p.bilder.map((b, i) => `<button type="button" class="thumb gross" data-i="${i}" style="background-image:url('${esc(b)}')" aria-label="Foto ${i + 1} anzeigen"></button>`).join('')}</div>` : ''}
+    ${p.ort ? `<h2 class="h2">Standort</h2><p class="text">📍 ${esc(p.ort)}</p>` : ''}
+
+    <h2 class="h2">Kunde</h2>
+    <button type="button" class="chip ${kunde ? '' : 'grau'}" id="kunde">👤 ${esc(kunde ? kundenName(kunde) : 'Kunde auswählen')}</button>
+
+    ${p.ergebnis ? `
+      ${gruppen.map((g) => `
+        <h2 class="h2">${esc(g.kurz)} <small>${g.id === 'arbeit' ? `${esc(formatMenge(g.stunden))} Std. · ` : ''}${esc(formatEuro(g.netto))}</small></h2>
+        <div class="karte">
+          ${g.positionen.map(({ pos: ps, index }) => `
+            <button type="button" class="pos" data-i="${index}">
+              <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${esc(formatEuro(positionsBetrag(ps)))}</span></span>
+              <span class="pos-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${esc(ps.quelle)}` : ''}</span>
+              ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
+              ${ps.annahme ? `<span class="pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${esc(ps.annahme)}</span>` : ''}
+            </button>`).join('')}
+        </div>`).join('') || '<p class="mute">Keine Positionen.</p>'}
+      <button type="button" class="btn sekundaer block" id="pos-neu" style="margin-top:14px">＋ Position hinzufügen</button>
+      <div class="summen">
+        ${gruppen.map((g) => `<div class="summe"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></div>`).join('')}
+        ${betrieb.kleinunternehmer ? '' : `
+          <div class="summe trenn"><span>Netto</span><span>${esc(formatEuro(sum.netto))}</span></div>
+          <div class="summe"><span>MwSt. ${esc(formatMenge(betrieb.steuersatz))} %</span><span>${esc(formatEuro(sum.steuer))}</span></div>`}
+        <div class="summe gesamt"><span>Gesamt${betrieb.kleinunternehmer ? '' : ' (brutto)'}</span><span>${esc(formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto))}</span></div>
+      </div>
+      <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
+      <div class="stack" style="margin-top:18px">
+        <button type="button" class="btn block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}</button>
+        ${p.angebot ? `
+          <div class="reihe">
+            <button type="button" class="btn sekundaer" data-status="angenommen">✓ Auftrag erhalten</button>
+            <button type="button" class="btn sekundaer" data-status="abgelehnt">Abgelehnt</button>
+          </div>` : ''}
+        <button type="button" class="btn sekundaer block" id="neu-kalk">Neu kalkulieren</button>
+      </div>` : `
+      <div class="hinweis">
+        <h3>Kalkulation abschließen</h3>
+        <p>${p.fragen.length ? `Noch ${p.fragen.length - p.frageIndex} Rückfrage(n) offen. Mach dort weiter, wo du aufgehört hast.` : 'Die KI stellt dir noch ein paar kurze Fragen und kalkuliert dann.'}</p>
+        <a class="btn block" href="#/p/${encodeURIComponent(id)}/fragen">Weiter →</a>
+      </div>`}`;
+
+  const beschr = view.querySelector('#beschreibung');
+  beschr.addEventListener('click', () => beschr.classList.toggle('gekuerzt'));
+  view.querySelectorAll('.fotos .thumb').forEach((t) => t.addEventListener('click', () => sheet(`<img src="${esc(p.bilder[Number(t.dataset.i)])}" alt="Foto" style="width:100%;border-radius:16px">`)));
+  view.querySelector('#kunde').addEventListener('click', () => waehleKunde(p, kunden));
+  view.querySelector('#menue').addEventListener('click', () => projektMenue(p));
+  view.querySelectorAll('.pos').forEach((el) => el.addEventListener('click', () => bearbeitePosition(p, Number(el.dataset.i))));
+  view.querySelector('#pos-neu')?.addEventListener('click', () => bearbeitePosition(p, -1));
+  view.querySelector('#neu-kalk')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Die aktuelle Kalkulation (inkl. deiner Änderungen) wird ersetzt und zählt als neue Kalkulation. Fortfahren?', { ja: 'Neu kalkulieren', gefahr: false }))) return;
+    plattform.ersetze(`#/p/${id}/fragen`, { ohneRoute: true });
+    kalkuliere(id);
+  });
+  view.querySelector('#angebot')?.addEventListener('click', () => {
+    if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => angebotDialog(neu) }); return; }
+    angebotDialog(p);
+  });
+  view.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', async () => {
+    await speichereProjekt({ ...p, status: b.dataset.status });
+    toast(b.dataset.status === 'angenommen' ? 'Glückwunsch zum Auftrag!' : 'Gespeichert', 'ok');
+    route();
+  }));
+}
+
+async function angebotDialog(projekt) {
+  if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
+  let p = projekt;
+  if (!p.angebot) {
+    const { projekt: mitAngebot, betriebUpdate } = erstelleAngebot(p, betrieb);
+    await speichereBetrieb(betriebUpdate);
+    p = await speichereProjekt(mitAngebot);
+  }
+  const kunde = await store.get('kunden', p.kundeId);
+  const s = sheet(`
+    <h3>Angebot ${esc(p.angebot.nummer)}</h3>
+    <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(p.angebot.datum))}, gültig bis ${esc(formatDatum(p.angebot.gueltigBis))} · an ${esc(kundenName(kunde))}</p>
+    <div class="segment" role="radiogroup" aria-label="Detailgrad">
+      <label><input type="radio" name="detail" value="einzelpreise" checked><span>Alle Positionen</span></label>
+      <label><input type="radio" name="detail" value="abschnitte"><span>Nur Summen je Bereich</span></label>
+    </div>
+    <div class="stack">
+      ${plattform.kannTeilen ? '<button type="button" class="btn block" data-a="teilen">Senden / Teilen …</button>' : ''}
+      <button type="button" class="btn ${plattform.kannTeilen ? 'sekundaer' : ''} block" data-a="laden">PDF herunterladen</button>
+      ${kunde?.email && plattform.kannMail ? `<button type="button" class="btn sekundaer block" data-a="mail">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
+    </div>
+    <p class="mute klein">${plattform.kannMail ? 'Bei „E-Mail vorbereiten" wird das PDF heruntergeladen – bitte im Mailprogramm anhängen.' : 'Das PDF landet in deinen Downloads bzw. Dateien und kann von dort per WhatsApp oder E-Mail verschickt werden.'}</p>`);
+  const pdf = async () => {
+    const detailgrad = s.querySelector('input[name="detail"]:checked').value;
+    const { angebotPdf } = await import('./pdf.js');
+    return angebotPdf({ projekt: p, betrieb, kunde, detailgrad });
+  };
+  const alsVersendet = async () => {
+    if (['kalkuliert', 'entwurf', 'fragen'].includes(p.status)) await speichereProjekt({ ...p, status: 'versendet' });
+  };
+  s.querySelectorAll('[data-a]').forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const { blob, dateiname } = await pdf();
+      if (btn.dataset.a === 'teilen') {
+        const file = new File([blob], dateiname, { type: 'application/pdf' });
+        if (await plattform.teile(file, `Angebot ${p.angebot.nummer}`)) await alsVersendet();
+      } else if (btn.dataset.a === 'mail') {
+        await plattform.speichere(blob, dateiname);
+        const betreff = `Angebot ${p.angebot.nummer}: ${p.ergebnis.betreff || anzeigeTitel(p)}`;
+        const text = `Guten Tag,\n\nanbei erhalten Sie unser Angebot ${p.angebot.nummer}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}\n${betrieb.telefon || ''}`;
+        location.href = `mailto:${encodeURIComponent(kunde.email)}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text)}`;
+        await alsVersendet();
+      } else {
+        await plattform.speichere(blob, dateiname);
+      }
+    } catch (err) {
+      if (err.code !== 'declined') toast(err.message || 'Speichern fehlgeschlagen', 'fehler');
+    } finally {
+      btn.disabled = false;
+    }
+  }));
+  const zu = s.closest('.sheet-bg');
+  zu.addEventListener('click', (e) => { if (e.target === zu) route(); });
+}
+
+function projektMenue(p) {
+  const s = sheet(`
+    <h3>${esc(anzeigeTitel(p))}</h3>
+    <div class="stack">
+      <button type="button" class="btn sekundaer block" data-a="bearbeiten">Titel, Beschreibung, Standort ändern</button>
+      ${p.fragen.length ? '<button type="button" class="btn sekundaer block" data-a="fragen">Rückfragen neu beantworten</button>' : ''}
+      <button type="button" class="btn sekundaer block" data-a="kopie">Als Vorlage kopieren</button>
+      <button type="button" class="btn gefahr block" data-a="loeschen">Projekt löschen</button>
+    </div>`);
+  s.querySelector('[data-a="bearbeiten"]').addEventListener('click', () => {
+    const s2 = sheet(`
+      <h3>Projekt bearbeiten</h3>
+      <form id="f">
+        <label class="feld"><span>Titel</span><input name="titel" value="${esc(p.titel)}"></label>
+        <label class="feld"><span>Beschreibung</span><textarea name="beschreibung" rows="7">${esc(p.beschreibung)}</textarea></label>
+        <label class="feld"><span>Standort</span><input name="ort" value="${esc(p.ort)}"></label>
+        <button class="btn block" type="submit">Speichern</button>
+      </form>`);
+    s2.querySelector('#f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = formularDaten(e.target);
+      await speichereProjekt({ ...p, titel: d.titel, beschreibung: d.beschreibung || p.beschreibung, ort: d.ort });
+      route();
+    });
+  });
+  s.querySelector('[data-a="fragen"]')?.addEventListener('click', async () => {
+    await speichereProjekt({ ...p, frageIndex: 0 });
+    geheZu(`#/p/${p.id}/fragen`);
+  });
+  s.querySelector('[data-a="kopie"]').addEventListener('click', async () => {
+    const jetzt = new Date().toISOString();
+    const kopie = { ...p, id: uid(), titel: `${anzeigeTitel(p)} (Kopie)`, kundeId: '', angebot: null, status: p.ergebnis ? 'kalkuliert' : p.status, erstelltAm: jetzt };
+    await speichereProjekt(kopie);
+    toast('Kopie erstellt', 'ok');
+    geheZu(`#/p/${kopie.id}`);
+  });
+  s.querySelector('[data-a="loeschen"]').addEventListener('click', async () => {
+    if (!(await bestaetigen('Dieses Projekt wirklich löschen?', { ja: 'Löschen' }))) return;
+    await store.remove('projekte', p.id);
+    toast('Projekt gelöscht', 'ok');
+    geheZu('#/');
+  });
+}
+
+function bearbeitePosition(p, index) {
+  const vorhanden = index >= 0 ? p.ergebnis.positionen[index] : null;
+  const pos = vorhanden ? { ...vorhanden, art: artVon(vorhanden) } : { art: 'material', gewerk: '', bezeichnung: '', beschreibung: '', einheit: 'Stk.', menge: 1, einzelpreis: 0, quelle: 'Manuell', annahme: '' };
+  const s = sheet(`
+    <h3>${vorhanden ? 'Position bearbeiten' : 'Neue Position'}</h3>
+    <form id="f">
+      <label class="feld"><span>Bereich</span><select name="art">${POSITIONS_ARTEN.map((a) => `<option value="${a.id}" ${a.id === pos.art ? 'selected' : ''}>${esc(a.kurz)}</option>`).join('')}</select></label>
+      <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" value="${esc(pos.bezeichnung)}" required></label>
+      <label class="feld"><span>Beschreibung</span><textarea name="beschreibung" rows="2">${esc(pos.beschreibung)}</textarea></label>
+      <div class="reihe">
+        <label class="feld"><span>Menge</span><input name="menge" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.menge)}"></label>
+        <label class="feld"><span>Einheit</span><input name="einheit" value="${esc(pos.einheit)}"></label>
+      </div>
+      <label class="feld"><span>Einzelpreis netto (€)</span><input name="einzelpreis" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.einzelpreis)}"></label>
+      <div class="stack">
+        <button class="btn block" type="submit">Speichern</button>
+        ${vorhanden ? '<button type="button" class="btn gefahr block" id="del">Position löschen</button>' : ''}
+      </div>
+    </form>`);
+  s.querySelector('[name="art"]').addEventListener('change', (e) => {
+    if (e.target.value === 'arbeit') {
+      s.querySelector('[name="einheit"]').value = 'Std.';
+      if (!vorhanden) s.querySelector('[name="einzelpreis"]').value = betrieb.stundensatz;
+    }
+  });
+  s.querySelector('#f').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const neu = { ...pos, ...d, id: pos.id || uid(), menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
+    const positionen = p.ergebnis.positionen.slice();
+    if (vorhanden) positionen[index] = neu; else positionen.push(neu);
+    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
+    route();
+  });
+  s.querySelector('#del')?.addEventListener('click', async () => {
+    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: p.ergebnis.positionen.filter((_, i) => i !== index) } });
+    route();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Kunden
+// ---------------------------------------------------------------------------
+function kundenFormular(k = {}) {
+  return `
+    <form id="kf">
+      <label class="feld"><span>Firma (leer lassen bei Privatkunden)</span><input name="firma" value="${esc(k.firma)}" autocomplete="organization"></label>
+      <div class="reihe">
+        <label class="feld"><span>Anrede</span><select name="anrede">${['', 'Herr', 'Frau'].map((a) => `<option ${k.anrede === a ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+        <label class="feld"><span>Vorname</span><input name="vorname" value="${esc(k.vorname)}" autocomplete="given-name"></label>
+      </div>
+      <label class="feld"><span>Nachname</span><input name="nachname" value="${esc(k.nachname)}" autocomplete="family-name"></label>
+      <label class="feld"><span>Straße</span><input name="strasse" value="${esc(k.strasse)}" autocomplete="address-line1"></label>
+      <div class="reihe">
+        <label class="feld"><span>PLZ</span><input name="plz" value="${esc(k.plz)}" inputmode="numeric" autocomplete="postal-code"></label>
+        <label class="feld"><span>Ort</span><input name="ort" value="${esc(k.ort)}" autocomplete="address-level2"></label>
+      </div>
+      <label class="feld"><span>Telefon</span><input name="telefon" type="tel" value="${esc(k.telefon)}" autocomplete="tel"></label>
+      <label class="feld"><span>E-Mail</span><input name="email" type="email" value="${esc(k.email)}" autocomplete="email"></label>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>`;
+}
+
+function kundeAusFormular(form, alt = {}) {
+  const d = formularDaten(form);
+  if (!d.firma && !d.nachname && !d.vorname) throw new Error('Bitte Firma oder Namen eingeben.');
+  return { ...alt, ...d, id: alt.id || uid(), erstelltAm: alt.erstelltAm || new Date().toISOString() };
+}
+
+function waehleKunde(p, kunden, { danach } = {}) {
+  const sortiert = kunden.slice().sort((a, b) => kundenName(a).localeCompare(kundenName(b), 'de'));
+  const s = sheet(`
+    <h3>Kunde auswählen</h3>
+    <input class="eingabe" id="suche" placeholder="Name suchen" aria-label="Kunde suchen">
+    <button type="button" class="btn sekundaer block" id="neu" style="margin-top:10px">＋ Neuen Kunden anlegen</button>
+    <div class="karte" style="margin-top:12px" id="liste"></div>`);
+  const zuweisen = async (kundeId) => {
+    const neu = await speichereProjekt({ ...p, kundeId });
+    if (danach) danach(neu); else route();
+  };
+  const zeichne = (q) => {
+    const treffer = sortiert.filter((k) => `${kundenName(k)} ${k.ort || ''}`.toLowerCase().includes(q.toLowerCase())).slice(0, 50);
+    s.querySelector('#liste').innerHTML = treffer.map((k) => `
+      <button type="button" class="zeile" data-id="${esc(k.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(kundenName(k))}</span><span class="zeile-sub">${esc([k.strasse, k.ort].filter(Boolean).join(', '))}</span></span>
+        ${k.id === p.kundeId ? '<span class="haken an">✓</span>' : ''}
+      </button>`).join('') || '<p class="mute" style="padding:12px 0">Noch keine Kunden.</p>';
+    s.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => zuweisen(b.dataset.id)));
+  };
+  zeichne('');
+  s.querySelector('#suche').addEventListener('input', (e) => zeichne(e.target.value));
+  s.querySelector('#neu').addEventListener('click', () => {
+    const s2 = sheet(`<h3>Neuer Kunde</h3>${kundenFormular()}`);
+    s2.querySelector('#kf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const k = kundeAusFormular(e.target);
+        await store.put('kunden', k);
+        await zuweisen(k.id);
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+  });
+}
+
+async function renderKunden() {
+  const kunden = (await store.list('kunden')).sort((a, b) => kundenName(a).localeCompare(kundenName(b), 'de'));
+  view.innerHTML = `
+    ${kopf({ zurueck: '#/profil', rechts: '<button type="button" class="rund primaer" id="neu" aria-label="Neuer Kunde">＋</button>' })}
+    <h1 class="h1">Kunden</h1>
+    <div class="karte">${kunden.map((k) => `
+      <button type="button" class="zeile" data-id="${esc(k.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(kundenName(k))}</span><span class="zeile-sub">${esc([k.strasse, k.ort, k.telefon].filter(Boolean).join(' · '))}</span></span>
+        <span class="pfeil">›</span>
+      </button>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine Kunden. Kunden werden auch direkt im Projekt angelegt.</p>'}</div>`;
+  const oeffne = (k) => {
+    const s = sheet(`<h3>${k ? esc(kundenName(k)) : 'Neuer Kunde'}</h3>${kundenFormular(k || {})}${k ? '<button type="button" class="btn gefahr block" id="del" style="margin-top:10px">Kunde löschen</button>' : ''}`);
+    s.querySelector('#kf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await store.put('kunden', kundeAusFormular(e.target, k || {})); route(); } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#del')?.addEventListener('click', async () => {
+      if (!(await bestaetigen('Kunde löschen? Projekte bleiben erhalten.', { ja: 'Löschen' }))) return;
+      await store.remove('kunden', k.id);
+      route();
+    });
+  };
+  view.querySelector('#neu').addEventListener('click', () => oeffne(null));
+  view.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => oeffne(kunden.find((k) => k.id === b.dataset.id))));
+}
+
+// ---------------------------------------------------------------------------
+// Eigene Preisliste
+// ---------------------------------------------------------------------------
+async function renderPreise() {
+  const preise = (await store.list('preise')).sort((a, b) => (a.bezeichnung || '').localeCompare(b.bezeichnung || '', 'de'));
+  view.innerHTML = `
+    ${kopf({ zurueck: '#/profil', rechts: '<button type="button" class="rund primaer" id="neu" aria-label="Neuer Preis">＋</button>' })}
+    <h1 class="h1">Eigene Preise</h1>
+    <p class="mute" style="margin-top:-12px">Materialien und Pauschalen mit deinen Preisen. Die KI übernimmt sie bevorzugt, bevor sie im Internet sucht.</p>
+    <div class="karte">${preise.map((pr) => `
+      <button type="button" class="zeile" data-id="${esc(pr.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(pr.bezeichnung)}</span><span class="zeile-sub">${esc(pr.einheit || '')}</span></span>
+        <span class="betrag">${esc(formatEuro(pr.preis))}</span>
+      </button>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine eigenen Preise.</p>'}</div>`;
+  const oeffne = (pr) => {
+    const s = sheet(`
+      <h3>${pr ? 'Preis bearbeiten' : 'Neuer Preis'}</h3>
+      <form id="f">
+        <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" value="${esc(pr?.bezeichnung)}" required placeholder="z. B. Feinsteinzeug 60×60 grau"></label>
+        <div class="reihe">
+          <label class="feld"><span>Einheit</span><input name="einheit" value="${esc(pr?.einheit || 'Stk.')}"></label>
+          <label class="feld"><span>Preis netto (€)</span><input name="preis" type="number" step="any" min="0" inputmode="decimal" value="${esc(pr?.preis ?? '')}" required></label>
+        </div>
+        <button class="btn block" type="submit">Speichern</button>
+        ${pr ? '<button type="button" class="btn gefahr block" id="del" style="margin-top:10px">Löschen</button>' : ''}
+      </form>`);
+    s.querySelector('#f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = formularDaten(e.target);
+      await store.put('preise', { ...(pr || {}), ...d, id: pr?.id || uid(), preis: Number(d.preis) || 0 });
+      route();
+    });
+    s.querySelector('#del')?.addEventListener('click', async () => { await store.remove('preise', pr.id); route(); });
+  };
+  view.querySelector('#neu').addEventListener('click', () => oeffne(null));
+  view.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => oeffne(preise.find((x) => x.id === b.dataset.id))));
+}
+
+// ---------------------------------------------------------------------------
+// Profil + Firmendaten
+// ---------------------------------------------------------------------------
+async function renderProfil() {
+  const name = betrieb.inhaber || betrieb.firmenname || nutzer.email;
+  const initialen = String(name).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((t) => t[0].toUpperCase()).join('');
+  view.innerHTML = `
+    <h1 class="h1">Profil</h1>
+    <div class="profil-kopf">
+      ${betrieb.logoDataUrl ? `<img class="avatar" src="${esc(betrieb.logoDataUrl)}" alt="Logo">` : `<div class="avatar">${esc(initialen || '?')}</div>`}
+      <div><strong>${esc(betrieb.firmenname || 'Mein Betrieb')}</strong><span class="mute">${esc(nutzer.demo ? 'Demo-Modus' : nutzer.email || nutzer.anzeige || '')}</span></div>
+    </div>
+    <div class="label">Kalkulationen</div>
+    <div class="kontingent" id="kontingent"><span class="mute">Lade Kontingent …</span></div>
+    <div class="label">Betrieb</div>
+    <div class="karte" style="margin-bottom:26px">
+      <a class="zeile" href="#/firma"><span class="zeile-main"><span class="zeile-titel">Firmendaten & Kalkulation</span><span class="zeile-sub">Logo, Adresse, Bank, Stundensatz, MwSt., Angebotstexte</span></span><span class="pfeil">›</span></a>
+      <a class="zeile" href="#/kunden"><span class="zeile-main"><span class="zeile-titel">Kunden</span><span class="zeile-sub">Empfänger deiner Angebote</span></span><span class="pfeil">›</span></a>
+      <a class="zeile" href="#/preise"><span class="zeile-main"><span class="zeile-titel">Eigene Preise</span><span class="zeile-sub">Haben bei der Kalkulation Vorrang</span></span><span class="pfeil">›</span></a>
+    </div>
+    <div class="label">Konto</div>
+    <div class="karte">
+      <button type="button" class="zeile" id="export"><span class="zeile-main"><span class="zeile-titel">Alle Daten exportieren</span><span class="zeile-sub">Als JSON-Datei (DSGVO-Auskunft, Sicherung)</span></span></button>
+      ${nutzer.demo || nutzer.ohneLogin ? '' : '<button type="button" class="zeile" id="logout"><span class="zeile-main"><span class="zeile-titel">Abmelden</span></span></button>'}
+      <button type="button" class="zeile" id="loeschen"><span class="zeile-main"><span class="zeile-titel rot">${nutzer.demo ? 'Demo-Daten löschen' : nurDatenLoeschen() ? 'Alle Daten löschen' : 'Konto und alle Daten löschen'}</span></span></button>
+    </div>
+    <p class="mute klein" style="text-align:center;margin-top:22px">
+      ${esc(CONFIG.appName)}
+      ${CONFIG.impressumUrl ? ` · <a href="${esc(CONFIG.impressumUrl)}" target="_blank" rel="noopener">Impressum</a>` : ''}
+      ${CONFIG.datenschutzUrl ? ` · <a href="${esc(CONFIG.datenschutzUrl)}" target="_blank" rel="noopener">Datenschutz</a>` : ''}
+      ${CONFIG.supportEmail ? ` · <a href="mailto:${esc(CONFIG.supportEmail)}">Support</a>` : ''}
+    </p>`;
+
+  ki.kontingent().then((k) => {
+    const el = view.querySelector('#kontingent');
+    if (!el) return;
+    el.innerHTML = k.titel
+      ? `<b>${esc(k.titel)}</b><span>${esc(k.hinweis || '')}</span>`
+      : k.unbegrenzt
+      ? '<b>Unbegrenzt</b><span>Kalkulationen in deinem Paket</span>'
+      : `<b>${esc(Math.max(0, k.limit - k.genutzt))} von ${esc(k.limit)}</b><span>Kalkulationen diesen Monat übrig</span>
+         <div class="balken"><div style="width:${Math.min(100, Math.round((k.genutzt / k.limit) * 100))}%"></div></div>`;
+  }).catch((err) => {
+    const el = view.querySelector('#kontingent');
+    if (el) el.innerHTML = `<span class="mute">${esc(err.message)}</span>`;
+  });
+
+  view.querySelector('#export').addEventListener('click', async () => {
+    const daten = { exportiertAm: new Date().toISOString(), betrieb: await store.getBetrieb() };
+    for (const s of ['kunden', 'preise']) daten[s] = await store.list(s);
+    daten.projekte = await Promise.all((await store.list('projekte')).map((p) => store.get('projekte', p.id)));
+    try {
+      await plattform.speichere(new Blob([JSON.stringify(daten, null, 2)], { type: 'application/json' }), `berger-ki-export-${new Date().toISOString().slice(0, 10)}.json`);
+    } catch (err) { if (err.code !== 'declined') toast(err.message || 'Export fehlgeschlagen', 'fehler'); }
+  });
+  view.querySelector('#logout')?.addEventListener('click', async () => { await auth.abmelden(); nutzer = null; betrieb = null; geheZu('#/'); });
+  view.querySelector('#loeschen').addEventListener('click', async () => {
+    if (!(await bestaetigen(`Wirklich ALLE Daten (Projekte, Kunden, Preise, Firmendaten)${nurDatenLoeschen() ? '' : ' und das Konto'} endgültig löschen? Das kann nicht rückgängig gemacht werden.`, { ja: 'Alles löschen' }))) return;
+    try {
+      await store.loescheAlles();
+      if (CONFIG.kontoLoeschbar !== false) await auth.kontoLoeschen();
+      toast('Alle Daten wurden gelöscht.', 'ok');
+      if (nurDatenLoeschen()) { await ladeBetrieb(); geheZu('#/einrichten'); return; }
+      nutzer = null;
+      betrieb = null;
+      geheZu('#/');
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// Konto bleibt bestehen (Demo, Claude, oder gemeinsames Login wie Werkora)
+function nurDatenLoeschen() {
+  return nutzer.demo || nutzer.ohneLogin || CONFIG.kontoLoeschbar === false;
+}
+
+function renderFirma() {
+  const b = betrieb;
+  const feld = (name, label, attrs = '') => `<label class="feld"><span>${label}</span><input name="${name}" value="${esc(b[name])}" ${attrs}></label>`;
+  view.innerHTML = `
+    ${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Firmendaten</h1>
+    <form id="form" class="stack">
+      <div class="label">Logo</div>
+      <div class="logo-feld">
+        <div class="logo-vorschau" id="logo-vorschau">${b.logoDataUrl ? `<img src="${esc(b.logoDataUrl)}" alt="Logo">` : '<span class="mute">Kein Logo</span>'}</div>
+        <label class="btn sekundaer">Logo wählen<input type="file" id="logo" accept="image/png,image/jpeg" hidden></label>
+        ${b.logoDataUrl ? '<button type="button" class="btn sekundaer" id="logo-weg">Entfernen</button>' : ''}
+      </div>
+      <div class="label">Betrieb</div>
+      ${feld('firmenname', 'Firmenname *', 'required')}
+      ${feld('inhaber', 'Inhaber/in')}
+      ${feld('strasse', 'Straße und Hausnummer *', 'required')}
+      <div class="reihe">${feld('plz', 'PLZ *', 'required inputmode="numeric"')}${feld('ort', 'Ort *', 'required')}</div>
+      <div class="reihe">${feld('telefon', 'Telefon', 'type="tel"')}${feld('email', 'E-Mail', 'type="email"')}</div>
+      ${feld('website', 'Website')}
+      <div class="label">Bereiche & Gewerke</div>
+      ${gewerkeChips(b.gewerke || [])}
+      <div class="label">Steuer & Bank</div>
+      <div class="reihe">${feld('ustId', 'USt-IdNr.')}${feld('steuernummer', 'Steuernummer')}</div>
+      ${feld('bank', 'Bank')}
+      <div class="reihe">${feld('iban', 'IBAN')}${feld('bic', 'BIC')}</div>
+      <div class="label">Kalkulation</div>
+      <div class="reihe">
+        <label class="feld"><span>Stundensatz netto (€) *</span><input name="stundensatz" type="number" step="0.5" min="1" required inputmode="decimal" value="${esc(b.stundensatz)}"></label>
+        <label class="feld"><span>Materialaufschlag (%)</span><input name="materialaufschlag" type="number" step="1" min="0" max="100" inputmode="numeric" value="${esc(b.materialaufschlag)}"></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>MwSt. (%)</span><input name="steuersatz" type="number" step="0.5" min="0" inputmode="decimal" value="${esc(b.steuersatz)}"></label>
+        <label class="feld"><span>Angebot gültig (Tage)</span><input name="angebotGueltigTage" type="number" step="1" min="1" inputmode="numeric" value="${esc(b.angebotGueltigTage)}"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="kleinunternehmer" ${b.kleinunternehmer ? 'checked' : ''}> <span>Kleinunternehmer (§ 19 UStG)</span></label>
+      <div class="label">Angebot</div>
+      ${feld('angebotPrefix', 'Präfix der Angebotsnummer')}
+      <label class="feld"><span>Schlusstext</span><textarea name="angebotSchlusstext" rows="3">${esc(b.angebotSchlusstext)}</textarea></label>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>`;
+  let logo = b.logoDataUrl;
+  const form = view.querySelector('#form');
+  view.querySelector('#logo').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      logo = await bildAlsDataUrl(f, { maxSeite: 600, qualitaet: 0.9, format: f.type === 'image/png' ? 'image/png' : 'image/jpeg' });
+      if (logo.length > 150 * 1024) logo = await bildAlsDataUrl(f, { maxSeite: 400, qualitaet: 0.8 });
+      if (logo.length > 150 * 1024) logo = await bildAlsDataUrl(f, { maxSeite: 300, qualitaet: 0.7 });
+      if (logo.length > 150 * 1024) throw new Error('Das Logo ist zu groß – bitte eine kleinere Datei wählen.');
+      view.querySelector('#logo-vorschau').innerHTML = `<img src="${esc(logo)}" alt="Logo">`;
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#logo-weg')?.addEventListener('click', () => { logo = ''; view.querySelector('#logo-vorschau').innerHTML = '<span class="mute">Kein Logo</span>'; });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(form);
+    delete d.gewerk;
+    await speichereBetrieb({ ...d, gewerke: leseGewerke(form), logoDataUrl: logo, eingerichtet: true });
+    toast('Gespeichert', 'ok');
+    geheZu('#/profil');
+  });
+}
+
+start();

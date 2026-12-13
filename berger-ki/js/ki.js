@@ -1,0 +1,59 @@
+// Aufrufe an den KI-Server (worker/).
+import { CONFIG } from './config.js';
+import { idToken } from './auth.js';
+
+let apiUrl = CONFIG.kiApiUrl;
+
+/** Worker-Adresse ggf. aus Firestore lesen (CONFIG.kiApiUrlAusFirestore). */
+async function basisUrl() {
+  if (apiUrl) return apiUrl;
+  const quelle = CONFIG.kiApiUrlAusFirestore;
+  if (!quelle) return '';
+  const { getFirestore, doc, getDoc } = await import('../vendor/firebase/firebase-firestore.js');
+  const { app } = await import('./auth.js');
+  const snap = await getDoc(doc(getFirestore(app()), ...quelle.pfad.split('/'))).catch(() => null);
+  const wert = snap?.exists() ? String(snap.data()[quelle.feld] || '').trim().replace(/\/$/, '') : '';
+  if (wert) apiUrl = wert + (quelle.anhang || '');
+  return apiUrl;
+}
+
+async function anfrage(pfad, { method = 'GET', body } = {}) {
+  const basis = await basisUrl();
+  if (!basis) throw new Error('KI-Server ist nicht eingerichtet (Worker-Adresse fehlt).');
+  const token = await idToken();
+  let res;
+  try {
+    res = await fetch(basis.replace(/\/$/, '') + pfad, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error('Keine Verbindung zum KI-Server. Bitte Internetverbindung prüfen.');
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* leer */ }
+  if (!res.ok) {
+    const err = new Error(data?.error || `Fehler (${res.status})`);
+    err.status = res.status;
+    err.kontingent = data?.kontingent;
+    throw err;
+  }
+  return data;
+}
+
+export const ki = {
+  kontingent: () => anfrage('/api/kontingent'),
+  fragen: ({ beschreibung, ort, bilder, gewerke }) => anfrage('/api/fragen', { method: 'POST', body: { beschreibung, ort, bilder, gewerke } }),
+  kalkulation: ({ beschreibung, antworten, ort, bilder, betrieb, preise }) => anfrage('/api/kalkulation', {
+    method: 'POST',
+    body: {
+      beschreibung, antworten, ort, bilder,
+      gewerke: betrieb.gewerke,
+      stundensatz: Number(betrieb.stundensatz) || 0,
+      materialaufschlag: Number(betrieb.materialaufschlag) || 0,
+      kleinunternehmer: !!betrieb.kleinunternehmer,
+      katalog: (preise || []).map((p) => ({ bezeichnung: p.bezeichnung, einheit: p.einheit, preis: p.preis })),
+    },
+  }),
+};

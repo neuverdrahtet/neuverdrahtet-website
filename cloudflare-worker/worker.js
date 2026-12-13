@@ -181,6 +181,9 @@
  *   gleichzeitig scharf geschaltet werden sollen.
  */
 
+import { handle as handleBergerKiApi } from './berger-ki/worker.js';
+import { rollenPruefung } from './berger-ki/zugang.js';
+
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://neuverdrahtet.com',
   'https://www.neuverdrahtet.com',
@@ -6959,6 +6962,34 @@ async function runJarvisWorkerHealthCheck(env) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Berger KI Software (eigene App unter neuverdrahtet.com/berger-ki/, NICHT
+// Teil der Werkora-Oberfläche) - nutzt nur diesen Worker mit, damit der
+// Anthropic-Schlüssel an einer Stelle bleibt. Login = Werkora-Konto
+// (Firebase-ID-Token), zugelassen nur Rolle admin/buero (users/{uid}.role).
+// Eigene CORS-Behandlung (Authorization-Header), deshalb VOR dem normalen
+// OPTIONS/APP_SECRET-Ablauf in fetch() abgezweigt.
+// ---------------------------------------------------------------------------
+async function handleBergerKi(request, env) {
+  let serviceAccount = null;
+  try { serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON || 'null'); } catch { serviceAccount = null; }
+  const pruefeZugang = rollenPruefung(async (uid) => {
+    if (!serviceAccount) {
+      const err = new Error('Zugangsprüfung nicht eingerichtet (FIREBASE_SERVICE_ACCOUNT_JSON fehlt).');
+      err.status = 500;
+      throw err;
+    }
+    const profil = await firestoreGetDoc({ serviceAccount, collection: 'users', id: encodeURIComponent(uid) });
+    return profil?.role || null;
+  });
+  return handleBergerKiApi(request, {
+    ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
+    ALLOWED_ORIGINS: env.ALLOWED_ORIGINS,
+    MODEL_ID: env.BERGER_KI_MODEL_ID || env.MODEL_ID,
+    FIREBASE_PROJECT_ID: serviceAccount?.project_id || 'neuverdrahtet-verwaltung',
+  }, { pruefeZugang, praefix: '/berger-ki' });
+}
+
 export default {
   /** Cloudflare Cron Trigger - siehe Dashboard -> dieser Worker -> Settings -> Triggers -> Cron Triggers. */
   async scheduled(event, env, ctx) {
@@ -6991,6 +7022,9 @@ export default {
   },
 
   async fetch(request, env) {
+    if (new URL(request.url).pathname.startsWith('/berger-ki/')) {
+      return handleBergerKi(request, env);
+    }
     const origin = request.headers.get('Origin') || '';
     const headers = corsHeaders(origin, env);
 

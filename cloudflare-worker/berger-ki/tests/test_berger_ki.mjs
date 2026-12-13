@@ -1,0 +1,152 @@
+// Berger KI Software im neuverdrahtet-Worker (Route /berger-ki/api/*):
+// Login über Werkora-Firebase-ID-Token, KI nur für Rolle admin/buero.
+// Läuft komplett offline - alle Netzaufrufe (Google-Schlüssel, OAuth,
+// Firestore, Anthropic) werden über ein gemocktes globalThis.fetch bedient.
+// Ausführen: node cloudflare-worker/berger-ki/tests/test_berger_ki.mjs
+import { webcrypto } from 'node:crypto';
+import worker from '../../worker.js';
+import { rollenPruefung } from '../zugang.js';
+import { handle } from '../worker.js';
+
+const subtle = webcrypto.subtle;
+const PROJEKT = 'neuverdrahtet-test';
+const ORIGIN = 'https://neuverdrahtet.com';
+const b64u = (buf) => Buffer.from(buf).toString('base64url');
+const neuerSchluessel = () => subtle.generateKey(
+  { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'],
+);
+
+// Firebase-Login-Schlüssel (für ID-Tokens) und Service-Account-Schlüssel
+const login = await neuerSchluessel();
+const jwk = { ...(await subtle.exportKey('jwk', login.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
+const sa = await neuerSchluessel();
+const pkcs8 = Buffer.from(await subtle.exportKey('pkcs8', sa.privateKey)).toString('base64');
+const SERVICE_ACCOUNT = JSON.stringify({
+  project_id: PROJEKT,
+  client_email: 'test@neuverdrahtet-test.iam.gserviceaccount.com',
+  private_key: `-----BEGIN PRIVATE KEY-----\n${pkcs8.match(/.{1,64}/g).join('\n')}\n-----END PRIVATE KEY-----\n`,
+});
+
+async function idToken(uid, payload = {}) {
+  const jetzt = Math.floor(Date.now() / 1000);
+  const h = b64u(JSON.stringify({ alg: 'RS256', kid: 'k1', typ: 'JWT' }));
+  const p = b64u(JSON.stringify({ aud: PROJEKT, iss: `https://securetoken.google.com/${PROJEKT}`, sub: uid, iat: jetzt - 10, exp: jetzt + 3600, ...payload }));
+  const sig = await subtle.sign('RSASSA-PKCS1-v1_5', login.privateKey, new TextEncoder().encode(`${h}.${p}`));
+  return `${h}.${p}.${b64u(sig)}`;
+}
+
+// Werkora-Benutzer mit Rollen (users/{uid}.role)
+const ROLLEN = { 'admin-1': 'admin', 'buero-1': 'buero', 'mitarbeiter-1': 'mitarbeiter', 'kunde-1': 'kunde' };
+const protokoll = [];
+globalThis.fetch = async (url, init = {}) => {
+  const u = String(url);
+  protokoll.push(u);
+  if (u.includes('securetoken@system.gserviceaccount.com')) return new Response(JSON.stringify({ keys: [jwk] }));
+  if (u === 'https://oauth2.googleapis.com/token') return new Response(JSON.stringify({ access_token: 'sa-token', expires_in: 3600 }));
+  if (u.startsWith('https://firestore.googleapis.com/')) {
+    const uid = decodeURIComponent(u.split('/users/')[1] || '');
+    if (!ROLLEN[uid]) return new Response('{}', { status: 404 });
+    return new Response(JSON.stringify({ fields: { role: { stringValue: ROLLEN[uid] } } }));
+  }
+  if (u.startsWith('https://api.anthropic.com/')) {
+    const body = JSON.parse(init.body);
+    protokoll.push(`modell:${body.model}`);
+    const text = JSON.stringify({ titel: 'Bad', fragen: [{ frage: 'Wanne?', optionen: ['Ja', 'Nein'] }] });
+    return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text }] }));
+  }
+  return new Response('unerwartet', { status: 599 });
+};
+
+const ENV = {
+  ALLOWED_ORIGINS: `${ORIGIN},https://www.neuverdrahtet.com`,
+  MODEL_ID: 'test-modell',
+  ANTHROPIC_API_KEY: 'test-key',
+  FIREBASE_SERVICE_ACCOUNT_JSON: SERVICE_ACCOUNT,
+  APP_SECRET: 'geheim',
+};
+const anfrage = (pfad, { method = 'POST', tok, body, origin = ORIGIN } = {}) => new Request(`https://worker.test${pfad}`, {
+  method,
+  headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}), ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
+  body: body ? JSON.stringify(body) : undefined,
+});
+const FRAGEN = { beschreibung: 'Bad sanieren, 6 m² Fliesen', gewerke: ['Fliesen'] };
+
+let bestanden = 0, fehlgeschlagen = 0;
+async function pruefe(name, fn) {
+  try { await fn(); console.log('OK  ', name); bestanden++; }
+  catch (err) { console.log('FAIL', name, '-', err.message); fehlgeschlagen++; }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg || 'Assertion fehlgeschlagen'); }
+
+await pruefe('B1: rollenPruefung lässt admin/buero durch, sperrt alle anderen mit 403', async () => {
+  const pruef = rollenPruefung(async (uid) => ROLLEN[uid] || null);
+  await pruef({ uid: 'admin-1' });
+  await pruef({ uid: 'buero-1' });
+  for (const uid of ['mitarbeiter-1', 'kunde-1', 'fremd']) {
+    let fehler = null;
+    try { await pruef({ uid }); } catch (e) { fehler = e; }
+    assert(fehler?.status === 403, `${uid} hätte 403 bekommen müssen`);
+  }
+});
+
+await pruefe('B2: Präfix /berger-ki wird abgeschnitten (handle direkt)', async () => {
+  const res = await handle(anfrage('/berger-ki/api/kontingent', { method: 'GET' }), { ...ENV, DEV_OHNE_AUTH: 'true' }, { praefix: '/berger-ki' });
+  assert(res.status === 200, `erwartet 200, war ${res.status}`);
+  const k = await res.json();
+  assert(k.unbegrenzt === true, 'ohne KV-Binding kein Limit');
+});
+
+await pruefe('B3: Preflight für /berger-ki erlaubt Authorization-Header', async () => {
+  const res = await worker.fetch(anfrage('/berger-ki/api/fragen', { method: 'OPTIONS' }), ENV);
+  assert(res.status === 204, `erwartet 204, war ${res.status}`);
+  assert(/authorization/i.test(res.headers.get('Access-Control-Allow-Headers') || ''), 'Authorization fehlt in Allow-Headers');
+  assert(res.headers.get('Access-Control-Allow-Origin') === ORIGIN, 'Origin nicht gespiegelt');
+});
+
+await pruefe('B4: ohne Login 401, fremde Herkunft 403', async () => {
+  const ohne = await worker.fetch(anfrage('/berger-ki/api/fragen', { body: FRAGEN }), ENV);
+  assert(ohne.status === 401, `ohne Token erwartet 401, war ${ohne.status}`);
+  const fremd = await worker.fetch(anfrage('/berger-ki/api/fragen', { body: FRAGEN, tok: await idToken('admin-1'), origin: 'https://boese.example' }), ENV);
+  assert(fremd.status === 403, `fremde Herkunft erwartet 403, war ${fremd.status}`);
+});
+
+await pruefe('B5: Mitarbeiter, Kunde und Konto ohne users-Dokument -> 403, keine KI-Kosten', async () => {
+  protokoll.length = 0;
+  for (const uid of ['mitarbeiter-1', 'kunde-1', 'fremd-registriert']) {
+    const res = await worker.fetch(anfrage('/berger-ki/api/fragen', { body: FRAGEN, tok: await idToken(uid) }), ENV);
+    assert(res.status === 403, `${uid}: erwartet 403, war ${res.status}`);
+  }
+  assert(!protokoll.some((u) => u.startsWith('https://api.anthropic.com/')), 'Anthropic wurde trotz fehlender Rolle aufgerufen');
+});
+
+await pruefe('B6: Token eines anderen Firebase-Projekts -> 401', async () => {
+  const res = await worker.fetch(anfrage('/berger-ki/api/fragen', { body: FRAGEN, tok: await idToken('admin-1', { aud: 'anderes-projekt', iss: 'https://securetoken.google.com/anderes-projekt' }) }), ENV);
+  assert(res.status === 401, `erwartet 401, war ${res.status}`);
+});
+
+await pruefe('B7: Admin und Büro bekommen Rückfragen, Modell aus MODEL_ID', async () => {
+  for (const uid of ['admin-1', 'buero-1']) {
+    protokoll.length = 0;
+    const res = await worker.fetch(anfrage('/berger-ki/api/fragen', { body: FRAGEN, tok: await idToken(uid) }), ENV);
+    assert(res.status === 200, `${uid}: erwartet 200, war ${res.status}`);
+    const daten = await res.json();
+    assert(daten.fragen?.length === 1, 'Fragen fehlen');
+    assert(protokoll.includes('modell:test-modell'), 'MODEL_ID nicht verwendet');
+  }
+});
+
+await pruefe('B8: ohne FIREBASE_SERVICE_ACCOUNT_JSON keine KI (fail-closed)', async () => {
+  protokoll.length = 0;
+  const env = { ...ENV, FIREBASE_SERVICE_ACCOUNT_JSON: undefined };
+  const res = await worker.fetch(anfrage('/berger-ki/api/fragen', { body: FRAGEN, tok: await idToken('admin-1') }), env);
+  assert(res.status === 401 || res.status === 500, `erwartet Ablehnung, war ${res.status}`);
+  assert(!protokoll.some((u) => u.startsWith('https://api.anthropic.com/')), 'Anthropic wurde trotzdem aufgerufen');
+});
+
+await pruefe('B9: andere Pfade laufen weiter über den bisherigen Ablauf (kein Berger-Handler)', async () => {
+  const res = await worker.fetch(anfrage('/', { method: 'OPTIONS' }), ENV);
+  assert(res.status === 204, `erwartet 204, war ${res.status}`);
+  assert(!/authorization/i.test(res.headers.get('Access-Control-Allow-Headers') || ''), 'bisherige CORS-Regeln verändert');
+});
+
+console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
