@@ -1,6 +1,10 @@
 // Anmeldung: Firebase Auth (E-Mail + Passwort). Im Demo-Modus ein fester
 // lokaler Demo-Nutzer ohne Login.
 import { CONFIG, DEMO_MODUS } from './config.js';
+// Statisch importiert (wie in Werkora): dynamisches import() lieferte in
+// Safari auf iOS ein Modul ohne initializeApp.
+import { initializeApp } from '../vendor/firebase/firebase-app.js';
+import * as firebaseAuth from '../vendor/firebase/firebase-auth.js';
 
 let firebaseApp = null;
 let authMod = null;
@@ -10,8 +14,7 @@ export function app() { return firebaseApp; }
 
 async function init() {
   if (auth || DEMO_MODUS) return;
-  const { initializeApp } = await import('../vendor/firebase/firebase-app.js');
-  authMod = await import('../vendor/firebase/firebase-auth.js');
+  authMod = firebaseAuth;
   firebaseApp = initializeApp(CONFIG.firebase);
   auth = authMod.getAuth(firebaseApp);
   auth.languageCode = 'de';

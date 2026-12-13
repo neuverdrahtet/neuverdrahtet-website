@@ -1,6 +1,8 @@
 // Datenzugriff: Firestore (betriebe/{uid} + Unter-Collections) oder im
 // Demo-Modus localStorage. Beide mit derselben Schnittstelle.
 import { CONFIG, DEMO_MODUS } from './config.js';
+import { getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch } from '../vendor/firebase/firebase-firestore.js';
+import { app } from './auth.js';
 
 export const SAMMLUNGEN = ['projekte', 'kunden', 'preise'];
 
@@ -33,8 +35,6 @@ function demoStore(uid) {
 // Firestore
 // ---------------------------------------------------------------------------
 async function firestoreStore(uid) {
-  const { getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch } = await import('../vendor/firebase/firebase-firestore.js');
-  const { app } = await import('./auth.js');
   const db = getFirestore(app());
   const betriebRef = doc(db, CONFIG.firestoreSammlung || 'betriebe', uid);
   // Firestore kennt kein undefined - vor dem Speichern entfernen.

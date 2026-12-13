@@ -1,6 +1,7 @@
 // Aufrufe an den KI-Server (worker/).
 import { CONFIG } from './config.js';
-import { idToken } from './auth.js';
+import { idToken, app } from './auth.js';
+import { getFirestore, doc, getDoc } from '../vendor/firebase/firebase-firestore.js';
 
 let apiUrl = CONFIG.kiApiUrl;
 
@@ -9,8 +10,6 @@ async function basisUrl() {
   if (apiUrl) return apiUrl;
   const quelle = CONFIG.kiApiUrlAusFirestore;
   if (!quelle) return '';
-  const { getFirestore, doc, getDoc } = await import('../vendor/firebase/firebase-firestore.js');
-  const { app } = await import('./auth.js');
   const snap = await getDoc(doc(getFirestore(app()), ...quelle.pfad.split('/'))).catch(() => null);
   const wert = snap?.exists() ? String(snap.data()[quelle.feld] || '').trim().replace(/\/$/, '') : '';
   if (wert) apiUrl = wert + (quelle.anhang || '');
