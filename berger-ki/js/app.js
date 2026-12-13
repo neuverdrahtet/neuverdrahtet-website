@@ -8,6 +8,7 @@ import {
   bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
   erstelleAngebot, MAX_BILD_ZEICHEN, formatEuro, formatMenge, formatDatum, relativesDatum, kundenName, positionsBetrag,
   LOGO_MIN, LOGO_MAX, logoHoehe, erstelleRechnung, heuteIso, storniereRechnung,
+  dauerMinuten, zeitStunden, zeiteintrag, starteTimer, stoppeTimer,
 } from './logik.js';
 import { esc, toast, sheet, schliesseSheet, bestaetigen, bildAlsDataUrl, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -247,7 +248,7 @@ async function renderProjekte() {
           <span class="thumb" style="${p.bilder?.[0] ? `background-image:url('${esc(p.bilder[0])}')` : ''}">${p.bilder?.[0] ? '' : '📝'}</span>
           <span class="zeile-main">
             <span class="zeile-titel ellipsis">${esc(anzeigeTitel(p))}</span>
-            <span class="zeile-sub ellipsis">${kunde ? `${esc(kundenName(kunde))} · ` : ''}${esc(STATUS[p.status] || p.status)} · ${esc(relativesDatum(p.geaendertAm))}</span>
+            <span class="zeile-sub ellipsis">${p.laeuft ? '⏱ läuft · ' : ''}${kunde ? `${esc(kundenName(kunde))} · ` : ''}${esc(STATUS[p.status] || p.status)} · ${esc(relativesDatum(p.geaendertAm))}</span>
             ${sum ? `<span class="betrag">${esc(formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto))}</span>` : ''}
           </span>
           <span class="pfeil">›</span>
@@ -520,6 +521,7 @@ async function renderProjekt(id) {
         <div class="summe gesamt"><span>Gesamt${betrieb.kleinunternehmer ? '' : ' (brutto)'}</span><span>${esc(formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto))}</span></div>
       </div>
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
+      ${zeitAbschnitt(p, gruppen)}
       <div class="stack" style="margin-top:18px">
         <button type="button" class="btn ${p.rechnung ? 'sekundaer' : ''} block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}</button>
         ${p.angebot ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `Rechnung ${esc(p.rechnung.nummer)} öffnen / senden` : 'Rechnung erstellen'}</button>` : ''}
@@ -561,6 +563,7 @@ async function renderProjekt(id) {
     if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => angebotDialog(neu) }); return; }
     angebotDialog(p);
   });
+  bindeZeiterfassung(p, kunden);
   view.querySelectorAll('[data-archiv]').forEach((b) => b.addEventListener('click', () => {
     const a = p.archiv[Number(b.dataset.archiv)];
     dokumentSheet(p, b.dataset.art, b.dataset.art === 'storno' ? a.storno : a.rechnung);
@@ -574,6 +577,146 @@ async function renderProjekt(id) {
     toast(b.dataset.status === 'angenommen' ? 'Glückwunsch zum Auftrag!' : b.dataset.status === 'bezahlt' ? 'Als bezahlt markiert' : 'Gespeichert', 'ok');
     route();
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Zeiterfassung im Projekt
+// ---------------------------------------------------------------------------
+const WOCHENTAG = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const kurzDatum = (iso) => `${WOCHENTAG[new Date(`${iso}T12:00:00`).getDay()]} ${formatDatum(iso).slice(0, 6)}`;
+const dauerText = (min) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')} Std.`;
+let zeitUhr = null;
+
+function zeitAbschnitt(p, gruppen) {
+  const zeiten = [...(p.zeiten || [])].sort((a, b) => `${b.datum}${b.von}`.localeCompare(`${a.datum}${a.von}`));
+  const ist = zeitStunden(zeiten);
+  const soll = gruppen.find((g) => g.id === 'arbeit')?.stunden || 0;
+  return `
+    <h2 class="h2">Zeiterfassung <small>${soll ? `${esc(formatMenge(ist))} von ${esc(formatMenge(soll))} Std.` : `${esc(formatMenge(ist))} Std.`}</small></h2>
+    <div class="karte zeit-karte">
+      ${soll ? `
+        <div class="balken ${ist > soll ? 'ueber' : ''}"><div style="width:${Math.min(100, Math.round((ist / soll) * 100))}%"></div></div>
+        <p class="mute klein" style="margin:6px 0 12px">${ist > soll ? `${esc(formatMenge(Math.round((ist - soll) * 100) / 100))} Std. über der Kalkulation` : `noch ${esc(formatMenge(Math.round((soll - ist) * 100) / 100))} Std. bis zur kalkulierten Zeit`}</p>` : ''}
+      ${p.laeuft
+        ? `<button type="button" class="btn gefahr block" id="zeit-stopp">■ Stopp <span id="zeit-uhr"></span></button>
+           <p class="mute klein" style="margin:6px 0 0;text-align:center">läuft seit ${esc(new Date(p.laeuft.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))}${p.laeuft.mitarbeiter ? ` · ${esc(p.laeuft.mitarbeiter)}` : ''}</p>`
+        : '<button type="button" class="btn block" id="zeit-start">▶ Zeit starten</button>'}
+      <div class="reihe" style="margin-top:10px">
+        <button type="button" class="btn sekundaer" id="zeit-neu">＋ Nachtragen</button>
+        ${zeiten.length ? '<button type="button" class="btn sekundaer" id="zeit-pdf">Stundennachweis</button>' : ''}
+      </div>
+      ${zeiten.map((z) => `
+        <button type="button" class="zeile" data-zeit="${esc(z.id)}">
+          <span class="zeile-main"><span class="zeile-titel">${esc(kurzDatum(z.datum))} · ${esc(z.von)}–${esc(z.bis)}</span>
+          <span class="zeile-sub">${esc([z.mitarbeiter, z.notiz, z.pause ? `${z.pause} min Pause` : ''].filter(Boolean).join(' · ') || '–')}</span></span>
+          <span class="betrag">${esc(dauerText(dauerMinuten(z)))}</span>
+        </button>`).join('')}
+    </div>`;
+}
+
+function mitarbeiterListe(p) {
+  return [...new Set([betrieb.letzterMitarbeiter, betrieb.inhaber, ...(p.zeiten || []).map((z) => z.mitarbeiter)].filter(Boolean))];
+}
+
+function bindeZeiterfassung(p, kunden) {
+  clearInterval(zeitUhr);
+  const uhr = view.querySelector('#zeit-uhr');
+  if (p.laeuft && uhr) {
+    const tick = () => {
+      if (!document.body.contains(uhr)) { clearInterval(zeitUhr); return; }
+      const min = Math.max(0, Math.floor((Date.now() - new Date(p.laeuft.start)) / 60000));
+      uhr.textContent = `· ${dauerText(min)}`;
+    };
+    tick();
+    zeitUhr = setInterval(tick, 20000);
+  }
+  const namen = () => `<datalist id="ma-liste">${mitarbeiterListe(p).map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`;
+  view.querySelector('#zeit-start')?.addEventListener('click', () => {
+    const s = sheet(`
+      <h3>Zeit starten</h3>
+      <form id="zf">
+        <label class="feld"><span>Mitarbeiter</span><input name="mitarbeiter" list="ma-liste" value="${esc(mitarbeiterListe(p)[0] || '')}" autocomplete="off"></label>${namen()}
+        <button class="btn block" type="submit">▶ Start</button>
+      </form>`);
+    s.querySelector('#zf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const { mitarbeiter } = formularDaten(e.target);
+      try {
+        await speichereProjekt(starteTimer(p, mitarbeiter));
+        if (mitarbeiter) await speichereBetrieb({ letzterMitarbeiter: mitarbeiter });
+        route();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+  });
+  view.querySelector('#zeit-stopp')?.addEventListener('click', () => {
+    const min = Math.floor((Date.now() - new Date(p.laeuft.start)) / 60000);
+    const s = sheet(`
+      <h3>Zeit stoppen</h3>
+      <p class="mute" style="margin-top:-8px">${esc(dauerText(Math.max(0, min)))} seit ${esc(new Date(p.laeuft.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))}${p.laeuft.mitarbeiter ? ` · ${esc(p.laeuft.mitarbeiter)}` : ''}</p>
+      <form id="zf">
+        <label class="feld"><span>Pause (Minuten)</span><input name="pause" type="number" min="0" step="5" inputmode="numeric" value="${min > 9 * 60 ? 45 : min > 6 * 60 ? 30 : 0}"></label>
+        <label class="feld"><span>Tätigkeit (optional)</span><input name="notiz" placeholder="z. B. Fliesen Wand Dusche"></label>
+        <button class="btn block" type="submit">Speichern</button>
+        <button type="button" class="btn sekundaer block" id="verwerfen" style="margin-top:10px">Messung verwerfen</button>
+      </form>`);
+    s.querySelector('#zf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const { projekt: neu, eintrag } = stoppeTimer(p, { id: uid(), ...formularDaten(e.target) });
+        await speichereProjekt(neu);
+        toast(eintrag ? `${dauerText(dauerMinuten(eintrag))} erfasst` : 'Unter einer Minute – nichts erfasst', 'ok');
+        route();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#verwerfen').addEventListener('click', async () => {
+      await speichereProjekt({ ...p, laeuft: null });
+      route();
+    });
+  });
+  const bearbeite = (z) => {
+    const heute = heuteIso();
+    const s = sheet(`
+      <h3>${z ? 'Zeit bearbeiten' : 'Zeit nachtragen'}</h3>
+      <form id="zf">
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(z?.datum || heute)}" required></label>
+        <div class="reihe">
+          <label class="feld"><span>Beginn</span><input name="von" type="time" value="${esc(z?.von || '07:30')}" required></label>
+          <label class="feld"><span>Ende</span><input name="bis" type="time" value="${esc(z?.bis || '16:00')}" required></label>
+        </div>
+        <label class="feld"><span>Pause (Minuten)</span><input name="pause" type="number" min="0" step="5" inputmode="numeric" value="${esc(z ? z.pause : 30)}"></label>
+        <label class="feld"><span>Mitarbeiter</span><input name="mitarbeiter" list="ma-liste" value="${esc(z?.mitarbeiter ?? (mitarbeiterListe(p)[0] || ''))}" autocomplete="off"></label>${namen()}
+        <label class="feld"><span>Tätigkeit (optional)</span><input name="notiz" value="${esc(z?.notiz)}"></label>
+        <button class="btn block" type="submit">Speichern</button>
+        ${z ? '<button type="button" class="btn gefahr block" id="del" style="margin-top:10px">Eintrag löschen</button>' : ''}
+      </form>`);
+    s.querySelector('#zf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const eintrag = zeiteintrag({ ...formularDaten(e.target), id: z?.id || uid() });
+        const zeiten = (p.zeiten || []).filter((x) => x.id !== eintrag.id);
+        await speichereProjekt({ ...p, zeiten: [...zeiten, eintrag] });
+        if (eintrag.mitarbeiter) await speichereBetrieb({ letzterMitarbeiter: eintrag.mitarbeiter });
+        route();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#del')?.addEventListener('click', async () => {
+      if (!(await bestaetigen('Diesen Zeiteintrag löschen?', { ja: 'Löschen' }))) return;
+      await speichereProjekt({ ...p, zeiten: (p.zeiten || []).filter((x) => x.id !== z.id) });
+      route();
+    });
+  };
+  view.querySelector('#zeit-neu')?.addEventListener('click', () => bearbeite(null));
+  view.querySelectorAll('[data-zeit]').forEach((b) => b.addEventListener('click', () => bearbeite((p.zeiten || []).find((z) => z.id === b.dataset.zeit))));
+  view.querySelector('#zeit-pdf')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const { stundennachweisPdf } = await import('./pdf.js');
+      const { blob, dateiname } = await stundennachweisPdf({ projekt: p, betrieb, kunde: kunden.find((k) => k.id === p.kundeId) });
+      await plattform.speichere(blob, dateiname);
+    } catch (err) { if (err.code !== 'declined') toast(err.message || 'PDF fehlgeschlagen', 'fehler'); }
+    finally { btn.disabled = false; }
+  });
 }
 
 async function angebotDialog(projekt) {
@@ -593,15 +736,20 @@ async function rechnungDialog(projekt) {
   if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
   if (projekt.rechnung) { dokumentSheet(projekt, 'rechnung'); return; }
   const heute = heuteIso();
+  const zeiten = projekt.zeiten || [];
+  const istStunden = zeitStunden(zeiten);
+  const sollStunden = gruppiereNachArt(projekt.ergebnis?.positionen || []).find((g) => g.id === 'arbeit')?.stunden || 0;
+  const tage = [...new Set(zeiten.map((z) => z.datum))].sort();
   const s = sheet(`
     <h3>Rechnung erstellen</h3>
     <p class="mute" style="margin-top:-8px">Aus Angebot ${esc(projekt.angebot?.nummer || '')} · ${esc(formatEuro(summen(projekt.ergebnis?.positionen || [], betrieb)[betrieb.kleinunternehmer ? 'netto' : 'brutto']))}</p>
     <form id="rf">
       <div class="reihe">
-        <label class="feld"><span>Leistung von</span><input name="leistungVon" type="date" value="${esc(heute)}" required></label>
-        <label class="feld"><span>bis</span><input name="leistungBis" type="date" value="${esc(heute)}"></label>
+        <label class="feld"><span>Leistung von</span><input name="leistungVon" type="date" value="${esc(tage[0] || heute)}" required></label>
+        <label class="feld"><span>bis</span><input name="leistungBis" type="date" value="${esc(tage[tage.length - 1] || heute)}"></label>
       </div>
       <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+      ${istStunden ? `<label class="check"><input type="checkbox" name="stundenUebernehmen" checked> <span>Arbeitszeit aus der Zeiterfassung abrechnen: <b>${esc(formatMenge(istStunden))} Std.</b>${sollStunden ? ` (kalkuliert ${esc(formatMenge(sollStunden))} Std.)` : ''}</span></label>` : ''}
       <label class="feld"><span>Arbeitsbericht (steht auf der Rechnung, optional)</span><textarea name="bericht" rows="6" placeholder="Was wurde gemacht? Oder Stichworte eingeben und von der KI schreiben lassen."></textarea></label>
       <label class="feld"><span>Stichworte für die KI (optional)</span><input name="stichworte" placeholder="z. B. Mehraufwand Altputz, Kunde stellt Armaturen"></label>
       <button type="button" class="btn sekundaer block" id="ki-bericht">✨ Bericht mit KI schreiben</button>
@@ -615,7 +763,9 @@ async function rechnungDialog(projekt) {
     const vorher = btn.textContent;
     btn.textContent = 'KI schreibt …';
     try {
-      const r = await ki.bericht({ beschreibung: projekt.beschreibung, positionen: projekt.ergebnis?.positionen || [], stichworte: form.stichworte.value, gewerke: betrieb.gewerke });
+      const taetigkeiten = [...new Set(zeiten.map((z) => z.notiz).filter(Boolean))];
+      const stichworte = [form.stichworte.value, istStunden ? `Erfasste Arbeitszeit: ${formatMenge(istStunden)} Std. an ${tage.length} Tag(en)` : '', taetigkeiten.length ? `Tätigkeiten laut Zeiterfassung: ${taetigkeiten.join('; ')}` : ''].filter(Boolean).join('\n');
+      const r = await ki.bericht({ beschreibung: projekt.beschreibung, positionen: projekt.ergebnis?.positionen || [], stichworte, gewerke: betrieb.gewerke });
       form.bericht.value = r.bericht;
       toast('Bericht erstellt – bitte kurz prüfen.', 'ok');
     } catch (err) {
@@ -690,6 +840,7 @@ async function dokumentSheet(p, typ, beleg = null) {
         <button type="button" class="btn sekundaer block" data-x="laden">E-Rechnung (XRechnung) speichern</button>
       </div>
       <p class="mute klein">Für Firmenkunden ist die E-Rechnung (XML nach EN 16931) die maßgebliche Rechnung, das PDF ist die Ansicht. Privatkunden bekommen einfach das PDF.</p>` : ''}
+    ${istRechnung && !istStorno && dok.zeiten?.length ? '<button type="button" class="btn sekundaer block" id="stunden-pdf" style="margin-top:10px">Stundennachweis zur Rechnung (PDF)</button>' : ''}
     ${aktuelleRechnung ? '<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">Rechnung stornieren …</button>' : ''}`);
   const pdf = async () => {
     const detailgrad = s.querySelector('input[name="detail"]:checked').value;
@@ -711,6 +862,16 @@ async function dokumentSheet(p, typ, beleg = null) {
     }
   }));
   s.querySelector('#stornieren')?.addEventListener('click', () => stornoDialog(p));
+  s.querySelector('#stunden-pdf')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const { stundennachweisPdf } = await import('./pdf.js');
+      const { blob, dateiname } = await stundennachweisPdf({ projekt: p, betrieb, kunde, beleg: dok });
+      await plattform.speichere(blob, dateiname);
+    } catch (err) { if (err.code !== 'declined') toast(err.message || 'PDF fehlgeschlagen', 'fehler'); }
+    finally { btn.disabled = false; }
+  });
   const alsVersendet = async () => {
     if (!istRechnung && ['kalkuliert', 'entwurf', 'fragen'].includes(p.status)) await speichereProjekt({ ...p, status: 'versendet' });
   };

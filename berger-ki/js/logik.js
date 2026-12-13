@@ -255,8 +255,10 @@ export function naechsteRechnungsnummer(betrieb, jetzt = new Date()) {
  * festgeschrieben: spätere Änderungen an der Kalkulation ändern die
  * ausgestellte Rechnung nicht mehr.
  */
-export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, zahlungszielTage, bericht = '' } = {}, jetzt = new Date()) {
-  const positionen = projekt.ergebnis?.positionen || [];
+export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, zahlungszielTage, bericht = '', stundenUebernehmen = false } = {}, jetzt = new Date()) {
+  const zeiten = projekt.zeiten || [];
+  const uebernehmen = (stundenUebernehmen === true || stundenUebernehmen === 'on') && zeitStunden(zeiten) > 0;
+  const positionen = uebernehmen ? stundenAusZeiterfassung(projekt.ergebnis?.positionen || [], zeiten, betrieb) : projekt.ergebnis?.positionen || [];
   if (!positionen.length) throw new Error('Ohne Positionen kann keine Rechnung erstellt werden.');
   const { nummer, betriebUpdate } = naechsteRechnungsnummer(betrieb, jetzt);
   const tage = Number.isFinite(Number(zahlungszielTage)) && Number(zahlungszielTage) >= 0 ? Math.round(Number(zahlungszielTage)) : (Number(betrieb.zahlungszielTage) || 14);
@@ -281,6 +283,8 @@ export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, z
         positionen: JSON.parse(JSON.stringify(positionen)),
         steuersatz: Number(betrieb.steuersatz) || 0,
         kleinunternehmer: !!betrieb.kleinunternehmer,
+        stundenAusZeiterfassung: uebernehmen,
+        zeiten: JSON.parse(JSON.stringify(zeiten)),
       },
     },
     betriebUpdate,
@@ -319,6 +323,93 @@ export function storniereRechnung(projekt, betrieb, { grund = '' } = {}, jetzt =
     },
     betriebUpdate,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Zeiterfassung je Projekt
+// ---------------------------------------------------------------------------
+const UHRZEIT = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+
+function minutenVon(uhrzeit) {
+  const m = UHRZEIT.exec(String(uhrzeit || '').trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** Netto-Minuten eines Eintrags (von/bis "HH:MM", über Mitternacht erlaubt). */
+export function dauerMinuten({ von, bis, pause = 0 }) {
+  const a = minutenVon(von);
+  const b = minutenVon(bis);
+  if (a === null || b === null) return 0;
+  const brutto = b >= a ? b - a : b + 1440 - a;
+  return Math.max(0, brutto - Math.max(0, Math.round(Number(pause) || 0)));
+}
+
+export function zeitStunden(zeiten) {
+  return Math.round(((zeiten || []).reduce((n, z) => n + dauerMinuten(z), 0) / 60) * 100) / 100;
+}
+
+/** Prüft und normalisiert einen Zeiteintrag aus dem Formular. */
+export function zeiteintrag({ id, datum, von, bis, pause, mitarbeiter, notiz }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(datum || ''))) throw new Error('Bitte ein Datum angeben.');
+  if (minutenVon(von) === null || minutenVon(bis) === null) throw new Error('Bitte Beginn und Ende als Uhrzeit angeben (z. B. 07:30).');
+  const eintrag = { id, datum, von: String(von).trim().padStart(5, '0'), bis: String(bis).trim().padStart(5, '0'), pause: Math.max(0, Math.round(Number(pause) || 0)), mitarbeiter: String(mitarbeiter || '').trim(), notiz: String(notiz || '').trim() };
+  if (dauerMinuten(eintrag) <= 0) throw new Error('Die Arbeitszeit ist 0 Minuten - bitte Zeiten oder Pause prüfen.');
+  if (dauerMinuten({ ...eintrag, pause: 0 }) > 16 * 60) throw new Error('Mehr als 16 Stunden am Stück - bitte Zeiten prüfen.');
+  return eintrag;
+}
+
+const uhrzeitVon = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+/** Startet die Stoppuhr eines Projekts (ein laufender Timer je Projekt). */
+export function starteTimer(projekt, mitarbeiter, jetzt = new Date()) {
+  if (projekt.laeuft) throw new Error('Für dieses Projekt läuft schon eine Zeitmessung.');
+  return { ...projekt, laeuft: { start: jetzt.toISOString(), mitarbeiter: String(mitarbeiter || '').trim() } };
+}
+
+/**
+ * Stoppt die Stoppuhr und legt daraus einen Eintrag an. Läuft sie über
+ * Mitternacht, endet der Eintrag am Starttag (Ende = Stoppzeit).
+ */
+export function stoppeTimer(projekt, { id, notiz = '', pause = 0 } = {}, jetzt = new Date()) {
+  const l = projekt.laeuft;
+  if (!l) throw new Error('Es läuft keine Zeitmessung.');
+  const start = new Date(l.start);
+  const minuten = Math.round((jetzt - start) / 60000);
+  const rest = { ...projekt, laeuft: null };
+  if (minuten < 1) return { projekt: rest, eintrag: null };
+  if (minuten > 16 * 60) throw new Error('Die Zeitmessung läuft seit über 16 Stunden – bitte die Zeit von Hand nachtragen und die Messung verwerfen.');
+  const eintrag = { id, datum: isoDatum(start), von: uhrzeitVon(start), bis: uhrzeitVon(jetzt), pause: Math.max(0, Math.round(Number(pause) || 0)), mitarbeiter: l.mitarbeiter || '', notiz: String(notiz || '').trim() };
+  if (dauerMinuten(eintrag) <= 0) return { projekt: rest, eintrag: null };
+  return { projekt: { ...rest, zeiten: [...(projekt.zeiten || []), eintrag] }, eintrag };
+}
+
+/**
+ * Für die Rechnung: alle Arbeitspositionen durch eine Position mit den
+ * tatsächlich erfassten Stunden ersetzen. Stundensatz: einheitlicher Satz
+ * der Arbeitspositionen, sonst der Stundensatz des Betriebs.
+ */
+export function stundenAusZeiterfassung(positionen, zeiten, betrieb) {
+  const ist = zeitStunden(zeiten);
+  if (!ist) return positionen;
+  const arbeit = positionen.filter((p) => artVon(p) === 'arbeit');
+  const saetze = [...new Set(arbeit.map((p) => Number(p.einzelpreis) || 0))];
+  const satz = saetze.length === 1 && saetze[0] > 0 ? saetze[0] : Number(betrieb.stundensatz) || 0;
+  const taetigkeiten = arbeit.map((p) => p.bezeichnung).filter(Boolean).join(', ');
+  const zeile = {
+    id: 'zeiterfassung', art: 'arbeit', gewerk: arbeit[0]?.gewerk || '',
+    bezeichnung: 'Arbeitsleistung lt. Stundennachweis',
+    beschreibung: taetigkeiten.slice(0, 400),
+    einheit: 'Std.', menge: ist, einzelpreis: satz,
+    quelle: 'Zeiterfassung', annahme: '', imKatalog: false,
+  };
+  // erste Arbeitsposition wird zur Zeiterfassungs-Zeile, die übrigen entfallen
+  const ergebnis = [];
+  let gesetzt = false;
+  for (const p of positionen) {
+    if (artVon(p) !== 'arbeit') ergebnis.push(p);
+    else if (!gesetzt) { ergebnis.push(zeile); gesetzt = true; }
+  }
+  return gesetzt ? ergebnis : [zeile, ...ergebnis];
 }
 
 export function heuteIso(jetzt = new Date()) {
