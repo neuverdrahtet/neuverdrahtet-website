@@ -616,6 +616,40 @@ await pruefe('R55: ein Kunde sieht nur seine eigenen Rechnungen, mitarbeiter/tec
   await assertFails(getDoc(doc(testEnv.authenticatedContext('techniker-1').firestore(), 'rechnungen', 'r-entwurf')));
 });
 
+// --- Berger KI Software (bergerKi/{uid}) ---
+const bergerDb = (uid) => testEnv.authenticatedContext(uid).firestore();
+
+await pruefe('R56: Admin und Büro lesen/schreiben ihre eigenen Berger-KI-Daten', async () => {
+  for (const uid of ['admin-1', 'buero-1']) {
+    await assertSucceeds(setDoc(doc(bergerDb(uid), 'bergerKi', uid), { name: 'Betrieb' }));
+    await assertSucceeds(getDoc(doc(bergerDb(uid), 'bergerKi', uid)));
+    await assertSucceeds(setDoc(doc(bergerDb(uid), 'bergerKi', uid, 'projekte', 'p1'), { id: 'p1', titel: 'Bad' }));
+    await assertSucceeds(getDoc(doc(bergerDb(uid), 'bergerKi', uid, 'projekte', 'p1')));
+    await assertSucceeds(deleteDoc(doc(bergerDb(uid), 'bergerKi', uid, 'projekte', 'p1')));
+  }
+});
+
+await pruefe('R57: fremde Berger-KI-Daten sind gesperrt, auch für einen anderen Admin', async () => {
+  await assertFails(getDoc(doc(bergerDb('admin-2'), 'bergerKi', 'admin-1')));
+  await assertFails(setDoc(doc(bergerDb('admin-2'), 'bergerKi', 'admin-1', 'projekte', 'x'), { id: 'x' }));
+  await assertFails(getDoc(doc(bergerDb('buero-1'), 'bergerKi', 'admin-1')));
+});
+
+await pruefe('R58: Mitarbeiter, Kunden und Konten ohne Rolle dürfen Berger KI nicht nutzen', async () => {
+  for (const uid of ['mitarbeiter-1', 'kunde-1', 'ohne-rolle']) {
+    await assertFails(setDoc(doc(bergerDb(uid), 'bergerKi', uid), { name: 'x' }));
+    await assertFails(getDoc(doc(bergerDb(uid), 'bergerKi', uid)));
+    await assertFails(setDoc(doc(bergerDb(uid), 'bergerKi', uid, 'projekte', 'p1'), { id: 'p1' }));
+  }
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'bergerKi', 'admin-1')));
+});
+
+await pruefe('R59: nur erlaubte Unter-Sammlungen, Dokument-ID muss zum Feld id passen', async () => {
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'rechnungen', 'r1'), { id: 'r1' }));
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'kunden', 'k1'), { id: 'anders' }));
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'kunden', 'k1'), { id: 'k1' }));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

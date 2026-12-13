@@ -28,6 +28,7 @@ const TEST_VERZEICHNISSE = [
   'verwaltung/tests',
   'selfhost-server/tests',
   'cloudflare-worker/jarvis-tests',
+  'cloudflare-worker/berger-ki/tests',
   'cloudflare-worker-ki-buerokraft/tests',
   'cloudflare-worker-api/tests',
   'cloudflare-worker-google-buero/tests',

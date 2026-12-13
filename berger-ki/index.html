@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Berger KI Software</title>
+  <meta name="description" content="Für Bau, Handwerk und Dienstleistung: Auftrag beschreiben, Fotos machen – die KI kalkuliert Arbeitsaufwand und Material und erstellt das Angebot als PDF.">
+  <meta name="theme-color" content="#f4f1ea">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+  <main id="view" class="view" aria-live="polite">
+    <div class="laden"><div class="spinner"></div></div>
+  </main>
+
+  <nav id="tabbar" class="tabbar" hidden aria-label="Hauptnavigation">
+    <a href="#/" data-tab="projekte"><span class="tab-icon">▦</span><span>Projekte</span></a>
+    <a href="#/neu" data-tab="neu" class="tab-neu" aria-label="Neue Kalkulation"><span class="tab-plus">＋</span></a>
+    <a href="#/profil" data-tab="profil"><span class="tab-icon">◯</span><span>Profil</span></a>
+  </nav>
+
+  <div id="toasts" class="toasts" aria-live="assertive"></div>
+  <noscript><p style="padding:24px">Bitte JavaScript aktivieren.</p></noscript>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

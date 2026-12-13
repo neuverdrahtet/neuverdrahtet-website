@@ -1,0 +1,92 @@
+// Berger KI Software - KI-Anweisungen und Aufbereitung der KI-Antworten.
+// Gemeinsam genutzt vom Worker (worker/worker.js) und von der Claude-Variante
+// der App (claude/ki.js), damit beide gleich kalkulieren.
+
+export function auftragstext({ beschreibung, antworten }) {
+  const beantwortet = (Array.isArray(antworten) ? antworten : [])
+    .filter((a) => a && typeof a.frage === 'string' && typeof a.antwort === 'string' && a.antwort.trim());
+  return [
+    'Auftragsbeschreibung:',
+    String(beschreibung || '').trim(),
+    beantwortet.length ? `\nAntworten auf Rückfragen:\n${beantwortet.map((a) => `- ${a.frage.trim()} → ${a.antwort.trim()}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function betriebsText(gewerke) {
+  const liste = (Array.isArray(gewerke) ? gewerke : []).map((g) => String(g).slice(0, 60)).filter(Boolean).slice(0, 25);
+  return liste.length ? `Der Betrieb ist tätig in: ${liste.join(', ')}.` : 'Der Betrieb ist im Bereich Bau, Handwerk oder Dienstleistung tätig.';
+}
+
+/** Systemtext für die Rückfragen. */
+export function fragenSystem({ gewerke, ort }) {
+  return `Du bist erfahrener Kalkulator eines deutschen Betriebs aus Bau, Handwerk oder Dienstleistung. ${betriebsText(gewerke)} Der Betrieb beschreibt einen Auftrag (evtl. mit Fotos), für den ein Angebot kalkuliert werden soll - das kann eine Bauleistung, eine handwerkliche Arbeit oder eine Dienstleistung sein (z.B. Reinigung, Hausmeister, Garten, Winterdienst, Umzug, Entrümpelung, Montage).
+
+Stelle 3 bis 5 kurze, gezielte Rückfragen, deren Antworten den Preis am stärksten beeinflussen und die NICHT schon aus Beschreibung oder Fotos hervorgehen. Typisch bei Bau/Handwerk: Fläche/Größe, Umfang komplett oder teilweise, Ausstattungsniveau, wer das Material stellt, Zustand des Untergrunds, Entsorgung, Etage/Zugänglichkeit. Typisch bei Dienstleistungen: Fläche/Menge, Häufigkeit (einmalig oder regelmäßig, Turnus), Zeitfenster (werktags, abends, Wochenende), Verschmutzungsgrad/Zustand, Zugang/Schlüssel, wer Geräte und Verbrauchsmaterial stellt, Entfernung/Etage.
+
+Regeln:
+- Jede Frage hat 3 bis 4 kurze, sich ausschließende Antwortoptionen (max. ca. 40 Zeichen), konkret mit Zahlen/Bereichen wo sinnvoll (z.B. "Komplett, bis 5 m²").
+- KEINE Option "Andere Antwort"/"Sonstiges" - die App hat dafür ein Freitextfeld.
+- Keine Fragen nach Kundendaten (Name, Telefon) und nichts Preis-Unerhebliches.
+- "titel": kurze sachliche Projektbezeichnung (max. ca. 50 Zeichen).
+- Ausschließlich Deutsch.${ort ? `\n- Einsatzort: ${ort}.` : ''}`
+}
+
+/** Antwort der KI auf die Rückfragen bereinigen. */
+export function normalisiereFragen(r) {
+  return {
+    titel: String(r.titel || '').slice(0, 80),
+    fragen: (r.fragen || []).slice(0, 5).map((f) => ({
+      frage: String(f.frage || ''),
+      optionen: (f.optionen || []).map(String).filter(Boolean).slice(0, 4),
+    })).filter((f) => f.frage),
+  };
+}
+
+/** Eigene Preisliste als Text für die KI. */
+export function katalogText(katalog) {
+  return (Array.isArray(katalog) ? katalog : []).slice(0, 300)
+    .map((k) => `- ${String(k.bezeichnung || '').slice(0, 120)} | ${String(k.einheit || '').slice(0, 20)} | ${Number(k.preis) || 0} EUR netto`)
+    .join('\n');
+}
+
+export function kalkulationsSystem({ ort, stundensatz, gewerke, kleinunternehmer, materialaufschlag, websuche = true }) {
+  const satz = Number(stundensatz) || 0;
+  const aufschlag = Number.isFinite(Number(materialaufschlag)) ? Math.min(100, Math.max(0, Number(materialaufschlag))) : 15;
+  return `Du bist erfahrener Kalkulator eines deutschen Betriebs aus Bau, Handwerk oder Dienstleistung. ${betriebsText(gewerke)} Aus Auftragsbeschreibung, Fotos und den Antworten auf Rückfragen erstellst du ein Angebot, das Arbeitsaufwand und Material getrennt ausweist. Alle Preise netto in EUR${kleinunternehmer ? ' (der Betrieb ist Kleinunternehmer, es wird keine MwSt. ausgewiesen)' : ''}.
+${ort ? `\nEinsatzort: ${ort}. Berücksichtige regionale Preisunterschiede.\n` : ''}
+Vorgehen:
+1. Werte Beschreibung, Antworten UND Fotos aus: Größe, Bestand, Zustand, Zugänglichkeit. Leite Flächen und Mengen ab (z.B. Wandfläche = Umfang × Höhe abzüglich Öffnungen, Reinigungsfläche je Raumart, Volumen bei Entrümpelung/Umzug).
+2. Zerlege den Auftrag in Arbeitsschritte in Ausführungsreihenfolge (Bau/Handwerk z.B. Baustelle einrichten/Schutz, Rückbau, Entsorgung, Rohinstallation, Untergrund, Hauptleistung, Endmontage, Reinigung/Abnahme; Dienstleistung z.B. Vorbereitung, Hauptleistung je Bereich, Nacharbeiten, Abtransport).
+   Wiederkehrende Dienstleistungen (z.B. Unterhaltsreinigung, Hausmeister, Gartenpflege, Winterdienst): kalkuliere einen Abrechnungszeitraum (je Einsatz oder je Monat, je nach Antworten), nenne Turnus und Zeitraum in "betreff" und "einleitung" (z.B. "Unterhaltsreinigung Büro, 2× wöchentlich - Preis pro Monat") und rechne die Stunden pro Zeitraum hoch (z.B. 8,7 Einsätze/Monat bei 2× wöchentlich).
+3. ARBEIT ("art": "arbeit"): je Arbeitsschritt EINE Position mit realistischem Zeitaufwand für eine Fachkraft ("einheit": "Std.", "menge" in 0,5er-Schritten). "beschreibung": was in der Zeit gemacht wird. "annahme": wie die Stunden hergeleitet sind (z.B. "28 m² × 0,8 Std./m²"). "gewerk": passendes Gewerk.
+   ${satz > 0 ? `Stundensatz des Betriebs: ${satz} EUR - setze "einzelpreis" auf ${satz}.` : 'Setze "einzelpreis" auf einen üblichen Facharbeiter-Stundensatz (ca. 55-95 EUR).'}
+4. MATERIAL ("art": "material"): jedes Material als eigene Position mit konkreter Menge und Einheit (m², m, Stk., Sack, Eimer, Liter), inkl. Kleinmaterial und üblichem Verschnitt; bei Dienstleistungen Verbrauchsmaterial (z.B. Reinigungsmittel, Müllbeutel, Streusalz, Pflanzen, Verpackungsmaterial). Stellt der Kunde laut Antworten etwas selbst, lass es weg und erwähne das in "einleitung".
+   Preise: passende Einträge aus der Preisliste des Betriebs unverändert übernehmen ("imKatalog": true, "quelle": "Eigene Preisliste"); sonst ${websuche ? 'mit web_search aktuelle Preise recherchieren (Baumarkt, Online-/Fachhandel)' : 'übliche aktuelle Händlerpreise in Deutschland aus deinem Wissen ansetzen (Baumarkt, Online-/Fachhandel)'} und den Materialaufschlag des Betriebs von ${aufschlag} % auf den Händlerpreis einrechnen, "quelle" ehrlich und kurz (max. ca. 60 Zeichen)${websuche ? '; nur wenn nichts zu finden ist vorsichtig schätzen ("quelle": "Schätzung")' : ', z. B. "Richtwert Fachhandel"'}. Keine Quellen erfinden.
+5. SONSTIGES ("art": "sonstiges"): Entsorgung/Container, Anfahrt, Fahrzeug, Maschinen- und Gerätemiete (z.B. Hubsteiger, Kehrmaschine, Umzugswagen), Baustelleneinrichtung - nur wenn sinnvoll.
+
+Format: ausschließlich Deutsch. "betreff": kurze Überschrift (max. ca. 80 Zeichen). "einleitung": 1-2 freundliche Sätze an den Kunden. "annahme" bei Material: wovon du bei Menge/Qualität ausgegangen bist, sonst leer. Keine Leistungen erfinden, die nicht zum Auftrag passen.`;
+}
+
+/** Arbeit immer in Stunden zum Stundensatz des Betriebs - die KI schätzt nur die Zeit. */
+export function normalisierePositionen(positionen, stundensatz) {
+  const satz = Number(stundensatz) || 0;
+  return (Array.isArray(positionen) ? positionen : []).map((p) => {
+    const art = ['arbeit', 'material', 'sonstiges'].includes(p.art) ? p.art : 'sonstiges';
+    const basis = {
+      ...p,
+      art,
+      menge: Math.max(0, Number(p.menge) || 0),
+      einzelpreis: Math.max(0, Number(p.einzelpreis) || 0),
+    };
+    if (art !== 'arbeit') return basis;
+    return {
+      ...basis,
+      einheit: 'Std.',
+      menge: Math.max(0.5, Math.round(basis.menge * 2) / 2),
+      einzelpreis: satz > 0 ? satz : basis.einzelpreis,
+      quelle: satz > 0 ? 'Eigener Stundensatz' : p.quelle,
+      imKatalog: satz > 0 ? true : !!p.imKatalog,
+    };
+  });
+}
+

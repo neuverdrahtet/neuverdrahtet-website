@@ -599,6 +599,23 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Berger KI Software (eigene App unter /berger-ki/, nicht Teil von
+    // Werkora): jedes Konto sieht nur seine eigenen Daten, und nur Admin/Büro
+    // dürfen die App überhaupt nutzen.
+    //   bergerKi/{uid}                 Firmendaten
+    //   bergerKi/{uid}/projekte|kunden|preise/{id}
+    match /bergerKi/{uid} {
+      allow read, write: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero();
+
+      match /{sammlung}/{id} {
+        allow read, delete: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero()
+          && sammlung in ['projekte', 'kunden', 'preise'];
+        allow create, update: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero()
+          && sammlung in ['projekte', 'kunden', 'preise']
+          && request.resource.data.id == id;
+      }
+    }
+
     match /{collectionId}/{docId} {
       allow read: if isSignedIn() && (
         (isSensitiveCollection(collectionId) && isAdminOrBuero()) ||

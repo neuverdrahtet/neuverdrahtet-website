@@ -1,0 +1,35 @@
+// neuverdrahtet: Login mit dem Werkora-Konto (Firebase neuverdrahtet-verwaltung),
+// Daten in bergerKi/{uid}, KI über den neuverdrahtet-Worker (/berger-ki).
+// Zentrale Konfiguration. Ohne firebase.projectId läuft die App im
+// Demo-Modus: Daten nur in diesem Browser, kein Login (zum Ausprobieren/Testen).
+export const CONFIG = {
+  appName: 'Berger KI Software',
+  firebase: {
+    apiKey: 'AIzaSyDY9NDdfqbnaxIoNi1SxrCbsppbidd0Sto',
+    authDomain: 'neuverdrahtet-verwaltung.firebaseapp.com',
+    projectId: 'neuverdrahtet-verwaltung',
+    appId: '1:1007747718563:web:fbf274c25ae8cf9ccf0e16',
+  },
+  // Adresse des Workers (worker/), z.B. https://berger-ki-api.<konto>.workers.dev
+  kiApiUrl: '',
+  // Alternativ: Worker-Adresse nach dem Login aus einem Firestore-Dokument
+  // lesen, z. B. { pfad: 'einstellungen/global', feld: 'aiWorkerUrl', anhang: '/berger-ki' }
+  kiApiUrlAusFirestore: { pfad: 'einstellungen/global', feld: 'aiWorkerUrl', anhang: '/berger-ki' },
+  // Firestore-Sammlung für die Betriebe (betriebe/{uid}/...)
+  firestoreSammlung: 'bergerKi',
+  // false: keine Registrierung in der App (nur vorhandene Konten)
+  registrierungOffen: false,
+  // false: "Konto löschen" entfernt nur die Daten dieser App, nicht das Login
+  kontoLoeschbar: false,
+  loginHinweis: 'Mit deinem Werkora-Konto anmelden (Admin oder Büro).',
+  // Rechtliches (Links im Profil und auf dem Login-Bildschirm)
+  impressumUrl: '/impressum.html',
+  datenschutzUrl: '/datenschutz.html',
+  supportEmail: '',
+};
+
+// Für lokale Tests: ?api=<url> überschreibt die Worker-Adresse (nur Demo-Modus).
+const param = new URLSearchParams(globalThis.location?.search || '').get('api');
+if (param && !CONFIG.firebase.projectId) CONFIG.kiApiUrl = param;
+
+export const DEMO_MODUS = !CONFIG.firebase.projectId;
