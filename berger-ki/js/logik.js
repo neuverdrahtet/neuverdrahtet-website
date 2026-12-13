@@ -6,6 +6,8 @@ export const STATUS = {
   kalkuliert: 'Kostenschätzung',
   versendet: 'Angebot versendet',
   angenommen: 'Auftrag erhalten',
+  berechnet: 'Rechnung gestellt',
+  bezahlt: 'Bezahlt',
   abgelehnt: 'Abgelehnt',
 };
 
@@ -43,6 +45,14 @@ export const POSITIONS_ARTEN = [
 // verkleinert direkt im Projekt-Dokument, deshalb mit Puffer begrenzt.
 export const MAX_BILDER = 4;
 export const MAX_BILDER_ZEICHEN = 600 * 1024;
+// Logo auf dem Angebot: Höhe 12-34 mm (darunter beginnt der Anschriftbereich)
+export const LOGO_MIN = 12;
+export const LOGO_MAX = 34;
+export function logoHoehe(betrieb) {
+  const g = Number(betrieb?.logoGroesse);
+  return Number.isFinite(g) && g > 0 ? Math.min(LOGO_MAX, Math.max(LOGO_MIN, g)) : 22;
+}
+
 // Ein Foto einzeln (Datenbank-Dokumente der Claude-Variante: max. 256 KiB).
 export const MAX_BILD_ZEICHEN = 200 * 1024;
 
@@ -57,10 +67,13 @@ export const STANDARD_BETRIEB = {
   website: '',
   ustId: '',
   steuernummer: '',
+  kontoinhaber: '',
   bank: '',
   iban: '',
   bic: '',
   logoDataUrl: '',
+  logoGroesse: 22, // Höhe auf dem Angebot in mm
+  logoPosition: 'mitte', // links | mitte | rechts
   gewerke: [],
   stundensatz: 65,
   materialaufschlag: 15,
@@ -70,6 +83,10 @@ export const STANDARD_BETRIEB = {
   angebotZaehler: 0,
   angebotGueltigTage: 30,
   angebotSchlusstext: 'Wir freuen uns auf Ihren Auftrag. Bei Fragen sind wir gerne für Sie da.',
+  rechnungPrefix: 'RE-',
+  rechnungZaehler: 0,
+  zahlungszielTage: 14,
+  rechnungSchlusstext: 'Vielen Dank für Ihren Auftrag und das entgegengebrachte Vertrauen.',
   eingerichtet: false,
 };
 
@@ -218,6 +235,94 @@ export function erstelleAngebot(projekt, betrieb, jetzt = new Date()) {
     projekt: { ...projekt, angebot: { nummer, datum: isoDatum(jetzt), gueltigBis: isoDatum(gueltig) } },
     betriebUpdate,
   };
+}
+
+/**
+ * Vergibt die nächste Rechnungsnummer (z. B. RE-2026-0003), lückenlos
+ * fortlaufend je Jahr - unabhängig von den Angebotsnummern.
+ */
+export function naechsteRechnungsnummer(betrieb, jetzt = new Date()) {
+  const jahr = jetzt.getFullYear();
+  const zaehler = betrieb.rechnungJahr === jahr ? (Number(betrieb.rechnungZaehler) || 0) + 1 : 1;
+  return {
+    nummer: `${betrieb.rechnungPrefix ?? 'RE-'}${jahr}-${String(zaehler).padStart(4, '0')}`,
+    betriebUpdate: { rechnungJahr: jahr, rechnungZaehler: zaehler },
+  };
+}
+
+/**
+ * Stellt die Rechnung zum Projekt aus. Positionen und Steuerdaten werden
+ * festgeschrieben: spätere Änderungen an der Kalkulation ändern die
+ * ausgestellte Rechnung nicht mehr.
+ */
+export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, zahlungszielTage, bericht = '' } = {}, jetzt = new Date()) {
+  const positionen = projekt.ergebnis?.positionen || [];
+  if (!positionen.length) throw new Error('Ohne Positionen kann keine Rechnung erstellt werden.');
+  const { nummer, betriebUpdate } = naechsteRechnungsnummer(betrieb, jetzt);
+  const tage = Number.isFinite(Number(zahlungszielTage)) && Number(zahlungszielTage) >= 0 ? Math.round(Number(zahlungszielTage)) : (Number(betrieb.zahlungszielTage) || 14);
+  const faellig = new Date(jetzt);
+  faellig.setDate(faellig.getDate() + tage);
+  const heute = isoDatum(jetzt);
+  const von = leistungVon || leistungBis || heute;
+  const bis = leistungBis || von;
+  return {
+    projekt: {
+      ...projekt,
+      status: 'berechnet',
+      rechnung: {
+        nummer,
+        datum: heute,
+        leistungVon: von <= bis ? von : bis,
+        leistungBis: von <= bis ? bis : von,
+        zahlungszielTage: tage,
+        faelligAm: isoDatum(faellig),
+        bericht: String(bericht || '').trim(),
+        betreff: projekt.ergebnis?.betreff || '',
+        positionen: JSON.parse(JSON.stringify(positionen)),
+        steuersatz: Number(betrieb.steuersatz) || 0,
+        kleinunternehmer: !!betrieb.kleinunternehmer,
+      },
+    },
+    betriebUpdate,
+  };
+}
+
+/**
+ * Storniert die aktuelle Rechnung eines Projekts mit einer Stornorechnung
+ * (eigene Nummer aus dem Rechnungskreis, Bezug auf die Originalrechnung,
+ * Beträge negativ). Original und Storno bleiben unverändert im Archiv des
+ * Projekts erhalten; danach kann eine neue Rechnung erstellt werden.
+ */
+export function storniereRechnung(projekt, betrieb, { grund = '' } = {}, jetzt = new Date()) {
+  const re = projekt.rechnung;
+  if (!re) throw new Error('Dieses Projekt hat keine Rechnung, die storniert werden kann.');
+  const { nummer, betriebUpdate } = naechsteRechnungsnummer(betrieb, jetzt);
+  const storno = {
+    storno: true,
+    nummer,
+    datum: isoDatum(jetzt),
+    grund: String(grund || '').trim(),
+    bezug: { nummer: re.nummer, datum: re.datum },
+    leistungVon: re.leistungVon,
+    leistungBis: re.leistungBis,
+    betreff: re.betreff,
+    positionen: JSON.parse(JSON.stringify(re.positionen || [])),
+    steuersatz: re.steuersatz,
+    kleinunternehmer: !!re.kleinunternehmer,
+  };
+  return {
+    projekt: {
+      ...projekt,
+      status: 'angenommen',
+      rechnung: null,
+      archiv: [...(projekt.archiv || []), { rechnung: re, storno }],
+    },
+    betriebUpdate,
+  };
+}
+
+export function heuteIso(jetzt = new Date()) {
+  return isoDatum(jetzt);
 }
 
 export function formatEuro(n) {

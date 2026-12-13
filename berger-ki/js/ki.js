@@ -44,6 +44,10 @@ async function anfrage(pfad, { method = 'GET', body } = {}) {
 
 export const ki = {
   kontingent: () => anfrage('/api/kontingent'),
+  bericht: ({ beschreibung, positionen, stichworte, gewerke }) => anfrage('/api/bericht', {
+    method: 'POST',
+    body: { beschreibung, stichworte, gewerke, positionen: (positionen || []).map((p) => ({ bezeichnung: p.bezeichnung, menge: p.menge, einheit: p.einheit })) },
+  }),
   fragen: ({ beschreibung, ort, bilder, gewerke }) => anfrage('/api/fragen', { method: 'POST', body: { beschreibung, ort, bilder, gewerke } }),
   kalkulation: ({ beschreibung, antworten, ort, bilder, betrieb, preise }) => anfrage('/api/kalkulation', {
     method: 'POST',

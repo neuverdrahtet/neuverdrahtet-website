@@ -7,6 +7,7 @@ import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
   bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
   erstelleAngebot, MAX_BILD_ZEICHEN, formatEuro, formatMenge, formatDatum, relativesDatum, kundenName, positionsBetrag,
+  LOGO_MIN, LOGO_MAX, logoHoehe, erstelleRechnung, heuteIso, storniereRechnung,
 } from './logik.js';
 import { esc, toast, sheet, schliesseSheet, bestaetigen, bildAlsDataUrl, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -498,12 +499,13 @@ async function renderProjekt(id) {
     <button type="button" class="chip ${kunde ? '' : 'grau'}" id="kunde">👤 ${esc(kunde ? kundenName(kunde) : 'Kunde auswählen')}</button>
 
     ${p.ergebnis ? `
+      ${pos.length ? '<p class="hinweis-bearbeiten">✎ Tippe auf eine Position, um Bezeichnung, Menge, Einheit oder Preis zu ändern oder sie zu löschen.</p>' : ''}
       ${gruppen.map((g) => `
         <h2 class="h2">${esc(g.kurz)} <small>${g.id === 'arbeit' ? `${esc(formatMenge(g.stunden))} Std. · ` : ''}${esc(formatEuro(g.netto))}</small></h2>
         <div class="karte">
           ${g.positionen.map(({ pos: ps, index }) => `
             <button type="button" class="pos" data-i="${index}">
-              <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${esc(formatEuro(positionsBetrag(ps)))}</span></span>
+              <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${esc(formatEuro(positionsBetrag(ps)))} <span class="pos-stift" aria-hidden="true">✎</span></span></span>
               <span class="pos-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${esc(ps.quelle)}` : ''}</span>
               ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
               ${ps.annahme ? `<span class="pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${esc(ps.annahme)}</span>` : ''}
@@ -519,12 +521,22 @@ async function renderProjekt(id) {
       </div>
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       <div class="stack" style="margin-top:18px">
-        <button type="button" class="btn block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}</button>
-        ${p.angebot ? `
+        <button type="button" class="btn ${p.rechnung ? 'sekundaer' : ''} block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}</button>
+        ${p.angebot ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `Rechnung ${esc(p.rechnung.nummer)} öffnen / senden` : 'Rechnung erstellen'}</button>` : ''}
+        ${p.rechnung ? (p.status === 'bezahlt' ? '' : `
+          <button type="button" class="btn sekundaer block" data-status="bezahlt">✓ Als bezahlt markieren</button>`) : p.angebot ? `
           <div class="reihe">
             <button type="button" class="btn sekundaer" data-status="angenommen">✓ Auftrag erhalten</button>
             <button type="button" class="btn sekundaer" data-status="abgelehnt">Abgelehnt</button>
           </div>` : ''}
+        ${(p.archiv || []).length ? `
+          <div class="label">Stornierte Rechnungen</div>
+          <div class="karte">${p.archiv.map((a, i) => `
+            <div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(a.rechnung.nummer)} → Storno ${esc(a.storno.nummer)}</span><span class="zeile-sub">vom ${esc(formatDatum(a.storno.datum))}${a.storno.grund ? ` · ${esc(a.storno.grund)}` : ''}</span></span>
+              <button type="button" class="btn sekundaer klein-btn" data-archiv="${i}" data-art="rechnung">Rechnung</button>
+              <button type="button" class="btn sekundaer klein-btn" data-archiv="${i}" data-art="storno">Storno</button></div>`).join('')}
+          </div>` : ''}
+        ${p.rechnung ? `<p class="mute klein">Rechnung vom ${esc(formatDatum(p.rechnung.datum))}, fällig am ${esc(formatDatum(p.rechnung.faelligAm))}. Die Positionen der Rechnung sind festgeschrieben – Änderungen oben ändern sie nicht mehr.</p>` : ''}
         <button type="button" class="btn sekundaer block" id="neu-kalk">Neu kalkulieren</button>
       </div>` : `
       <div class="hinweis">
@@ -549,9 +561,17 @@ async function renderProjekt(id) {
     if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => angebotDialog(neu) }); return; }
     angebotDialog(p);
   });
+  view.querySelectorAll('[data-archiv]').forEach((b) => b.addEventListener('click', () => {
+    const a = p.archiv[Number(b.dataset.archiv)];
+    dokumentSheet(p, b.dataset.art, b.dataset.art === 'storno' ? a.storno : a.rechnung);
+  }));
+  view.querySelector('#rechnung')?.addEventListener('click', () => {
+    if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => rechnungDialog(neu) }); return; }
+    rechnungDialog(p);
+  });
   view.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', async () => {
     await speichereProjekt({ ...p, status: b.dataset.status });
-    toast(b.dataset.status === 'angenommen' ? 'Glückwunsch zum Auftrag!' : 'Gespeichert', 'ok');
+    toast(b.dataset.status === 'angenommen' ? 'Glückwunsch zum Auftrag!' : b.dataset.status === 'bezahlt' ? 'Als bezahlt markiert' : 'Gespeichert', 'ok');
     route();
   }));
 }
@@ -564,10 +584,95 @@ async function angebotDialog(projekt) {
     await speichereBetrieb(betriebUpdate);
     p = await speichereProjekt(mitAngebot);
   }
+  dokumentSheet(p, 'angebot');
+}
+
+// Rechnung: erst Leistungszeitraum, Zahlungsziel und Arbeitsbericht abfragen,
+// dann festschreiben und wie das Angebot senden/speichern.
+async function rechnungDialog(projekt) {
+  if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
+  if (projekt.rechnung) { dokumentSheet(projekt, 'rechnung'); return; }
+  const heute = heuteIso();
+  const s = sheet(`
+    <h3>Rechnung erstellen</h3>
+    <p class="mute" style="margin-top:-8px">Aus Angebot ${esc(projekt.angebot?.nummer || '')} · ${esc(formatEuro(summen(projekt.ergebnis?.positionen || [], betrieb)[betrieb.kleinunternehmer ? 'netto' : 'brutto']))}</p>
+    <form id="rf">
+      <div class="reihe">
+        <label class="feld"><span>Leistung von</span><input name="leistungVon" type="date" value="${esc(heute)}" required></label>
+        <label class="feld"><span>bis</span><input name="leistungBis" type="date" value="${esc(heute)}"></label>
+      </div>
+      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+      <label class="feld"><span>Arbeitsbericht (steht auf der Rechnung, optional)</span><textarea name="bericht" rows="6" placeholder="Was wurde gemacht? Oder Stichworte eingeben und von der KI schreiben lassen."></textarea></label>
+      <label class="feld"><span>Stichworte für die KI (optional)</span><input name="stichworte" placeholder="z. B. Mehraufwand Altputz, Kunde stellt Armaturen"></label>
+      <button type="button" class="btn sekundaer block" id="ki-bericht">✨ Bericht mit KI schreiben</button>
+      <p class="mute klein">Die Positionen werden mit der Rechnung festgeschrieben. Prüfe sie vorher – Mengen nach tatsächlichem Aufwand anpassen.</p>
+      <button class="btn block" type="submit">Rechnung erstellen</button>
+    </form>`);
+  const form = s.querySelector('#rf');
+  s.querySelector('#ki-bericht').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const vorher = btn.textContent;
+    btn.textContent = 'KI schreibt …';
+    try {
+      const r = await ki.bericht({ beschreibung: projekt.beschreibung, positionen: projekt.ergebnis?.positionen || [], stichworte: form.stichworte.value, gewerke: betrieb.gewerke });
+      form.bericht.value = r.bericht;
+      toast('Bericht erstellt – bitte kurz prüfen.', 'ok');
+    } catch (err) {
+      toast(err.message || 'KI nicht erreichbar', 'fehler');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = vorher;
+    }
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(form);
+    try {
+      const { projekt: mitRechnung, betriebUpdate } = erstelleRechnung(projekt, betrieb, d);
+      await speichereBetrieb(betriebUpdate);
+      const p = await speichereProjekt(mitRechnung);
+      toast(`Rechnung ${p.rechnung.nummer} erstellt`, 'ok');
+      dokumentSheet(p, 'rechnung');
+    } catch (err) {
+      toast(err.message, 'fehler');
+    }
+  });
+}
+
+function stornoDialog(p) {
+  const s = sheet(`
+    <h3>Rechnung ${esc(p.rechnung.nummer)} stornieren</h3>
+    <p class="mute" style="margin-top:-8px">Es wird eine Stornorechnung mit eigener Nummer erstellt, die diese Rechnung vollständig aufhebt. Beide bleiben im Projekt gespeichert. Danach kannst du eine neue, korrigierte Rechnung erstellen.</p>
+    <form id="sf">
+      <label class="feld"><span>Grund (steht auf der Stornorechnung, optional)</span><input name="grund" placeholder="z. B. falscher Leistungszeitraum"></label>
+      <button class="btn gefahr block" type="submit">Stornorechnung erstellen</button>
+    </form>`);
+  s.querySelector('#sf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const { projekt: neu, betriebUpdate } = storniereRechnung(p, betrieb, formularDaten(e.target));
+      await speichereBetrieb(betriebUpdate);
+      const gespeichert = await speichereProjekt(neu);
+      const storno = gespeichert.archiv[gespeichert.archiv.length - 1].storno;
+      toast(`Stornorechnung ${storno.nummer} erstellt`, 'ok');
+      dokumentSheet(gespeichert, 'storno', storno);
+    } catch (err) {
+      toast(err.message, 'fehler');
+    }
+  });
+}
+
+async function dokumentSheet(p, typ, beleg = null) {
+  const istRechnung = typ === 'rechnung' || typ === 'storno';
+  const dok = beleg || (istRechnung ? p.rechnung : p.angebot);
+  const istStorno = !!dok.storno;
+  const aktuelleRechnung = istRechnung && !istStorno && p.rechnung && p.rechnung.nummer === dok.nummer;
+  const name = istStorno ? 'Stornorechnung' : istRechnung ? 'Rechnung' : 'Angebot';
   const kunde = await store.get('kunden', p.kundeId);
   const s = sheet(`
-    <h3>Angebot ${esc(p.angebot.nummer)}</h3>
-    <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(p.angebot.datum))}, gültig bis ${esc(formatDatum(p.angebot.gueltigBis))} · an ${esc(kundenName(kunde))}</p>
+    <h3>${name} ${esc(dok.nummer)}</h3>
+    <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(dok.datum))}, ${istStorno ? `zu Rechnung ${esc(dok.bezug?.nummer)}` : istRechnung ? (aktuelleRechnung ? `fällig am ${esc(formatDatum(dok.faelligAm))}` : 'storniert') : `gültig bis ${esc(formatDatum(dok.gueltigBis))}`} · an ${esc(kundenName(kunde))}</p>
     <div class="segment" role="radiogroup" aria-label="Detailgrad">
       <label><input type="radio" name="detail" value="einzelpreise" checked><span>Alle Positionen</span></label>
       <label><input type="radio" name="detail" value="abschnitte"><span>Nur Summen je Bereich</span></label>
@@ -577,14 +682,37 @@ async function angebotDialog(projekt) {
       <button type="button" class="btn ${plattform.kannTeilen ? 'sekundaer' : ''} block" data-a="laden">PDF herunterladen</button>
       ${kunde?.email && plattform.kannMail ? `<button type="button" class="btn sekundaer block" data-a="mail">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
     </div>
-    <p class="mute klein">${plattform.kannMail ? 'Bei „E-Mail vorbereiten" wird das PDF heruntergeladen – bitte im Mailprogramm anhängen.' : 'Das PDF landet in deinen Downloads bzw. Dateien und kann von dort per WhatsApp oder E-Mail verschickt werden.'}</p>`);
+    <p class="mute klein">${plattform.kannMail ? 'Bei „E-Mail vorbereiten" wird das PDF heruntergeladen – bitte im Mailprogramm anhängen.' : 'Das PDF landet in deinen Downloads bzw. Dateien und kann von dort per WhatsApp oder E-Mail verschickt werden.'}</p>
+    ${istRechnung ? `
+      <div class="label">E-Rechnung</div>
+      <div class="stack">
+        ${plattform.kannTeilen ? '<button type="button" class="btn sekundaer block" data-x="teilen">E-Rechnung (XRechnung) senden …</button>' : ''}
+        <button type="button" class="btn sekundaer block" data-x="laden">E-Rechnung (XRechnung) speichern</button>
+      </div>
+      <p class="mute klein">Für Firmenkunden ist die E-Rechnung (XML nach EN 16931) die maßgebliche Rechnung, das PDF ist die Ansicht. Privatkunden bekommen einfach das PDF.</p>` : ''}
+    ${aktuelleRechnung ? '<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">Rechnung stornieren …</button>' : ''}`);
   const pdf = async () => {
     const detailgrad = s.querySelector('input[name="detail"]:checked').value;
-    const { angebotPdf } = await import('./pdf.js');
-    return angebotPdf({ projekt: p, betrieb, kunde, detailgrad });
+    const modul = await import('./pdf.js');
+    return (istRechnung ? modul.rechnungPdf : modul.angebotPdf)({ projekt: p, betrieb, kunde, detailgrad, beleg: istRechnung ? dok : null });
   };
+  s.querySelectorAll('[data-x]').forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const { xrechnungXml, xrechnungDateiname } = await import('./erechnung.js');
+      const blob = new Blob([xrechnungXml({ beleg: dok, betrieb, kunde, projekt: p })], { type: 'application/xml' });
+      const dateiname = xrechnungDateiname(dok);
+      if (btn.dataset.x === 'teilen') await plattform.teile(new File([blob], dateiname, { type: 'application/xml' }), `E-Rechnung ${dok.nummer}`);
+      else await plattform.speichere(blob, dateiname);
+    } catch (err) {
+      if (err.code !== 'declined') toast(err.message || 'E-Rechnung fehlgeschlagen', 'fehler');
+    } finally {
+      btn.disabled = false;
+    }
+  }));
+  s.querySelector('#stornieren')?.addEventListener('click', () => stornoDialog(p));
   const alsVersendet = async () => {
-    if (['kalkuliert', 'entwurf', 'fragen'].includes(p.status)) await speichereProjekt({ ...p, status: 'versendet' });
+    if (!istRechnung && ['kalkuliert', 'entwurf', 'fragen'].includes(p.status)) await speichereProjekt({ ...p, status: 'versendet' });
   };
   s.querySelectorAll('[data-a]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -592,11 +720,11 @@ async function angebotDialog(projekt) {
       const { blob, dateiname } = await pdf();
       if (btn.dataset.a === 'teilen') {
         const file = new File([blob], dateiname, { type: 'application/pdf' });
-        if (await plattform.teile(file, `Angebot ${p.angebot.nummer}`)) await alsVersendet();
+        if (await plattform.teile(file, `${name} ${dok.nummer}`)) await alsVersendet();
       } else if (btn.dataset.a === 'mail') {
         await plattform.speichere(blob, dateiname);
-        const betreff = `Angebot ${p.angebot.nummer}: ${p.ergebnis.betreff || anzeigeTitel(p)}`;
-        const text = `Guten Tag,\n\nanbei erhalten Sie unser Angebot ${p.angebot.nummer}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}\n${betrieb.telefon || ''}`;
+        const betreff = `${name} ${dok.nummer}: ${(istRechnung ? dok.betreff : '') || p.ergebnis.betreff || anzeigeTitel(p)}`;
+        const text = `Guten Tag,\n\nanbei erhalten Sie ${istRechnung ? 'unsere Rechnung' : 'unser Angebot'} ${dok.nummer}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}\n${betrieb.telefon || ''}`;
         location.href = `mailto:${encodeURIComponent(kunde.email)}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text)}`;
         await alsVersendet();
       } else {
@@ -672,6 +800,7 @@ function bearbeitePosition(p, index) {
       <label class="feld"><span>Einzelpreis netto (€)</span><input name="einzelpreis" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.einzelpreis)}"></label>
       <div class="stack">
         <button class="btn block" type="submit">Speichern</button>
+        <button type="button" class="btn sekundaer block" id="als-preis">★ Als eigenen Preis merken</button>
         ${vorhanden ? '<button type="button" class="btn gefahr block" id="del">Position löschen</button>' : ''}
       </div>
     </form>`);
@@ -689,6 +818,17 @@ function bearbeitePosition(p, index) {
     if (vorhanden) positionen[index] = neu; else positionen.push(neu);
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
     route();
+  });
+  // Positionsbibliothek: Bezeichnung/Einheit/Preis in "Eigene Preise" -
+  // die KI nimmt ihn bei der nächsten Kalkulation vorrangig.
+  s.querySelector('#als-preis').addEventListener('click', async () => {
+    const d = formularDaten(s.querySelector('#f'));
+    const bezeichnung = String(d.bezeichnung || '').trim();
+    if (!bezeichnung) { toast('Bitte zuerst eine Bezeichnung eingeben.'); return; }
+    const preise = await store.list('preise');
+    const gleich = preise.find((x) => (x.bezeichnung || '').trim().toLowerCase() === bezeichnung.toLowerCase() && (x.einheit || '') === (d.einheit || ''));
+    await store.put('preise', { ...(gleich || {}), id: gleich?.id || uid(), bezeichnung, einheit: d.einheit || '', preis: Number(d.einzelpreis) || 0 });
+    toast(gleich ? 'Eigener Preis aktualisiert' : 'Als eigener Preis gespeichert – gilt ab der nächsten Kalkulation', 'ok');
   });
   s.querySelector('#del')?.addEventListener('click', async () => {
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: p.ergebnis.positionen.filter((_, i) => i !== index) } });
@@ -715,6 +855,10 @@ function kundenFormular(k = {}) {
       </div>
       <label class="feld"><span>Telefon</span><input name="telefon" type="tel" value="${esc(k.telefon)}" autocomplete="tel"></label>
       <label class="feld"><span>E-Mail</span><input name="email" type="email" value="${esc(k.email)}" autocomplete="email"></label>
+      <details class="mehr-felder" ${k.ustId || k.leitwegId ? 'open' : ''}><summary>Für E-Rechnung (Firmenkunden, optional)</summary>
+        <label class="feld"><span>USt-IdNr. des Kunden</span><input name="ustId" value="${esc(k.ustId)}" placeholder="DE123456789"></label>
+        <label class="feld"><span>Leitweg-ID / Käuferreferenz</span><input name="leitwegId" value="${esc(k.leitwegId)}" placeholder="z. B. Bestellnummer oder Leitweg-ID (Behörden)"></label>
+      </details>
       <button class="btn block" type="submit">Speichern</button>
     </form>`;
 }
@@ -912,6 +1056,12 @@ function renderFirma() {
         <label class="btn sekundaer">Logo wählen<input type="file" id="logo" accept="image/png,image/jpeg" hidden></label>
         ${b.logoDataUrl ? '<button type="button" class="btn sekundaer" id="logo-weg">Entfernen</button>' : ''}
       </div>
+      <div id="logo-einstellung" ${b.logoDataUrl ? '' : 'hidden'}>
+        <label class="feld"><span>Größe auf dem Angebot: <b id="logo-mm">${esc(logoHoehe(b))} mm</b></span>
+          <input name="logoGroesse" type="range" min="${LOGO_MIN}" max="${LOGO_MAX}" step="1" value="${esc(logoHoehe(b))}"></label>
+        <label class="feld"><span>Position</span><select name="logoPosition">${[['links', 'Links'], ['mitte', 'Mitte'], ['rechts', 'Rechts']].map(([v, t]) => `<option value="${v}" ${(b.logoPosition || 'mitte') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <div class="logo-papier" id="logo-papier" aria-hidden="true"><img alt=""><span></span><span></span><span></span></div>
+      </div>
       <div class="label">Betrieb</div>
       ${feld('firmenname', 'Firmenname *', 'required')}
       ${feld('inhaber', 'Inhaber/in')}
@@ -923,7 +1073,7 @@ function renderFirma() {
       ${gewerkeChips(b.gewerke || [])}
       <div class="label">Steuer & Bank</div>
       <div class="reihe">${feld('ustId', 'USt-IdNr.')}${feld('steuernummer', 'Steuernummer')}</div>
-      ${feld('bank', 'Bank')}
+      <div class="reihe">${feld('kontoinhaber', 'Kontoinhaber')}${feld('bank', 'Bank')}</div>
       <div class="reihe">${feld('iban', 'IBAN')}${feld('bic', 'BIC')}</div>
       <div class="label">Kalkulation</div>
       <div class="reihe">
@@ -938,6 +1088,12 @@ function renderFirma() {
       <div class="label">Angebot</div>
       ${feld('angebotPrefix', 'Präfix der Angebotsnummer')}
       <label class="feld"><span>Schlusstext</span><textarea name="angebotSchlusstext" rows="3">${esc(b.angebotSchlusstext)}</textarea></label>
+      <div class="label">Rechnung</div>
+      <div class="reihe">
+        ${feld('rechnungPrefix', 'Präfix der Rechnungsnummer')}
+        <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" step="1" min="0" inputmode="numeric" value="${esc(b.zahlungszielTage ?? 14)}"></label>
+      </div>
+      <label class="feld"><span>Schlusstext</span><textarea name="rechnungSchlusstext" rows="3">${esc(b.rechnungSchlusstext ?? '')}</textarea></label>
       <button class="btn block" type="submit">Speichern</button>
     </form>`;
   let logo = b.logoDataUrl;
@@ -951,14 +1107,31 @@ function renderFirma() {
       if (logo.length > 150 * 1024) logo = await bildAlsDataUrl(f, { maxSeite: 300, qualitaet: 0.7 });
       if (logo.length > 150 * 1024) throw new Error('Das Logo ist zu groß – bitte eine kleinere Datei wählen.');
       view.querySelector('#logo-vorschau').innerHTML = `<img src="${esc(logo)}" alt="Logo">`;
+      zeigeLogoPapier();
     } catch (err) { toast(err.message, 'fehler'); }
   });
-  view.querySelector('#logo-weg')?.addEventListener('click', () => { logo = ''; view.querySelector('#logo-vorschau').innerHTML = '<span class="mute">Kein Logo</span>'; });
+  view.querySelector('#logo-weg')?.addEventListener('click', () => { logo = ''; view.querySelector('#logo-vorschau').innerHTML = '<span class="mute">Kein Logo</span>'; zeigeLogoPapier(); });
+  // Mini-Vorschau: Kopf eines A4-Angebots (210 mm breit) mit Logo in echter Proportion
+  function zeigeLogoPapier() {
+    const box = view.querySelector('#logo-einstellung');
+    box.hidden = !logo;
+    if (!logo) return;
+    const mm = Number(form.logoGroesse.value);
+    view.querySelector('#logo-mm').textContent = `${mm} mm`;
+    const papier = view.querySelector('#logo-papier');
+    papier.dataset.pos = form.logoPosition.value;
+    const img = papier.querySelector('img');
+    if (img.getAttribute('src') !== logo) img.src = logo;
+    img.style.height = `${(mm / 210) * 100}cqw`;
+  }
+  form.logoGroesse.addEventListener('input', zeigeLogoPapier);
+  form.logoPosition.addEventListener('change', zeigeLogoPapier);
+  zeigeLogoPapier();
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const d = formularDaten(form);
     delete d.gewerk;
-    await speichereBetrieb({ ...d, gewerke: leseGewerke(form), logoDataUrl: logo, eingerichtet: true });
+    await speichereBetrieb({ ...d, logoGroesse: Number(d.logoGroesse) || 22, gewerke: leseGewerke(form), logoDataUrl: logo, eingerichtet: true });
     toast('Gespeichert', 'ok');
     geheZu('#/profil');
   });

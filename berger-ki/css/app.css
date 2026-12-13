@@ -247,3 +247,24 @@ img.avatar { background: #fff; box-shadow: inset 0 0 0 1px var(--linie); }
   .sheet-bg { align-items: center; }
   .sheet { border-radius: 24px; }
 }
+
+/* Positionen: bearbeitbar */
+.hinweis-bearbeiten { font-size: 14px; color: var(--mute); background: var(--karte); border-radius: 12px; padding: 10px 12px; margin: 18px 0 0; box-shadow: inset 0 0 0 1px var(--linie); }
+.pos-stift { color: var(--akzent); font-weight: 400; margin-left: 4px; }
+
+/* Logo-Vorschau: Kopf eines A4-Blatts */
+.logo-papier { container-type: inline-size; position: relative; aspect-ratio: 210 / 60; background: #fff; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.12); margin-top: 4px; overflow: hidden; }
+.logo-papier img { position: absolute; top: 5.7cqw; left: 9.5cqw; max-width: 81cqw; object-fit: contain; }
+.logo-papier[data-pos="mitte"] img { left: 50%; transform: translateX(-50%); }
+.logo-papier[data-pos="rechts"] img { left: auto; right: 9.5cqw; }
+.logo-papier span { position: absolute; left: 9.5cqw; height: 1.4cqw; background: #e5e7eb; border-radius: 2px; }
+.logo-papier span:nth-of-type(1) { top: 23.8cqw; width: 40cqw; height: .9cqw; }
+.logo-papier span:nth-of-type(2) { top: 26.7cqw; width: 28cqw; }
+.logo-papier span:nth-of-type(3) { top: 26.7cqw; left: 64cqw; width: 26cqw; }
+.feld input[type=range] { accent-color: var(--akzent); padding: 0; border: 0; background: none; box-shadow: none; height: 32px; }
+.status-berechnet { background: #e7eefb; color: #2b4f8f; }
+.status-bezahlt { background: #dff3e3; color: #1f7a39; }
+.klein-btn { padding: 6px 10px; font-size: 13px; min-height: 0; width: auto; flex: none; margin-left: 6px; }
+.karte .zeile .klein-btn:first-of-type { margin-left: auto; }
+.mehr-felder { margin: 4px 0 12px; }
+.mehr-felder summary { cursor: pointer; color: var(--akzent); font-weight: 600; font-size: 14px; padding: 6px 0 10px; }
