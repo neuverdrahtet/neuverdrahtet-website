@@ -7,6 +7,7 @@ import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
   bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
   erstelleAngebot, MAX_BILD_ZEICHEN, formatEuro, formatMenge, formatDatum, relativesDatum, kundenName, positionsBetrag,
+  LOGO_MIN, LOGO_MAX, logoHoehe,
 } from './logik.js';
 import { esc, toast, sheet, schliesseSheet, bestaetigen, bildAlsDataUrl, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -498,12 +499,13 @@ async function renderProjekt(id) {
     <button type="button" class="chip ${kunde ? '' : 'grau'}" id="kunde">👤 ${esc(kunde ? kundenName(kunde) : 'Kunde auswählen')}</button>
 
     ${p.ergebnis ? `
+      ${pos.length ? '<p class="hinweis-bearbeiten">✎ Tippe auf eine Position, um Bezeichnung, Menge, Einheit oder Preis zu ändern oder sie zu löschen.</p>' : ''}
       ${gruppen.map((g) => `
         <h2 class="h2">${esc(g.kurz)} <small>${g.id === 'arbeit' ? `${esc(formatMenge(g.stunden))} Std. · ` : ''}${esc(formatEuro(g.netto))}</small></h2>
         <div class="karte">
           ${g.positionen.map(({ pos: ps, index }) => `
             <button type="button" class="pos" data-i="${index}">
-              <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${esc(formatEuro(positionsBetrag(ps)))}</span></span>
+              <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${esc(formatEuro(positionsBetrag(ps)))} <span class="pos-stift" aria-hidden="true">✎</span></span></span>
               <span class="pos-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${esc(ps.quelle)}` : ''}</span>
               ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
               ${ps.annahme ? `<span class="pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${esc(ps.annahme)}</span>` : ''}
@@ -912,6 +914,12 @@ function renderFirma() {
         <label class="btn sekundaer">Logo wählen<input type="file" id="logo" accept="image/png,image/jpeg" hidden></label>
         ${b.logoDataUrl ? '<button type="button" class="btn sekundaer" id="logo-weg">Entfernen</button>' : ''}
       </div>
+      <div id="logo-einstellung" ${b.logoDataUrl ? '' : 'hidden'}>
+        <label class="feld"><span>Größe auf dem Angebot: <b id="logo-mm">${esc(logoHoehe(b))} mm</b></span>
+          <input name="logoGroesse" type="range" min="${LOGO_MIN}" max="${LOGO_MAX}" step="1" value="${esc(logoHoehe(b))}"></label>
+        <label class="feld"><span>Position</span><select name="logoPosition">${[['links', 'Links'], ['mitte', 'Mitte'], ['rechts', 'Rechts']].map(([v, t]) => `<option value="${v}" ${(b.logoPosition || 'mitte') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <div class="logo-papier" id="logo-papier" aria-hidden="true"><img alt=""><span></span><span></span><span></span></div>
+      </div>
       <div class="label">Betrieb</div>
       ${feld('firmenname', 'Firmenname *', 'required')}
       ${feld('inhaber', 'Inhaber/in')}
@@ -951,14 +959,31 @@ function renderFirma() {
       if (logo.length > 150 * 1024) logo = await bildAlsDataUrl(f, { maxSeite: 300, qualitaet: 0.7 });
       if (logo.length > 150 * 1024) throw new Error('Das Logo ist zu groß – bitte eine kleinere Datei wählen.');
       view.querySelector('#logo-vorschau').innerHTML = `<img src="${esc(logo)}" alt="Logo">`;
+      zeigeLogoPapier();
     } catch (err) { toast(err.message, 'fehler'); }
   });
-  view.querySelector('#logo-weg')?.addEventListener('click', () => { logo = ''; view.querySelector('#logo-vorschau').innerHTML = '<span class="mute">Kein Logo</span>'; });
+  view.querySelector('#logo-weg')?.addEventListener('click', () => { logo = ''; view.querySelector('#logo-vorschau').innerHTML = '<span class="mute">Kein Logo</span>'; zeigeLogoPapier(); });
+  // Mini-Vorschau: Kopf eines A4-Angebots (210 mm breit) mit Logo in echter Proportion
+  function zeigeLogoPapier() {
+    const box = view.querySelector('#logo-einstellung');
+    box.hidden = !logo;
+    if (!logo) return;
+    const mm = Number(form.logoGroesse.value);
+    view.querySelector('#logo-mm').textContent = `${mm} mm`;
+    const papier = view.querySelector('#logo-papier');
+    papier.dataset.pos = form.logoPosition.value;
+    const img = papier.querySelector('img');
+    if (img.getAttribute('src') !== logo) img.src = logo;
+    img.style.height = `${(mm / 210) * 100}cqw`;
+  }
+  form.logoGroesse.addEventListener('input', zeigeLogoPapier);
+  form.logoPosition.addEventListener('change', zeigeLogoPapier);
+  zeigeLogoPapier();
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const d = formularDaten(form);
     delete d.gewerk;
-    await speichereBetrieb({ ...d, gewerke: leseGewerke(form), logoDataUrl: logo, eingerichtet: true });
+    await speichereBetrieb({ ...d, logoGroesse: Number(d.logoGroesse) || 22, gewerke: leseGewerke(form), logoDataUrl: logo, eingerichtet: true });
     toast('Gespeichert', 'ok');
     geheZu('#/profil');
   });

@@ -43,6 +43,14 @@ export const POSITIONS_ARTEN = [
 // verkleinert direkt im Projekt-Dokument, deshalb mit Puffer begrenzt.
 export const MAX_BILDER = 4;
 export const MAX_BILDER_ZEICHEN = 600 * 1024;
+// Logo auf dem Angebot: Höhe 12-34 mm (darunter beginnt der Anschriftbereich)
+export const LOGO_MIN = 12;
+export const LOGO_MAX = 34;
+export function logoHoehe(betrieb) {
+  const g = Number(betrieb?.logoGroesse);
+  return Number.isFinite(g) && g > 0 ? Math.min(LOGO_MAX, Math.max(LOGO_MIN, g)) : 22;
+}
+
 // Ein Foto einzeln (Datenbank-Dokumente der Claude-Variante: max. 256 KiB).
 export const MAX_BILD_ZEICHEN = 200 * 1024;
 
@@ -62,6 +70,8 @@ export const STANDARD_BETRIEB = {
   iban: '',
   bic: '',
   logoDataUrl: '',
+  logoGroesse: 22, // Höhe auf dem Angebot in mm
+  logoPosition: 'mitte', // links | mitte | rechts
   gewerke: [],
   stundensatz: 65,
   materialaufschlag: 15,

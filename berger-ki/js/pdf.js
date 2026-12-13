@@ -2,6 +2,7 @@
 import {
   gruppiereNachArt, summen, formatEuro, formatDatum, formatMenge, positionsBetrag,
   kundenAnschrift, briefAnrede, anzeigeTitel,
+  logoHoehe,
 } from './logik.js';
 
 function ladeSkript(src) {
@@ -55,11 +56,13 @@ export async function angebotPdf({ projekt, betrieb, kunde, detailgrad = 'einzel
   if (bildFormat(betrieb.logoDataUrl)) {
     const masse = await bildMasse(betrieb.logoDataUrl);
     if (masse) {
-      // Max. 22 mm hoch und 70 mm breit, Seitenverhältnis bleibt erhalten.
+      // Höhe aus den Firmendaten (12-34 mm), max. Satzspiegelbreite,
+      // Seitenverhältnis bleibt erhalten. Position links/mitte/rechts.
       const ratio = masse.w / masse.h;
-      const w = Math.min(70, ratio * 22);
+      const w = Math.min(BREITE, ratio * logoHoehe(betrieb));
       const h = w / ratio;
-      try { doc.addImage(betrieb.logoDataUrl, bildFormat(betrieb.logoDataUrl), 210 - RAND - w, 12, w, h); mitLogo = true; } catch { /* Logo ungültig - dann Text */ }
+      const x = betrieb.logoPosition === 'links' ? RAND : betrieb.logoPosition === 'rechts' ? 210 - RAND - w : (210 - w) / 2;
+      try { doc.addImage(betrieb.logoDataUrl, bildFormat(betrieb.logoDataUrl), x, 12, w, h); mitLogo = true; } catch { /* Logo ungültig - dann Text */ }
     }
   }
   if (!mitLogo) {
