@@ -268,3 +268,7 @@ img.avatar { background: #fff; box-shadow: inset 0 0 0 1px var(--linie); }
 .karte .zeile .klein-btn:first-of-type { margin-left: auto; }
 .mehr-felder { margin: 4px 0 12px; }
 .mehr-felder summary { cursor: pointer; color: var(--akzent); font-weight: 600; font-size: 14px; padding: 6px 0 10px; }
+.zeit-karte { padding-top: 14px; padding-bottom: 6px; }
+.zeit-karte .zeile .betrag { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+.balken.ueber div { background: var(--rot); }
+.zeit-karte .reihe .btn { white-space: nowrap; padding-left: 10px; padding-right: 10px; }

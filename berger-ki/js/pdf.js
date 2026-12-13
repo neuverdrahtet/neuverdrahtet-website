@@ -1,5 +1,6 @@
 // Angebot und Rechnung als PDF (jsPDF + AutoTable, lokal unter vendor/).
 import {
+  dauerMinuten, zeitStunden,
   gruppiereNachArt, summen, formatEuro, formatDatum, formatMenge, positionsBetrag,
   kundenAnschrift, briefAnrede, anzeigeTitel,
   logoHoehe,
@@ -48,28 +49,11 @@ export async function rechnungPdf(args) {
   return dokumentPdf({ ...args, typ: args.beleg?.storno ? 'storno' : 'rechnung' });
 }
 
-function zeitraum(von, bis) {
-  if (!von) return '';
-  return !bis || bis === von ? formatDatum(von) : `${formatDatum(von)} – ${formatDatum(bis)}`;
-}
-
-async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', typ = 'angebot', beleg = null }) {
-  const istStorno = typ === 'storno';
-  const istRechnung = typ === 'rechnung' || istStorno;
-  const re = beleg || projekt.rechnung || {};
-  const titelWort = istStorno ? 'Stornorechnung' : istRechnung ? 'Rechnung' : 'Angebot';
-  const JsPDF = await jsPdf();
-  const doc = new JsPDF({ unit: 'mm', format: 'a4' });
-  const RAND = 20;
-  const BREITE = 210 - 2 * RAND;
-  const dunkel = [22, 33, 62];
-  const grau = [107, 114, 128];
-  doc.setFont('helvetica', 'normal');
-
+async function zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau }) {
   // Kopf: mit Logo NUR das Logo (rechts oben), ohne Logo Firmenname und
   // Kontakt als Text. Absender steht ohnehin klein über der Anschrift und
   // vollständig in der Fußzeile.
-  let y = 18;
+  const y = 18;
   let mitLogo = false;
   if (bildFormat(betrieb.logoDataUrl)) {
     const masse = await bildMasse(betrieb.logoDataUrl);
@@ -90,6 +74,28 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     const kontakt = [betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' '), betrieb.telefon, betrieb.email].filter(Boolean);
     doc.text(kontakt.join(' · '), RAND, y + 5);
   }
+}
+
+function zeitraum(von, bis) {
+  if (!von) return '';
+  return !bis || bis === von ? formatDatum(von) : `${formatDatum(von)} – ${formatDatum(bis)}`;
+}
+
+async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', typ = 'angebot', beleg = null }) {
+  const istStorno = typ === 'storno';
+  const istRechnung = typ === 'rechnung' || istStorno;
+  const re = beleg || projekt.rechnung || {};
+  const titelWort = istStorno ? 'Stornorechnung' : istRechnung ? 'Rechnung' : 'Angebot';
+  const JsPDF = await jsPdf();
+  const doc = new JsPDF({ unit: 'mm', format: 'a4' });
+  const RAND = 20;
+  const BREITE = 210 - 2 * RAND;
+  const dunkel = [22, 33, 62];
+  const grau = [107, 114, 128];
+  doc.setFont('helvetica', 'normal');
+
+  let y = 18;
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
   doc.setFontSize(9).setFont('helvetica', 'normal');
 
   // Anschrift
@@ -248,4 +254,63 @@ function fusszeile(doc, b, rand, grau) {
   ];
   doc.setDrawColor(220).line(rand, 271, 210 - rand, 271);
   spalten.forEach((zeilen, i) => doc.text(zeilen.filter(Boolean), rand + i * 58, 275));
+}
+
+/** Stundennachweis (Anlage zur Rechnung) aus den Zeiteinträgen. */
+export async function stundennachweisPdf({ projekt, betrieb, kunde, beleg = null }) {
+  const JsPDF = await jsPdf();
+  const doc = new JsPDF({ unit: 'mm', format: 'a4' });
+  const RAND = 20;
+  const BREITE = 210 - 2 * RAND;
+  const dunkel = [22, 33, 62];
+  const grau = [107, 114, 128];
+  doc.setFont('helvetica', 'normal');
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  const zeiten = [...(beleg?.zeiten || projekt.zeiten || [])].sort((a, b) => `${a.datum}${a.von}`.localeCompare(`${b.datum}${b.von}`));
+
+  let y = 50;
+  doc.setFontSize(16).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Stundennachweis', RAND, y);
+  y += 8;
+  doc.setFontSize(9.5).setFont('helvetica', 'normal').setTextColor(0);
+  const info = [
+    ['Projekt', projekt.ergebnis?.betreff || anzeigeTitel(projekt)],
+    ['Kunde', [kundenAnschrift(kunde)[0], kunde?.ort].filter(Boolean).join(', ')],
+    ...(projekt.ort ? [['Ausführungsort', projekt.ort]] : []),
+    ...(beleg?.nummer ? [['Zu Rechnung', `${beleg.nummer} vom ${formatDatum(beleg.datum)}`]] : []),
+  ];
+  info.forEach(([k, v]) => {
+    doc.setTextColor(...grau).text(k, RAND, y);
+    doc.setTextColor(0).text(doc.splitTextToSize(String(v || ''), BREITE - 35), RAND + 35, y);
+    y += 5.2;
+  });
+
+  const stunden = (min) => formatMenge(Math.round((min / 60) * 100) / 100);
+  doc.autoTable({
+    startY: y + 4,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Datum', 'Mitarbeiter', 'Zeit', 'Pause', 'Std.', 'Tätigkeit']],
+    body: zeiten.map((z) => [formatDatum(z.datum), z.mitarbeiter || '', `${z.von}–${z.bis}`, z.pause ? `${z.pause} min` : '', stunden(dauerMinuten(z)), z.notiz || '']),
+    foot: [[{ content: 'Summe', colSpan: 4, styles: { halign: 'right' } }, `${formatMenge(zeitStunden(zeiten))}`, '']],
+    theme: 'plain',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 1.8, bottom: 1.8, left: 1.5, right: 1.5 }, valign: 'top', overflow: 'linebreak' },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    footStyles: { fontStyle: 'bold', fillColor: [243, 244, 246], textColor: 0 },
+    columnStyles: { 0: { cellWidth: 21 }, 1: { cellWidth: 30 }, 2: { cellWidth: 22 }, 3: { cellWidth: 15 }, 4: { cellWidth: 13, halign: 'right' }, 5: { cellWidth: 'auto' } },
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+
+  y = doc.lastAutoTable.finalY + 22;
+  if (y > 255) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 40; }
+  doc.setDrawColor(150).line(RAND, y, RAND + 70, y).line(210 - RAND - 70, y, 210 - RAND, y);
+  doc.setFontSize(8).setTextColor(...grau);
+  doc.text('Ort, Datum, Unterschrift Auftragnehmer', RAND, y + 4);
+  doc.text('Ort, Datum, Unterschrift Auftraggeber', 210 - RAND - 70, y + 4);
+
+  const seiten = doc.getNumberOfPages();
+  for (let i = 1; i <= seiten; i++) {
+    doc.setPage(i);
+    doc.setFontSize(8).setTextColor(...grau).text(`Seite ${i} von ${seiten}`, 210 - RAND, 294, { align: 'right' });
+  }
+  const nr = beleg?.nummer ? `_${beleg.nummer}` : '';
+  return { blob: doc.output('blob'), dateiname: `Stundennachweis${nr.replace(/[^\w-]+/g, '_')}.pdf` };
 }
