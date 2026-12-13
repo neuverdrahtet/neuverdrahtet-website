@@ -90,3 +90,36 @@ export function normalisierePositionen(positionen, stundensatz) {
   });
 }
 
+
+// ---------------------------------------------------------------------------
+// Arbeitsbericht (für Rechnung / Abnahme)
+// ---------------------------------------------------------------------------
+export function berichtSystem({ gewerke }) {
+  return `Du schreibst für einen deutschen Betrieb aus Bau, Handwerk oder Dienstleistung einen kurzen Arbeitsbericht für den Kunden. ${betriebsText(gewerke)} Er kommt auf die Rechnung bzw. dient als Leistungsnachweis.
+
+Regeln:
+- Sachlich, freundlich, in der Wir-Form, Sie-Anrede vermeiden (es ist ein Bericht, kein Brief).
+- 3 bis 8 kurze Sätze oder Stichpunkte (mit "- " beginnend), was ausgeführt wurde - in sinnvoller Reihenfolge der Arbeiten.
+- Nur beschreiben, was aus Auftrag, Positionen und Stichworten hervorgeht. Nichts erfinden, keine Preise, keine Mengen, die nicht genannt sind.
+- Stichworte des Betriebs (z. B. Besonderheiten, Mehraufwand, Hinweise an den Kunden) haben Vorrang und gehören hinein.
+- Kein Gruß, keine Überschrift.`;
+}
+
+export function berichtText({ beschreibung, positionen, stichworte }) {
+  const liste = (Array.isArray(positionen) ? positionen : [])
+    .filter((p) => p && typeof p.bezeichnung === 'string')
+    .slice(0, 80)
+    .map((p) => `- ${p.bezeichnung.slice(0, 200)}${p.menge ? ` (${p.menge} ${String(p.einheit || '').slice(0, 20)})` : ''}`)
+    .join('\n');
+  return [
+    `Auftrag:\n${String(beschreibung || '').trim().slice(0, 4000)}`,
+    liste ? `\nAbgerechnete Positionen:\n${liste}` : '',
+    String(stichworte || '').trim() ? `\nStichworte des Betriebs:\n${String(stichworte).trim().slice(0, 2000)}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function normalisiereBericht(r) {
+  const text = typeof r?.bericht === 'string' ? r.bericht.trim() : '';
+  if (!text) throw new Error('Die KI hat keinen Bericht geliefert – bitte erneut versuchen.');
+  return { bericht: text.slice(0, 3000) };
+}

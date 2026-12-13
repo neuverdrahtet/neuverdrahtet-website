@@ -1,4 +1,4 @@
-// Angebot als PDF (jsPDF + AutoTable, lokal unter vendor/).
+// Angebot und Rechnung als PDF (jsPDF + AutoTable, lokal unter vendor/).
 import {
   gruppiereNachArt, summen, formatEuro, formatDatum, formatMenge, positionsBetrag,
   kundenAnschrift, briefAnrede, anzeigeTitel,
@@ -39,7 +39,23 @@ function bildMasse(dataUrl) {
  * Erzeugt das Angebots-PDF. projekt.angebot (Nummer/Datum) muss gesetzt sein.
  * Liefert { blob, dateiname }.
  */
-export async function angebotPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise' }) {
+export async function angebotPdf(args) {
+  return dokumentPdf({ ...args, typ: 'angebot' });
+}
+
+/** Rechnungs-PDF aus projekt.rechnung (festgeschriebene Positionen). */
+export async function rechnungPdf(args) {
+  return dokumentPdf({ ...args, typ: 'rechnung' });
+}
+
+function zeitraum(von, bis) {
+  if (!von) return '';
+  return !bis || bis === von ? formatDatum(von) : `${formatDatum(von)} – ${formatDatum(bis)}`;
+}
+
+async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', typ = 'angebot' }) {
+  const istRechnung = typ === 'rechnung';
+  const re = projekt.rechnung || {};
   const JsPDF = await jsPdf();
   const doc = new JsPDF({ unit: 'mm', format: 'a4' });
   const RAND = 20;
@@ -84,7 +100,9 @@ export async function angebotPdf({ projekt, betrieb, kunde, detailgrad = 'einzel
 
   // Angebotsdaten rechts
   const a = projekt.angebot || {};
-  const info = [['Angebot Nr.', a.nummer || ''], ['Datum', formatDatum(a.datum)], ['Gültig bis', formatDatum(a.gueltigBis)]];
+  const info = istRechnung
+    ? [['Rechnung Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['Leistung', zeitraum(re.leistungVon, re.leistungBis)], ...(a.nummer ? [['Angebot Nr.', a.nummer]] : [])]
+    : [['Angebot Nr.', a.nummer || ''], ['Datum', formatDatum(a.datum)], ['Gültig bis', formatDatum(a.gueltigBis)]];
   if (kunde?.kundennummer) info.push(['Kunden-Nr.', kunde.kundennummer]);
   doc.setFontSize(9.5);
   info.forEach(([k, v], i) => {
@@ -96,17 +114,37 @@ export async function angebotPdf({ projekt, betrieb, kunde, detailgrad = 'einzel
   y = 95;
   const e = projekt.ergebnis || { positionen: [] };
   doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(...dunkel);
-  doc.text(doc.splitTextToSize(`Angebot: ${e.betreff || anzeigeTitel(projekt)}`, BREITE), RAND, y);
+  doc.text(doc.splitTextToSize(`${istRechnung ? 'Rechnung' : 'Angebot'}: ${(istRechnung ? re.betreff : '') || e.betreff || anzeigeTitel(projekt)}`, BREITE), RAND, y);
   y += 9;
   doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
-  const anschreiben = [briefAnrede(kunde), '', e.einleitung || 'vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen folgende Leistungen an:'];
+  const anschreiben = [briefAnrede(kunde), '', istRechnung
+    ? 'vielen Dank für Ihren Auftrag. Für die ausgeführten Leistungen berechnen wir Ihnen:'
+    : e.einleitung || 'vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen folgende Leistungen an:'];
   if (projekt.ort) anschreiben.push('', `Ausführungsort: ${projekt.ort}`);
   const zeilen = doc.splitTextToSize(anschreiben.join('\n'), BREITE);
   doc.text(zeilen, RAND, y);
   y += zeilen.length * 4.6 + 4;
 
+  // Rechnung: Arbeitsbericht ("Ausgeführte Arbeiten")
+  if (istRechnung && re.bericht) {
+    doc.setFont('helvetica', 'bold').setFontSize(10).text('Ausgeführte Arbeiten', RAND, y);
+    y += 5;
+    doc.setFont('helvetica', 'normal').setFontSize(9.5);
+    const bericht = doc.splitTextToSize(re.bericht, BREITE);
+    bericht.forEach((zeile) => {
+      if (y > 262) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
+      doc.text(zeile, RAND, y);
+      y += 4.4;
+    });
+    y += 4;
+  }
+  const positionen = istRechnung ? re.positionen || [] : e.positionen;
+  const steuer = istRechnung
+    ? { steuersatz: re.steuersatz, kleinunternehmer: !!re.kleinunternehmer }
+    : { steuersatz: betrieb.steuersatz, kleinunternehmer: !!betrieb.kleinunternehmer };
+
   // Positionen
-  const gruppen = gruppiereNachArt(e.positionen);
+  const gruppen = gruppiereNachArt(positionen);
   const body = [];
   gruppen.forEach((g, gi) => {
     const kopf = g.id === 'arbeit' ? `${gi + 1}. ${g.titel} (ca. ${formatMenge(g.stunden)} Std.)` : `${gi + 1}. ${g.titel}`;
@@ -143,10 +181,10 @@ export async function angebotPdf({ projekt, betrieb, kunde, detailgrad = 'einzel
   // Summen
   y = doc.lastAutoTable.finalY + 6;
   if (y > 240) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
-  const s = summen(e.positionen, { steuersatz: betrieb.steuersatz, kleinunternehmer: betrieb.kleinunternehmer });
-  const sumZeilen = betrieb.kleinunternehmer
+  const s = summen(positionen, steuer);
+  const sumZeilen = steuer.kleinunternehmer
     ? [['Gesamtbetrag', formatEuro(s.netto)]]
-    : [['Summe netto', formatEuro(s.netto)], [`zzgl. ${formatMenge(betrieb.steuersatz)} % MwSt.`, formatEuro(s.steuer)], ['Gesamtbetrag', formatEuro(s.brutto)]];
+    : [['Summe netto', formatEuro(s.netto)], [`zzgl. ${formatMenge(steuer.steuersatz)} % MwSt.`, formatEuro(s.steuer)], ['Gesamtbetrag', formatEuro(s.brutto)]];
   doc.setFontSize(10);
   sumZeilen.forEach(([k, v], i) => {
     const letzte = i === sumZeilen.length - 1;
@@ -160,9 +198,19 @@ export async function angebotPdf({ projekt, betrieb, kunde, detailgrad = 'einzel
   // Schlusstext
   doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(0);
   const schluss = [];
-  if (betrieb.kleinunternehmer) schluss.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
-  schluss.push('Die Mengen beruhen auf einer Schätzung; abgerechnet wird nach tatsächlichem Aufwand und Verbrauch. Abweichungen teilen wir Ihnen vor Ausführung mit.');
-  if (betrieb.angebotSchlusstext) schluss.push(betrieb.angebotSchlusstext);
+  if (steuer.kleinunternehmer) schluss.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
+  if (istRechnung) {
+    const betrag = formatEuro(steuer.kleinunternehmer ? s.netto : s.brutto);
+    schluss.push(Number(re.zahlungszielTage) === 0
+      ? `Bitte überweisen Sie den Betrag von ${betrag} sofort ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`
+      : `Bitte überweisen Sie den Betrag von ${betrag} bis zum ${formatDatum(re.faelligAm)} ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`);
+    // § 14 Abs. 4 Nr. 9 UStG: Hinweis auf die Aufbewahrungspflicht bei Privatkunden
+    if (!steuer.kleinunternehmer && kunde && !kunde.firma) schluss.push('Als Privatperson sind Sie verpflichtet, diese Rechnung zwei Jahre aufzubewahren (§ 14b Abs. 1 Satz 5 UStG).');
+    if (betrieb.rechnungSchlusstext) schluss.push(betrieb.rechnungSchlusstext);
+  } else {
+    schluss.push('Die Mengen beruhen auf einer Schätzung; abgerechnet wird nach tatsächlichem Aufwand und Verbrauch. Abweichungen teilen wir Ihnen vor Ausführung mit.');
+    if (betrieb.angebotSchlusstext) schluss.push(betrieb.angebotSchlusstext);
+  }
   schluss.push('', 'Mit freundlichen Grüßen', betrieb.inhaber || betrieb.firmenname || '');
   const schlussZeilen = doc.splitTextToSize(schluss.join('\n'), BREITE);
   if (y + schlussZeilen.length * 4.4 > 265) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
@@ -175,7 +223,9 @@ export async function angebotPdf({ projekt, betrieb, kunde, detailgrad = 'einzel
     doc.setFontSize(8).setTextColor(...grau).text(`Seite ${i} von ${seiten}`, 210 - RAND, 294, { align: 'right' });
   }
 
-  const dateiname = `Angebot_${(a.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`;
+  const dateiname = istRechnung
+    ? `Rechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
+    : `Angebot_${(a.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`;
   return { blob: doc.output('blob'), dateiname };
 }
 

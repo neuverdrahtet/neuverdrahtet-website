@@ -4,6 +4,7 @@
 //   GET  /api/kontingent   -> { genutzt, limit, unbegrenzt }
 //   POST /api/fragen       -> Rückfragen zur Auftragsbeschreibung (zählt nicht)
 //   POST /api/kalkulation  -> Positionsliste Arbeit/Material/Sonstiges (zählt 1)
+//   POST /api/bericht      -> kurzer Arbeitsbericht für die Rechnung (zählt nicht)
 //
 // Umgebung (wrangler.toml / Secrets):
 //   ANTHROPIC_API_KEY       (Secret)  Anthropic-Schlüssel
@@ -17,6 +18,7 @@
 
 import {
   auftragstext, fragenSystem, normalisiereFragen, katalogText, kalkulationsSystem, normalisierePositionen,
+  berichtSystem, berichtText, normalisiereBericht,
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
@@ -212,6 +214,28 @@ export async function erzeugeFragen({ apiKey, model, beschreibung, ort, bilder, 
   return normalisiereFragen(jsonAusAntwort(data));
 }
 
+const BERICHT_SCHEMA = {
+  type: 'object',
+  properties: { bericht: { type: 'string' } },
+  required: ['bericht'],
+  additionalProperties: false,
+};
+
+export async function erzeugeBericht({ apiKey, model, beschreibung, positionen, stichworte, gewerke, fetchFn }) {
+  const data = await anthropic({
+    apiKey,
+    fetchFn,
+    body: {
+      model,
+      max_tokens: 1500,
+      system: berichtSystem({ gewerke }),
+      messages: [{ role: 'user', content: [{ type: 'text', text: berichtText({ beschreibung, positionen, stichworte }) }] }],
+      output_config: { format: { type: 'json_schema', schema: BERICHT_SCHEMA } },
+    },
+  });
+  return normalisiereBericht(jsonAusAntwort(data));
+}
+
 export async function erzeugeKalkulation({ apiKey, model, beschreibung, antworten, ort, bilder, katalog, stundensatz, gewerke, kleinunternehmer, materialaufschlag, fetchFn }) {
   const katalog_ = katalogText(katalog);
   const content = [
@@ -281,7 +305,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
     if (pfad === '/api/kontingent' && request.method === 'GET') {
       return json(200, await leseKontingent(env, nutzer.uid), headers);
     }
-    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation'].includes(pfad)) {
+    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht'].includes(pfad)) {
       return json(404, { error: 'Nicht gefunden.' }, headers);
     }
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BODY_BYTES) return json(413, { error: 'Anfrage zu groß (Fotos verkleinern).' }, headers);
@@ -303,6 +327,14 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       fetchFn,
     };
 
+    if (pfad === '/api/bericht') {
+      await pruefeFragenLimit(env, nutzer.uid);
+      return json(200, await erzeugeBericht({
+        ...gemeinsam,
+        positionen: Array.isArray(body.positionen) ? body.positionen : [],
+        stichworte: typeof body.stichworte === 'string' ? body.stichworte : '',
+      }), headers);
+    }
     if (pfad === '/api/fragen') {
       await pruefeFragenLimit(env, nutzer.uid);
       return json(200, await erzeugeFragen(gemeinsam), headers);

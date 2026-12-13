@@ -6,6 +6,8 @@ export const STATUS = {
   kalkuliert: 'Kostenschätzung',
   versendet: 'Angebot versendet',
   angenommen: 'Auftrag erhalten',
+  berechnet: 'Rechnung gestellt',
+  bezahlt: 'Bezahlt',
   abgelehnt: 'Abgelehnt',
 };
 
@@ -81,6 +83,10 @@ export const STANDARD_BETRIEB = {
   angebotZaehler: 0,
   angebotGueltigTage: 30,
   angebotSchlusstext: 'Wir freuen uns auf Ihren Auftrag. Bei Fragen sind wir gerne für Sie da.',
+  rechnungPrefix: 'RE-',
+  rechnungZaehler: 0,
+  zahlungszielTage: 14,
+  rechnungSchlusstext: 'Vielen Dank für Ihren Auftrag und das entgegengebrachte Vertrauen.',
   eingerichtet: false,
 };
 
@@ -229,6 +235,60 @@ export function erstelleAngebot(projekt, betrieb, jetzt = new Date()) {
     projekt: { ...projekt, angebot: { nummer, datum: isoDatum(jetzt), gueltigBis: isoDatum(gueltig) } },
     betriebUpdate,
   };
+}
+
+/**
+ * Vergibt die nächste Rechnungsnummer (z. B. RE-2026-0003), lückenlos
+ * fortlaufend je Jahr - unabhängig von den Angebotsnummern.
+ */
+export function naechsteRechnungsnummer(betrieb, jetzt = new Date()) {
+  const jahr = jetzt.getFullYear();
+  const zaehler = betrieb.rechnungJahr === jahr ? (Number(betrieb.rechnungZaehler) || 0) + 1 : 1;
+  return {
+    nummer: `${betrieb.rechnungPrefix ?? 'RE-'}${jahr}-${String(zaehler).padStart(4, '0')}`,
+    betriebUpdate: { rechnungJahr: jahr, rechnungZaehler: zaehler },
+  };
+}
+
+/**
+ * Stellt die Rechnung zum Projekt aus. Positionen und Steuerdaten werden
+ * festgeschrieben: spätere Änderungen an der Kalkulation ändern die
+ * ausgestellte Rechnung nicht mehr.
+ */
+export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, zahlungszielTage, bericht = '' } = {}, jetzt = new Date()) {
+  const positionen = projekt.ergebnis?.positionen || [];
+  if (!positionen.length) throw new Error('Ohne Positionen kann keine Rechnung erstellt werden.');
+  const { nummer, betriebUpdate } = naechsteRechnungsnummer(betrieb, jetzt);
+  const tage = Number.isFinite(Number(zahlungszielTage)) && Number(zahlungszielTage) >= 0 ? Math.round(Number(zahlungszielTage)) : (Number(betrieb.zahlungszielTage) || 14);
+  const faellig = new Date(jetzt);
+  faellig.setDate(faellig.getDate() + tage);
+  const heute = isoDatum(jetzt);
+  const von = leistungVon || leistungBis || heute;
+  const bis = leistungBis || von;
+  return {
+    projekt: {
+      ...projekt,
+      status: 'berechnet',
+      rechnung: {
+        nummer,
+        datum: heute,
+        leistungVon: von <= bis ? von : bis,
+        leistungBis: von <= bis ? bis : von,
+        zahlungszielTage: tage,
+        faelligAm: isoDatum(faellig),
+        bericht: String(bericht || '').trim(),
+        betreff: projekt.ergebnis?.betreff || '',
+        positionen: JSON.parse(JSON.stringify(positionen)),
+        steuersatz: Number(betrieb.steuersatz) || 0,
+        kleinunternehmer: !!betrieb.kleinunternehmer,
+      },
+    },
+    betriebUpdate,
+  };
+}
+
+export function heuteIso(jetzt = new Date()) {
+  return isoDatum(jetzt);
 }
 
 export function formatEuro(n) {

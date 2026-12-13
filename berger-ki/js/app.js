@@ -7,7 +7,7 @@ import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
   bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
   erstelleAngebot, MAX_BILD_ZEICHEN, formatEuro, formatMenge, formatDatum, relativesDatum, kundenName, positionsBetrag,
-  LOGO_MIN, LOGO_MAX, logoHoehe,
+  LOGO_MIN, LOGO_MAX, logoHoehe, erstelleRechnung, heuteIso,
 } from './logik.js';
 import { esc, toast, sheet, schliesseSheet, bestaetigen, bildAlsDataUrl, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -521,12 +521,15 @@ async function renderProjekt(id) {
       </div>
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       <div class="stack" style="margin-top:18px">
-        <button type="button" class="btn block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}</button>
-        ${p.angebot ? `
+        <button type="button" class="btn ${p.rechnung ? 'sekundaer' : ''} block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}</button>
+        ${p.angebot ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `Rechnung ${esc(p.rechnung.nummer)} öffnen / senden` : 'Rechnung erstellen'}</button>` : ''}
+        ${p.rechnung ? (p.status === 'bezahlt' ? '' : `
+          <button type="button" class="btn sekundaer block" data-status="bezahlt">✓ Als bezahlt markieren</button>`) : p.angebot ? `
           <div class="reihe">
             <button type="button" class="btn sekundaer" data-status="angenommen">✓ Auftrag erhalten</button>
             <button type="button" class="btn sekundaer" data-status="abgelehnt">Abgelehnt</button>
           </div>` : ''}
+        ${p.rechnung ? `<p class="mute klein">Rechnung vom ${esc(formatDatum(p.rechnung.datum))}, fällig am ${esc(formatDatum(p.rechnung.faelligAm))}. Die Positionen der Rechnung sind festgeschrieben – Änderungen oben ändern sie nicht mehr.</p>` : ''}
         <button type="button" class="btn sekundaer block" id="neu-kalk">Neu kalkulieren</button>
       </div>` : `
       <div class="hinweis">
@@ -551,9 +554,13 @@ async function renderProjekt(id) {
     if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => angebotDialog(neu) }); return; }
     angebotDialog(p);
   });
+  view.querySelector('#rechnung')?.addEventListener('click', () => {
+    if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => rechnungDialog(neu) }); return; }
+    rechnungDialog(p);
+  });
   view.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', async () => {
     await speichereProjekt({ ...p, status: b.dataset.status });
-    toast(b.dataset.status === 'angenommen' ? 'Glückwunsch zum Auftrag!' : 'Gespeichert', 'ok');
+    toast(b.dataset.status === 'angenommen' ? 'Glückwunsch zum Auftrag!' : b.dataset.status === 'bezahlt' ? 'Als bezahlt markiert' : 'Gespeichert', 'ok');
     route();
   }));
 }
@@ -566,10 +573,70 @@ async function angebotDialog(projekt) {
     await speichereBetrieb(betriebUpdate);
     p = await speichereProjekt(mitAngebot);
   }
+  dokumentSheet(p, 'angebot');
+}
+
+// Rechnung: erst Leistungszeitraum, Zahlungsziel und Arbeitsbericht abfragen,
+// dann festschreiben und wie das Angebot senden/speichern.
+async function rechnungDialog(projekt) {
+  if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
+  if (projekt.rechnung) { dokumentSheet(projekt, 'rechnung'); return; }
+  const heute = heuteIso();
+  const s = sheet(`
+    <h3>Rechnung erstellen</h3>
+    <p class="mute" style="margin-top:-8px">Aus Angebot ${esc(projekt.angebot?.nummer || '')} · ${esc(formatEuro(summen(projekt.ergebnis?.positionen || [], betrieb)[betrieb.kleinunternehmer ? 'netto' : 'brutto']))}</p>
+    <form id="rf">
+      <div class="reihe">
+        <label class="feld"><span>Leistung von</span><input name="leistungVon" type="date" value="${esc(heute)}" required></label>
+        <label class="feld"><span>bis</span><input name="leistungBis" type="date" value="${esc(heute)}"></label>
+      </div>
+      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+      <label class="feld"><span>Arbeitsbericht (steht auf der Rechnung, optional)</span><textarea name="bericht" rows="6" placeholder="Was wurde gemacht? Oder Stichworte eingeben und von der KI schreiben lassen."></textarea></label>
+      <label class="feld"><span>Stichworte für die KI (optional)</span><input name="stichworte" placeholder="z. B. Mehraufwand Altputz, Kunde stellt Armaturen"></label>
+      <button type="button" class="btn sekundaer block" id="ki-bericht">✨ Bericht mit KI schreiben</button>
+      <p class="mute klein">Die Positionen werden mit der Rechnung festgeschrieben. Prüfe sie vorher – Mengen nach tatsächlichem Aufwand anpassen.</p>
+      <button class="btn block" type="submit">Rechnung erstellen</button>
+    </form>`);
+  const form = s.querySelector('#rf');
+  s.querySelector('#ki-bericht').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const vorher = btn.textContent;
+    btn.textContent = 'KI schreibt …';
+    try {
+      const r = await ki.bericht({ beschreibung: projekt.beschreibung, positionen: projekt.ergebnis?.positionen || [], stichworte: form.stichworte.value, gewerke: betrieb.gewerke });
+      form.bericht.value = r.bericht;
+      toast('Bericht erstellt – bitte kurz prüfen.', 'ok');
+    } catch (err) {
+      toast(err.message || 'KI nicht erreichbar', 'fehler');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = vorher;
+    }
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(form);
+    try {
+      const { projekt: mitRechnung, betriebUpdate } = erstelleRechnung(projekt, betrieb, d);
+      await speichereBetrieb(betriebUpdate);
+      const p = await speichereProjekt(mitRechnung);
+      toast(`Rechnung ${p.rechnung.nummer} erstellt`, 'ok');
+      dokumentSheet(p, 'rechnung');
+    } catch (err) {
+      toast(err.message, 'fehler');
+    }
+  });
+}
+
+async function dokumentSheet(p, typ) {
+  const istRechnung = typ === 'rechnung';
+  const dok = istRechnung ? p.rechnung : p.angebot;
+  const name = istRechnung ? 'Rechnung' : 'Angebot';
   const kunde = await store.get('kunden', p.kundeId);
   const s = sheet(`
-    <h3>Angebot ${esc(p.angebot.nummer)}</h3>
-    <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(p.angebot.datum))}, gültig bis ${esc(formatDatum(p.angebot.gueltigBis))} · an ${esc(kundenName(kunde))}</p>
+    <h3>${name} ${esc(dok.nummer)}</h3>
+    <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(dok.datum))}, ${istRechnung ? `fällig am ${esc(formatDatum(dok.faelligAm))}` : `gültig bis ${esc(formatDatum(dok.gueltigBis))}`} · an ${esc(kundenName(kunde))}</p>
     <div class="segment" role="radiogroup" aria-label="Detailgrad">
       <label><input type="radio" name="detail" value="einzelpreise" checked><span>Alle Positionen</span></label>
       <label><input type="radio" name="detail" value="abschnitte"><span>Nur Summen je Bereich</span></label>
@@ -582,11 +649,11 @@ async function angebotDialog(projekt) {
     <p class="mute klein">${plattform.kannMail ? 'Bei „E-Mail vorbereiten" wird das PDF heruntergeladen – bitte im Mailprogramm anhängen.' : 'Das PDF landet in deinen Downloads bzw. Dateien und kann von dort per WhatsApp oder E-Mail verschickt werden.'}</p>`);
   const pdf = async () => {
     const detailgrad = s.querySelector('input[name="detail"]:checked').value;
-    const { angebotPdf } = await import('./pdf.js');
-    return angebotPdf({ projekt: p, betrieb, kunde, detailgrad });
+    const modul = await import('./pdf.js');
+    return (istRechnung ? modul.rechnungPdf : modul.angebotPdf)({ projekt: p, betrieb, kunde, detailgrad });
   };
   const alsVersendet = async () => {
-    if (['kalkuliert', 'entwurf', 'fragen'].includes(p.status)) await speichereProjekt({ ...p, status: 'versendet' });
+    if (!istRechnung && ['kalkuliert', 'entwurf', 'fragen'].includes(p.status)) await speichereProjekt({ ...p, status: 'versendet' });
   };
   s.querySelectorAll('[data-a]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -594,11 +661,11 @@ async function angebotDialog(projekt) {
       const { blob, dateiname } = await pdf();
       if (btn.dataset.a === 'teilen') {
         const file = new File([blob], dateiname, { type: 'application/pdf' });
-        if (await plattform.teile(file, `Angebot ${p.angebot.nummer}`)) await alsVersendet();
+        if (await plattform.teile(file, `${name} ${dok.nummer}`)) await alsVersendet();
       } else if (btn.dataset.a === 'mail') {
         await plattform.speichere(blob, dateiname);
-        const betreff = `Angebot ${p.angebot.nummer}: ${p.ergebnis.betreff || anzeigeTitel(p)}`;
-        const text = `Guten Tag,\n\nanbei erhalten Sie unser Angebot ${p.angebot.nummer}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}\n${betrieb.telefon || ''}`;
+        const betreff = `${name} ${dok.nummer}: ${(istRechnung ? dok.betreff : '') || p.ergebnis.betreff || anzeigeTitel(p)}`;
+        const text = `Guten Tag,\n\nanbei erhalten Sie ${istRechnung ? 'unsere Rechnung' : 'unser Angebot'} ${dok.nummer}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}\n${betrieb.telefon || ''}`;
         location.href = `mailto:${encodeURIComponent(kunde.email)}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text)}`;
         await alsVersendet();
       } else {
@@ -674,6 +741,7 @@ function bearbeitePosition(p, index) {
       <label class="feld"><span>Einzelpreis netto (€)</span><input name="einzelpreis" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.einzelpreis)}"></label>
       <div class="stack">
         <button class="btn block" type="submit">Speichern</button>
+        <button type="button" class="btn sekundaer block" id="als-preis">★ Als eigenen Preis merken</button>
         ${vorhanden ? '<button type="button" class="btn gefahr block" id="del">Position löschen</button>' : ''}
       </div>
     </form>`);
@@ -691,6 +759,17 @@ function bearbeitePosition(p, index) {
     if (vorhanden) positionen[index] = neu; else positionen.push(neu);
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
     route();
+  });
+  // Positionsbibliothek: Bezeichnung/Einheit/Preis in "Eigene Preise" -
+  // die KI nimmt ihn bei der nächsten Kalkulation vorrangig.
+  s.querySelector('#als-preis').addEventListener('click', async () => {
+    const d = formularDaten(s.querySelector('#f'));
+    const bezeichnung = String(d.bezeichnung || '').trim();
+    if (!bezeichnung) { toast('Bitte zuerst eine Bezeichnung eingeben.'); return; }
+    const preise = await store.list('preise');
+    const gleich = preise.find((x) => (x.bezeichnung || '').trim().toLowerCase() === bezeichnung.toLowerCase() && (x.einheit || '') === (d.einheit || ''));
+    await store.put('preise', { ...(gleich || {}), id: gleich?.id || uid(), bezeichnung, einheit: d.einheit || '', preis: Number(d.einzelpreis) || 0 });
+    toast(gleich ? 'Eigener Preis aktualisiert' : 'Als eigener Preis gespeichert – gilt ab der nächsten Kalkulation', 'ok');
   });
   s.querySelector('#del')?.addEventListener('click', async () => {
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: p.ergebnis.positionen.filter((_, i) => i !== index) } });
@@ -946,6 +1025,12 @@ function renderFirma() {
       <div class="label">Angebot</div>
       ${feld('angebotPrefix', 'Präfix der Angebotsnummer')}
       <label class="feld"><span>Schlusstext</span><textarea name="angebotSchlusstext" rows="3">${esc(b.angebotSchlusstext)}</textarea></label>
+      <div class="label">Rechnung</div>
+      <div class="reihe">
+        ${feld('rechnungPrefix', 'Präfix der Rechnungsnummer')}
+        <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" step="1" min="0" inputmode="numeric" value="${esc(b.zahlungszielTage ?? 14)}"></label>
+      </div>
+      <label class="feld"><span>Schlusstext</span><textarea name="rechnungSchlusstext" rows="3">${esc(b.rechnungSchlusstext ?? '')}</textarea></label>
       <button class="btn block" type="submit">Speichern</button>
     </form>`;
   let logo = b.logoDataUrl;
