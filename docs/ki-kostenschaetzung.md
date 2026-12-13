@@ -6,10 +6,15 @@ Auf dem iPhone in Safari öffnen → Teilen → „Zum Home-Bildschirm“, dann 
 ## Ablauf
 1. **Neue Schätzung:** Auftrag tippen oder diktieren, bis zu 4 Fotos, Standort.
 2. **Rückfragen:** Die KI stellt 3–5 Fragen mit Antwortvorschlägen (eigene Antwort oder Überspringen möglich).
-3. **Kalkulation:** Die KI erstellt Positionen (Katalogpreise zuerst, sonst Internetrecherche) mit Netto/MwSt./Brutto.
-   Positionen lassen sich antippen und ändern.
+3. **Kalkulation** getrennt nach
+   - **Arbeitsaufwand:** je Arbeitsschritt die geschätzten Stunden (mit Herleitung, z.B. „32 m² × 0,8 Std./m²“) zum
+     Stundensatz aus den Einstellungen (Katalog → Stundensatz),
+   - **Material:** jedes Material mit Menge und Preis (Katalogpreise zuerst, sonst Internetrecherche),
+   - **Sonstiges:** Entsorgung, Anfahrt, Gerätemiete.
+   Positionen lassen sich antippen und ändern (auch die Art).
 4. **Als Angebot übernehmen:** Kunde wählen oder neu anlegen → das normale Angebotsformular öffnet sich vorausgefüllt
-   (Nummer, PDF, Versand wie gewohnt).
+   (Nummer, PDF, Versand wie gewohnt) - mit den Abschnitten „Arbeitsleistung“, „Material“ und
+   „Entsorgung, Anfahrt & Sonstiges“. Im PDF kann man damit auch nur Abschnittssummen zeigen (Kundenansicht).
 
 ## Einmalig nach dem Merge
 - **KI-Worker neu deployen** (`cloudflare-worker/`: `npx wrangler deploy`). Er hat zwei neue Aktionen:

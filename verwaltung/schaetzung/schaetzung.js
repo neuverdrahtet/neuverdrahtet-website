@@ -16,6 +16,7 @@ import { generateSchaetzungFragen, generateSchaetzungKalkulation } from '../js/a
 import {
   SCHAETZUNG_STATUS, MAX_BILDER, neueSchaetzung, anzeigeTitel, bildPasstNoch, mitFragen, beantworte,
   alleFragenBeantwortet, mitErgebnis, summen, angebotsVorbelegung, relativesDatum,
+  POSITIONS_ARTEN, artVon, gruppiereNachArt,
 } from '../js/schaetzungLogik.js';
 
 const STORE = 'kiSchaetzungen';
@@ -405,7 +406,7 @@ async function renderFragen(id) {
 }
 
 async function kalkuliere(id) {
-  zeigeLaden('Die KI kalkuliert …', 'Sie recherchiert aktuelle Material- und Lohnpreise. Das dauert meist 1–2 Minuten, die App kann dabei offen bleiben.');
+  zeigeLaden('Die KI kalkuliert …', 'Sie schätzt den Arbeitsaufwand je Arbeitsschritt und recherchiert aktuelle Materialpreise. Das dauert meist 1–2 Minuten, die App kann dabei offen bleiben.');
   if (laufendeKi.has(id)) return;
   laufendeKi.add(id);
   try {
@@ -461,18 +462,21 @@ async function renderDetail(id) {
     <button type="button" class="sz-chip ${kunde ? '' : 'sz-grau'}" id="sz-kunde">👤 ${escapeHtml(kunde ? kunde.firma : 'Kunde auswählen')}</button>
 
     ${s.ergebnis ? `
-      <h2 class="sz-h2">Kostenschätzung <small>${pos.length} Positionen</small></h2>
-      <div class="sz-card">
-        ${pos.map((p, i) => `
-          <div class="sz-pos" data-i="${i}">
-            <div class="sz-pos-kopf"><span>${escapeHtml(p.bezeichnung)}</span><span>${escapeHtml(formatCurrency(p.menge * p.einzelpreis))}</span></div>
-            <div class="sz-pos-sub">${escapeHtml(String(p.menge).replace('.', ','))} ${escapeHtml(p.einheit)} × ${escapeHtml(formatCurrency(p.einzelpreis))}${p.quelle ? ` · ${escapeHtml(p.quelle)}` : ''}</div>
-            ${p.annahme ? `<div class="sz-pos-annahme">Annahme: ${escapeHtml(p.annahme)}</div>` : ''}
-          </div>`).join('') || '<p class="sz-mute">Keine Positionen.</p>'}
-        <button type="button" class="sz-row" id="sz-pos-neu" style="justify-content:center;color:var(--sz-accent-dark);font-weight:600">＋ Position hinzufügen</button>
-      </div>
+      ${gruppiereNachArt(pos).map((g) => `
+        <h2 class="sz-h2">${escapeHtml(g.kurz)} <small>${g.id === 'arbeit' ? `${escapeHtml(String(g.stunden).replace('.', ','))} Std. · ` : ''}${escapeHtml(formatCurrency(g.netto))}</small></h2>
+        <div class="sz-card">
+          ${g.positionen.map(({ p, index }) => `
+            <div class="sz-pos" data-i="${index}">
+              <div class="sz-pos-kopf"><span>${escapeHtml(p.bezeichnung)}</span><span>${escapeHtml(formatCurrency(p.menge * p.einzelpreis))}</span></div>
+              <div class="sz-pos-sub">${escapeHtml(String(p.menge).replace('.', ','))} ${escapeHtml(p.einheit)} × ${escapeHtml(formatCurrency(p.einzelpreis))}${p.gewerk ? ` · ${escapeHtml(p.gewerk)}` : ''}${p.quelle && g.id !== 'arbeit' ? ` · ${escapeHtml(p.quelle)}` : ''}</div>
+              ${p.beschreibung ? `<div class="sz-pos-sub">${escapeHtml(p.beschreibung)}</div>` : ''}
+              ${p.annahme ? `<div class="sz-pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${escapeHtml(p.annahme)}</div>` : ''}
+            </div>`).join('')}
+        </div>`).join('') || '<p class="sz-mute">Keine Positionen.</p>'}
+      <button type="button" class="sz-btn sz-sekundaer sz-block" id="sz-pos-neu" style="margin-top:14px">＋ Position hinzufügen</button>
       <div style="margin-top:16px">
-        <div class="sz-summe"><span>Netto</span><span>${escapeHtml(formatCurrency(sum.netto))}</span></div>
+        ${gruppiereNachArt(pos).map((g) => `<div class="sz-summe"><span>${escapeHtml(g.kurz)}</span><span>${escapeHtml(formatCurrency(g.netto))}</span></div>`).join('')}
+        <div class="sz-summe" style="border-top:1px solid var(--sz-line);margin-top:6px;padding-top:12px"><span>Netto</span><span>${escapeHtml(formatCurrency(sum.netto))}</span></div>
         <div class="sz-summe"><span>MwSt.</span><span>${escapeHtml(formatCurrency(sum.steuer))}</span></div>
         <div class="sz-summe sz-gesamt"><span>Gesamt (brutto)</span><span>${escapeHtml(formatCurrency(sum.brutto))}</span></div>
       </div>
@@ -556,9 +560,12 @@ function zeigeMenue(s) {
 }
 
 function bearbeitePosition(s, index) {
-  const p = index >= 0 ? s.ergebnis.positionen[index] : { bezeichnung: '', beschreibung: '', einheit: 'Stk.', menge: 1, einzelpreis: 0, steuersatz: s.ergebnis.positionen[0]?.steuersatz ?? 19, quelle: 'Manuell', annahme: '', imKatalog: false };
+  const p = index >= 0
+    ? { ...s.ergebnis.positionen[index], art: artVon(s.ergebnis.positionen[index]) }
+    : { art: 'material', gewerk: '', bezeichnung: '', beschreibung: '', einheit: 'Stk.', menge: 1, einzelpreis: 0, steuersatz: s.ergebnis.positionen[0]?.steuersatz ?? 19, quelle: 'Manuell', annahme: '', imKatalog: false };
   const sheet = oeffneSheet(`
     <h3>${index >= 0 ? 'Position bearbeiten' : 'Neue Position'}</h3>
+    <label class="sz-feld"><span>Art</span><select name="art" class="sz-ort-feld" style="margin:0">${POSITIONS_ARTEN.map((a) => `<option value="${a.id}" ${a.id === p.art ? 'selected' : ''}>${escapeHtml(a.kurz)}</option>`).join('')}</select></label>
     <label class="sz-feld"><span>Bezeichnung</span><input name="bezeichnung" value="${escapeHtml(p.bezeichnung)}"></label>
     <label class="sz-feld"><span>Beschreibung</span><textarea name="beschreibung" rows="3">${escapeHtml(p.beschreibung)}</textarea></label>
     <div class="sz-feld-reihe">
@@ -574,11 +581,18 @@ function bearbeitePosition(s, index) {
       ${index >= 0 ? '<button type="button" class="sz-btn sz-gefahr sz-block" id="sz-del">Position löschen</button>' : ''}
     </div>`);
   const wert = (n) => sheet.querySelector(`[name="${n}"]`).value;
+  // Neue Arbeitsposition: Einheit Std. und Stundensatz aus den Einstellungen vorbelegen.
+  sheet.querySelector('[name="art"]').addEventListener('change', async (e) => {
+    if (e.target.value !== 'arbeit' || index >= 0) return;
+    const settings = await getSettings();
+    sheet.querySelector('[name="einheit"]').value = 'Std.';
+    if (settings.stundensatz) sheet.querySelector('[name="einzelpreis"]').value = settings.stundensatz;
+  });
   sheet.querySelector('#sz-ok').addEventListener('click', async () => {
     const bezeichnung = wert('bezeichnung').trim();
     if (!bezeichnung) { toast('Bitte eine Bezeichnung eingeben.', 'info'); return; }
     const neu = {
-      ...p, id: p.id || uid(), bezeichnung, beschreibung: wert('beschreibung').trim(), einheit: wert('einheit').trim(),
+      ...p, id: p.id || uid(), art: wert('art'), bezeichnung, beschreibung: wert('beschreibung').trim(), einheit: wert('einheit').trim(),
       menge: Number(wert('menge').replace(',', '.')) || 0,
       einzelpreis: Number(wert('einzelpreis').replace(',', '.')) || 0,
       steuersatz: Number(wert('steuersatz').replace(',', '.')) || 0,

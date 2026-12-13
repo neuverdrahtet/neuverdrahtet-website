@@ -14,6 +14,31 @@ export const SCHAETZUNG_STATUS = {
 export const MAX_BILDER = 4;
 export const MAX_BILDER_ZEICHEN = 600 * 1024;
 
+export const POSITIONS_ARTEN = [
+  { id: 'arbeit', titel: 'Arbeitsleistung', kurz: 'Arbeitsaufwand' },
+  { id: 'material', titel: 'Material', kurz: 'Material' },
+  { id: 'sonstiges', titel: 'Entsorgung, Anfahrt & Sonstiges', kurz: 'Sonstiges' },
+];
+
+/** Art einer Position - ältere Schätzungen ohne "art": Stunden gelten als Arbeit. */
+export function artVon(p) {
+  if (['arbeit', 'material', 'sonstiges'].includes(p?.art)) return p.art;
+  return /^std/i.test(p?.einheit || '') ? 'arbeit' : 'material';
+}
+
+/** Positionen in der Reihenfolge Arbeit, Material, Sonstiges, jeweils mit Zwischensumme (netto). */
+export function gruppiereNachArt(positionen) {
+  return POSITIONS_ARTEN.map((a) => {
+    const liste = (positionen || []).map((p, index) => ({ p, index })).filter(({ p }) => artVon(p) === a.id);
+    return {
+      ...a,
+      positionen: liste,
+      netto: summen(liste.map(({ p }) => p)).netto,
+      stunden: a.id === 'arbeit' ? Math.round(liste.reduce((n, { p }) => n + (Number(p.menge) || 0), 0) * 100) / 100 : 0,
+    };
+  }).filter((g) => g.positionen.length);
+}
+
 export function neueSchaetzung({ id, beschreibung = '', ort = '', bilder = [], jetzt = new Date().toISOString() }) {
   return {
     id,
@@ -84,6 +109,8 @@ export function mitErgebnis(s, ergebnis, uidFn) {
       einleitung: ergebnis.einleitung || '',
       positionen: (ergebnis.positionen || []).map((p) => ({
         id: uidFn(),
+        art: artVon(p),
+        gewerk: p.gewerk || '',
         bezeichnung: p.bezeichnung || '',
         beschreibung: p.beschreibung || '',
         einheit: p.einheit || '',
@@ -106,7 +133,9 @@ export function summen(positionen) {
     netto += n;
     steuer += n * ((Number(p.steuersatz) || 0) / 100);
   }
-  const r = (x) => Math.round(x * 100) / 100;
+  // Kaufmännisch runden: x * 100 erst auf 6 Stellen glätten, sonst wird z.B.
+  // 1249,725 wegen Gleitkomma (124972,4999…) fälschlich abgerundet.
+  const r = (x) => Math.round(Number((x * 100).toFixed(6))) / 100;
   // Brutto aus den bereits gerundeten Teilsummen, damit Netto + MwSt. in der
   // Anzeige immer exakt Brutto ergibt.
   return { netto: r(netto), steuer: r(steuer), brutto: r(r(netto) + r(steuer)) };
@@ -127,18 +156,27 @@ export function angebotsVorbelegung(s, uidFn) {
       s.ort ? `Einsatzort: ${s.ort}` : '',
       antworten.length ? `Grundlage der Schätzung:\n${antworten.map((a) => `- ${a.frage}: ${a.antwort}`).join('\n')}` : '',
     ].filter(Boolean).join('\n\n'),
-    positionen: e.positionen.map((p) => ({
-      id: uidFn(),
-      bezeichnung: p.bezeichnung,
-      beschreibung: p.beschreibung,
-      einheit: p.einheit,
-      menge: p.menge,
-      einzelpreis: p.einzelpreis,
-      steuersatz: p.steuersatz,
-      imKatalog: p.imKatalog,
-      quelle: p.quelle,
-      annahme: p.annahme,
-    })),
+    // Abschnitte mit Überschrift-Positionen (typ 'ueberschrift', siehe
+    // positions.js/positionsGrouping.js) - so kann das Angebot auch als
+    // "Abschnittssummen" (Arbeit/Material/Sonstiges je eine Zeile) gedruckt werden.
+    positionen: gruppiereNachArt(e.positionen).flatMap((g) => [
+      {
+        id: uidFn(), typ: 'ueberschrift', bezeichnung: g.titel,
+        beschreibung: g.id === 'arbeit' ? `Arbeitsaufwand gesamt ca. ${String(g.stunden).replace('.', ',')} Std.` : '',
+      },
+      ...g.positionen.map(({ p }) => ({
+        id: uidFn(),
+        bezeichnung: p.bezeichnung,
+        beschreibung: p.beschreibung,
+        einheit: p.einheit,
+        menge: p.menge,
+        einzelpreis: p.einzelpreis,
+        steuersatz: p.steuersatz,
+        imKatalog: p.imKatalog,
+        quelle: p.quelle,
+        annahme: p.annahme,
+      })),
+    ]),
   };
 }
 
