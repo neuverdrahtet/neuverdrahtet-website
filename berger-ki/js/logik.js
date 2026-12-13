@@ -287,6 +287,40 @@ export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, z
   };
 }
 
+/**
+ * Storniert die aktuelle Rechnung eines Projekts mit einer Stornorechnung
+ * (eigene Nummer aus dem Rechnungskreis, Bezug auf die Originalrechnung,
+ * Beträge negativ). Original und Storno bleiben unverändert im Archiv des
+ * Projekts erhalten; danach kann eine neue Rechnung erstellt werden.
+ */
+export function storniereRechnung(projekt, betrieb, { grund = '' } = {}, jetzt = new Date()) {
+  const re = projekt.rechnung;
+  if (!re) throw new Error('Dieses Projekt hat keine Rechnung, die storniert werden kann.');
+  const { nummer, betriebUpdate } = naechsteRechnungsnummer(betrieb, jetzt);
+  const storno = {
+    storno: true,
+    nummer,
+    datum: isoDatum(jetzt),
+    grund: String(grund || '').trim(),
+    bezug: { nummer: re.nummer, datum: re.datum },
+    leistungVon: re.leistungVon,
+    leistungBis: re.leistungBis,
+    betreff: re.betreff,
+    positionen: JSON.parse(JSON.stringify(re.positionen || [])),
+    steuersatz: re.steuersatz,
+    kleinunternehmer: !!re.kleinunternehmer,
+  };
+  return {
+    projekt: {
+      ...projekt,
+      status: 'angenommen',
+      rechnung: null,
+      archiv: [...(projekt.archiv || []), { rechnung: re, storno }],
+    },
+    betriebUpdate,
+  };
+}
+
 export function heuteIso(jetzt = new Date()) {
   return isoDatum(jetzt);
 }

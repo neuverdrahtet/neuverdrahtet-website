@@ -45,7 +45,7 @@ export async function angebotPdf(args) {
 
 /** Rechnungs-PDF aus projekt.rechnung (festgeschriebene Positionen). */
 export async function rechnungPdf(args) {
-  return dokumentPdf({ ...args, typ: 'rechnung' });
+  return dokumentPdf({ ...args, typ: args.beleg?.storno ? 'storno' : 'rechnung' });
 }
 
 function zeitraum(von, bis) {
@@ -53,9 +53,11 @@ function zeitraum(von, bis) {
   return !bis || bis === von ? formatDatum(von) : `${formatDatum(von)} – ${formatDatum(bis)}`;
 }
 
-async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', typ = 'angebot' }) {
-  const istRechnung = typ === 'rechnung';
-  const re = projekt.rechnung || {};
+async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', typ = 'angebot', beleg = null }) {
+  const istStorno = typ === 'storno';
+  const istRechnung = typ === 'rechnung' || istStorno;
+  const re = beleg || projekt.rechnung || {};
+  const titelWort = istStorno ? 'Stornorechnung' : istRechnung ? 'Rechnung' : 'Angebot';
   const JsPDF = await jsPdf();
   const doc = new JsPDF({ unit: 'mm', format: 'a4' });
   const RAND = 20;
@@ -101,7 +103,9 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   // Angebotsdaten rechts
   const a = projekt.angebot || {};
   const info = istRechnung
-    ? [['Rechnung Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['Leistung', zeitraum(re.leistungVon, re.leistungBis)], ...(a.nummer ? [['Angebot Nr.', a.nummer]] : [])]
+    ? istStorno
+      ? [['Storno Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['zu Rechnung', re.bezug?.nummer || ''], ['vom', formatDatum(re.bezug?.datum)]]
+      : [['Rechnung Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['Leistung', zeitraum(re.leistungVon, re.leistungBis)], ...(a.nummer ? [['Angebot Nr.', a.nummer]] : [])]
     : [['Angebot Nr.', a.nummer || ''], ['Datum', formatDatum(a.datum)], ['Gültig bis', formatDatum(a.gueltigBis)]];
   if (kunde?.kundennummer) info.push(['Kunden-Nr.', kunde.kundennummer]);
   doc.setFontSize(9.5);
@@ -114,10 +118,12 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   y = 95;
   const e = projekt.ergebnis || { positionen: [] };
   doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(...dunkel);
-  doc.text(doc.splitTextToSize(`${istRechnung ? 'Rechnung' : 'Angebot'}: ${(istRechnung ? re.betreff : '') || e.betreff || anzeigeTitel(projekt)}`, BREITE), RAND, y);
+  doc.text(doc.splitTextToSize(`${titelWort}: ${(istRechnung ? re.betreff : '') || e.betreff || anzeigeTitel(projekt)}`, BREITE), RAND, y);
   y += 9;
   doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
-  const anschreiben = [briefAnrede(kunde), '', istRechnung
+  const anschreiben = [briefAnrede(kunde), '', istStorno
+    ? `hiermit stornieren wir unsere Rechnung ${re.bezug?.nummer || ''} vom ${formatDatum(re.bezug?.datum)} vollständig.${re.grund ? ` Grund: ${re.grund}` : ''}`
+    : istRechnung
     ? 'vielen Dank für Ihren Auftrag. Für die ausgeführten Leistungen berechnen wir Ihnen:'
     : e.einleitung || 'vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen folgende Leistungen an:'];
   if (projekt.ort) anschreiben.push('', `Ausführungsort: ${projekt.ort}`);
@@ -126,7 +132,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   y += zeilen.length * 4.6 + 4;
 
   // Rechnung: Arbeitsbericht ("Ausgeführte Arbeiten")
-  if (istRechnung && re.bericht) {
+  if (istRechnung && !istStorno && re.bericht) {
     doc.setFont('helvetica', 'bold').setFontSize(10).text('Ausgeführte Arbeiten', RAND, y);
     y += 5;
     doc.setFont('helvetica', 'normal').setFontSize(9.5);
@@ -138,7 +144,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     });
     y += 4;
   }
-  const positionen = istRechnung ? re.positionen || [] : e.positionen;
+  const positionen = istRechnung ? (re.positionen || []).map((pos) => (istStorno ? { ...pos, menge: -(Number(pos.menge) || 0) } : pos)) : e.positionen;
   const steuer = istRechnung
     ? { steuersatz: re.steuersatz, kleinunternehmer: !!re.kleinunternehmer }
     : { steuersatz: betrieb.steuersatz, kleinunternehmer: !!betrieb.kleinunternehmer };
@@ -147,7 +153,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   const gruppen = gruppiereNachArt(positionen);
   const body = [];
   gruppen.forEach((g, gi) => {
-    const kopf = g.id === 'arbeit' ? `${gi + 1}. ${g.titel} (ca. ${formatMenge(g.stunden)} Std.)` : `${gi + 1}. ${g.titel}`;
+    const kopf = g.id === 'arbeit' && !istStorno ? `${gi + 1}. ${g.titel} (ca. ${formatMenge(g.stunden)} Std.)` : `${gi + 1}. ${g.titel}`;
     if (detailgrad === 'abschnitte') {
       body.push([{ content: kopf, styles: { fontStyle: 'bold' } }, '', '', '', formatEuro(g.netto)]);
       return;
@@ -199,7 +205,9 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(0);
   const schluss = [];
   if (steuer.kleinunternehmer) schluss.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
-  if (istRechnung) {
+  if (istStorno) {
+    schluss.push('Ein bereits gezahlter Betrag wird Ihnen erstattet bzw. mit offenen Forderungen verrechnet. Diese Stornorechnung hebt die genannte Rechnung vollständig auf.');
+  } else if (istRechnung) {
     const betrag = formatEuro(steuer.kleinunternehmer ? s.netto : s.brutto);
     schluss.push(Number(re.zahlungszielTage) === 0
       ? `Bitte überweisen Sie den Betrag von ${betrag} sofort ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`
@@ -223,7 +231,9 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     doc.setFontSize(8).setTextColor(...grau).text(`Seite ${i} von ${seiten}`, 210 - RAND, 294, { align: 'right' });
   }
 
-  const dateiname = istRechnung
+  const dateiname = istStorno
+    ? `Stornorechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
+    : istRechnung
     ? `Rechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
     : `Angebot_${(a.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`;
   return { blob: doc.output('blob'), dateiname };

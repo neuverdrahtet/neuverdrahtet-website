@@ -264,3 +264,7 @@ img.avatar { background: #fff; box-shadow: inset 0 0 0 1px var(--linie); }
 .feld input[type=range] { accent-color: var(--akzent); padding: 0; border: 0; background: none; box-shadow: none; height: 32px; }
 .status-berechnet { background: #e7eefb; color: #2b4f8f; }
 .status-bezahlt { background: #dff3e3; color: #1f7a39; }
+.klein-btn { padding: 6px 10px; font-size: 13px; min-height: 0; width: auto; flex: none; margin-left: 6px; }
+.karte .zeile .klein-btn:first-of-type { margin-left: auto; }
+.mehr-felder { margin: 4px 0 12px; }
+.mehr-felder summary { cursor: pointer; color: var(--akzent); font-weight: 600; font-size: 14px; padding: 6px 0 10px; }

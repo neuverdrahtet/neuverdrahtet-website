@@ -7,7 +7,7 @@ import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
   bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
   erstelleAngebot, MAX_BILD_ZEICHEN, formatEuro, formatMenge, formatDatum, relativesDatum, kundenName, positionsBetrag,
-  LOGO_MIN, LOGO_MAX, logoHoehe, erstelleRechnung, heuteIso,
+  LOGO_MIN, LOGO_MAX, logoHoehe, erstelleRechnung, heuteIso, storniereRechnung,
 } from './logik.js';
 import { esc, toast, sheet, schliesseSheet, bestaetigen, bildAlsDataUrl, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -529,6 +529,13 @@ async function renderProjekt(id) {
             <button type="button" class="btn sekundaer" data-status="angenommen">✓ Auftrag erhalten</button>
             <button type="button" class="btn sekundaer" data-status="abgelehnt">Abgelehnt</button>
           </div>` : ''}
+        ${(p.archiv || []).length ? `
+          <div class="label">Stornierte Rechnungen</div>
+          <div class="karte">${p.archiv.map((a, i) => `
+            <div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(a.rechnung.nummer)} → Storno ${esc(a.storno.nummer)}</span><span class="zeile-sub">vom ${esc(formatDatum(a.storno.datum))}${a.storno.grund ? ` · ${esc(a.storno.grund)}` : ''}</span></span>
+              <button type="button" class="btn sekundaer klein-btn" data-archiv="${i}" data-art="rechnung">Rechnung</button>
+              <button type="button" class="btn sekundaer klein-btn" data-archiv="${i}" data-art="storno">Storno</button></div>`).join('')}
+          </div>` : ''}
         ${p.rechnung ? `<p class="mute klein">Rechnung vom ${esc(formatDatum(p.rechnung.datum))}, fällig am ${esc(formatDatum(p.rechnung.faelligAm))}. Die Positionen der Rechnung sind festgeschrieben – Änderungen oben ändern sie nicht mehr.</p>` : ''}
         <button type="button" class="btn sekundaer block" id="neu-kalk">Neu kalkulieren</button>
       </div>` : `
@@ -554,6 +561,10 @@ async function renderProjekt(id) {
     if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => angebotDialog(neu) }); return; }
     angebotDialog(p);
   });
+  view.querySelectorAll('[data-archiv]').forEach((b) => b.addEventListener('click', () => {
+    const a = p.archiv[Number(b.dataset.archiv)];
+    dokumentSheet(p, b.dataset.art, b.dataset.art === 'storno' ? a.storno : a.rechnung);
+  }));
   view.querySelector('#rechnung')?.addEventListener('click', () => {
     if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => rechnungDialog(neu) }); return; }
     rechnungDialog(p);
@@ -629,14 +640,39 @@ async function rechnungDialog(projekt) {
   });
 }
 
-async function dokumentSheet(p, typ) {
-  const istRechnung = typ === 'rechnung';
-  const dok = istRechnung ? p.rechnung : p.angebot;
-  const name = istRechnung ? 'Rechnung' : 'Angebot';
+function stornoDialog(p) {
+  const s = sheet(`
+    <h3>Rechnung ${esc(p.rechnung.nummer)} stornieren</h3>
+    <p class="mute" style="margin-top:-8px">Es wird eine Stornorechnung mit eigener Nummer erstellt, die diese Rechnung vollständig aufhebt. Beide bleiben im Projekt gespeichert. Danach kannst du eine neue, korrigierte Rechnung erstellen.</p>
+    <form id="sf">
+      <label class="feld"><span>Grund (steht auf der Stornorechnung, optional)</span><input name="grund" placeholder="z. B. falscher Leistungszeitraum"></label>
+      <button class="btn gefahr block" type="submit">Stornorechnung erstellen</button>
+    </form>`);
+  s.querySelector('#sf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const { projekt: neu, betriebUpdate } = storniereRechnung(p, betrieb, formularDaten(e.target));
+      await speichereBetrieb(betriebUpdate);
+      const gespeichert = await speichereProjekt(neu);
+      const storno = gespeichert.archiv[gespeichert.archiv.length - 1].storno;
+      toast(`Stornorechnung ${storno.nummer} erstellt`, 'ok');
+      dokumentSheet(gespeichert, 'storno', storno);
+    } catch (err) {
+      toast(err.message, 'fehler');
+    }
+  });
+}
+
+async function dokumentSheet(p, typ, beleg = null) {
+  const istRechnung = typ === 'rechnung' || typ === 'storno';
+  const dok = beleg || (istRechnung ? p.rechnung : p.angebot);
+  const istStorno = !!dok.storno;
+  const aktuelleRechnung = istRechnung && !istStorno && p.rechnung && p.rechnung.nummer === dok.nummer;
+  const name = istStorno ? 'Stornorechnung' : istRechnung ? 'Rechnung' : 'Angebot';
   const kunde = await store.get('kunden', p.kundeId);
   const s = sheet(`
     <h3>${name} ${esc(dok.nummer)}</h3>
-    <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(dok.datum))}, ${istRechnung ? `fällig am ${esc(formatDatum(dok.faelligAm))}` : `gültig bis ${esc(formatDatum(dok.gueltigBis))}`} · an ${esc(kundenName(kunde))}</p>
+    <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(dok.datum))}, ${istStorno ? `zu Rechnung ${esc(dok.bezug?.nummer)}` : istRechnung ? (aktuelleRechnung ? `fällig am ${esc(formatDatum(dok.faelligAm))}` : 'storniert') : `gültig bis ${esc(formatDatum(dok.gueltigBis))}`} · an ${esc(kundenName(kunde))}</p>
     <div class="segment" role="radiogroup" aria-label="Detailgrad">
       <label><input type="radio" name="detail" value="einzelpreise" checked><span>Alle Positionen</span></label>
       <label><input type="radio" name="detail" value="abschnitte"><span>Nur Summen je Bereich</span></label>
@@ -646,12 +682,35 @@ async function dokumentSheet(p, typ) {
       <button type="button" class="btn ${plattform.kannTeilen ? 'sekundaer' : ''} block" data-a="laden">PDF herunterladen</button>
       ${kunde?.email && plattform.kannMail ? `<button type="button" class="btn sekundaer block" data-a="mail">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
     </div>
-    <p class="mute klein">${plattform.kannMail ? 'Bei „E-Mail vorbereiten" wird das PDF heruntergeladen – bitte im Mailprogramm anhängen.' : 'Das PDF landet in deinen Downloads bzw. Dateien und kann von dort per WhatsApp oder E-Mail verschickt werden.'}</p>`);
+    <p class="mute klein">${plattform.kannMail ? 'Bei „E-Mail vorbereiten" wird das PDF heruntergeladen – bitte im Mailprogramm anhängen.' : 'Das PDF landet in deinen Downloads bzw. Dateien und kann von dort per WhatsApp oder E-Mail verschickt werden.'}</p>
+    ${istRechnung ? `
+      <div class="label">E-Rechnung</div>
+      <div class="stack">
+        ${plattform.kannTeilen ? '<button type="button" class="btn sekundaer block" data-x="teilen">E-Rechnung (XRechnung) senden …</button>' : ''}
+        <button type="button" class="btn sekundaer block" data-x="laden">E-Rechnung (XRechnung) speichern</button>
+      </div>
+      <p class="mute klein">Für Firmenkunden ist die E-Rechnung (XML nach EN 16931) die maßgebliche Rechnung, das PDF ist die Ansicht. Privatkunden bekommen einfach das PDF.</p>` : ''}
+    ${aktuelleRechnung ? '<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">Rechnung stornieren …</button>' : ''}`);
   const pdf = async () => {
     const detailgrad = s.querySelector('input[name="detail"]:checked').value;
     const modul = await import('./pdf.js');
-    return (istRechnung ? modul.rechnungPdf : modul.angebotPdf)({ projekt: p, betrieb, kunde, detailgrad });
+    return (istRechnung ? modul.rechnungPdf : modul.angebotPdf)({ projekt: p, betrieb, kunde, detailgrad, beleg: istRechnung ? dok : null });
   };
+  s.querySelectorAll('[data-x]').forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const { xrechnungXml, xrechnungDateiname } = await import('./erechnung.js');
+      const blob = new Blob([xrechnungXml({ beleg: dok, betrieb, kunde, projekt: p })], { type: 'application/xml' });
+      const dateiname = xrechnungDateiname(dok);
+      if (btn.dataset.x === 'teilen') await plattform.teile(new File([blob], dateiname, { type: 'application/xml' }), `E-Rechnung ${dok.nummer}`);
+      else await plattform.speichere(blob, dateiname);
+    } catch (err) {
+      if (err.code !== 'declined') toast(err.message || 'E-Rechnung fehlgeschlagen', 'fehler');
+    } finally {
+      btn.disabled = false;
+    }
+  }));
+  s.querySelector('#stornieren')?.addEventListener('click', () => stornoDialog(p));
   const alsVersendet = async () => {
     if (!istRechnung && ['kalkuliert', 'entwurf', 'fragen'].includes(p.status)) await speichereProjekt({ ...p, status: 'versendet' });
   };
@@ -796,6 +855,10 @@ function kundenFormular(k = {}) {
       </div>
       <label class="feld"><span>Telefon</span><input name="telefon" type="tel" value="${esc(k.telefon)}" autocomplete="tel"></label>
       <label class="feld"><span>E-Mail</span><input name="email" type="email" value="${esc(k.email)}" autocomplete="email"></label>
+      <details class="mehr-felder" ${k.ustId || k.leitwegId ? 'open' : ''}><summary>Für E-Rechnung (Firmenkunden, optional)</summary>
+        <label class="feld"><span>USt-IdNr. des Kunden</span><input name="ustId" value="${esc(k.ustId)}" placeholder="DE123456789"></label>
+        <label class="feld"><span>Leitweg-ID / Käuferreferenz</span><input name="leitwegId" value="${esc(k.leitwegId)}" placeholder="z. B. Bestellnummer oder Leitweg-ID (Behörden)"></label>
+      </details>
       <button class="btn block" type="submit">Speichern</button>
     </form>`;
 }
