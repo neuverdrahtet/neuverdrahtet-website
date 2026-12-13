@@ -47,23 +47,29 @@ export async function angebotPdf({ projekt, betrieb, kunde, detailgrad = 'einzel
   const grau = [107, 114, 128];
   doc.setFont('helvetica', 'normal');
 
-  // Kopf: Logo rechts, Absender klein über der Anschrift
+  // Kopf: mit Logo NUR das Logo (rechts oben), ohne Logo Firmenname und
+  // Kontakt als Text. Absender steht ohnehin klein über der Anschrift und
+  // vollständig in der Fußzeile.
   let y = 18;
+  let mitLogo = false;
   if (bildFormat(betrieb.logoDataUrl)) {
     const masse = await bildMasse(betrieb.logoDataUrl);
     if (masse) {
-      // Max. 18 mm hoch und 60 mm breit, Seitenverhältnis bleibt erhalten.
+      // Max. 22 mm hoch und 70 mm breit, Seitenverhältnis bleibt erhalten.
       const ratio = masse.w / masse.h;
-      const w = Math.min(60, ratio * 18);
+      const w = Math.min(70, ratio * 22);
       const h = w / ratio;
-      try { doc.addImage(betrieb.logoDataUrl, bildFormat(betrieb.logoDataUrl), 210 - RAND - w, 12, w, h); } catch { /* Logo ungültig - ohne weiter */ }
+      try { doc.addImage(betrieb.logoDataUrl, bildFormat(betrieb.logoDataUrl), 210 - RAND - w, 12, w, h); mitLogo = true; } catch { /* Logo ungültig - dann Text */ }
     }
   }
-  doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(...dunkel);
-  doc.text(betrieb.firmenname || '', RAND, y);
-  doc.setFontSize(9).setFont('helvetica', 'normal').setTextColor(...grau);
-  const kontakt = [betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' '), betrieb.telefon, betrieb.email].filter(Boolean);
-  doc.text(kontakt.join(' · '), RAND, y + 5);
+  if (!mitLogo) {
+    doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(...dunkel);
+    doc.text(betrieb.firmenname || '', RAND, y);
+    doc.setFontSize(9).setFont('helvetica', 'normal').setTextColor(...grau);
+    const kontakt = [betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' '), betrieb.telefon, betrieb.email].filter(Boolean);
+    doc.text(kontakt.join(' · '), RAND, y + 5);
+  }
+  doc.setFontSize(9).setFont('helvetica', 'normal');
 
   // Anschrift
   y = 50;
@@ -163,7 +169,7 @@ export async function angebotPdf({ projekt, betrieb, kunde, detailgrad = 'einzel
   const seiten = doc.getNumberOfPages();
   for (let i = 1; i <= seiten; i++) {
     doc.setPage(i);
-    doc.setFontSize(8).setTextColor(...grau).text(`Seite ${i} von ${seiten}`, 210 - RAND, 290, { align: 'right' });
+    doc.setFontSize(8).setTextColor(...grau).text(`Seite ${i} von ${seiten}`, 210 - RAND, 294, { align: 'right' });
   }
 
   const dateiname = `Angebot_${(a.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`;
@@ -175,7 +181,7 @@ function fusszeile(doc, b, rand, grau) {
   const spalten = [
     [b.firmenname, b.inhaber ? `Inhaber: ${b.inhaber}` : '', b.strasse, [b.plz, b.ort].filter(Boolean).join(' ')],
     [b.telefon ? `Tel. ${b.telefon}` : '', b.email, b.website],
-    [b.ustId ? `USt-IdNr. ${b.ustId}` : '', b.steuernummer ? `St.-Nr. ${b.steuernummer}` : '', b.bank, b.iban ? `IBAN ${b.iban}` : '', b.bic ? `BIC ${b.bic}` : ''],
+    [b.ustId ? `USt-IdNr. ${b.ustId}` : '', b.steuernummer ? `St.-Nr. ${b.steuernummer}` : '', b.kontoinhaber ? `Kontoinhaber: ${b.kontoinhaber}` : '', b.bank, b.iban ? `IBAN ${b.iban}` : '', b.bic ? `BIC ${b.bic}` : ''],
   ];
   doc.setDrawColor(220).line(rand, 271, 210 - rand, 271);
   spalten.forEach((zeilen, i) => doc.text(zeilen.filter(Boolean), rand + i * 58, 275));

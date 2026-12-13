@@ -57,6 +57,7 @@ export const STANDARD_BETRIEB = {
   website: '',
   ustId: '',
   steuernummer: '',
+  kontoinhaber: '',
   bank: '',
   iban: '',
   bic: '',

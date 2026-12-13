@@ -923,7 +923,7 @@ function renderFirma() {
       ${gewerkeChips(b.gewerke || [])}
       <div class="label">Steuer & Bank</div>
       <div class="reihe">${feld('ustId', 'USt-IdNr.')}${feld('steuernummer', 'Steuernummer')}</div>
-      ${feld('bank', 'Bank')}
+      <div class="reihe">${feld('kontoinhaber', 'Kontoinhaber')}${feld('bank', 'Bank')}</div>
       <div class="reihe">${feld('iban', 'IBAN')}${feld('bic', 'BIC')}</div>
       <div class="label">Kalkulation</div>
       <div class="reihe">
