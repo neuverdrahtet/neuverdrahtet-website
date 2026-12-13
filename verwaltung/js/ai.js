@@ -593,39 +593,3 @@ export async function verwirfPartnerImportZeilen({ batchId, erwarteteVersion, ze
   const { ergebnis } = await callJarvisBackend('partnerimport-verwerfen', { batchId, erwarteteVersion, zeilenIds });
   return ergebnis;
 }
-
-async function postSchaetzung(payload) {
-  const settings = await getSettings();
-  if (!settings.aiWorkerUrl) {
-    throw new Error('KI-Funktion ist noch nicht eingerichtet (Einstellungen → KI-Angebotserstellung).');
-  }
-  const res = await fetch(settings.aiWorkerUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-App-Secret': settings.aiAppSecret || '' },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    let message = `Fehler (${res.status})`;
-    try {
-      const data = await res.json();
-      if (data.error) message = data.error;
-    } catch { /* ignore parse error */ }
-    throw new Error(message);
-  }
-  return res.json();
-}
-
-/** KI-Kostenschätzung Schritt 1: gezielte Rückfragen (mit Antwortoptionen) zur Auftragsbeschreibung. */
-export function generateSchaetzungFragen({ beschreibung, ort, bilder }) {
-  return postSchaetzung({ action: 'schaetzung-fragen', beschreibung, ort, bilder });
-}
-
-/** KI-Kostenschätzung Schritt 2: Positionsliste aus Beschreibung, Antworten und Fotos. */
-export async function generateSchaetzungKalkulation({ beschreibung, antworten, ort, bilder, katalog }) {
-  const settings = await getSettings();
-  return postSchaetzung({
-    action: 'schaetzung-kalkulation', beschreibung, antworten, ort, bilder,
-    standardSteuersatz: settings.standardSteuersatz,
-    katalog: (katalog || []).map((k) => ({ bezeichnung: k.bezeichnung, einheit: k.einheit, preis: k.preis, steuersatz: k.steuersatz })),
-  });
-}

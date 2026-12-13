@@ -55,7 +55,7 @@ const DATENCOLLECTIONS = [
   'jarvisTerminVorschlaege', 'jarvisAngebotsPruefung', 'jarvisKennzahlenVerlauf',
   'jarvisTechAnalysen', 'jarvisPruefprotokolle', 'pruefnormenGrenzwerte', 'siriGeraeteTokens',
   'serviceauftraege', 'reisekostensaetze', 'reisekostenabrechnungen', 'bonusreferenzwerte',
-  'mitarbeiterBenefits', 'benefitSteuerregeln', 'kiSchaetzungen',
+  'mitarbeiterBenefits', 'benefitSteuerregeln',
 ];
 
 // Firestore-spezifische Werte (Timestamp, GeoPoint, DocumentReference) lassen

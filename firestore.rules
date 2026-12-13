@@ -103,10 +103,7 @@ service cloud.firestore {
         // "mitarbeiter" selbst (enthält Arbeitgeberkosten je Mitarbeiter) -
         // bewusst KEIN dokumentgebundenes Lese-Carve-out für mitarbeiter/
         // techniker, analog zur "mitarbeiter"-Collection selbst.
-        'mitarbeiterBenefits',
-        // KI-Kostenschätzungen (verwaltung/schaetzung/) - enthalten
-        // Kalkulationspreise wie Angebote, daher nur admin/büro.
-        'kiSchaetzungen'
+        'mitarbeiterBenefits'
       ];
     }
     // Operative Daten: alle drei Rollen (spiegelt ROUTE_ROLLEN für
