@@ -26,7 +26,7 @@ if (FIREBASE_ENABLED) {
 }
 
 export const DB_NAME = 'neuverdrahtet-verwaltung';
-const DB_VERSION = 29;
+const DB_VERSION = 30;
 
 // 'einstellungen' ist keine normale Collection, sondern ein einzelnes Dokument
 // (einstellungen/global) mit allen Settings als Feldern – siehe die Sonderfälle
@@ -109,6 +109,8 @@ const STORES = {
   bonusreferenzwerte: 'id',
   mitarbeiterBenefits: 'id',
   benefitSteuerregeln: 'id',
+  // KI-Kostenschätzungen der mobilen Schätzungs-App (verwaltung/schaetzung/)
+  kiSchaetzungen: 'id',
 };
 
 export const KALK_KATEGORIEN = [
@@ -2746,6 +2748,10 @@ export const ROUTE_ROLLEN = {
   formulare: ['admin', 'buero', 'mitarbeiter'],
   vorlagen: ['admin', 'buero'],
   angebote: ['admin', 'buero'],
+  // Kein SPA-Route, sondern Link auf die eigenständige Seite ./schaetzung/ -
+  // steuert nur die Sichtbarkeit des Sidebar-Links (gleiche Rollen wie
+  // angebote, die Collection kiSchaetzungen ist ebenfalls admin/büro).
+  'ki-schaetzung': ['admin', 'buero'],
   auftragsbestaetigung: ['admin', 'buero'],
   rechnungen: ['admin', 'buero'],
   gutschriften: ['admin', 'buero'],
