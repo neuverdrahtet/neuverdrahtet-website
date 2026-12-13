@@ -626,7 +626,6 @@ export async function generateSchaetzungKalkulation({ beschreibung, antworten, o
   return postSchaetzung({
     action: 'schaetzung-kalkulation', beschreibung, antworten, ort, bilder,
     standardSteuersatz: settings.standardSteuersatz,
-    stundensatz: Number(settings.stundensatz) || 0,
     katalog: (katalog || []).map((k) => ({ bezeichnung: k.bezeichnung, einheit: k.einheit, preis: k.preis, steuersatz: k.steuersatz })),
   });
 }

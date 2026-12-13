@@ -352,63 +352,6 @@ async function callClaude({ apiKey, model, stichpunkte, kundeName, katalog, stan
 // ---------------------------------------------------------------------------
 const SCHAETZUNG_MAX_BILDER = 4;
 
-// Wie POSITIONEN_SCHEMA, aber jede Position ist ausdrücklich Arbeit
-// (Stunden × Stundensatz), Material oder Sonstiges (Entsorgung, Anfahrt,
-// Gerätemiete) - daraus entsteht das Angebot mit getrennten Abschnitten.
-const SCHAETZUNG_KALKULATION_SCHEMA = {
-  type: 'object',
-  properties: {
-    betreff: { type: 'string' },
-    einleitung: { type: 'string' },
-    positionen: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          art: { type: 'string', enum: ['arbeit', 'material', 'sonstiges'] },
-          gewerk: { type: 'string' },
-          bezeichnung: { type: 'string' },
-          beschreibung: { type: 'string' },
-          einheit: { type: 'string' },
-          menge: { type: 'number' },
-          einzelpreis: { type: 'number' },
-          steuersatz: { type: 'number' },
-          imKatalog: { type: 'boolean' },
-          quelle: { type: 'string' },
-          annahme: { type: 'string' },
-        },
-        required: ['art', 'gewerk', 'bezeichnung', 'beschreibung', 'einheit', 'menge', 'einzelpreis', 'steuersatz', 'imKatalog', 'quelle', 'annahme'],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ['betreff', 'einleitung', 'positionen'],
-  additionalProperties: false,
-};
-
-/**
- * Arbeitspositionen immer in Stunden zum Stundensatz des Betriebs - die KI
- * schätzt nur den Zeitaufwand, der Preis je Stunde kommt aus den
- * Einstellungen (falls übergeben), damit alle Angebote einheitlich sind.
- */
-function normalisiereSchaetzungPositionen(positionen, stundensatz) {
-  const satz = Number(stundensatz) || 0;
-  return (Array.isArray(positionen) ? positionen : []).map((p) => {
-    const art = ['arbeit', 'material', 'sonstiges'].includes(p.art) ? p.art : 'sonstiges';
-    if (art !== 'arbeit') return { ...p, art };
-    return {
-      ...p,
-      art,
-      einheit: 'Std.',
-      menge: Math.max(0.5, Math.round((Number(p.menge) || 0) * 2) / 2),
-      einzelpreis: satz > 0 ? satz : Number(p.einzelpreis) || 0,
-      quelle: satz > 0 ? 'Stundensatz Betrieb' : p.quelle,
-      // Eigener Stundensatz ist kein recherchierter Fremdpreis - kein "bitte prüfen"-Hinweis im Angebot.
-      imKatalog: satz > 0 ? true : !!p.imKatalog,
-    };
-  });
-}
-
 const SCHAETZUNG_FRAGEN_SCHEMA = {
   type: 'object',
   properties: {
@@ -507,27 +450,29 @@ Regeln:
   };
 }
 
-function buildSchaetzungSystemPrompt(standardSteuersatz, ort, stundensatz) {
-  const satz = Number(stundensatz) || 0;
-  return `Du bist erfahrener Kalkulator eines deutschen Handwerksbetriebs (neuverdrahtet: Elektro, Sanitär/Bad, Fliesen, Maler, Trockenbau, Renovierung). Aus Auftragsbeschreibung, Fotos und den Antworten auf Rückfragen erstellst du ein Angebot, das Arbeitsaufwand und Material getrennt ausweist.
+function buildSchaetzungSystemPrompt(standardSteuersatz, ort) {
+  return `Du bist erfahrener Kalkulator eines deutschen Handwerksbetriebs (neuverdrahtet: Elektro, Sanitär/Bad, Fliesen, Maler, Trockenbau, Renovierung) und erstellst aus einer Auftragsbeschreibung, den Antworten auf Rückfragen und ggf. Fotos eine realistische Kostenschätzung als Positionsliste, die anschließend als Angebot an den Endkunden geht.
 ${ort ? `\nEinsatzort: ${ort}. Berücksichtige regionale Preisunterschiede.\n` : ''}
-Vorgehen:
-1. Werte Beschreibung, Antworten UND Fotos aus: Raumgröße, vorhandener Bestand (Fliesen, Wanne, Leitungen, Heizkörper), Zustand, Zugänglichkeit. Leite daraus Flächen und Mengen ab (z.B. Wandfläche = Umfang × Fliesenhöhe abzüglich Tür).
-2. Zerlege den Auftrag in die Arbeitsschritte in Ausführungsreihenfolge (z.B. Baustelle einrichten/Schutz, Rückbau, Entsorgung, Rohinstallation Sanitär/Elektro, Untergrund/Abdichtung, Fliesen, Endmontage, Reinigung/Abnahme).
-3. ARBEIT ("art": "arbeit"): je Arbeitsschritt EINE Position mit dem realistischen Zeitaufwand in Stunden für einen Facharbeiter ("einheit": "Std.", "menge": Stunden, in 0,5er-Schritten). Nenne in "beschreibung" kurz, was in der Zeit gemacht wird, und in "annahme", wie du die Stunden hergeleitet hast (z.B. "28 m² × 0,8 Std./m²"). "gewerk": z.B. "Sanitär", "Fliesen", "Elektro", "Maler", "Trockenbau", "Allgemein".
-   ${satz > 0 ? `Stundensatz des Betriebs: ${satz} EUR netto - setze "einzelpreis" auf ${satz}.` : 'Setze "einzelpreis" auf einen üblichen Facharbeiter-Stundensatz des Gewerks (ca. 55-95 EUR netto).'}
-4. MATERIAL ("art": "material"): jedes benötigte Material als eigene Position mit konkreter Menge und Einheit (m², m, Stk., Sack, Eimer), inkl. Kleinmaterial (Kleber, Fugenmasse, Abdichtung, Silikon, Befestigung, Leitungen, Fittings) und 5-10 % Verschnitt bei Fliesen/Platten. Wenn laut Antworten der Kunde etwas selbst stellt, lass es weg und erwähne das in "einleitung".
-   Preise: passende Katalogpositionen unverändert ("imKatalog": true, "quelle": "Katalog"); sonst mit web_search echte aktuelle Preise recherchieren (Baumarkt, Online-/Fachhandel), "quelle" ehrlich und kurz (max. ca. 60 Zeichen); nur wenn nichts zu finden ist vorsichtig schätzen ("quelle": "Schätzung, keine Recherche möglich"). Erfinde keine Quellen.
-5. SONSTIGES ("art": "sonstiges"): Entsorgung (z.B. Container/m³), Anfahrt, Gerätemiete, Baustelleneinrichtung als Pauschale - nur wenn sinnvoll.
+Vollständigkeit:
+- Bilde den kompletten, für eine fachgerechte Ausführung nötigen Leistungsumfang ab - in der Reihenfolge der Ausführung (z.B. Baustelleneinrichtung/Schutz, Rückbau/Demontage, Entsorgung, Rohinstallation, Untergrund/Abdichtung, Oberflächen, Endmontage, Reinigung/Abnahme).
+- Nutze die Fotos, um Bestand, Größe und Zustand einzuschätzen (z.B. vorhandene Fliesen, Wanne, Leitungen).
+- Trenne Material und Lohn in eigene Positionen, außer eine Pauschale ist branchenüblich.
+- Erfinde keine Leistungen, die nicht zum Auftrag passen.
+
+Preise:
+- Nutze passende Katalogpositionen unverändert ("imKatalog": true, "quelle": "Katalog").
+- Sonst recherchiere mit web_search echte aktuelle Preise (Baumärkte, Online-Händler, Fachhandel) - "imKatalog": false, "quelle": kurze ehrliche Angabe (max. ca. 60 Zeichen).
+- Nur wenn die Recherche nichts liefert: vorsichtige Schätzung, "quelle": "Schätzung, keine Recherche möglich". Erfinde keine Quellen.
+- Richtwerte netto: Facharbeiter 60-95 EUR/Std. je Gewerk, Helfer 35-50 EUR/Std., Entsorgung Bauschutt ca. 80-150 EUR/m³ bzw. Containerpauschale.
 
 Format:
-- Antworte ausschließlich auf Deutsch. "steuersatz" in der Regel ${standardSteuersatz}.
+- Antworte ausschließlich auf Deutsch. "einheit" z.B. "Std.", "Stk.", "m", "m²", "pauschal".
+- "steuersatz" in der Regel ${standardSteuersatz}.
 - "betreff": kurze Überschrift (max. ca. 80 Zeichen). "einleitung": 1-2 freundliche Sätze für das Anschreiben.
-- "annahme" bei Material: wovon du bei Menge/Qualität ausgegangen bist, sonst leerer String.
-- Keine Leistungen erfinden, die nicht zum Auftrag passen.`;
+- "annahme": wenn Menge, Qualität oder Umfang nicht eindeutig vorgegeben waren, kurz (max. ca. 100 Zeichen) wovon du ausgegangen bist; sonst leerer String.`;
 }
 
-async function callClaudeSchaetzungKalkulation({ apiKey, model, beschreibung, antworten, ort, bilder, katalog, standardSteuersatz, stundensatz }) {
+async function callClaudeSchaetzungKalkulation({ apiKey, model, beschreibung, antworten, ort, bilder, katalog, standardSteuersatz }) {
   const katalogText = (Array.isArray(katalog) ? katalog : [])
     .slice(0, 200)
     .map((k) => `- ${k.bezeichnung} | Einheit: ${k.einheit || ''} | Preis netto: ${k.preis} EUR | USt: ${k.steuersatz}%`)
@@ -549,10 +494,10 @@ async function callClaudeSchaetzungKalkulation({ apiKey, model, beschreibung, an
       body: JSON.stringify({
         model,
         max_tokens: 12000,
-        system: buildSchaetzungSystemPrompt(standardSteuersatz || 19, ort, stundensatz),
+        system: buildSchaetzungSystemPrompt(standardSteuersatz || 19, ort),
         messages,
         tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 20, allowed_callers: ['direct'] }],
-        output_config: { format: { type: 'json_schema', schema: SCHAETZUNG_KALKULATION_SCHEMA } },
+        output_config: { format: { type: 'json_schema', schema: POSITIONEN_SCHEMA } },
       }),
     });
     if (!res.ok) {
@@ -567,8 +512,7 @@ async function callClaudeSchaetzungKalkulation({ apiKey, model, beschreibung, an
     }
     break;
   }
-  const result = schaetzungJsonAusAntwort(data);
-  return { ...result, positionen: normalisiereSchaetzungPositionen(result.positionen, stundensatz) };
+  return schaetzungJsonAusAntwort(data);
 }
 
 /**
@@ -7583,7 +7527,6 @@ export default {
             antworten: body.antworten,
             katalog: body.katalog,
             standardSteuersatz: body.standardSteuersatz,
-            stundensatz: body.stundensatz,
           });
         return new Response(JSON.stringify(result), {
           status: 200, headers: { ...headers, 'Content-Type': 'application/json' },
@@ -8294,7 +8237,6 @@ export default {
 export const __test__ = {
   // KI-Kostenschätzung (verwaltung/schaetzung/)
   schaetzungBilderZuContent, schaetzungAuftragstext, callClaudeSchaetzungFragen, callClaudeSchaetzungKalkulation,
-  normalisiereSchaetzungPositionen,
   // Firestore-REST-Grundbausteine
   firestoreGetDoc, firestoreSetDoc, firestoreListDocuments, firestoreBeanspruche,
   firestoreCreateIfMissing, firestoreFieldsToObject, toFirestoreFields,

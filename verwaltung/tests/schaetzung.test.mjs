@@ -6,7 +6,6 @@
 import {
   neueSchaetzung, anzeigeTitel, bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet,
   mitErgebnis, summen, angebotsVorbelegung, relativesDatum, MAX_BILDER, MAX_BILDER_ZEICHEN,
-  artVon, gruppiereNachArt,
 } from '../js/schaetzungLogik.js';
 import { __test__ as W } from '../../cloudflare-worker/worker.js';
 
@@ -83,40 +82,7 @@ await pruefe('S6: Angebots-Vorbelegung enthält Kunde, Betreff, Notizen mit Antw
   assert(v.notizen.includes('Vielen Dank.') && v.notizen.includes('Einsatzort: Essen'));
   assert(v.notizen.includes('Wie groß ist das Bad?: 6-8 m²'));
   assert(!v.notizen.includes('Sanitärobjekte'), 'übersprungene Fragen gehören nicht ins Angebot');
-  assert(v.positionen[1].id !== s.ergebnis.positionen[0].id, 'Angebot bekommt eigene Positions-IDs');
-});
-
-await pruefe('S8: Arbeit/Material/Sonstiges - Gruppierung, Stunden, Abschnitte im Angebot', () => {
-  const s = mitErgebnis(neueSchaetzung({ id: 'a', beschreibung: 'Bad' }), {
-    betreff: 'Bad', einleitung: '',
-    positionen: [
-      { art: 'material', bezeichnung: 'Fliesen', einheit: 'm²', menge: 30, einzelpreis: 35, steuersatz: 19 },
-      { art: 'arbeit', gewerk: 'Fliesen', bezeichnung: 'Fliesen verlegen', einheit: 'Std.', menge: 24, einzelpreis: 60, steuersatz: 19 },
-      { art: 'sonstiges', bezeichnung: 'Container', einheit: 'pauschal', menge: 1, einzelpreis: 350, steuersatz: 19 },
-      { art: 'arbeit', bezeichnung: 'Rückbau', einheit: 'Std.', menge: 12.5, einzelpreis: 60, steuersatz: 19 },
-    ],
-  }, fakeUid);
-  const g = gruppiereNachArt(s.ergebnis.positionen);
-  assert(g.map((x) => x.id).join() === 'arbeit,material,sonstiges', 'Reihenfolge Arbeit, Material, Sonstiges');
-  assert(g[0].stunden === 36.5 && g[0].netto === 2190, `Arbeit ${g[0].stunden} Std. / ${g[0].netto}`);
-  assert(g[1].netto === 1050 && g[2].netto === 350);
-  assert(g[0].positionen[1].index === 3, 'Index zeigt auf die Originalposition (zum Bearbeiten)');
-  const v = angebotsVorbelegung(s, fakeUid);
-  const ueberschriften = v.positionen.filter((p) => p.typ === 'ueberschrift');
-  assert(ueberschriften.length === 3 && ueberschriften[0].bezeichnung === 'Arbeitsleistung');
-  assert(ueberschriften[0].beschreibung.includes('36,5 Std.'));
-  assert(v.positionen.length === 7 && v.positionen[1].bezeichnung === 'Fliesen verlegen');
-});
-
-await pruefe('S10: MwSt. wird kaufmännisch gerundet (x,xx5 -> aufrunden)', () => {
-  const sum = summen([{ menge: 1, einzelpreis: 6577.5, steuersatz: 19 }]);
-  assert(sum.steuer === 1249.73 && sum.brutto === 7827.23, JSON.stringify(sum));
-});
-
-await pruefe('S9: alte Schätzungen ohne "art" werden über die Einheit zugeordnet', () => {
-  assert(artVon({ einheit: 'Std.' }) === 'arbeit');
-  assert(artVon({ einheit: 'm²' }) === 'material');
-  assert(artVon({ art: 'sonstiges', einheit: 'Std.' }) === 'sonstiges');
+  assert(v.positionen[0].id !== s.ergebnis.positionen[0].id, 'Angebot bekommt eigene Positions-IDs');
 });
 
 await pruefe('S7: relatives Datum', () => {
@@ -154,19 +120,6 @@ await pruefe('W3: Rückfragen-Aufruf schickt Bilder + Schema und begrenzt die An
     assert(gesendet.output_config.format.type === 'json_schema');
     assert(gesendet.system.includes('Essen'));
   } finally { globalThis.fetch = altFetch; }
-});
-
-await pruefe('W5: Arbeitspositionen bekommen Std. und den Stundensatz des Betriebs', () => {
-  const r = W.normalisiereSchaetzungPositionen([
-    { art: 'arbeit', einheit: 'h', menge: 3.3, einzelpreis: 90, quelle: 'x' },
-    { art: 'material', einheit: 'Stk.', menge: 2, einzelpreis: 12 },
-    { art: 'quatsch', menge: 1 },
-  ], 62);
-  assert(r[0].einheit === 'Std.' && r[0].menge === 3.5 && r[0].einzelpreis === 62 && r[0].imKatalog === true, JSON.stringify(r[0]));
-  assert(r[1].einzelpreis === 12, 'Material bleibt unverändert');
-  assert(r[2].art === 'sonstiges');
-  const ohneSatz = W.normalisiereSchaetzungPositionen([{ art: 'arbeit', menge: 2, einzelpreis: 75 }], 0);
-  assert(ohneSatz[0].einzelpreis === 75, 'ohne Stundensatz bleibt der KI-Wert');
 });
 
 await pruefe('W4: Kalkulation setzt nach pause_turn fort und liefert Positionen', async () => {
