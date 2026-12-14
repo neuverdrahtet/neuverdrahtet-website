@@ -187,7 +187,10 @@ export function mitErgebnis(p, ergebnis, uidFn) {
 
 /** Kaufmännisch auf Cent runden (x*100 erst glätten, sonst rundet 1249,725 wegen Gleitkomma ab). */
 export function rundeCent(x) {
-  return Math.round(Number((x * 100).toFixed(6))) / 100;
+  // kaufmännisch: ,5 immer vom Nullpunkt weg (auch negativ), damit ein
+  // Storno exakt die Gegenbeträge der Originalrechnung ergibt
+  const c = Number((x * 100).toFixed(6));
+  return (Math.sign(c) * Math.round(Math.abs(c))) / 100 || 0;
 }
 
 export function positionsBetrag(pos) {
@@ -1421,6 +1424,10 @@ export function startUebersicht(projekte, { heute = isoDatum(new Date()) } = {})
         add({ art: 'nachtrag', prio: 4, projekt: p, titel: `${n.titel} noch nicht beauftragt`, sub: `${n.nummer} vom ${formatDatum(n.datum)}` });
       }
     }
+    const ueberfaelligeMaengel = (p.maengel || []).filter((m) => m.status !== 'erledigt' && m.frist && m.frist < heute);
+    if (ueberfaelligeMaengel.length) {
+      add({ art: 'mangel', prio: 3, projekt: p, titel: `${ueberfaelligeMaengel.length} ${ueberfaelligeMaengel.length === 1 ? 'Mangel' : 'Mängel'} über der Frist`, sub: ueberfaelligeMaengel[0].text.slice(0, 60) });
+    }
     if (p.status === 'angenommen' && !p.rechnung && p.abnahme) {
       add({ art: 'rechnung', prio: 4, projekt: p, titel: 'Abgenommen – Rechnung stellen', sub: `Abnahme vom ${formatDatum(p.abnahme.datum)}` });
     }
@@ -1514,4 +1521,151 @@ export function suche(text, { projekte = [], kunden = [] } = {}) {
   }).filter((x) => x.punkte > 0).sort((a, b) => b.punkte - a.punkte || (b.projekt.geaendertAm || '').localeCompare(a.projekt.geaendertAm || ''));
   const kr = kunden.map((k) => ({ kunde: k, punkte: bewerte(kundeFelder(k)) })).filter((x) => x.punkte > 0).sort((a, b) => b.punkte - a.punkte);
   return { projekte: pr.map((x) => x.projekt), kunden: kr.map((x) => x.kunde) };
+}
+
+// ---------------------------------------------------------------------------
+// Bautagebuch: ein Eintrag je Tag und Baustelle (Wetter, Anwesende,
+// ausgeführte Arbeiten, Besonderheiten / Behinderungen).
+// ---------------------------------------------------------------------------
+export const WETTER = ['sonnig', 'heiter', 'bewölkt', 'Regen', 'Schnee', 'Frost', 'Sturm'];
+
+export function tagebuchEintrag({ id, datum, wetter = '', temperatur = '', anwesend = '', arbeiten = '', besonderheiten = '' } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(datum || ''))) throw new Error('Bitte ein Datum angeben.');
+  const text = String(arbeiten || '').trim();
+  if (!text) throw new Error('Bitte eintragen, was gemacht wurde.');
+  const t = String(temperatur ?? '').trim().replace(',', '.').replace(/\s*°?\s*c?$/i, '');
+  if (t && !Number.isFinite(Number(t))) throw new Error('Temperatur bitte als Zahl (z. B. 8).');
+  return {
+    id: String(id || ''),
+    datum,
+    wetter: WETTER.includes(wetter) ? wetter : '',
+    temperatur: t ? Math.round(Number(t)) : null,
+    anwesend: String(anwesend || '').trim(),
+    arbeiten: text,
+    besonderheiten: String(besonderheiten || '').trim(),
+  };
+}
+
+/** Speichert einen Eintrag (neu oder ersetzt den mit gleicher id), sortiert nach Datum. */
+export function mitTagebuch(projekt, eintrag) {
+  const liste = (projekt.tagebuch || []).filter((e) => e.id !== eintrag.id);
+  return { ...projekt, tagebuch: [...liste, eintrag].sort((a, b) => a.datum.localeCompare(b.datum)) };
+}
+
+/** Vorschlag für „Anwesend“ aus der Zeiterfassung des Tages (Name + Stunden). */
+export function anwesendAusZeiten(projekt, datum) {
+  const proPerson = new Map();
+  for (const z of (projekt.zeiten || []).filter((x) => x.datum === datum)) {
+    const name = z.mitarbeiter || 'ohne Namen';
+    proPerson.set(name, (proPerson.get(name) || 0) + dauerMinuten(z));
+  }
+  return [...proPerson.entries()].map(([name, min]) => `${name} (${formatMenge(Math.round((min / 60) * 100) / 100)} Std.)`).join(', ');
+}
+
+/** Notizen der Zeiterfassung eines Tages als Stichworte für die KI. */
+export function stichworteAusZeiten(projekt, datum) {
+  return (projekt.zeiten || []).filter((z) => z.datum === datum && z.notiz).map((z) => z.notiz).join('; ');
+}
+
+// ---------------------------------------------------------------------------
+// Mängelliste
+// ---------------------------------------------------------------------------
+export function mangel({ id, text, ort = '', frist = '', zustaendig = '' } = {}) {
+  const t = String(text || '').trim();
+  if (!t) throw new Error('Bitte den Mangel beschreiben.');
+  if (frist && !/^\d{4}-\d{2}-\d{2}$/.test(frist)) throw new Error('Frist bitte als Datum.');
+  return { id: String(id || ''), text: t, ort: String(ort || '').trim(), frist: frist || '', zustaendig: String(zustaendig || '').trim(), status: 'offen', erledigtAm: '', fotoId: '' };
+}
+
+/** Übernimmt die Mängel aus dem Abnahmeprotokoll (eine Zeile = ein Mangel), ohne Doppelte. */
+export function maengelAusAbnahme(projekt, uidFn) {
+  const a = projekt.abnahme;
+  if (!a?.maengel) return projekt;
+  const vorhanden = new Set((projekt.maengel || []).map((m) => m.text.toLowerCase()));
+  const neu = String(a.maengel).split(/\r?\n/).map((z) => z.replace(/^\s*[-•*\d.)]+\s*/, '').trim()).filter(Boolean)
+    .filter((t) => !vorhanden.has(t.toLowerCase()))
+    .map((t) => ({ ...mangel({ id: uidFn(), text: t, frist: a.frist || '' }), quelle: 'abnahme' }));
+  return neu.length ? { ...projekt, maengel: [...(projekt.maengel || []), ...neu] } : projekt;
+}
+
+export function offeneMaengel(projekt) {
+  return (projekt.maengel || []).filter((m) => m.status !== 'erledigt');
+}
+
+// ---------------------------------------------------------------------------
+// Baustellenende-Checkliste
+// ---------------------------------------------------------------------------
+export const CHECKLISTE_STANDARD = [
+  { id: 'sauber', text: 'Arbeitsbereich besenrein / gereinigt' },
+  { id: 'abfall', text: 'Abfall und Verpackung mitgenommen bzw. entsorgt' },
+  { id: 'werkzeug', text: 'Werkzeug, Leitern und Restmaterial eingesammelt' },
+  { id: 'pruefung', text: 'Funktion geprüft / Mess- und Prüfprotokoll erstellt' },
+  { id: 'fotos', text: 'Fotos vom fertigen Zustand gemacht' },
+  { id: 'einweisung', text: 'Kunde eingewiesen, Unterlagen übergeben' },
+  { id: 'zeiten', text: 'Arbeitszeiten und Material vollständig erfasst' },
+  { id: 'abnahme', text: 'Abnahme mit dem Kunden gemacht' },
+];
+
+/** Punkte der Checkliste: Standard (oder eigene Liste des Betriebs) + projekteigene Punkte. */
+export function checklistePunkte(projekt, betrieb = {}) {
+  const basis = Array.isArray(betrieb.checkliste) && betrieb.checkliste.length
+    ? betrieb.checkliste.map((text, i) => ({ id: `b${i}`, text }))
+    : CHECKLISTE_STANDARD;
+  const extra = (projekt.checkliste?.extra || []).map((e) => ({ id: e.id, text: e.text, extra: true }));
+  const erledigt = projekt.checkliste?.erledigt || {};
+  return [...basis, ...extra].map((p) => ({ ...p, erledigt: !!erledigt[p.id] || (p.id === 'abnahme' && !!projekt.abnahme), am: erledigt[p.id] || '' }));
+}
+
+export function hakeCheckliste(projekt, punktId, an, jetzt = new Date()) {
+  const cl = projekt.checkliste || {};
+  const erledigt = { ...(cl.erledigt || {}) };
+  if (an) erledigt[punktId] = isoDatum(jetzt); else delete erledigt[punktId];
+  return { ...projekt, checkliste: { ...cl, erledigt } };
+}
+
+export function checklisteZusatz(projekt, { id, text }) {
+  const t = String(text || '').trim();
+  if (!t) throw new Error('Bitte einen Text eingeben.');
+  const cl = projekt.checkliste || {};
+  return { ...projekt, checkliste: { ...cl, extra: [...(cl.extra || []), { id: String(id), text: t }] } };
+}
+
+export function checklisteStand(projekt, betrieb = {}) {
+  const punkte = checklistePunkte(projekt, betrieb);
+  return { erledigt: punkte.filter((p) => p.erledigt).length, gesamt: punkte.length };
+}
+
+// ---------------------------------------------------------------------------
+// Stundenzettel-Export (alle Projekte, Zeitraum, optional ein Mitarbeiter)
+// ---------------------------------------------------------------------------
+export function stundenzettel(projekte, { von, bis, mitarbeiter = '' } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(von || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(bis || ''))) throw new Error('Bitte einen Zeitraum wählen.');
+  if (bis < von) throw new Error('Das Ende des Zeitraums liegt vor dem Anfang.');
+  const wer = String(mitarbeiter || '').trim();
+  const zeilen = (projekte || []).flatMap((p) => (p.zeiten || []).map((z) => ({ ...z, projekt: p })))
+    .filter((z) => z.datum >= von && z.datum <= bis && (!wer || (z.mitarbeiter || '') === wer))
+    .map((z) => ({ datum: z.datum, mitarbeiter: z.mitarbeiter || '', von: z.von, bis: z.bis, pause: Number(z.pause) || 0, minuten: dauerMinuten(z), projekt: anzeigeTitel(z.projekt), projektId: z.projekt.id, ort: z.projekt.ort || '', notiz: z.notiz || '' }))
+    .sort((a, b) => `${a.mitarbeiter}|${a.datum}|${a.von}`.localeCompare(`${b.mitarbeiter}|${b.datum}|${b.von}`));
+  const summen = new Map();
+  for (const z of zeilen) summen.set(z.mitarbeiter, (summen.get(z.mitarbeiter) || 0) + z.minuten);
+  return {
+    von, bis, mitarbeiter: wer, zeilen,
+    jeMitarbeiter: [...summen.entries()].map(([name, min]) => ({ name, minuten: min, stunden: Math.round((min / 60) * 100) / 100 })),
+    stunden: Math.round((zeilen.reduce((n, z) => n + z.minuten, 0) / 60) * 100) / 100,
+  };
+}
+
+/** Alle Namen aus der Zeiterfassung (für die Auswahl). */
+export function mitarbeiterNamen(projekte) {
+  return [...new Set((projekte || []).flatMap((p) => (p.zeiten || []).map((z) => z.mitarbeiter || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
+}
+
+const csvFeld = (v) => { const s = String(v ?? ''); return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+
+/** CSV für Excel/Lohnbüro (Semikolon, deutsches Dezimalkomma, mit BOM). */
+export function stundenzettelCsv(sz) {
+  const kopf = ['Datum', 'Mitarbeiter', 'Beginn', 'Ende', 'Pause (Min.)', 'Stunden', 'Projekt', 'Ort', 'Notiz'];
+  const zeilen = sz.zeilen.map((z) => [formatDatum(z.datum), z.mitarbeiter, z.von, z.bis, z.pause, String(Math.round((z.minuten / 60) * 100) / 100).replace('.', ','), z.projekt, z.ort, z.notiz]);
+  const summe = sz.jeMitarbeiter.map((m) => ['', `Summe ${m.name || 'ohne Namen'}`, '', '', '', String(m.stunden).replace('.', ','), '', '', '']);
+  return `﻿${[kopf, ...zeilen, [], ...summe].map((r) => r.map(csvFeld).join(';')).join('\r\n')}\r\n`;
 }
