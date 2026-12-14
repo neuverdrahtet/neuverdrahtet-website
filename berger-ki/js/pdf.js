@@ -1068,3 +1068,77 @@ export async function pruefplakettenPdf({ gp, betrieb, start = 1 }) {
   }
   return { blob: doc.output('blob'), dateiname: `Pruefplaketten_${dateiTeil(gp.bereich || 'Geraete').slice(0, 40)}_${gp.datum}.pdf` };
 }
+
+/** Protokoll nach Vorlage (protokolle.js): Felder, Prüfpunkte, Tabellen, Ergebnis, zwei Unterschriften. */
+export async function protokollPdf({ projekt, pr, betrieb, kunde }) {
+  const { vorlage, bewerteProtokoll, ZUSTAND } = await import('./protokolle.js');
+  const v = vorlage(pr.vorlage);
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await mitEingebettetenSchriften(doc);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  const b = bewerteProtokoll(pr);
+  const w = pr.werte || {};
+  const mitFuss = new Set();
+  const fuss = () => { const n = doc.getCurrentPageInfo().pageNumber; if (!mitFuss.has(n)) { mitFuss.add(n); fusszeile(doc, betrieb, RAND, grau); } };
+  let y = baustellenKopf(doc, { titel: v.titel, projekt, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Datum', formatDatum(pr.datum)], ['Gewerk', v.gewerk]] });
+  const platz = (h) => { if (y + h > 265) { doc.addPage(); fuss(); y = 25; } };
+  const basis = { theme: 'grid', margin: { left: RAND, right: RAND, bottom: 28 }, styles: { font: 'helvetica', fontSize: 8, cellPadding: 1.4, overflow: 'linebreak', lineColor: [220, 222, 226], lineWidth: 0.1 }, headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' }, didDrawPage: fuss };
+  const rot = { textColor: [185, 28, 28], fontStyle: 'bold' };
+  const datum = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s || '') ? formatDatum(s) : s);
+  const anzeige = (f, wert) => {
+    if (wert === undefined || wert === '') return '';
+    if (f.typ === 'zustand') return ZUSTAND[wert] || wert;
+    if (f.typ === 'datum') return datum(wert);
+    return `${wert}${f.einheit && f.typ === 'zahl' ? ` ${f.einheit}` : ''}`;
+  };
+  for (const a of v.abschnitte) {
+    if (a.typ === 'felder') {
+      const body = a.felder.filter((f) => w[`${a.k}.${f.k}`] !== undefined && w[`${a.k}.${f.k}`] !== '').map((f) => [`${f.l}${f.einheit && f.typ !== 'zahl' ? ` (${f.einheit})` : ''}`, anzeige(f, w[`${a.k}.${f.k}`])]);
+      if (!body.length) continue;
+      platz(14);
+      doc.autoTable({ ...basis, startY: y, head: [[{ content: a.titel, colSpan: 2 }]], body, columnStyles: { 0: { cellWidth: 70, textColor: grau } } });
+    } else if (a.typ === 'check') {
+      platz(14);
+      doc.autoTable({ ...basis, startY: y, head: [[a.titel, 'Ergebnis']], body: a.punkte.map(([k, t]) => { const z = w[`${a.k}.${k}`]; return [t, { content: ZUSTAND[z] || '–', styles: z === 'mangel' ? rot : {} }]; }), columnStyles: { 1: { cellWidth: 24 } } });
+    } else {
+      const zeilen = (pr.tabellen?.[a.k] || []).filter((z) => a.spalten.some((c) => z[c.k]));
+      if (!zeilen.length) continue;
+      const ber = a.berechnet || [];
+      const body = zeilen.map((z) => [
+        ...a.spalten.map((c) => (c.typ === 'zustand' ? { content: ZUSTAND[z[c.k]] || '–', styles: z[c.k] === 'mangel' ? rot : {} } : anzeige({ ...c, einheit: '' }, z[c.k]))),
+        ...ber.map((c) => formatMenge(c.formel(z))),
+      ]);
+      if (ber.some((c) => c.summe)) body.push([{ content: 'Summe', colSpan: a.spalten.length, styles: { fontStyle: 'bold', halign: 'right' } }, ...ber.map((c) => ({ content: c.summe ? formatMenge(b.summen[`${a.k}.${c.k}`] || 0) : '', styles: { fontStyle: 'bold' } }))]);
+      platz(14);
+      doc.setFontSize(10).setFont('helvetica', 'bold').setTextColor(0).text(a.titel, RAND, y);
+      y += 2;
+      doc.autoTable({ ...basis, startY: y, head: [[...a.spalten.map((c) => `${c.l}${c.einheit ? ` (${c.einheit})` : ''}`), ...ber.map((c) => `${c.l} (${c.einheit})`)]], body });
+    }
+    y = doc.lastAutoTable.finalY + 6;
+  }
+  const zeilen = [
+    ...b.werte.map((x) => `${x.l}: ${x.wert}`),
+    ...(!b.bewertet && b.ok ? [] : [b.ok ? 'Es wurden keine Mängel festgestellt.' : 'Festgestellte Mängel:']),
+    ...b.maengel.map((m) => `– ${m}`),
+    ...b.hinweise.map((h) => `Hinweis: ${h}`),
+    ...(pr.bemerkung ? ['', `Bemerkungen: ${pr.bemerkung}`] : []),
+  ];
+  if (zeilen.length) {
+    platz(24);
+    doc.setFontSize(10).setFont('helvetica', 'bold').setTextColor(0).text(b.bewertet ? 'Ergebnis' : 'Bemerkungen', RAND, y);
+    y += 5;
+    doc.setFont('helvetica', 'normal').setFontSize(9);
+    const t = doc.splitTextToSize(zeilen.join('\n'), BREITE);
+    platz(t.length * 4.4);
+    doc.text(t, RAND, y);
+    y += t.length * 4.4 + 10;
+  } else y += 4;
+  platz(32);
+  const u = pr.unterschriften || {};
+  zeichneUnterschrift(doc, u.firma, RAND, y, { beschriftung: v.unterschriften[0][1], grau });
+  zeichneUnterschrift(doc, u.kunde, 210 - RAND - 70, y, { beschriftung: v.unterschriften[1][1], grau });
+  fuss();
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `${dateiTeil(v.titel).slice(0, 40)}_${dateiTeil(anzeigeTitel(projekt)).slice(0, 30)}_${pr.datum}.pdf` };
+}

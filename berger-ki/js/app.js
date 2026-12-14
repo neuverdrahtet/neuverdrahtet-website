@@ -47,6 +47,7 @@ import {
   G_ARTEN, SCHUTZKLASSEN, URTEILE, INTERVALLE as G_INTERVALLE, grenzwerte, bewerteGeraet, bewerteGeraetepruefung, neuesGeraet, neueGeraetepruefung,
   naechsteInventarNr, fruehereGeraetepruefungen, faelligeGeraetepruefungen, geraeteCsv,
 } from './geraete.js';
+import { vorlage as protokollVorlage, vorlagenFuer, neuesProtokoll, bewerteProtokoll } from './protokolle.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -220,7 +221,7 @@ function route({ scroll = 0 } = {}) {
   if (teile[0] === 'k' && teile[1]) {
     render = () => renderKunde(teile[1]);
   } else if (teile[0] === 'p' && teile[1]) {
-    render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : teile[2] === 'pruefung' && teile[3] ? () => renderPruefung(teile[1], teile[3]) : teile[2] === 'geraete' && teile[3] ? () => renderGeraetepruefung(teile[1], teile[3]) : () => renderProjekt(teile[1]);
+    render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : teile[2] === 'pruefung' && teile[3] ? () => renderPruefung(teile[1], teile[3]) : teile[2] === 'geraete' && teile[3] ? () => renderGeraetepruefung(teile[1], teile[3]) : teile[2] === 'protokoll' && teile[3] ? () => renderProtokoll(teile[1], teile[3]) : () => renderProjekt(teile[1]);
   } else {
     [render, tab] = routen[teile[0] || ''] || routen[''];
   }
@@ -1264,8 +1265,7 @@ async function renderProjekt(id) {
   view.querySelector('#tagebuch')?.addEventListener('click', () => tagebuchSheet(p));
   view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
   view.querySelector('#checkliste')?.addEventListener('click', () => checklisteSheet(p));
-  view.querySelector('#pruef-neu')?.addEventListener('click', () => pruefNeuDialog(p));
-  view.querySelector('#geraete-neu')?.addEventListener('click', () => geraeteNeuDialog(p));
+  view.querySelector('#protokoll-neu')?.addEventListener('click', () => protokollNeuDialog(p));
   view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
   bindeTeamAbschnitt(p);
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
@@ -2866,20 +2866,19 @@ const ZUSTAND_KURZ = { ok: 'i. O.', mangel: 'Mangel', entfaellt: 'entfällt' };
 function pruefAbschnitt(p) {
   const liste = p.pruefungen || [];
   const gliste = p.geraetepruefungen || [];
-  if (!liste.length && !gliste.length && !elektroBetrieb()) return '';
   return `
-    <h2 class="h2">Prüfprotokolle</h2>
+    <h2 class="h2">Protokolle</h2>
     <div class="karte">
       ${[...liste].sort((a, b) => String(b.datum).localeCompare(String(a.datum))).map((pr) => {
     const b = bewertePruefung(pr);
-    return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/pruefung/${encodeURIComponent(pr.id)}"><span class="aufgabe-icon" aria-hidden="true">🔌</span><span class="zeile-main"><span class="zeile-titel">${esc(ARTEN[pr.art]?.split(' (')[0] || 'Prüfung')} vom ${esc(formatDatum(pr.datum))}${pr.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([pr.anlage, `${(pr.stromkreise || []).length} Stromkreise`, pr.abgeschlossen ? (b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`) : 'in Arbeit'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
+    return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/pruefung/${encodeURIComponent(pr.id)}"><span class="aufgabe-icon" aria-hidden="true">🔌</span><span class="zeile-main"><span class="zeile-titel">${esc(ARTEN[pr.art]?.split(' (')[0] || 'Prüfung')} vom ${esc(formatDatum(pr.datum))}${pr.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([pr.anlage, `${(pr.stromkreise || []).length} Stromkreise`, pr.abgeschlossen ? (!b.bewertet && b.ok ? 'abgeschlossen' : b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`) : 'in Arbeit'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
   }).join('')}
       ${[...gliste].sort((a, b) => String(b.datum).localeCompare(String(a.datum))).map((gp) => {
     const z = bewerteGeraetepruefung(gp);
     return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/geraete/${encodeURIComponent(gp.id)}"><span class="aufgabe-icon" aria-hidden="true">🔧</span><span class="zeile-main"><span class="zeile-titel">Geräteprüfung vom ${esc(formatDatum(gp.datum))}${gp.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([gp.bereich, `${(gp.geraete || []).length} Geräte`, gp.abgeschlossen ? `${z.ok} bestanden${z.mangel ? `, ${z.mangel} nicht bestanden` : ''}` : 'in Arbeit'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
   }).join('')}
-      <button type="button" class="zeile" id="pruef-neu"><span class="aufgabe-icon" aria-hidden="true">＋</span><span class="zeile-main"><span class="zeile-titel">Neues Prüfprotokoll</span><span class="zeile-sub">Erstprüfung oder Wiederholungsprüfung mit Messwerten</span></span><span class="pfeil">›</span></button>
-      <button type="button" class="zeile" id="geraete-neu"><span class="aufgabe-icon" aria-hidden="true">＋</span><span class="zeile-main"><span class="zeile-titel">Neue Geräteprüfung</span><span class="zeile-sub">Ortsveränderliche Geräte nach VDE 0701/0702, mit Prüfplaketten</span></span><span class="pfeil">›</span></button>
+      ${protokollZeilen(p)}
+      <button type="button" class="zeile" id="protokoll-neu"><span class="aufgabe-icon" aria-hidden="true">＋</span><span class="zeile-main"><span class="zeile-titel">Neues Protokoll</span><span class="zeile-sub">${elektroBetrieb() ? 'Prüfprotokoll, Geräteprüfung, Abnahme, Aufmaß …' : 'Abnahme, Aufmaß, Prüf- und Übergabeprotokolle für dein Gewerk'}</span></span><span class="pfeil">›</span></button>
     </div>`;
 }
 
@@ -3372,6 +3371,227 @@ async function renderGeraetepruefung(id, gpId) {
       aendere((alt) => ({ ...alt, geraete: alt.geraete.filter((y) => y.id !== g.id) }), { neuZeichnen: true });
     });
     if (!vorhanden) s.querySelector('[name="bezeichnung"]').focus();
+  }
+
+  zeichne();
+}
+
+// ---------------------------------------------------------------------------
+// Protokolle aller Gewerke (Vorlagen aus protokolle.js)
+// ---------------------------------------------------------------------------
+async function protokollNeuDialog(p) {
+  const gruppen = vorlagenFuer(betrieb.gewerke || []);
+  const elektro = elektroBetrieb();
+  const s = sheet(`
+    <h3>Neues Protokoll</h3>
+    <div class="vorlagen-liste">
+      ${elektro ? `<div class="label"><span>Elektro</span></div><div class="karte">
+        <button type="button" class="zeile" data-elektro="anlage"><span class="zeile-main"><span class="zeile-titel">Prüfprotokoll elektrische Anlage</span><span class="zeile-sub">VDE 0100-600 / 0105-100</span></span><span class="pfeil">›</span></button>
+        <button type="button" class="zeile" data-elektro="geraete"><span class="zeile-main"><span class="zeile-titel">Geräteprüfung</span><span class="zeile-sub">VDE 0701 / 0702, mit Prüfplaketten</span></span><span class="pfeil">›</span></button></div>` : ''}
+      ${gruppen.map((g) => `<div class="label"><span>${esc(g.gewerk)}</span></div><div class="karte">${g.liste.map((v) => `<button type="button" class="zeile" data-vorlage="${esc(v.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(v.titel)}</span></span><span class="pfeil">›</span></button>`).join('')}</div>`).join('')}
+      ${elektro ? '' : `<div class="label"><span>Elektro</span></div><div class="karte">
+        <button type="button" class="zeile" data-elektro="anlage"><span class="zeile-main"><span class="zeile-titel">Prüfprotokoll elektrische Anlage</span></span><span class="pfeil">›</span></button>
+        <button type="button" class="zeile" data-elektro="geraete"><span class="zeile-main"><span class="zeile-titel">Geräteprüfung</span></span><span class="pfeil">›</span></button></div>`}
+    </div>`);
+  s.querySelectorAll('[data-elektro]').forEach((b) => b.addEventListener('click', () => (b.dataset.elektro === 'anlage' ? pruefNeuDialog(p) : geraeteNeuDialog(p))));
+  s.querySelectorAll('[data-vorlage]').forEach((b) => b.addEventListener('click', async () => {
+    const vorlageId = b.dataset.vorlage;
+    const projekte = await store.list('projekte');
+    const frueher = projekte.filter((x) => x.id === p.id || (p.kundeId && x.kundeId === p.kundeId))
+      .flatMap((x) => (x.protokolle || []).filter((y) => y.vorlage === vorlageId))
+      .sort((a, c) => String(c.datum).localeCompare(String(a.datum)))[0] || null;
+    const pr = neuesProtokoll({ id: uid(), vorlageId, datum: heuteIso(), uebernehmen: frueher, idFn: uid });
+    try {
+      await speichereProjekt({ ...p, protokolle: [...(p.protokolle || []), pr] });
+      schliesseSheet();
+      geheZu(`#/p/${p.id}/protokoll/${pr.id}`);
+    } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+  }));
+}
+
+const protokollZeilen = (p) => [...(p.protokolle || [])].sort((a, b) => String(b.datum).localeCompare(String(a.datum))).map((pr) => {
+  const b = bewerteProtokoll(pr);
+  const v = protokollVorlage(pr.vorlage);
+  return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/protokoll/${encodeURIComponent(pr.id)}"><span class="aufgabe-icon" aria-hidden="true">📋</span><span class="zeile-main"><span class="zeile-titel">${esc(pr.titel || v?.titel || 'Protokoll')}${pr.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([formatDatum(pr.datum), v?.gewerk, pr.abgeschlossen ? (!b.bewertet && b.ok ? 'abgeschlossen' : b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`) : 'in Arbeit'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
+}).join('');
+
+async function renderProtokoll(id, prId) {
+  let p = await ladeProjekt(id);
+  if (!(p.protokolle || []).some((x) => x.id === prId)) { plattform.ersetze(`#/p/${id}`); return; }
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
+  const pr = () => p.protokolle.find((x) => x.id === prId);
+  const v = protokollVorlage(pr().vorlage);
+  if (!v) { view.innerHTML = '<div class="leer"><p>Unbekannte Protokollvorlage.</p></div>'; return; }
+  let kette = Promise.resolve();
+  const aendere = (fn, { neuZeichnen = false } = {}) => {
+    kette = kette.then(async () => {
+      const neu = fn({ ...pr() });
+      p = await speichereProjekt({ ...p, protokolle: p.protokolle.map((x) => (x.id === prId ? neu : x)) });
+      if (neuZeichnen) zeichne(); else zeichneErgebnis();
+    }).catch((err) => { if (err.code !== 'konflikt') toast(err.message, 'fehler'); });
+    return kette;
+  };
+  const opt = (wert, optionen) => optionen.map((o) => `<option value="${esc(o)}" ${String(wert ?? '') === o ? 'selected' : ''}>${esc(o || '–')}</option>`).join('');
+  const zustandSel = (name, wert) => `<select name="${esc(name)}">${[['', '–'], ['ok', 'i. O.'], ['mangel', 'Mangel'], ['entfaellt', 'entfällt']].map(([k, t]) => `<option value="${k}" ${String(wert ?? '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const eingabe = (name, f, wert) => {
+    if (f.typ === 'auswahl') return `<select name="${esc(name)}">${opt(wert, f.optionen.includes('') ? f.optionen : ['', ...f.optionen])}</select>`;
+    if (f.typ === 'zustand') return zustandSel(name, wert);
+    if (f.typ === 'lang') return `<textarea name="${esc(name)}" rows="3">${esc(wert ?? '')}</textarea>`;
+    if (f.typ === 'datum') return `<input name="${esc(name)}" type="date" value="${esc(wert ?? '')}">`;
+    if (f.typ === 'zeit') return `<input name="${esc(name)}" type="time" value="${esc(wert ?? '')}">`;
+    if (f.typ === 'zahl') return `<input name="${esc(name)}" inputmode="decimal" value="${esc(wert ?? '')}" autocomplete="off"${f.min !== undefined || f.max !== undefined ? ` placeholder="${esc([f.min !== undefined ? `≥ ${formatMenge(f.min)}` : '', f.max !== undefined ? `≤ ${formatMenge(f.max)}` : ''].filter(Boolean).join(' '))}"` : ''}>`;
+    return `<input name="${esc(name)}" value="${esc(wert ?? '')}" autocomplete="off">`;
+  };
+  const label = (f) => `${esc(f.l)}${f.einheit ? ` <small>(${esc(f.einheit)})</small>` : ''}`;
+
+  function zeichneErgebnis() {
+    const b = bewerteProtokoll(pr());
+    const box = view.querySelector('#prot-ergebnis');
+    if (!box) return;
+    box.className = `karte pr-ergebnis ${b.ok ? 'ok' : 'mangel'}`;
+    box.innerHTML = `<b>${!b.bewertet && b.ok ? 'Aufmaß erfasst' : b.ok ? 'Keine Mängel festgestellt' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'} festgestellt`}</b>
+      ${b.punkte ? `<span class="mute klein">${b.geprueft} von ${b.punkte} Prüfpunkten bewertet</span>` : ''}
+      ${b.werte.length ? `<div class="prot-werte">${b.werte.map((x) => `<span><span class="mute">${esc(x.l)}:</span> <b>${esc(x.wert)}</b></span>`).join('')}</div>` : ''}
+      ${b.maengel.length ? `<ul>${b.maengel.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
+      ${b.hinweise.map((h) => `<div class="sk-meldung hinweis">ℹ ${esc(h)}</div>`).join('')}`;
+    for (const a of v.abschnitte) {
+      if (a.typ !== 'tabelle' || !a.berechnet) continue;
+      for (const z of pr().tabellen?.[a.k] || []) for (const c of a.berechnet) { const el = view.querySelector(`[data-ber="${a.k}:${z.id}:${c.k}"]`); if (el) el.textContent = `${formatMenge(c.formel(z))} ${c.einheit}`; }
+      for (const c of a.berechnet) { const el = view.querySelector(`[data-summe="${a.k}.${c.k}"]`); if (el) el.textContent = `${formatMenge(b.summen[`${a.k}.${c.k}`] || 0)} ${c.einheit}`; }
+    }
+  }
+
+  function abschnittHtml(a, x, zu) {
+    if (a.typ === 'felder') {
+      return `<div class="karte pr-karte prot-felder">${a.felder.map((f) => `<label class="feld ${f.typ === 'lang' ? 'breit' : ''}"><span>${label(f)}</span>${eingabe(`w:${a.k}.${f.k}`, f, x.werte?.[`${a.k}.${f.k}`])}</label>`).join('')}</div>`;
+    }
+    if (a.typ === 'check') {
+      return `<div class="karte pr-karte">${a.punkte.map(([k, t]) => `<label class="pr-punkt"><span>${esc(t)}</span>${zustandSel(`w:${a.k}.${k}`, x.werte?.[`${a.k}.${k}`])}</label>`).join('')}</div>`;
+    }
+    const zeilen = x.tabellen?.[a.k] || [];
+    return `<div class="prot-tabelle">${zeilen.map((z) => `
+      <div class="karte prot-zeile">
+        <div class="prot-zeile-felder">${a.spalten.map((c) => `<label class="feld ${c === a.spalten[0] ? 'breit' : ''}"><span>${label(c)}</span>${eingabe(`t:${a.k}:${z.id}:${c.k}`, c, z[c.k])}</label>`).join('')}</div>
+        ${(a.berechnet || []).length ? `<div class="prot-berechnet">${a.berechnet.map((c) => `<span><span class="mute">${esc(c.l)}</span> <b data-ber="${a.k}:${z.id}:${c.k}"></b></span>`).join('')}</div>` : ''}
+        ${zu ? '' : `<button type="button" class="link-btn" data-zeile-weg="${esc(a.k)}:${esc(z.id)}">Zeile entfernen</button>`}
+      </div>`).join('') || '<p class="mute klein" style="margin:0 4px 8px">Noch keine Einträge.</p>'}
+      ${(a.berechnet || []).some((c) => c.summe) && zeilen.length ? `<div class="karte prot-summen">${a.berechnet.filter((c) => c.summe).map((c) => `<span><span class="mute">Summe ${esc(c.l)}</span> <b data-summe="${a.k}.${c.k}"></b></span>`).join('')}</div>` : ''}
+      ${zu ? '' : `<button type="button" class="btn sekundaer block" data-zeile-neu="${esc(a.k)}">＋ ${esc(a.spalten[0].l)}</button>`}
+    </div>`;
+  }
+
+  function sammle() {
+    const form = view.querySelector('#prot');
+    const werte = {};
+    const tabellen = {};
+    for (const a of v.abschnitte) if (a.typ === 'tabelle') tabellen[a.k] = (pr().tabellen?.[a.k] || []).map((z) => ({ ...z }));
+    form.querySelectorAll('[name]').forEach((el) => {
+      const n = el.name;
+      if (n.startsWith('w:')) { if (el.value.trim() !== '') werte[n.slice(2)] = el.value.trim(); } else if (n.startsWith('t:')) {
+        const [, tk, zid, sp] = n.split(':');
+        const z = tabellen[tk]?.find((y) => y.id === zid);
+        if (z) z[sp] = el.value.trim();
+      }
+    });
+    return { werte, tabellen, datum: form.querySelector('[name="datum"]').value || pr().datum, bemerkung: form.querySelector('[name="bemerkung"]').value.trim() };
+  }
+
+  function zeichne() {
+    const x = pr();
+    const zu = !!x.abgeschlossen;
+    const u = x.unterschriften || {};
+    view.innerHTML = `${kopf({ zurueck: `#/p/${encodeURIComponent(id)}` })}
+      <h1 class="h1">${esc(v.titel)}</h1>
+      <p class="mute" style="margin-top:-12px">${esc(v.gewerk)} · ${esc(anzeigeTitel(p))}${kunde ? ` · ${esc(kundenName(kunde))}` : ''}</p>
+      ${zu ? `<div class="karte pr-zu"><p>✍ Abgeschlossen am ${esc(formatDatum(u.firma?.datum || x.datum))}${u.kunde ? ` · unterschrieben von ${esc(u.kunde.name)}` : ''}. Zum Ändern wieder öffnen.</p>
+        <div class="stack"><button type="button" class="btn block" id="prot-pdf">📄 Protokoll als PDF</button>
+        ${u.kunde ? '' : `<button type="button" class="btn sekundaer block" id="prot-kunde">✍ ${esc(v.unterschriften[1][1])} unterschreiben lassen</button>`}
+        <button type="button" class="btn sekundaer block" id="prot-oeffnen">Wieder öffnen</button></div></div>` : ''}
+      <form id="prot"><fieldset class="pr-fs" ${zu ? 'disabled' : ''}>
+        <div class="karte pr-karte"><label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(x.datum)}"></label></div>
+        ${v.abschnitte.map((a) => `<h2 class="h2">${esc(a.titel)} ${a.typ === 'check' && !zu ? `<button type="button" class="btn sekundaer klein-btn" data-rest="${esc(a.k)}">Rest i. O.</button>` : ''}</h2>${abschnittHtml(a, x, zu)}`).join('')}
+        <h2 class="h2">Ergebnis</h2>
+        <div id="prot-ergebnis"></div>
+        <label class="feld" style="margin-top:12px"><span>Bemerkungen</span><textarea name="bemerkung" rows="3">${esc(x.bemerkung)}</textarea></label>
+      </fieldset></form>
+      ${zu ? '' : `<p class="mute klein">Grenzwerte sind übliche Richtwerte; maßgeblich sind Herstellerangaben und deine fachliche Beurteilung.</p>
+        <div class="stack"><button type="button" class="btn block" id="prot-fertig">✍ Abschließen und unterschreiben</button>
+        <button type="button" class="btn gefahr block" id="prot-weg">Protokoll löschen</button></div>`}`;
+    zeichneErgebnis();
+    if (zu) {
+      view.querySelector('#prot-pdf').addEventListener('click', pdfAnzeigen);
+      view.querySelector('#prot-kunde')?.addEventListener('click', kundeUnterschreibt);
+      view.querySelector('#prot-oeffnen').addEventListener('click', async () => {
+        if (!(await bestaetigen('Protokoll wieder öffnen? Die Unterschriften werden dabei entfernt.', { ja: 'Öffnen', gefahr: false }))) return;
+        aendere((alt) => ({ ...alt, abgeschlossen: false, unterschriften: {} }), { neuZeichnen: true });
+      });
+      return;
+    }
+    const form = view.querySelector('#prot');
+    form.addEventListener('change', () => aendere((alt) => ({ ...alt, ...sammle() })));
+    view.querySelectorAll('[data-rest]').forEach((btn) => btn.addEventListener('click', () => {
+      view.querySelectorAll(`select[name^="w:${btn.dataset.rest}."]`).forEach((sel) => { if (!sel.value) sel.value = 'ok'; });
+      aendere((alt) => ({ ...alt, ...sammle() }));
+    }));
+    view.querySelectorAll('[data-zeile-neu]').forEach((btn) => btn.addEventListener('click', () => {
+      const tk = btn.dataset.zeileNeu;
+      const daten = sammle();
+      daten.tabellen[tk] = [...(daten.tabellen[tk] || []), { id: uid() }];
+      aendere((alt) => ({ ...alt, ...daten }), { neuZeichnen: true }).then(() => {
+        const letzte = [...view.querySelectorAll(`[name^="t:${tk}:"]`)].at(-v.abschnitte.find((a) => a.k === tk).spalten.length);
+        letzte?.focus();
+      });
+    }));
+    view.querySelectorAll('[data-zeile-weg]').forEach((btn) => btn.addEventListener('click', () => {
+      const [tk, zid] = btn.dataset.zeileWeg.split(':');
+      const daten = sammle();
+      daten.tabellen[tk] = daten.tabellen[tk].filter((z) => z.id !== zid);
+      aendere((alt) => ({ ...alt, ...daten }), { neuZeichnen: true });
+    }));
+    view.querySelector('#prot-weg').addEventListener('click', async () => {
+      if (!(await bestaetigen('Protokoll löschen?', { ja: 'Löschen' }))) return;
+      await kette;
+      await speichereProjekt({ ...p, protokolle: p.protokolle.filter((y) => y.id !== prId) });
+      geheZu(`#/p/${id}`);
+    });
+    view.querySelector('#prot-fertig').addEventListener('click', async () => {
+      await aendere((alt) => ({ ...alt, ...sammle() }));
+      const b = bewerteProtokoll(pr());
+      const uf = await unterschreibenLassen({
+        titel: v.unterschriften[0][1],
+        text: `${v.titel} vom ${formatDatum(pr().datum)}: ${!b.bewertet && b.ok ? 'Angaben geprüft und bestätigt' : b.ok ? 'keine Mängel festgestellt' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'} festgestellt`}.`,
+        name: betrieb.inhaber || '', ort: p.ort || betrieb.ort || '',
+      });
+      if (!uf) return;
+      await aendere((alt) => ({ ...alt, abgeschlossen: true, unterschriften: { ...(alt.unterschriften || {}), firma: uf } }), { neuZeichnen: true });
+      toast('Protokoll abgeschlossen', 'ok');
+      if (await bestaetigen(`Soll auch ${v.unterschriften[1][1]} jetzt unterschreiben?`, { ja: 'Ja, unterschreiben', nein: 'Später', gefahr: false })) await kundeUnterschreibt();
+      else pdfAnzeigen();
+    });
+  }
+
+  async function kundeUnterschreibt() {
+    const b = bewerteProtokoll(pr());
+    const uk = await unterschreibenLassen({
+      titel: v.unterschriften[1][1],
+      text: `Ich habe das ${v.titel} vom ${formatDatum(pr().datum)} zur Kenntnis genommen${b.maengel.length ? ` (${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'} festgestellt)` : ''}.`,
+      name: personName(kunde), ort: p.ort || kunde?.ort || '',
+    });
+    if (!uk) return;
+    await aendere((alt) => ({ ...alt, unterschriften: { ...(alt.unterschriften || {}), kunde: uk } }), { neuZeichnen: true });
+    pdfAnzeigen();
+  }
+
+  function pdfAnzeigen() {
+    const x = pr();
+    const b = bewerteProtokoll(x);
+    pdfSheet({
+      titel: v.titel,
+      untertitel: `${formatDatum(x.datum)} · ${b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`}`,
+      kunde,
+      erzeuge: async () => (await import('./pdf.js')).protokollPdf({ projekt: p, pr: x, betrieb, kunde }),
+      mail: { betreff: `${v.titel} ${anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei erhalten Sie das ${v.titel} vom ${formatDatum(x.datum)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+    });
   }
 
   zeichne();

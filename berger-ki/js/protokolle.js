@@ -1,0 +1,571 @@
+// Protokoll-Vorlagen für alle Gewerke (Inbetriebnahme, Untergrundprüfung,
+// Abnahme, Aufmaß, Begehung, Übergabe, Qualitätskontrolle). Reine Logik ohne
+// DOM: Vorlagen, Bewertung, Berechnungen, neues Protokoll.
+//
+// Grenzwerte sind übliche Richtwerte aus Merkblättern und Normen; maßgeblich
+// sind Herstellerangaben und das Urteil der Fachkraft. Jede Vorlage besteht aus
+// Abschnitten:
+//   felder  – Eingabefelder (text, zahl mit Einheit/min/max, datum, auswahl, lang)
+//   check   – Prüfpunkte mit i. O. / Mangel / entfällt
+//   tabelle – Zeilen mit Spalten, optional berechnete Spalten und Summen
+
+import { zahl } from './pruefung.js';
+
+export const ZUSTAND = { ok: 'i. O.', mangel: 'Mangel', entfaellt: 'entfällt' };
+const fmt = (n, stellen = 2) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: stellen }).format(n);
+const r2 = (n) => Math.round(n * 100) / 100;
+
+/** Treibhauspotenzial (GWP) gängiger Kältemittel nach F-Gase-Verordnung. */
+export const KAELTEMITTEL = { R32: 675, R290: 3, R410A: 2088, R407C: 1774, R134a: 1430, R454B: 466, R513A: 631, R744: 1, R1234yf: 4, R1234ze: 7 };
+
+/** CO₂-Äquivalent in Tonnen und Hinweis zur Dichtheitskontrolle. */
+export function co2Aequivalent(kaeltemittel, fuellmengeKg, { hermetisch = false } = {}) {
+  const gwp = KAELTEMITTEL[kaeltemittel];
+  const kg = zahl(fuellmengeKg);
+  if (!gwp || kg === null) return null;
+  const t = (gwp * kg) / 1000;
+  const schwelle = hermetisch ? 10 : 5;
+  return { t: Math.round(t * 1000) / 1000, gwp, pflicht: t >= schwelle, schwelle };
+}
+
+/** Belegreife (CM-%) für Estriche: Richtwerte. */
+export function cmGrenze(estrich, beheizt, { fliesen = false } = {}) {
+  if (/^CA|Calcium|Anhydrit/i.test(estrich || '')) return beheizt ? 0.3 : 0.5;
+  if (/^CT|Zement/i.test(estrich || '')) return beheizt && !fliesen ? 1.8 : 2.0;
+  return null;
+}
+
+const ja = (v) => v === 'ja';
+const ESTRICHE = ['Zementestrich (CT)', 'Calciumsulfatestrich (CA)', 'Calciumsulfat-Fließestrich (CAF)', 'Gussasphalt (AS)', 'Trockenestrich', 'Holz/Spanplatte', 'Bestandsbelag'];
+const JN = ['', 'ja', 'nein'];
+
+export const VORLAGEN = [
+  // ------------------------------------------------------------------ SHK / Kälte
+  {
+    id: 'waermepumpe', gewerk: 'Heizung / Wärmepumpe', titel: 'Inbetriebnahmeprotokoll Wärmepumpe',
+    unterschriften: [['firma', 'Fachbetrieb'], ['kunde', 'Betreiber / Auftraggeber']],
+    abschnitte: [
+      { k: 'anlage', titel: 'Anlage', typ: 'felder', felder: [
+        { k: 'bauart', l: 'Bauart', typ: 'auswahl', optionen: ['Luft/Wasser (Monoblock)', 'Luft/Wasser (Split)', 'Sole/Wasser', 'Wasser/Wasser', 'Luft/Luft'] },
+        { k: 'hersteller', l: 'Hersteller' }, { k: 'typ', l: 'Typ / Modell' }, { k: 'seriennr', l: 'Serien-Nr.' },
+        { k: 'leistung', l: 'Heizleistung', typ: 'zahl', einheit: 'kW' },
+        { k: 'kaeltemittel', l: 'Kältemittel', typ: 'auswahl', optionen: ['', ...Object.keys(KAELTEMITTEL)] },
+        { k: 'fuellmenge', l: 'Füllmenge', typ: 'zahl', einheit: 'kg' },
+        { k: 'hermetisch', l: 'Hermetisch geschlossen', typ: 'auswahl', optionen: JN },
+        { k: 'speicher', l: 'Speicher (Puffer / Warmwasser)', einheit: 'l' },
+      ] },
+      { k: 'pruefung', titel: 'Prüfung vor Inbetriebnahme', typ: 'check', punkte: [
+        ['aufstellung', 'Aufstellung nach Herstellerangabe (Abstände, Fundament, Schallschutz)'],
+        ['kondensat', 'Kondensatablauf frostfrei geführt'],
+        ['hydraulik', 'Hydraulik gespült, befüllt und entlüftet'],
+        ['wasser', 'Füllwasser nach VDI 2035 (Härte, Leitfähigkeit) dokumentiert'],
+        ['sicherheit', 'Sicherheitsventil, Ausdehnungsgefäß und Vordruck geprüft'],
+        ['elektro', 'Elektroanschluss, Absicherung und Steuerleitungen'],
+        ['evu', 'EVU-Sperre / Steuerbare Verbrauchseinrichtung angeschlossen'],
+        ['daemmung', 'Leitungen gedämmt (außen UV-beständig)'],
+        ['dichtheit', 'Kältekreis dicht (bei Split: Druckprobe und Vakuum)'],
+      ] },
+      { k: 'werte', titel: 'Messwerte bei Inbetriebnahme', typ: 'felder', felder: [
+        { k: 'druck', l: 'Anlagendruck', typ: 'zahl', einheit: 'bar', min: 1, max: 3 },
+        { k: 'vorlauf', l: 'Vorlauftemperatur', typ: 'zahl', einheit: '°C', max: 60 },
+        { k: 'ruecklauf', l: 'Rücklauftemperatur', typ: 'zahl', einheit: '°C' },
+        { k: 'volumenstrom', l: 'Volumenstrom', typ: 'zahl', einheit: 'l/h' },
+        { k: 'aussen', l: 'Außentemperatur', typ: 'zahl', einheit: '°C' },
+        { k: 'warmwasser', l: 'Warmwasser-Solltemperatur', typ: 'zahl', einheit: '°C' },
+        { k: 'heizkurve', l: 'Heizkurve / Einstellung' },
+      ] },
+      { k: 'uebergabe', titel: 'Übergabe', typ: 'check', punkte: [
+        ['einweisung', 'Betreiber eingewiesen (Bedienung, Störungen, Wartung)'],
+        ['unterlagen', 'Unterlagen übergeben (Anleitung, Protokoll, Hydraulikschema)'],
+        ['legionellen', 'Legionellenschutz / Warmwasserprogramm erklärt'],
+      ] },
+    ],
+    berechne(w) {
+      const werte = [];
+      const meldungen = [];
+      const vl = zahl(w['werte.vorlauf']);
+      const rl = zahl(w['werte.ruecklauf']);
+      if (vl !== null && rl !== null) {
+        const sp = vl - rl;
+        werte.push({ l: 'Spreizung', wert: `${fmt(sp, 1)} K` });
+        if (sp < 3 || sp > 10) meldungen.push({ art: 'hinweis', text: `Spreizung ${fmt(sp, 1)} K ungewöhnlich (üblich 5–8 K) – Volumenstrom prüfen` });
+      }
+      const co2 = co2Aequivalent(w['anlage.kaeltemittel'], w['anlage.fuellmenge'], { hermetisch: ja(w['anlage.hermetisch']) });
+      if (co2) {
+        werte.push({ l: 'CO₂-Äquivalent', wert: `${fmt(co2.t, 3)} t (GWP ${co2.gwp})` });
+        meldungen.push({ art: 'hinweis', text: co2.pflicht ? `Ab ${co2.schwelle} t CO₂-Äq.: regelmäßige Dichtheitskontrolle nach F-Gase-Verordnung` : `Unter ${co2.schwelle} t CO₂-Äq.: keine Pflicht zur regelmäßigen Dichtheitskontrolle` });
+      }
+      return { werte, meldungen };
+    },
+  },
+  {
+    id: 'klima', gewerk: 'Klima / Kälte', titel: 'Inbetriebnahme- und Dichtheitsprotokoll Klimaanlage',
+    unterschriften: [['firma', 'Sachkundige Person (Kat. I)'], ['kunde', 'Betreiber / Auftraggeber']],
+    abschnitte: [
+      { k: 'anlage', titel: 'Anlage', typ: 'felder', felder: [
+        { k: 'art', l: 'Art', typ: 'auswahl', optionen: ['Split', 'Multi-Split', 'VRF/VRV', 'Monoblock', 'Kaltwassersatz'] },
+        { k: 'hersteller', l: 'Hersteller' }, { k: 'aussen', l: 'Außengerät (Typ / Serien-Nr.)' }, { k: 'innen', l: 'Innengerät(e) (Typ / Raum)', typ: 'lang' },
+        { k: 'leistung', l: 'Kälteleistung', typ: 'zahl', einheit: 'kW' },
+        { k: 'kaeltemittel', l: 'Kältemittel', typ: 'auswahl', optionen: ['', ...Object.keys(KAELTEMITTEL)] },
+        { k: 'fuellmenge', l: 'Füllmenge ab Werk', typ: 'zahl', einheit: 'kg' },
+        { k: 'nachfuell', l: 'Nachgefüllt', typ: 'zahl', einheit: 'kg' },
+        { k: 'leitung', l: 'Leitungslänge (einfach)', typ: 'zahl', einheit: 'm' },
+        { k: 'zertifikat', l: 'Sachkunde-/Betriebszertifikat Nr.' },
+      ] },
+      { k: 'dicht', titel: 'Druckprobe und Evakuierung', typ: 'felder', felder: [
+        { k: 'pruefdruck', l: 'Prüfdruck Stickstoff', typ: 'zahl', einheit: 'bar' },
+        { k: 'haltezeit', l: 'Haltezeit', typ: 'zahl', einheit: 'min' },
+        { k: 'druckabfall', l: 'Druckabfall', typ: 'zahl', einheit: 'bar', max: 0 },
+        { k: 'vakuum', l: 'Endvakuum', typ: 'zahl', einheit: 'mbar' },
+        { k: 'vakuumzeit', l: 'Evakuierzeit', typ: 'zahl', einheit: 'min' },
+      ] },
+      { k: 'pruefung', titel: 'Prüfung', typ: 'check', punkte: [
+        ['montage', 'Geräte fest montiert, Abstände nach Herstellerangabe'],
+        ['boerdel', 'Bördel-/Lötverbindungen fachgerecht, Lecksuche ohne Befund'],
+        ['kondensat', 'Kondensatablauf mit Gefälle, Pumpe geprüft'],
+        ['daemmung', 'Kältemittelleitungen gedämmt'],
+        ['elektro', 'Elektroanschluss und Absicherung'],
+        ['funktion', 'Funktion Kühlen / Heizen, Fernbedienung'],
+        ['kennzeichnung', 'Kennzeichnung (Kältemittel, Füllmenge, CO₂-Äq.) angebracht'],
+        ['einweisung', 'Betreiber eingewiesen, Wartungsintervall erklärt'],
+      ] },
+      { k: 'werte', titel: 'Messwerte', typ: 'felder', felder: [
+        { k: 'ausblas', l: 'Ausblastemperatur Kühlen', typ: 'zahl', einheit: '°C' },
+        { k: 'raum', l: 'Raumtemperatur', typ: 'zahl', einheit: '°C' },
+        { k: 'nd', l: 'Niederdruck', typ: 'zahl', einheit: 'bar' },
+        { k: 'hd', l: 'Hochdruck', typ: 'zahl', einheit: 'bar' },
+        { k: 'ueberhitzung', l: 'Überhitzung', typ: 'zahl', einheit: 'K' },
+        { k: 'unterkuehlung', l: 'Unterkühlung', typ: 'zahl', einheit: 'K' },
+      ] },
+    ],
+    berechne(w) {
+      const werte = [];
+      const meldungen = [];
+      const kg = (zahl(w['anlage.fuellmenge']) || 0) + (zahl(w['anlage.nachfuell']) || 0);
+      const co2 = kg ? co2Aequivalent(w['anlage.kaeltemittel'], kg) : null;
+      if (co2) {
+        werte.push({ l: 'Gesamtfüllmenge', wert: `${fmt(kg, 3)} kg` }, { l: 'CO₂-Äquivalent', wert: `${fmt(co2.t, 3)} t (GWP ${co2.gwp})` });
+        meldungen.push({ art: 'hinweis', text: co2.pflicht ? `Ab ${co2.schwelle} t CO₂-Äq.: regelmäßige Dichtheitskontrolle nach F-Gase-Verordnung` : `Unter ${co2.schwelle} t CO₂-Äq.: keine Pflicht zur regelmäßigen Dichtheitskontrolle` });
+      }
+      const raum = zahl(w['werte.raum']);
+      const aus = zahl(w['werte.ausblas']);
+      if (raum !== null && aus !== null) werte.push({ l: 'Temperaturdifferenz', wert: `${fmt(raum - aus, 1)} K` });
+      return { werte, meldungen };
+    },
+  },
+  // ------------------------------------------------------------------ Bau / Ausbau
+  {
+    id: 'aufmass', gewerk: 'Alle Gewerke', titel: 'Raumaufmaß', ohneBewertung: true,
+    unterschriften: [['firma', 'Auftragnehmer'], ['kunde', 'Auftraggeber']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'gewerk', l: 'Gewerk / Leistung' }, { k: 'teilnehmer', l: 'Teilnehmer' },
+      ] },
+      { k: 'raeume', titel: 'Räume', typ: 'tabelle', spalten: [
+        { k: 'raum', l: 'Raum' },
+        { k: 'laenge', l: 'Länge', typ: 'zahl', einheit: 'm' },
+        { k: 'breite', l: 'Breite', typ: 'zahl', einheit: 'm' },
+        { k: 'hoehe', l: 'Höhe', typ: 'zahl', einheit: 'm' },
+        { k: 'abzugWand', l: 'Abzug Wand (Türen/Fenster)', typ: 'zahl', einheit: 'm²' },
+        { k: 'abzugBoden', l: 'Abzug Boden', typ: 'zahl', einheit: 'm²' },
+      ], berechnet: [
+        { k: 'boden', l: 'Boden/Decke', einheit: 'm²', formel: (z) => r2(Math.max(0, (zahl(z.laenge) || 0) * (zahl(z.breite) || 0) - (zahl(z.abzugBoden) || 0))), summe: true },
+        { k: 'umfang', l: 'Umfang', einheit: 'm', formel: (z) => r2(2 * ((zahl(z.laenge) || 0) + (zahl(z.breite) || 0))), summe: true },
+        { k: 'wand', l: 'Wand', einheit: 'm²', formel: (z) => r2(Math.max(0, 2 * ((zahl(z.laenge) || 0) + (zahl(z.breite) || 0)) * (zahl(z.hoehe) || 0) - (zahl(z.abzugWand) || 0))), summe: true },
+      ] },
+    ],
+  },
+  {
+    id: 'abnahme', gewerk: 'Alle Gewerke', titel: 'Abnahmeprotokoll (ausführlich)',
+    unterschriften: [['firma', 'Auftragnehmer'], ['kunde', 'Auftraggeber']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'leistung', l: 'Abgenommene Leistung', typ: 'lang' },
+        { k: 'vertrag', l: 'Vertrag / Auftrag vom' },
+        { k: 'art', l: 'Art der Abnahme', typ: 'auswahl', optionen: ['Gesamtabnahme', 'Teilabnahme', 'Förmliche Abnahme (VOB/B § 12 Abs. 4)'] },
+        { k: 'teilnehmer', l: 'Teilnehmer', typ: 'lang' },
+      ] },
+      { k: 'pruefung', titel: 'Begehung', typ: 'check', punkte: [
+        ['vollstaendig', 'Leistung vollständig erbracht'],
+        ['vertragsgemaess', 'Ausführung vertragsgemäß und nach anerkannten Regeln der Technik'],
+        ['sauber', 'Baustelle geräumt und gereinigt'],
+        ['unterlagen', 'Unterlagen übergeben (Pläne, Anleitungen, Nachweise)'],
+        ['einweisung', 'Einweisung erfolgt'],
+        ['schluessel', 'Schlüssel / Zugangsmittel übergeben'],
+      ] },
+      { k: 'maengel', titel: 'Mängel und Restarbeiten', typ: 'tabelle', spalten: [
+        { k: 'text', l: 'Mangel / Restarbeit' }, { k: 'ort', l: 'Ort' }, { k: 'frist', l: 'Beseitigung bis', typ: 'datum' },
+      ], mangelZeilen: true },
+      { k: 'vorbehalte', titel: 'Vorbehalte und Fristen', typ: 'felder', felder: [
+        { k: 'vertragsstrafe', l: 'Vorbehalt Vertragsstrafe', typ: 'auswahl', optionen: ['entfällt', 'vorbehalten', 'nicht vorbehalten'] },
+        { k: 'gewaehrleistung', l: 'Gewährleistung bis', typ: 'datum' },
+        { k: 'bemerkung', l: 'Weitere Vorbehalte / Bemerkungen', typ: 'lang' },
+      ] },
+    ],
+  },
+  {
+    id: 'boden', gewerk: 'Bodenleger', titel: 'Untergrundprüfung Bodenbelag',
+    unterschriften: [['firma', 'Bodenleger'], ['kunde', 'Auftraggeber / Bauleitung']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'raeume', l: 'Räume / Bereich' },
+        { k: 'belag', l: 'Vorgesehener Belag', typ: 'auswahl', optionen: ['Parkett', 'Laminat', 'Vinyl/Designbelag', 'Linoleum', 'Teppich', 'PVC', 'Kork'] },
+        { k: 'estrich', l: 'Untergrund', typ: 'auswahl', optionen: ESTRICHE },
+        { k: 'beheizt', l: 'Fußbodenheizung', typ: 'auswahl', optionen: JN },
+        { k: 'aufheiz', l: 'Belegreifheizen protokolliert', typ: 'auswahl', optionen: JN },
+      ] },
+      { k: 'klima', titel: 'Raumklima und Feuchte', typ: 'felder', felder: [
+        { k: 'cm', l: 'Restfeuchte (CM-Messung)', typ: 'zahl', einheit: 'CM-%' },
+        { k: 'luft', l: 'Raumlufttemperatur', typ: 'zahl', einheit: '°C', min: 18 },
+        { k: 'boden', l: 'Bodentemperatur', typ: 'zahl', einheit: '°C', min: 15 },
+        { k: 'rf', l: 'Relative Luftfeuchte', typ: 'zahl', einheit: '%', max: 65 },
+      ] },
+      { k: 'pruefung', titel: 'Prüfung nach DIN 18365 / BEB', typ: 'check', punkte: [
+        ['ebenheit', 'Ebenheit nach DIN 18202 (Richtlatte)'],
+        ['festigkeit', 'Oberflächenfestigkeit (Gitterritzprobe)'],
+        ['risse', 'Keine Risse / Risse verharzt'],
+        ['sauber', 'Oberfläche sauber, frei von Trennmitteln'],
+        ['randstreifen', 'Randdämmstreifen vorhanden'],
+        ['fugen', 'Bewegungs- und Scheinfugen beachtet'],
+        ['hoehe', 'Höhenlage zu angrenzenden Bauteilen passend'],
+        ['messstellen', 'Messstellen bei Fußbodenheizung markiert'],
+      ] },
+      { k: 'ergebnis', titel: 'Ergebnis', typ: 'felder', felder: [
+        { k: 'freigabe', l: 'Untergrund belegreif', typ: 'auswahl', optionen: ['', 'ja', 'nein – Bedenken angemeldet'] },
+        { k: 'massnahmen', l: 'Erforderliche Vorarbeiten', typ: 'lang' },
+      ] },
+    ],
+    berechne(w) {
+      const meldungen = [];
+      const werte = [];
+      const g = cmGrenze(w['kopf.estrich'], ja(w['kopf.beheizt']));
+      const cm = zahl(w['klima.cm']);
+      if (g !== null) werte.push({ l: 'Belegreife bis', wert: `${fmt(g, 1)} CM-%` });
+      if (g !== null && cm !== null && cm > g) meldungen.push({ art: 'mangel', text: `Restfeuchte ${fmt(cm)} CM-% über ${fmt(g, 1)} CM-% – nicht belegreif` });
+      if (w['ergebnis.freigabe'] === 'nein – Bedenken angemeldet') meldungen.push({ art: 'mangel', text: 'Untergrund nicht belegreif – Bedenken angemeldet' });
+      return { werte, meldungen };
+    },
+  },
+  {
+    id: 'fliesen', gewerk: 'Fliesenleger', titel: 'Untergrund- und Abdichtungsprotokoll Fliesen',
+    unterschriften: [['firma', 'Fliesenleger'], ['kunde', 'Auftraggeber / Bauleitung']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'raeume', l: 'Räume / Bereich' },
+        { k: 'estrich', l: 'Untergrund', typ: 'auswahl', optionen: [...ESTRICHE, 'Gipskarton/Gipsfaser', 'Putz', 'Beton'] },
+        { k: 'beheizt', l: 'Fußbodenheizung', typ: 'auswahl', optionen: JN },
+        { k: 'wek', l: 'Wassereinwirkungsklasse (DIN 18534)', typ: 'auswahl', optionen: ['', 'W0-I (gering)', 'W1-I (mäßig)', 'W2-I (hoch)', 'W3-I (sehr hoch)'] },
+        { k: 'abdichtung', l: 'Abdichtungsstoff (Produkt)' },
+        { k: 'format', l: 'Fliesenformat / Material' },
+      ] },
+      { k: 'werte', titel: 'Messwerte', typ: 'felder', felder: [
+        { k: 'cm', l: 'Restfeuchte (CM-Messung)', typ: 'zahl', einheit: 'CM-%' },
+        { k: 'schicht', l: 'Trockenschichtdicke Abdichtung', typ: 'zahl', einheit: 'mm', min: 0.5 },
+        { k: 'gefaelle', l: 'Gefälle zum Ablauf', typ: 'zahl', einheit: '%' },
+        { k: 'temperatur', l: 'Untergrundtemperatur', typ: 'zahl', einheit: '°C', min: 5 },
+      ] },
+      { k: 'pruefung', titel: 'Prüfung', typ: 'check', punkte: [
+        ['ebenheit', 'Ebenheit nach DIN 18202'],
+        ['tragfaehig', 'Untergrund tragfähig, sauber, grundiert'],
+        ['dichtband', 'Dichtbänder in Ecken und Anschlüssen eingebettet'],
+        ['manschetten', 'Dichtmanschetten an Durchdringungen'],
+        ['ablauf', 'Bodenablauf / Rinne mit Abdichtungsflansch eingebunden'],
+        ['lagen', 'Abdichtung in zwei Lagen, deckend'],
+        ['bewegung', 'Bewegungsfugen übernommen'],
+        ['hohllagen', 'Klopfprobe ohne Hohllagen'],
+        ['silikon', 'Anschlussfugen elastisch geschlossen (Wartungsfuge)'],
+      ] },
+    ],
+    berechne(w) {
+      const meldungen = [];
+      const werte = [];
+      const g = cmGrenze(w['kopf.estrich'], ja(w['kopf.beheizt']), { fliesen: true });
+      const cm = zahl(w['werte.cm']);
+      if (g !== null) werte.push({ l: 'Belegreife bis', wert: `${fmt(g, 1)} CM-%` });
+      if (g !== null && cm !== null && cm > g) meldungen.push({ art: 'mangel', text: `Restfeuchte ${fmt(cm)} CM-% über ${fmt(g, 1)} CM-% – nicht belegreif` });
+      const gef = zahl(w['werte.gefaelle']);
+      if (gef !== null && gef > 0 && gef < 1) meldungen.push({ art: 'hinweis', text: `Gefälle ${fmt(gef, 1)} % – üblich sind mindestens 1 % (Dusche ≥ 1,5–2 %)` });
+      return { werte, meldungen };
+    },
+  },
+  {
+    id: 'maler', gewerk: 'Maler', titel: 'Untergrundprüfung und Ausführung Maler',
+    unterschriften: [['firma', 'Malerbetrieb'], ['kunde', 'Auftraggeber']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'raeume', l: 'Räume / Flächen' },
+        { k: 'untergrund', l: 'Untergrund', typ: 'auswahl', optionen: ['Putz', 'Gipskarton', 'Beton', 'Raufaser/Tapete', 'Altanstrich', 'Holz', 'Metall', 'Fassade'] },
+        { k: 'qstufe', l: 'Qualitätsstufe Oberfläche', typ: 'auswahl', optionen: ['', 'Q1', 'Q2', 'Q3', 'Q4'] },
+        { k: 'material', l: 'Material / Farbton' },
+        { k: 'aufbau', l: 'Schichtaufbau (Grundierung, Zwischen-, Schlussanstrich)', typ: 'lang' },
+      ] },
+      { k: 'werte', titel: 'Bedingungen', typ: 'felder', felder: [
+        { k: 'luft', l: 'Lufttemperatur', typ: 'zahl', einheit: '°C', min: 5 },
+        { k: 'objekt', l: 'Untergrundtemperatur', typ: 'zahl', einheit: '°C', min: 5 },
+        { k: 'rf', l: 'Relative Luftfeuchte', typ: 'zahl', einheit: '%', max: 80 },
+        { k: 'feuchte', l: 'Untergrundfeuchte', typ: 'zahl', einheit: '%' },
+      ] },
+      { k: 'pruefung', titel: 'Untergrundprüfung (VOB/C DIN 18363)', typ: 'check', punkte: [
+        ['tragfaehig', 'Tragfähig (Klebeband-/Gitterschnittprobe)'],
+        ['kreide', 'Nicht kreidend (Wischprobe)'],
+        ['saugfaehig', 'Saugfähigkeit gleichmäßig (Benetzungsprobe)'],
+        ['trocken', 'Trocken, frei von Ausblühungen'],
+        ['sauber', 'Sauber, fett- und staubfrei'],
+        ['risse', 'Risse und Fehlstellen bearbeitet'],
+        ['abdecken', 'Angrenzende Bauteile abgedeckt'],
+      ] },
+      { k: 'ausfuehrung', titel: 'Ausführung', typ: 'check', punkte: [
+        ['deckend', 'Gleichmäßig deckend, ohne Ansätze'],
+        ['kanten', 'Kanten und Anschlüsse sauber'],
+        ['streiflicht', 'Prüfung im Streiflicht ohne Beanstandung'],
+        ['reinigung', 'Räume gereinigt übergeben'],
+      ] },
+    ],
+  },
+  {
+    id: 'trockenbau', gewerk: 'Trockenbau', titel: 'Prüfprotokoll Trockenbau',
+    unterschriften: [['firma', 'Trockenbaubetrieb'], ['kunde', 'Auftraggeber / Bauleitung']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'bauteil', l: 'Bauteil', typ: 'auswahl', optionen: ['Ständerwand', 'Vorsatzschale', 'Abgehängte Decke', 'Dachschräge', 'Installationswand', 'Trockenestrich'] },
+        { k: 'raeume', l: 'Räume / Achsen' },
+        { k: 'system', l: 'System (Hersteller / Systemnummer)' },
+        { k: 'profil', l: 'Profile (z. B. CW 75)' },
+        { k: 'beplankung', l: 'Beplankung (Plattentyp, Lagen)' },
+        { k: 'brandschutz', l: 'Brandschutz', typ: 'auswahl', optionen: ['ohne', 'EI 30 / F30', 'EI 60 / F60', 'EI 90 / F90'] },
+        { k: 'schall', l: 'Schallschutz (Rw)', typ: 'zahl', einheit: 'dB' },
+        { k: 'qstufe', l: 'Verspachtelung', typ: 'auswahl', optionen: ['', 'Q1', 'Q2', 'Q3', 'Q4'] },
+      ] },
+      { k: 'werte', titel: 'Maße', typ: 'felder', felder: [
+        { k: 'achse', l: 'Achsabstand Ständer', typ: 'zahl', einheit: 'cm', max: 62.5 },
+        { k: 'schrauben', l: 'Schraubenabstand Decklage', typ: 'zahl', einheit: 'cm', max: 25 },
+        { k: 'abhaenger', l: 'Abhängerabstand Decke', typ: 'zahl', einheit: 'cm' },
+      ] },
+      { k: 'pruefung', titel: 'Prüfung', typ: 'check', punkte: [
+        ['anschluss', 'Anschlussdichtung an Boden, Decke und Wände'],
+        ['daemmung', 'Dämmung vollflächig, ohne Fugen'],
+        ['installation', 'Installationen vor dem Schließen abgenommen'],
+        ['traeger', 'Tragständer / Traversen für Lasten (WC, Waschtisch, Hängeschränke)'],
+        ['fugen', 'Plattenstöße versetzt, Fugen nach System'],
+        ['bewegung', 'Bewegungsfugen übernommen'],
+        ['revision', 'Revisionsöffnungen gesetzt'],
+        ['ebenheit', 'Ebenheit nach DIN 18202'],
+        ['kennzeichnung', 'Brandschutzwand gekennzeichnet / Nachweis vorhanden'],
+      ] },
+    ],
+  },
+  {
+    id: 'bad', gewerk: 'Badsanierung', titel: 'Übergabeprotokoll Badsanierung',
+    unterschriften: [['firma', 'Auftragnehmer'], ['kunde', 'Auftraggeber']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'umfang', l: 'Leistungsumfang', typ: 'lang' },
+        { k: 'gewerke', l: 'Beteiligte Gewerke' },
+      ] },
+      { k: 'druck', titel: 'Dichtheitsprüfung Trinkwasser (DIN EN 806-4 / ZVSHK-Merkblatt)', typ: 'felder', felder: [
+        { k: 'medium', l: 'Prüfmedium', typ: 'auswahl', optionen: ['', 'Luft / Inertgas', 'Wasser'] },
+        { k: 'pruefdruck', l: 'Prüfdruck', typ: 'zahl', einheit: 'bar' },
+        { k: 'pruefzeit', l: 'Prüfzeit', typ: 'zahl', einheit: 'min' },
+        { k: 'druckabfall', l: 'Druckabfall', typ: 'zahl', einheit: 'bar' },
+        { k: 'zulaessig', l: 'Zulässiger Druckabfall', typ: 'zahl', einheit: 'bar' },
+      ] },
+      { k: 'pruefung', titel: 'Prüfung', typ: 'check', punkte: [
+        ['abdichtung', 'Abdichtung nach DIN 18534 ausgeführt und dokumentiert'],
+        ['abfluss', 'Abläufe frei, Gefälle, Geruchsverschlüsse gefüllt'],
+        ['armaturen', 'Armaturen dicht, Temperaturbegrenzung eingestellt'],
+        ['spuelung', 'WC-Spülung, Spülmenge eingestellt'],
+        ['elektro', 'Elektro: Schutzbereiche beachtet, RCD vorhanden und geprüft'],
+        ['lueftung', 'Lüftung / Ventilator funktioniert'],
+        ['fugen', 'Silikonfugen geschlossen (Wartungsfugen)'],
+        ['beschlaege', 'Duschabtrennung, Türen und Beschläge eingestellt'],
+        ['sauber', 'Bad gereinigt, Schutzfolien entfernt'],
+      ] },
+      { k: 'uebergabe', titel: 'Übergabe', typ: 'check', punkte: [
+        ['pflege', 'Pflege- und Wartungshinweise übergeben (Silikon, Armaturen, Abläufe)'],
+        ['unterlagen', 'Anleitungen und Garantieunterlagen übergeben'],
+        ['einweisung', 'Kunde eingewiesen'],
+      ] },
+    ],
+    berechne(w) {
+      const meldungen = [];
+      const ab = zahl(w['druck.druckabfall']);
+      const zu = zahl(w['druck.zulaessig']);
+      if (ab !== null && zu !== null && ab > zu) meldungen.push({ art: 'mangel', text: `Druckabfall ${fmt(ab, 3)} bar über zulässigen ${fmt(zu, 3)} bar – Leitung undicht` });
+      return { werte: [], meldungen };
+    },
+  },
+  // ------------------------------------------------------------------ Gebäudedienste
+  {
+    id: 'hausmeister', gewerk: 'Hausmeister', titel: 'Kontrollgang Hausmeister',
+    unterschriften: [['firma', 'Hausmeister'], ['kunde', 'Verwaltung / Eigentümer']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'objekt', l: 'Objekt' }, { k: 'von', l: 'Beginn', typ: 'zeit' }, { k: 'bis', l: 'Ende', typ: 'zeit' },
+      ] },
+      { k: 'innen', titel: 'Innenbereich', typ: 'check', punkte: [
+        ['treppenhaus', 'Treppenhaus und Flure (Sauberkeit, Stolperstellen)'],
+        ['beleuchtung', 'Beleuchtung, Zeitschaltung, Bewegungsmelder'],
+        ['notlicht', 'Sicherheits-/Notbeleuchtung'],
+        ['tueren', 'Haus-, Keller- und Brandschutztüren (schließen selbständig)'],
+        ['fluchtwege', 'Flucht- und Rettungswege frei'],
+        ['feuerloescher', 'Feuerlöscher vorhanden, Prüfplakette gültig'],
+        ['keller', 'Keller, Technikräume, Feuchtigkeit'],
+        ['heizung', 'Heizung: Anlagendruck, Störmeldungen'],
+        ['aufzug', 'Aufzug: Funktion, Notruf'],
+      ] },
+      { k: 'aussen', titel: 'Außenbereich', typ: 'check', punkte: [
+        ['wege', 'Wege, Zufahrten, Parkplätze'],
+        ['gruen', 'Grünanlagen, Bäume (Verkehrssicherheit)'],
+        ['spielplatz', 'Spielplatz (Sichtkontrolle)'],
+        ['muell', 'Müllplatz, Tonnen, Abholung'],
+        ['dach', 'Dachrinnen, Fallrohre, Fassade (Sicht)'],
+        ['winter', 'Winterdienst / Streumittel'],
+      ] },
+      { k: 'zaehler', titel: 'Zählerstände', typ: 'tabelle', spalten: [
+        { k: 'art', l: 'Zähler', typ: 'auswahl', optionen: ['Strom', 'Gas', 'Wasser', 'Wärme', 'Allgemeinstrom'] }, { k: 'nr', l: 'Zähler-Nr.' }, { k: 'stand', l: 'Stand', typ: 'zahl' },
+      ] },
+      { k: 'maengel', titel: 'Festgestellte Mängel', typ: 'tabelle', spalten: [
+        { k: 'text', l: 'Mangel' }, { k: 'ort', l: 'Ort' }, { k: 'prio', l: 'Dringlichkeit', typ: 'auswahl', optionen: ['normal', 'dringend', 'sofort'] }, { k: 'erledigt', l: 'Erledigt', typ: 'auswahl', optionen: ['', 'ja'] },
+      ], mangelZeilen: true },
+    ],
+  },
+  {
+    id: 'objektbegehung', gewerk: 'Objektbetreuung', titel: 'Objektbegehung',
+    unterschriften: [['firma', 'Objektbetreuer'], ['kunde', 'Eigentümer / Verwaltung']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'objekt', l: 'Objekt' }, { k: 'anlass', l: 'Anlass', typ: 'auswahl', optionen: ['Regelbegehung', 'Jahresbegehung', 'Schadensaufnahme', 'Übernahme Objekt'] }, { k: 'teilnehmer', l: 'Teilnehmer' },
+      ] },
+      { k: 'pruefung', titel: 'Begehung', typ: 'check', punkte: [
+        ['dach', 'Dach, Dachrinnen, Schornstein'],
+        ['fassade', 'Fassade, Fenster, Balkone'],
+        ['treppenhaus', 'Treppenhaus, Geländer, Handläufe'],
+        ['technik', 'Haustechnik (Heizung, Wasser, Elektro, Lüftung)'],
+        ['brandschutz', 'Brandschutz (Rauchmelder, Feuerlöscher, Türen, Fluchtwege)'],
+        ['keller', 'Keller und Tiefgarage'],
+        ['aussen', 'Außenanlagen, Beleuchtung, Verkehrssicherheit'],
+        ['wartung', 'Wartungsverträge und Prüffristen aktuell'],
+      ] },
+      { k: 'maengel', titel: 'Feststellungen und Maßnahmen', typ: 'tabelle', spalten: [
+        { k: 'text', l: 'Feststellung' }, { k: 'ort', l: 'Ort' }, { k: 'massnahme', l: 'Maßnahme' }, { k: 'zustaendig', l: 'Zuständig' }, { k: 'frist', l: 'Frist', typ: 'datum' },
+      ], mangelZeilen: true },
+    ],
+  },
+  {
+    id: 'wohnungsuebergabe', gewerk: 'Objektbetreuung', titel: 'Wohnungsübergabeprotokoll',
+    unterschriften: [['firma', 'Vermieter / Verwalter'], ['kunde', 'Mieter']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'art', l: 'Übergabe', typ: 'auswahl', optionen: ['Einzug', 'Auszug', 'Vorabnahme'] },
+        { k: 'wohnung', l: 'Wohnung (Lage, Nr.)' }, { k: 'mieter', l: 'Mieter' }, { k: 'neueAnschrift', l: 'Neue Anschrift (bei Auszug)' },
+      ] },
+      { k: 'raeume', titel: 'Räume', typ: 'tabelle', spalten: [
+        { k: 'raum', l: 'Raum' }, { k: 'zustand', l: 'Zustand', typ: 'zustand' }, { k: 'bemerkung', l: 'Bemerkung (Wände, Boden, Fenster, Türen …)' },
+      ], vorgabe: [{ raum: 'Flur' }, { raum: 'Wohnzimmer' }, { raum: 'Schlafzimmer' }, { raum: 'Küche' }, { raum: 'Bad' }, { raum: 'Balkon' }, { raum: 'Keller' }] },
+      { k: 'zaehler', titel: 'Zählerstände', typ: 'tabelle', spalten: [
+        { k: 'art', l: 'Zähler', typ: 'auswahl', optionen: ['Strom', 'Gas', 'Wasser kalt', 'Wasser warm', 'Heizkostenverteiler'] }, { k: 'nr', l: 'Zähler-Nr.' }, { k: 'stand', l: 'Stand', typ: 'zahl' },
+      ] },
+      { k: 'schluessel', titel: 'Schlüssel', typ: 'tabelle', spalten: [
+        { k: 'art', l: 'Schlüssel', typ: 'auswahl', optionen: ['Haustür', 'Wohnungstür', 'Briefkasten', 'Keller', 'Garage', 'Sonstige'] }, { k: 'anzahl', l: 'Anzahl', typ: 'zahl' },
+      ] },
+      { k: 'vereinbarung', titel: 'Vereinbarungen', typ: 'felder', felder: [
+        { k: 'text', l: 'Vereinbarungen (z. B. Schönheitsreparaturen, Fristen)', typ: 'lang' },
+      ] },
+    ],
+  },
+  {
+    id: 'reinigung', gewerk: 'Gebäudereinigung', titel: 'Qualitätskontrolle Gebäudereinigung',
+    unterschriften: [['firma', 'Objektleitung'], ['kunde', 'Auftraggeber']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
+        { k: 'objekt', l: 'Objekt' },
+        { k: 'leistung', l: 'Leistung', typ: 'auswahl', optionen: ['Unterhaltsreinigung', 'Grundreinigung', 'Glasreinigung', 'Sonderreinigung', 'Treppenhausreinigung'] },
+        { k: 'personal', l: 'Eingesetztes Personal' }, { k: 'von', l: 'Beginn', typ: 'zeit' }, { k: 'bis', l: 'Ende', typ: 'zeit' },
+      ] },
+      { k: 'bereiche', titel: 'Kontrolle der Bereiche', typ: 'tabelle', spalten: [
+        { k: 'bereich', l: 'Bereich / Raum' }, { k: 'zustand', l: 'Ergebnis', typ: 'zustand' }, { k: 'bemerkung', l: 'Bemerkung' },
+      ], vorgabe: [{ bereich: 'Eingang' }, { bereich: 'Büros' }, { bereich: 'Sanitär' }, { bereich: 'Küche / Teeküche' }, { bereich: 'Treppenhaus' }] },
+      { k: 'material', titel: 'Verbrauchsmaterial', typ: 'check', punkte: [
+        ['seife', 'Seife / Desinfektion aufgefüllt'], ['papier', 'Hand- und Toilettenpapier aufgefüllt'], ['muell', 'Abfallbehälter geleert, Beutel erneuert'],
+      ] },
+    ],
+    berechne(w, tab) {
+      const zeilen = (tab.bereiche || []).filter((z) => z.zustand === 'ok' || z.zustand === 'mangel');
+      if (!zeilen.length) return { werte: [], meldungen: [] };
+      const ok = zeilen.filter((z) => z.zustand === 'ok').length;
+      return { werte: [{ l: 'Erfüllungsgrad', wert: `${Math.round((ok / zeilen.length) * 100)} % (${ok} von ${zeilen.length} Bereichen)` }], meldungen: [] };
+    },
+  },
+];
+
+export const vorlage = (id) => VORLAGEN.find((v) => v.id === id) || null;
+
+/** Vorlagen nach Gewerk gruppiert; passende Gewerke des Betriebs zuerst. */
+export function vorlagenFuer(gewerke = []) {
+  const passt = (v) => gewerke.some((g) => {
+    const a = String(g).toLowerCase();
+    const b = v.gewerk.toLowerCase();
+    return b.includes(a.slice(0, 5)) || a.includes(b.split(/[ /]/)[0].slice(0, 5));
+  });
+  const gruppen = new Map();
+  for (const v of [...VORLAGEN].sort((a, b) => (passt(b) ? 1 : 0) - (passt(a) ? 1 : 0))) {
+    if (!gruppen.has(v.gewerk)) gruppen.set(v.gewerk, []);
+    gruppen.get(v.gewerk).push(v);
+  }
+  return [...gruppen.entries()].map(([gewerk, liste]) => ({ gewerk, liste }));
+}
+
+/** Neues Protokoll; Tabellen mit Vorgabezeilen; mit `vorlageProtokoll` werden Kopfdaten übernommen. */
+export function neuesProtokoll({ id, vorlageId, datum, uebernehmen = null, idFn }) {
+  const v = vorlage(vorlageId);
+  if (!v) throw new Error('Unbekannte Vorlage');
+  const tabellen = {};
+  for (const a of v.abschnitte) if (a.typ === 'tabelle') tabellen[a.k] = (a.vorgabe || []).map((z) => ({ id: idFn(), ...z }));
+  const werte = {};
+  if (uebernehmen?.vorlage === vorlageId) {
+    for (const a of v.abschnitte) if (a.typ === 'felder' && a.k !== 'werte' && a.k !== 'klima' && a.k !== 'druck' && a.k !== 'dicht') for (const f of a.felder) if (uebernehmen.werte?.[`${a.k}.${f.k}`]) werte[`${a.k}.${f.k}`] = uebernehmen.werte[`${a.k}.${f.k}`];
+  }
+  return { id, vorlage: vorlageId, titel: v.titel, datum, werte, tabellen, bemerkung: '', abgeschlossen: false, unterschriften: {} };
+}
+
+/** Bewertung: Mängel und Hinweise aus Prüfpunkten, Grenzwerten, Tabellen und Berechnungen. */
+export function bewerteProtokoll(pr) {
+  const v = vorlage(pr.vorlage);
+  if (!v) return { maengel: [], hinweise: [], werte: [], summen: {}, ok: true, geprueft: 0, punkte: 0, bewertet: false };
+  const w = pr.werte || {};
+  const tab = pr.tabellen || {};
+  const maengel = [];
+  const hinweise = [];
+  let geprueft = 0;
+  let punkte = 0;
+  const summen = {};
+  for (const a of v.abschnitte) {
+    if (a.typ === 'check') {
+      for (const [k, t] of a.punkte) {
+        punkte++;
+        const z = w[`${a.k}.${k}`];
+        if (z) geprueft++;
+        if (z === 'mangel') maengel.push(`${a.titel}: ${t}`);
+      }
+    } else if (a.typ === 'felder') {
+      for (const f of a.felder) {
+        if (f.typ !== 'zahl') continue;
+        const n = zahl(w[`${a.k}.${f.k}`]);
+        if (n === null) continue;
+        if (f.min !== undefined && n < f.min) maengel.push(`${f.l}: ${fmt(n)} ${f.einheit || ''} unter ${fmt(f.min)} ${f.einheit || ''}`.replace(/\s+/g, ' '));
+        if (f.max !== undefined && n > f.max) maengel.push(`${f.l}: ${fmt(n)} ${f.einheit || ''} über ${fmt(f.max)} ${f.einheit || ''}`.replace(/\s+/g, ' '));
+      }
+    } else if (a.typ === 'tabelle') {
+      const zeilen = tab[a.k] || [];
+      for (const z of zeilen) {
+        const name = z[a.spalten[0].k] || '';
+        if (a.spalten.some((s) => s.typ === 'zustand' && z[s.k] === 'mangel')) maengel.push(`${a.titel}: ${name}${z.bemerkung ? ` – ${z.bemerkung}` : ''}`);
+        if (a.mangelZeilen && z.text && z.erledigt !== 'ja') maengel.push(`${z.text}${z.ort ? ` (${z.ort})` : ''}${z.frist ? `, bis ${z.frist.split('-').reverse().join('.')}` : ''}`);
+      }
+      for (const b of a.berechnet || []) if (b.summe) summen[`${a.k}.${b.k}`] = r2(zeilen.reduce((s, z) => s + (b.formel(z) || 0), 0));
+    }
+  }
+  const extra = v.berechne ? v.berechne(w, tab) : { werte: [], meldungen: [] };
+  for (const m of extra.meldungen) (m.art === 'mangel' ? maengel : hinweise).push(m.text);
+  return { maengel, hinweise, werte: extra.werte, summen, ok: maengel.length === 0, geprueft, punkte, bewertet: !v.ohneBewertung };
+}
