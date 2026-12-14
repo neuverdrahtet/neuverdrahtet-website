@@ -1,7 +1,8 @@
 // Plantafel für die Übersicht: Wochenraster Mitarbeiter × Tage.
-// Quellen: Werkora-Termine (Sammlung termine, start "JJJJ-MM-TTTHH:MM",
-// ende = letzter Tag bei mehrtägigen Terminen) und Projekttermine aus
-// Berger KI (projekt.termine, Mitarbeiter aus projekt.mitarbeiterIds).
+// Quellen: Plantafel-Termine (mit Werkora deren Sammlung termine, sonst
+// Berger KIs eigene; start "JJJJ-MM-TTTHH:MM", ende = letzter Tag bei
+// mehrtägigen Terminen) und Projekttermine aus Berger KI (projekt.termine,
+// Mitarbeiter aus projekt.mitarbeiterIds).
 // Reine Logik ohne DOM - in Node testbar (tests/plantafel.test.mjs).
 import { plusTageIso, wochenStart } from './team.js';
 
@@ -29,7 +30,8 @@ export function plantafelEintraege({ termine = [], kiProjekte = [], kiKunden = [
   const projektZuWerkora = {};
   for (const p of kiProjekte) {
     for (const t of p.termine || []) {
-      if (t.werkoraTerminId) { verknuepft.add(t.werkoraTerminId); projektZuWerkora[t.werkoraTerminId] = p.id; }
+      const ref = t.tafelTerminId || t.werkoraTerminId;
+      if (ref) { verknuepft.add(ref); projektZuWerkora[ref] = p.id; }
     }
   }
   const liste = [];
@@ -38,14 +40,15 @@ export function plantafelEintraege({ termine = [], kiProjekte = [], kiKunden = [
     const von = tagVon(t.start);
     const bis = tagVon(t.ende) > von ? tagVon(t.ende) : von;
     liste.push({
-      quelle: 'werkora', id: t.id, titel: t.titel || 'Termin', von, bis, zeit: zeitVon(t.start), ort: t.ort || '',
+      quelle: 'tafel', id: t.id, titel: t.titel || 'Termin', von, bis, zeit: zeitVon(t.start), ort: t.ort || '',
       mitarbeiterIds: (t.mitarbeiterIds || []).filter(Boolean), status: t.status || '', farbe: t.farbe || '',
-      kiProjektId: projektZuWerkora[t.id] || '', notizen: t.notizen || '', roh: t,
+      kiProjektId: projektZuWerkora[t.id] || t.kiProjektId || '', notizen: t.notizen || '', roh: t,
     });
   }
   for (const p of kiProjekte) {
     for (const t of p.termine || []) {
-      if (t.werkoraTerminId && verknuepft.has(t.werkoraTerminId) && termine.some((w) => w.id === t.werkoraTerminId)) continue;
+      const ref = t.tafelTerminId || t.werkoraTerminId;
+      if (ref && verknuepft.has(ref) && termine.some((w) => w.id === ref && lebt(w) && w.status !== 'storniert')) continue;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(t.datum || '')) continue;
       liste.push({
         quelle: 'ki', id: `${p.id}:${t.id}`, terminId: t.id, titel: t.titel && t.titel !== 'Termin' ? t.titel : (p.titel || t.titel || 'Termin'),
@@ -88,10 +91,10 @@ export function plantafelWoche({ woche, eintraege = [], mitarbeiter = [], sonnta
 }
 
 /**
- * Werkora-Termin verschieben: auf einen anderen Tag (Dauer bleibt) und/oder
+ * Plantafel-Termin verschieben: auf einen anderen Tag (Dauer bleibt) und/oder
  * von einem Mitarbeiter zu einem anderen (OHNE = Zuteilung entfernen).
  */
-export function verschiebeWerkoraTermin(t, { nachTag, vonZeile = OHNE, nachZeile = OHNE, jetzt = new Date().toISOString() }) {
+export function verschiebeTafelTermin(t, { nachTag, vonZeile = OHNE, nachZeile = OHNE, jetzt = new Date().toISOString() }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(nachTag || '')) throw new Error('Ungültiger Tag.');
   const von = tagVon(t.start);
   const dauer = tagVon(t.ende) > von ? tageZwischen(von, tagVon(t.ende)) : 0;
@@ -122,4 +125,13 @@ export function verschiebeKiTermin(projekt, terminId, { nachTag, vonZeile = OHNE
     mitarbeiterIds: ids,
     termine: (projekt.termine || []).map((t) => (t.id === terminId ? { ...t, datum: nachTag } : t)),
   };
+}
+
+/** Früherer Name (Werkora-Termine haben dasselbe Format). */
+export const verschiebeWerkoraTermin = verschiebeTafelTermin;
+
+/** Entfernt einen gelöschten Mitarbeiter aus Terminen; liefert nur geänderte Termine. */
+export function ohneMitarbeiter(termine, mitarbeiterId, jetzt = new Date().toISOString()) {
+  return termine.filter((t) => (t.mitarbeiterIds || []).includes(mitarbeiterId))
+    .map((t) => ({ ...t, mitarbeiterIds: t.mitarbeiterIds.filter((id) => id !== mitarbeiterId), aktualisiertAm: jetzt }));
 }

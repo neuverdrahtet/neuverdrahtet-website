@@ -560,3 +560,11 @@ a.chip { text-decoration: none; }
   body.angemeldet .tabbar a { height: 40px; flex: none; }
   body.angemeldet .tabbar .tab-menue { margin-top: auto; }
 }
+
+/* Mitarbeiter */
+.ma-punkt.gross { width: 14px; height: 14px; margin-right: 12px; flex: none; }
+.farb-wahl { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.farb-wahl input { position: absolute; opacity: 0; pointer-events: none; }
+.farb-wahl span { display: block; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--linie); }
+.farb-wahl input:checked + span { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--text); }
+.farb-wahl input:focus-visible + span { outline: 2px solid var(--akzent); outline-offset: 4px; }

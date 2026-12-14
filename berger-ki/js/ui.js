@@ -126,6 +126,7 @@ export function formularDaten(form) {
   const daten = {};
   form.querySelectorAll('input[name], textarea[name], select[name]').forEach((el) => {
     if (el.type === 'checkbox') daten[el.name] = el.checked;
+    else if (el.type === 'radio') { if (el.checked) daten[el.name] = el.value; }
     else if (el.type === 'number') daten[el.name] = el.value === '' ? '' : Number(el.value.replace(',', '.'));
     else daten[el.name] = el.value.trim();
   });

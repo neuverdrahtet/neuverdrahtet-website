@@ -98,6 +98,36 @@ export function werkoraTermin({ id, titel, datum, uhrzeit = '', bisDatum = '', o
   };
 }
 
+/** Plantafel-Termin in Berger KIs eigenen Daten (gleiches Format, dazu die Projekt-ID). */
+export function tafelTermin({ kiProjektId = '', ...rest }) {
+  return { ...werkoraTermin(rest), kiProjektId };
+}
+
+export const MA_FARBEN = ['#2e86de', '#e67e22', '#27ae60', '#8e44ad', '#c0392b', '#16a085', '#d35400', '#2c3e50', '#f1c40f', '#7f8c8d'];
+
+/** Eigener Mitarbeiter-Datensatz (ohne Werkora). */
+export function mitarbeiterDatensatz(d, { id, alt = {}, jetzt = new Date().toISOString() } = {}) {
+  const name = String(d.name || '').trim();
+  if (!name) throw new Error('Bitte einen Namen eingeben.');
+  const email = String(d.email || '').trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Die E-Mail-Adresse sieht nicht richtig aus.');
+  const stunden = d.wochenstunden === '' || d.wochenstunden == null ? '' : Number(String(d.wochenstunden).replace(',', '.'));
+  if (stunden !== '' && !(stunden >= 0 && stunden <= 80)) throw new Error('Wochenstunden zwischen 0 und 80.');
+  const datum = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : '');
+  return {
+    ...alt, id: alt.id || id, name, funktion: String(d.funktion || '').trim(), telefon: String(d.telefon || '').trim(), email,
+    farbe: /^#[0-9a-f]{6}$/i.test(d.farbe || '') ? d.farbe : alt.farbe || MA_FARBEN[0],
+    wochenstunden: stunden, eintrittsdatum: datum(d.eintrittsdatum), austrittsdatum: datum(d.austrittsdatum),
+    erstelltAm: alt.erstelltAm || jetzt, aktualisiertAm: jetzt,
+  };
+}
+
+/** Nächste noch nicht vergebene Farbe. */
+export function freieFarbe(mitarbeiter) {
+  const belegt = new Set(mitarbeiter.map((m) => m.farbe));
+  return MA_FARBEN.find((f) => !belegt.has(f)) || MA_FARBEN[mitarbeiter.length % MA_FARBEN.length];
+}
+
 // ---------------------------------------------------------------------------
 // Zeiten freigeben + Zeitkonto
 // ---------------------------------------------------------------------------
