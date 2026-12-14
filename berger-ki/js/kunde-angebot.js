@@ -1,0 +1,144 @@
+// Kundenseite "Angebot per Link": ansehen, als PDF laden, online annehmen
+// (mit Unterschrift) oder ablehnen. Ohne Anmeldung; der Schlüssel steht im
+// #-Teil der Adresse und wird nie an einen Server geschickt.
+import { CONFIG } from './config.js';
+import { links } from './links.js';
+import { esc, toast, sheet, schliesseSheet, formularDaten } from './ui.js';
+import { unterschreibenLassen } from './unterschrift.js';
+import {
+  summen, gruppiereNachArt, positionsBetrag, formatEuro, formatMenge, formatDatum, kundenName, auftragsText, heuteIso,
+} from './logik.js';
+
+const view = document.getElementById('view');
+const token = decodeURIComponent(location.hash.replace(/^#/, ''));
+
+function fusszeile(b = {}) {
+  const rechtliches = [
+    CONFIG.impressumUrl ? `<a href="${esc(CONFIG.impressumUrl)}" rel="noopener">Impressum</a>` : '',
+    CONFIG.datenschutzUrl ? `<a href="${esc(CONFIG.datenschutzUrl)}" rel="noopener">Datenschutz</a>` : '',
+  ].filter(Boolean).join(' · ');
+  return `<p class="mute klein kunde-fuss">${esc([b.firmenname, b.strasse, [b.plz, b.ort].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}${rechtliches ? `<br>${rechtliches}` : ''}</p>`;
+}
+
+function ungueltig() {
+  document.title = 'Link nicht mehr gültig';
+  view.innerHTML = `
+    <div class="kunde-leer">
+      <div class="kunde-symbol">🔗</div>
+      <h1 class="h1">Dieser Link ist nicht mehr gültig</h1>
+      <p class="mute">Der Link ist abgelaufen, wurde zurückgezogen oder ist unvollständig. Bitte wenden Sie sich an den Betrieb, der Ihnen das Angebot geschickt hat.</p>
+    </div>${fusszeile()}`;
+}
+
+const personName = (k) => [k?.vorname, k?.nachname].filter(Boolean).join(' ');
+
+async function zeige() {
+  let link;
+  try { link = await links.lies(token, { alsKunde: true }); } catch { link = null; }
+  if (!link) { ungueltig(); return; }
+  const { betrieb: b, kunde: k, projekt: p, detailgrad } = link;
+  const a = p.angebot;
+  const pos = p.ergebnis.positionen;
+  const sum = summen(pos, b);
+  const fristAbgelaufen = a.gueltigBis && a.gueltigBis < heuteIso();
+  const verbraucher = !k?.firma;
+  document.title = `Angebot ${a.nummer} – ${b.firmenname || ''}`;
+  const logo = /^data:image\/(png|jpe?g|webp|svg\+xml);base64,/.test(b.logoDataUrl || '') ? `<img class="kunde-logo" src="${b.logoDataUrl}" alt="${esc(b.firmenname)}">` : `<div class="kunde-firma">${esc(b.firmenname)}</div>`;
+  const positionenHtml = detailgrad === 'abschnitte'
+    ? gruppiereNachArt(pos).filter((g) => g.positionen.length).map((g) => `
+        <div class="pos"><span class="pos-kopf"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></span></div>`).join('')
+    : gruppiereNachArt(pos).filter((g) => g.positionen.length).map((g, gi) => `
+        <div class="pos kunde-gruppe"><span class="pos-kopf"><span>${gi + 1}. ${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></span></div>
+        ${g.positionen.map(({ pos: ps }, i) => `
+        <div class="pos">
+          <span class="pos-kopf"><span>${gi + 1}.${i + 1} ${esc(ps.bezeichnung)}</span><span>${esc(formatEuro(positionsBetrag(ps)))}</span></span>
+          <span class="pos-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}</span>
+          ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
+        </div>`).join('')}`).join('');
+  const status = link.status === 'angenommen'
+    ? `<div class="zahl-status ok"><span>✓ Auftrag erteilt</span><b>${esc(link.antwort?.name || '')}, ${esc(formatDatum(link.antwort?.datum))}</b></div>
+       <p class="mute">Vielen Dank für Ihren Auftrag! ${esc(b.firmenname || 'Wir')} meldet sich bei Ihnen zur Terminabstimmung.</p>`
+    : link.status === 'abgelehnt'
+      ? '<div class="zahl-status"><span>Angebot abgelehnt</span><b>Danke für Ihre Rückmeldung</b></div>'
+      : fristAbgelaufen
+        ? `<div class="zahl-status warn"><span>Angebotsfrist abgelaufen</span><b>${esc(formatDatum(a.gueltigBis))}</b></div>
+           <p class="mute">Bitte sprechen Sie uns kurz an – wir prüfen gern, ob das Angebot noch gilt.</p>`
+        : `<div class="stack">
+             <button type="button" class="btn block" id="annehmen">✍ Angebot annehmen</button>
+             <button type="button" class="btn sekundaer block" id="ablehnen">Ablehnen</button>
+           </div>
+           <p class="mute klein">Mit „Angebot annehmen“ unterschreiben Sie auf dem Bildschirm und erteilen den Auftrag verbindlich zu den Bedingungen dieses Angebots.</p>
+           ${verbraucher && b.widerrufText ? `<details class="mehr-felder"><summary>Widerrufsbelehrung</summary><p class="text klein" style="white-space:pre-line">${esc(b.widerrufText)}</p></details>` : ''}`;
+  view.innerHTML = `
+    <header class="kunde-kopf">${logo}</header>
+    <p class="mute" style="margin-bottom:2px">Angebot für ${esc(kundenName(k))}</p>
+    <h1 class="h1">Angebot ${esc(a.nummer)}</h1>
+    <p class="mute" style="margin-top:-6px">vom ${esc(formatDatum(a.datum))}${a.gueltigBis ? ` · gültig bis ${esc(formatDatum(a.gueltigBis))}` : ''}</p>
+    ${p.ergebnis.betreff ? `<h2 class="h2">${esc(p.ergebnis.betreff)}</h2>` : ''}
+    ${p.ort ? `<p class="text">📍 ${esc(p.ort)}</p>` : ''}
+    <div class="karte">${positionenHtml}</div>
+    <div class="summen">
+      ${b.kleinunternehmer
+        ? `<div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sum.netto))}</span></div>
+           <p class="mute klein">Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>`
+        : `<div class="summe"><span>Netto</span><span>${esc(formatEuro(sum.netto))}</span></div>
+           <div class="summe"><span>MwSt. ${esc(formatMenge(b.steuersatz ?? 19))} %</span><span>${esc(formatEuro(sum.steuer))}</span></div>
+           <div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sum.brutto))}</span></div>`}
+    </div>
+    <button type="button" class="btn sekundaer block" id="pdf" style="margin:16px 0 22px">📄 Angebot als PDF</button>
+    ${status}
+    ${b.telefon || b.email ? `<div class="chip-reihe" style="margin-top:18px">
+      ${b.telefon ? `<a class="chip" href="tel:${esc(String(b.telefon).replace(/[^\d+]/g, ''))}">📞 ${esc(b.telefon)}</a>` : ''}
+      ${b.email ? `<a class="chip" href="mailto:${esc(b.email)}?subject=${encodeURIComponent(`Angebot ${a.nummer}`)}">✉️ E-Mail</a>` : ''}
+    </div>` : ''}
+    ${fusszeile(b)}`;
+
+  view.querySelector('#pdf').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const { angebotPdf } = await import('./pdf.js');
+      const projekt = link.status === 'angenommen' ? { ...p, angebot: { ...a, unterschrift: link.antwort, positionen: pos } } : p;
+      const { blob, dateiname } = await angebotPdf({ projekt, betrieb: b, kunde: k, detailgrad });
+      const url = URL.createObjectURL(blob);
+      const el = Object.assign(document.createElement('a'), { href: url, download: dateiname });
+      document.body.appendChild(el); el.click(); el.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) { toast(err.message || 'PDF konnte nicht erstellt werden.', 'fehler'); }
+    finally { btn.disabled = false; }
+  });
+
+  view.querySelector('#annehmen')?.addEventListener('click', async () => {
+    const u = await unterschreibenLassen({ titel: 'Auftrag erteilen', text: auftragsText(p, b), name: personName(k), ort: p.ort || k?.ort || '' });
+    if (!u) return;
+    try {
+      await links.antworte(token, 'angenommen', u);
+      toast('Vielen Dank – Ihr Auftrag ist eingegangen.', 'ok');
+    } catch (err) { toast(err.message, 'fehler'); }
+    zeige();
+  });
+
+  view.querySelector('#ablehnen')?.addEventListener('click', () => {
+    const s = sheet(`
+      <h3>Angebot ablehnen</h3>
+      <p class="mute" style="margin-top:-8px">Schade! Ein kurzer Hinweis hilft uns, besser zu werden (freiwillig).</p>
+      <form id="af">
+        <label class="feld"><span>Grund (optional)</span><textarea name="grund" rows="3" maxlength="1000" placeholder="z. B. zu teuer, Termin passt nicht, anderes Angebot gewählt"></textarea></label>
+        <label class="feld"><span>Ihr Name (optional)</span><input name="name" maxlength="100" value="${esc(personName(k))}"></label>
+        <button class="btn gefahr block" type="submit">Angebot ablehnen</button>
+      </form>`);
+    s.querySelector('#af').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = formularDaten(e.target);
+      try {
+        await links.antworte(token, 'abgelehnt', { grund: String(d.grund || '').trim().slice(0, 1000), name: String(d.name || '').trim().slice(0, 100) });
+        schliesseSheet();
+        toast('Danke für Ihre Rückmeldung.', 'ok');
+      } catch (err) { toast(err.message, 'fehler'); }
+      zeige();
+    });
+  });
+}
+
+window.addEventListener('hashchange', () => location.reload());
+zeige();

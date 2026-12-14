@@ -605,6 +605,7 @@ service cloud.firestore {
     //   bergerKi/{uid}                 Firmendaten
     //   bergerKi/{uid}/projekte|kunden|preise|akte|vorlagen/{id}
     //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
+    //   bergerKiLinks/{token}          Angebot per Link (siehe unten)
     match /bergerKi/{uid} {
       allow read, write: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero();
 
@@ -615,6 +616,44 @@ service cloud.firestore {
           && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen']
           && request.resource.data.id == id;
       }
+    }
+
+    // Angebot per Link: Wer den nicht erratbaren Schlüssel (>= 32 Zeichen)
+    // kennt, darf das Angebot bis zum Ablauf lesen und es genau einmal
+    // annehmen (mit Unterschrift) oder ablehnen. Auflisten ist nie erlaubt.
+    // Inhaber: anlegen (max. 91 Tage gültig), lesen und löschen.
+    match /bergerKiLinks/{token} {
+      function linkAntwortOk(d) {
+        return d.antwort is map
+          && d.antwort.keys().hasOnly(['bild', 'name', 'ort', 'zeitpunkt', 'datum', 'grund'])
+          && d.antwort.get('name', '') is string && d.antwort.get('name', '').size() <= 100
+          && d.antwort.get('ort', '') is string && d.antwort.get('ort', '').size() <= 100
+          && d.antwort.get('zeitpunkt', '') is string && d.antwort.get('zeitpunkt', '').size() <= 40
+          && d.antwort.get('datum', '') is string && d.antwort.get('datum', '').size() <= 20
+          && d.antwort.get('grund', '') is string && d.antwort.get('grund', '').size() <= 1000
+          && (d.status == 'abgelehnt' || (
+            d.status == 'angenommen'
+            && d.antwort.get('name', '').size() > 0
+            && d.antwort.get('bild', '') is string
+            && d.antwort.get('bild', '').size() < 300000
+            && d.antwort.get('bild', '').matches('data:image/png;base64,[A-Za-z0-9+/=]+')));
+      }
+      allow get: if isSignedIn() && request.auth.uid == resource.data.uid && isAdminOrBuero() || resource.data.ablaufAm > request.time;
+      allow list: if false;
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && isAdminOrBuero()
+        && token.size() >= 32
+        && request.resource.data.token == token
+        && request.resource.data.status == 'offen'
+        && request.resource.data.ablaufAm is timestamp
+        && request.resource.data.ablaufAm < request.time + duration.value(91, 'd')
+        && !('antwort' in request.resource.data);
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.uid && isAdminOrBuero();
+      allow update: if resource.data.status == 'offen'
+        && resource.data.ablaufAm > request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'antwort', 'antwortAm'])
+        && request.resource.data.status in ['angenommen', 'abgelehnt']
+        && request.resource.data.antwortAm == request.time
+        && linkAntwortOk(request.resource.data);
     }
 
     match /{collectionId}/{docId} {
