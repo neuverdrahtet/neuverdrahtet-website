@@ -178,3 +178,104 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
 export function xrechnungDateiname(beleg) {
   return `${beleg.storno ? 'Stornorechnung' : beleg.abschlag ? 'Abschlagsrechnung' : (beleg.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'}_${String(beleg.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}_XRechnung.xml`;
 }
+
+// ---------------------------------------------------------------------------
+// ZUGFeRD / Factur-X (Profil EN 16931): dieselbe Rechnung als UN/CEFACT-CII-XML,
+// eingebettet in ein PDF/A-3. Der Kunde sieht ein normales PDF, seine
+// Buchhaltungssoftware liest die Daten aus dem eingebetteten XML.
+// ---------------------------------------------------------------------------
+export const ZUGFERD_PROFIL = 'urn:cen.eu:en16931:2017';
+export const ZUGFERD_DATEI = 'factur-x.xml';
+
+const ciiDatum = (iso) => `<udt:DateTimeString format="102">${String(iso || '').replace(/-/g, '')}</udt:DateTimeString>`;
+const ciiAdresse = ({ strasse, plz, ort }) => `<ram:PostalTradeAddress>${el('ram:PostcodeCode', plz)}${el('ram:LineOne', strasse)}${el('ram:CityName', ort)}<ram:CountryID>DE</ram:CountryID></ram:PostalTradeAddress>`;
+const ciiSteuer = ({ kleinunternehmer, steuersatz }) => (kleinunternehmer
+  ? '<ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>E</ram:CategoryCode><ram:RateApplicablePercent>0</ram:RateApplicablePercent>'
+  : `<ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>${zahl(steuersatz)}</ram:RateApplicablePercent>`);
+
+/** CII-XML (Factur-X/ZUGFeRD, Profil EN 16931) für Rechnung, Abschlag oder Storno. */
+export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
+  const fehlt = fehlendeAngaben({ betrieb, kunde }).filter((f) => !f.startsWith('E-Mail des Kunden'));
+  if (fehlt.length) throw new Error(`Für die ZUGFeRD-Rechnung fehlt noch: ${fehlt.join(', ')}.`);
+  const istStorno = !!beleg.storno;
+  const faktor = istStorno ? -1 : 1;
+  const steuer = { kleinunternehmer: !!beleg.kleinunternehmer, steuersatz: Number(beleg.steuersatz) || 0 };
+  const positionen = (beleg.positionen || []).map((p) => ({ ...p, menge: faktor * (Number(p.menge) || 0) }));
+  const s = summen(positionen, steuer);
+  const gesamt = steuer.kleinunternehmer ? s.netto : s.brutto;
+  const vorausbezahlt = belegBetraege(beleg).abzuege.gesamt;
+  const istAbschlag = !!beleg.abschlag && !istStorno;
+
+  const notizen = [];
+  if (istStorno) notizen.push(`Stornorechnung zu Rechnung ${beleg.bezug?.nummer || ''} vom ${beleg.bezug?.datum || ''}.${beleg.grund ? ` Grund: ${beleg.grund}` : ''}`);
+  if (istAbschlag) notizen.push(`${beleg.lfd || 1}. Abschlagsrechnung${beleg.auftragNetto ? ` zum Auftrag über ${betrag(beleg.auftragNetto)} EUR netto` : ''}.`);
+  if ((beleg.abschlaege || []).length) notizen.push(`Abzüglich Abschlagsrechnungen: ${beleg.abschlaege.map((a) => `${a.nummer} vom ${a.datum} (netto ${betrag(a.netto)} EUR, USt ${betrag(a.steuer)} EUR, brutto ${betrag(a.brutto)} EUR)`).join('; ')}.`);
+  if (beleg.bericht) notizen.push(`Ausgeführte Arbeiten:\n${beleg.bericht}`);
+  if (steuer.kleinunternehmer) notizen.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
+  if (projekt.ort) notizen.push(`Ausführungsort: ${projekt.ort}`);
+
+  const zeilen = positionen.map((p, i) => '<ram:IncludedSupplyChainTradeLineItem>'
+    + `<ram:AssociatedDocumentLineDocument><ram:LineID>${i + 1}</ram:LineID></ram:AssociatedDocumentLineDocument>`
+    + `<ram:SpecifiedTradeProduct><ram:Name>${esc(String(p.bezeichnung || 'Position').slice(0, 200))}</ram:Name>${el('ram:Description', p.beschreibung)}</ram:SpecifiedTradeProduct>`
+    + `<ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${zahl(Math.abs(Number(p.einzelpreis) || 0))}</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>`
+    + `<ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="${einheitCode(p.einheit)}">${zahl(p.menge)}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>`
+    + `<ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax>${ciiSteuer(steuer)}</ram:ApplicableTradeTax>`
+    + `<ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>${betrag(positionsBetrag(p))}</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement>`
+    + '</ram:IncludedSupplyChainTradeLineItem>').join('');
+
+  const verkaeuferSteuer = [
+    betrieb.ustId ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${esc(betrieb.ustId.replace(/\s+/g, ''))}</ram:ID></ram:SpecifiedTaxRegistration>` : '',
+    betrieb.steuernummer ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="FC">${esc(betrieb.steuernummer)}</ram:ID></ram:SpecifiedTaxRegistration>` : '',
+  ].join('');
+  const zahlung = istStorno
+    ? 'Stornorechnung: Ein bereits gezahlter Betrag wird erstattet bzw. mit offenen Forderungen verrechnet.'
+    : Number(beleg.zahlungszielTage) === 0 ? 'Zahlbar sofort ohne Abzug.' : `Zahlbar bis ${beleg.faelligAm} ohne Abzug.`;
+  const ausnahme = steuer.kleinunternehmer ? '<ram:ExemptionReason>Kleinunternehmer gemäß § 19 UStG</ram:ExemptionReason>' : '';
+
+  return '<?xml version="1.0" encoding="UTF-8"?>\n'
+    + '<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">'
+    + `<rsm:ExchangedDocumentContext><ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>${ZUGFERD_PROFIL}</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>`
+    + `<rsm:ExchangedDocument><ram:ID>${esc(beleg.nummer)}</ram:ID><ram:TypeCode>${istStorno ? '384' : istAbschlag ? '326' : '380'}</ram:TypeCode><ram:IssueDateTime>${ciiDatum(beleg.datum)}</ram:IssueDateTime>`
+    + notizen.map((n) => `<ram:IncludedNote><ram:Content>${esc(n)}</ram:Content></ram:IncludedNote>`).join('')
+    + '</rsm:ExchangedDocument>'
+    + '<rsm:SupplyChainTradeTransaction>'
+    + zeilen
+    + '<ram:ApplicableHeaderTradeAgreement>'
+    + el('ram:BuyerReference', kunde.leitwegId || '')
+    + '<ram:SellerTradeParty>'
+    + (!betrieb.ustId && betrieb.steuernummer ? `<ram:ID>${esc(betrieb.steuernummer)}</ram:ID>` : '')
+    + `<ram:Name>${esc(betrieb.firmenname)}</ram:Name>`
+    + `<ram:DefinedTradeContact><ram:PersonName>${esc(betrieb.inhaber || betrieb.firmenname)}</ram:PersonName><ram:TelephoneUniversalCommunication><ram:CompleteNumber>${esc(betrieb.telefon)}</ram:CompleteNumber></ram:TelephoneUniversalCommunication><ram:EmailURIUniversalCommunication><ram:URIID>${esc(betrieb.email)}</ram:URIID></ram:EmailURIUniversalCommunication></ram:DefinedTradeContact>`
+    + ciiAdresse(betrieb)
+    + `<ram:URIUniversalCommunication><ram:URIID schemeID="EM">${esc(betrieb.email)}</ram:URIID></ram:URIUniversalCommunication>`
+    + verkaeuferSteuer
+    + '</ram:SellerTradeParty>'
+    + '<ram:BuyerTradeParty>'
+    + el('ram:ID', kunde.kundennummer)
+    + `<ram:Name>${esc(kundenName(kunde))}</ram:Name>`
+    + ciiAdresse(kunde)
+    + (kunde.email ? `<ram:URIUniversalCommunication><ram:URIID schemeID="EM">${esc(kunde.email)}</ram:URIID></ram:URIUniversalCommunication>` : '')
+    + (kunde.ustId ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${esc(kunde.ustId.replace(/\s+/g, ''))}</ram:ID></ram:SpecifiedTaxRegistration>` : '')
+    + '</ram:BuyerTradeParty>'
+    + '</ram:ApplicableHeaderTradeAgreement>'
+    + `<ram:ApplicableHeaderTradeDelivery>${beleg.leistungBis || beleg.datum ? `<ram:ActualDeliverySupplyChainEvent><ram:OccurrenceDateTime>${ciiDatum(beleg.leistungBis || beleg.datum)}</ram:OccurrenceDateTime></ram:ActualDeliverySupplyChainEvent>` : ''}</ram:ApplicableHeaderTradeDelivery>`
+    + '<ram:ApplicableHeaderTradeSettlement>'
+    + `<ram:PaymentReference>${esc(beleg.nummer)}</ram:PaymentReference>`
+    + '<ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>'
+    + `<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>58</ram:TypeCode><ram:PayeePartyCreditorFinancialAccount><ram:IBANID>${esc(String(betrieb.iban).replace(/\s+/g, ''))}</ram:IBANID>${el('ram:AccountName', betrieb.kontoinhaber || betrieb.firmenname)}</ram:PayeePartyCreditorFinancialAccount>${betrieb.bic ? `<ram:PayeeSpecifiedCreditorFinancialInstitution><ram:BICID>${esc(betrieb.bic.replace(/\s+/g, ''))}</ram:BICID></ram:PayeeSpecifiedCreditorFinancialInstitution>` : ''}</ram:SpecifiedTradeSettlementPaymentMeans>`
+    + `<ram:ApplicableTradeTax><ram:CalculatedAmount>${betrag(s.steuer)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${ausnahme}<ram:BasisAmount>${betrag(s.netto)}</ram:BasisAmount>${ciiSteuer(steuer).replace('<ram:TypeCode>VAT</ram:TypeCode>', '')}</ram:ApplicableTradeTax>`
+    + (beleg.leistungVon ? `<ram:BillingSpecifiedPeriod><ram:StartDateTime>${ciiDatum(beleg.leistungVon)}</ram:StartDateTime><ram:EndDateTime>${ciiDatum(beleg.leistungBis || beleg.leistungVon)}</ram:EndDateTime></ram:BillingSpecifiedPeriod>` : '')
+    + `<ram:SpecifiedTradePaymentTerms><ram:Description>${esc(zahlung)}</ram:Description>${!istStorno && beleg.faelligAm ? `<ram:DueDateDateTime>${ciiDatum(beleg.faelligAm)}</ram:DueDateDateTime>` : ''}</ram:SpecifiedTradePaymentTerms>`
+    + '<ram:SpecifiedTradeSettlementHeaderMonetarySummation>'
+    + `<ram:LineTotalAmount>${betrag(s.netto)}</ram:LineTotalAmount>`
+    + `<ram:TaxBasisTotalAmount>${betrag(s.netto)}</ram:TaxBasisTotalAmount>`
+    + `<ram:TaxTotalAmount currencyID="EUR">${betrag(s.steuer)}</ram:TaxTotalAmount>`
+    + `<ram:GrandTotalAmount>${betrag(gesamt)}</ram:GrandTotalAmount>`
+    + (vorausbezahlt ? `<ram:TotalPrepaidAmount>${betrag(vorausbezahlt)}</ram:TotalPrepaidAmount>` : '')
+    + `<ram:DuePayableAmount>${betrag(gesamt - vorausbezahlt)}</ram:DuePayableAmount>`
+    + '</ram:SpecifiedTradeSettlementHeaderMonetarySummation>'
+    + (istStorno && beleg.bezug?.nummer ? `<ram:InvoiceReferencedDocument><ram:IssuerAssignedID>${esc(beleg.bezug.nummer)}</ram:IssuerAssignedID>${beleg.bezug.datum ? `<ram:FormattedIssueDateTime><qdt:DateTimeString format="102">${String(beleg.bezug.datum).replace(/-/g, '')}</qdt:DateTimeString></ram:FormattedIssueDateTime>` : ''}</ram:InvoiceReferencedDocument>` : '')
+    + '</ram:ApplicableHeaderTradeSettlement>'
+    + '</rsm:SupplyChainTradeTransaction>'
+    + '</rsm:CrossIndustryInvoice>\n';
+}

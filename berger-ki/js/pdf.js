@@ -23,6 +23,45 @@ async function jsPdf() {
   return window.jspdf.jsPDF;
 }
 
+async function pdfLib() {
+  if (!window.PDFLib) await ladeSkript(new URL('../vendor/pdf-lib.min.js', import.meta.url).href);
+  return window.PDFLib;
+}
+
+const vendorDatei = async (pfad) => {
+  const res = await fetch(new URL(`../vendor/${pfad}`, import.meta.url).href);
+  if (!res.ok) throw new Error(`${pfad} konnte nicht geladen werden.`);
+  return new Uint8Array(await res.arrayBuffer());
+};
+const SCHRIFTEN = {};
+async function schriftBase64(datei) {
+  if (!SCHRIFTEN[datei]) {
+    const b = await vendorDatei(`fonts/${datei}`);
+    let s = '';
+    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    SCHRIFTEN[datei] = btoa(s);
+  }
+  return SCHRIFTEN[datei];
+}
+
+/**
+ * PDF/A verlangt eingebettete Schriften: Liberation Sans (metrisch gleich
+ * wie Helvetica/Arial) laden und alle Aufrufe auf „helvetica“ umleiten.
+ */
+async function mitEingebettetenSchriften(doc) {
+  for (const [datei, stil] of [['LiberationSans-Regular.ttf', 'normal'], ['LiberationSans-Bold.ttf', 'bold']]) {
+    doc.addFileToVFS(datei, await schriftBase64(datei));
+    doc.addFont(datei, 'LiberationSans', stil);
+  }
+  const original = doc.setFont.bind(doc);
+  doc.setFont = (name, stil, ...rest) => original(
+    String(name || '').toLowerCase() === 'helvetica' ? 'LiberationSans' : name,
+    stil === 'italic' ? 'normal' : stil === 'bolditalic' ? 'bold' : stil,
+    ...rest,
+  );
+  doc.setFont('helvetica', 'normal');
+}
+
 function bildFormat(dataUrl) {
   const m = /^data:image\/(png|jpe?g|webp)/.exec(dataUrl || '');
   return m ? m[1].replace('jpg', 'jpeg').toUpperCase() : null;
@@ -53,6 +92,24 @@ export async function nachtragPdf(args) {
 /** Auftragsbestätigung zum angenommenen Angebot (Positionen wie unterschrieben). */
 export async function auftragsbestaetigungPdf(args) {
   return dokumentPdf({ ...args, typ: 'auftragsbestaetigung' });
+}
+
+/**
+ * ZUGFeRD-Rechnung (PDF/A-3b mit eingebettetem CII-XML, Profil EN 16931).
+ * Sieht aus wie die normale Rechnung, enthält aber die maschinenlesbaren Daten.
+ */
+export async function zugferdPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', beleg }) {
+  const { zugferdXml } = await import('./erechnung.js');
+  const xml = zugferdXml({ beleg, betrieb, kunde, projekt });
+  const typ = beleg.storno ? 'storno' : beleg.abschlag ? 'abschlag' : 'rechnung';
+  const [{ blob, dateiname }, PDFLib, icc, { pdfA3MitXml }] = await Promise.all([
+    dokumentPdf({ projekt, betrieb, kunde, detailgrad, typ, beleg, pdfa: true }), pdfLib(), vendorDatei('srgb.icc'), import('./zugferd.js'),
+  ]);
+  const name = typ === 'storno' ? 'Stornorechnung' : typ === 'abschlag' ? 'Abschlagsrechnung' : (beleg.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung';
+  const bytes = await pdfA3MitXml(PDFLib, new Uint8Array(await blob.arrayBuffer()), {
+    xml, icc, titel: `${name} ${beleg.nummer}`, autor: betrieb.firmenname || 'Berger KI Software',
+  });
+  return { blob: new Blob([bytes], { type: 'application/pdf' }), dateiname: dateiname.replace(/\.pdf$/, '_ZUGFeRD.pdf') };
 }
 
 /** Rechnungs-PDF aus projekt.rechnung (festgeschriebene Positionen). */
@@ -150,7 +207,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   const nt = istNachtrag ? beleg || {} : null;
   const titelWort = istNachtrag ? 'Nachtragsangebot' : istAB ? 'Auftragsbestätigung' : istStorno ? (istAbschlag ? 'Stornorechnung zur Abschlagsrechnung' : 'Stornorechnung') : istAbschlag ? 'Abschlagsrechnung' : istSchluss ? 'Schlussrechnung' : istRechnung ? 'Rechnung' : 'Angebot';
   const JsPDF = await jsPdf();
-  const doc = new JsPDF({ unit: 'mm', format: 'a4' });
+  const doc = new JsPDF({ unit: 'mm', format: 'a4', putOnlyUsedFonts: !!opts.pdfa });
+  if (opts.pdfa) await mitEingebettetenSchriften(doc);
   const RAND = 20;
   const BREITE = 210 - 2 * RAND;
   const dunkel = [22, 33, 62];
@@ -590,4 +648,130 @@ export async function aufmassPdf({ projekt, betrieb, kunde }) {
   zeichneUnterschrift(doc, null, 210 - RAND - 70, y + 3, { beschriftung: 'Ort, Datum, Unterschrift Auftraggeber', grau });
   seitenzahlen(doc, RAND, grau);
   return { blob: doc.output('blob'), dateiname: `Aufmass_${dateiTeil(r?.nummer || anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
+}
+
+/** Kopfblock für Baustellen-Dokumente (Bautagebuch, Mängelliste). */
+function baustellenKopf(doc, { titel, projekt, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz = [] }) {
+  let y = 50;
+  doc.setFontSize(16).setFont('helvetica', 'bold').setTextColor(...dunkel).text(titel, RAND, y);
+  y += 9;
+  doc.setFontSize(9.5).setFont('helvetica', 'normal');
+  const info = [
+    ['Bauvorhaben', projekt.ergebnis?.betreff || anzeigeTitel(projekt)],
+    ...(projekt.ort ? [['Ausführungsort', projekt.ort]] : []),
+    ['Auftraggeber', [kundenAnschrift(kunde)[0], kunde?.strasse, [kunde?.plz, kunde?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')],
+    ['Auftragnehmer', [betrieb.firmenname, betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')],
+    ...(projekt.angebot?.nummer ? [['Auftrag', `Angebot ${projekt.angebot.nummer} vom ${formatDatum(projekt.angebot.datum)}`]] : []),
+    ...zusatz,
+  ];
+  info.forEach(([k, v]) => {
+    const z = doc.splitTextToSize(String(v || ''), BREITE - 38);
+    doc.setTextColor(...grau).text(k, RAND, y);
+    doc.setTextColor(0).text(z, RAND + 38, y);
+    y += 5.2 * z.length;
+  });
+  return y + 5;
+}
+
+/** Bautagebuch als PDF (alle Einträge, chronologisch). */
+export async function bautagebuchPdf({ projekt, betrieb, kunde }) {
+  const eintraege = projekt.tagebuch || [];
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  const zeitraum = eintraege.length ? `${formatDatum(eintraege[0].datum)} – ${formatDatum(eintraege.at(-1).datum)} (${eintraege.length} Tag${eintraege.length === 1 ? '' : 'e'})` : '–';
+  const y = baustellenKopf(doc, { titel: 'Bautagebuch', projekt, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Zeitraum', zeitraum]] });
+  const WT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  doc.autoTable({
+    startY: y,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Datum', 'Wetter', 'Anwesend', 'Ausgeführte Arbeiten / Besonderheiten']],
+    body: eintraege.map((e) => [
+      `${WT[new Date(`${e.datum}T12:00:00`).getDay()]} ${formatDatum(e.datum)}`,
+      [e.wetter, e.temperatur !== null && e.temperatur !== undefined ? `${e.temperatur} °C` : ''].filter(Boolean).join(', '),
+      e.anwesend || '',
+      e.besonderheiten ? `${e.arbeiten}\n\nBesonderheiten: ${e.besonderheiten}` : e.arbeiten,
+    ]),
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 8.6, cellPadding: 1.8, valign: 'top', overflow: 'linebreak', lineColor: [229, 231, 235] },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 22 }, 1: { cellWidth: 22 }, 2: { cellWidth: 32 }, 3: { cellWidth: 'auto' } },
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+  let yy = doc.lastAutoTable.finalY + 16;
+  if (yy > 250) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); yy = 30; }
+  zeichneUnterschrift(doc, null, RAND, yy, { beschriftung: 'Ort, Datum, Unterschrift Bauleitung', grau });
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `Bautagebuch_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
+}
+
+/** Mängelliste als PDF (offene zuerst, mit Frist und Status). */
+export async function maengelPdf({ projekt, betrieb, kunde, heute = new Date().toISOString().slice(0, 10) }) {
+  const liste = [...(projekt.maengel || [])].sort((a, b) => (a.status === 'erledigt') - (b.status === 'erledigt') || String(a.frist || '9').localeCompare(String(b.frist || '9')));
+  const offen = liste.filter((m) => m.status !== 'erledigt').length;
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  const y = baustellenKopf(doc, { titel: 'Mängelliste', projekt, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Stand', `${formatDatum(heute)} · ${offen} offen, ${liste.length - offen} erledigt`]] });
+  doc.autoTable({
+    startY: y,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Nr.', 'Mangel / Restarbeit', 'Ort', 'Frist', 'Status']],
+    body: liste.map((m, i) => [
+      String(i + 1), m.zustaendig ? `${m.text}\nzuständig: ${m.zustaendig}` : m.text, m.ort || '', m.frist ? formatDatum(m.frist) : '',
+      m.status === 'erledigt' ? `erledigt${m.erledigtAm ? `\n${formatDatum(m.erledigtAm)}` : ''}` : m.frist && m.frist < heute ? 'offen –\nFrist überschritten' : 'offen',
+    ]),
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.8, valign: 'top', overflow: 'linebreak', lineColor: [229, 231, 235] },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 10 }, 1: { cellWidth: 'auto' }, 2: { cellWidth: 28 }, 3: { cellWidth: 22 }, 4: { cellWidth: 28 } },
+    didParseCell: (d) => { if (d.section === 'body' && d.column.index === 4) d.cell.styles.textColor = String(d.cell.raw).startsWith('erledigt') ? [22, 101, 52] : String(d.cell.raw).includes('Frist') ? [153, 27, 27] : [0, 0, 0]; },
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+  let yy = doc.lastAutoTable.finalY + 16;
+  if (yy > 250) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); yy = 30; }
+  zeichneUnterschrift(doc, null, RAND, yy, { beschriftung: 'Ort, Datum, Unterschrift Auftragnehmer', grau });
+  zeichneUnterschrift(doc, null, 210 - RAND - 70, yy, { beschriftung: 'Ort, Datum, Unterschrift Auftraggeber', grau });
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `Maengelliste_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
+}
+
+/** Stundenzettel (aus stundenzettel()) je Mitarbeiter mit Summen und Unterschriftsfeldern. */
+export async function stundenzettelPdf({ sz, betrieb }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  const namen = sz.jeMitarbeiter.length ? sz.jeMitarbeiter : [{ name: sz.mitarbeiter, stunden: 0 }];
+  const WT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  for (const [ni, m] of namen.entries()) {
+    if (ni > 0) doc.addPage();
+    await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+    let y = 50;
+    doc.setFontSize(16).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Stundenzettel', RAND, y);
+    y += 8;
+    doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
+    doc.text(`Mitarbeiter: ${m.name || '(ohne Namen)'}`, RAND, y);
+    doc.text(`Zeitraum: ${formatDatum(sz.von)} – ${formatDatum(sz.bis)}`, 210 - RAND, y, { align: 'right' });
+    y += 6;
+    const zeilen = sz.zeilen.filter((z) => z.mitarbeiter === m.name);
+    doc.autoTable({
+      startY: y,
+      margin: { left: RAND, right: RAND, bottom: 28 },
+      head: [['Datum', 'Beginn', 'Ende', 'Pause', 'Std.', 'Projekt / Tätigkeit']],
+      body: [
+        ...zeilen.map((z) => [`${WT[new Date(`${z.datum}T12:00:00`).getDay()]} ${formatDatum(z.datum)}`, z.von, z.bis, z.pause ? `${z.pause} Min.` : '', formatMenge(Math.round((z.minuten / 60) * 100) / 100), [z.projekt + (z.ort ? `, ${z.ort}` : ''), z.notiz].filter(Boolean).join('\n')]),
+        [{ content: 'Summe', colSpan: 4, styles: { fontStyle: 'bold', halign: 'right' } }, { content: formatMenge(m.stunden), styles: { fontStyle: 'bold' } }, ''],
+      ],
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.6, valign: 'top', overflow: 'linebreak', lineColor: [229, 231, 235] },
+      headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+      columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 15 }, 2: { cellWidth: 15 }, 3: { cellWidth: 16 }, 4: { cellWidth: 14, halign: 'right' }, 5: { cellWidth: 'auto' } },
+      didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+    });
+    let yy = doc.lastAutoTable.finalY + 16;
+    if (yy > 250) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); yy = 30; }
+    zeichneUnterschrift(doc, null, RAND, yy, { beschriftung: 'Datum, Unterschrift Mitarbeiter', grau });
+    zeichneUnterschrift(doc, null, 210 - RAND - 70, yy, { beschriftung: 'Datum, Unterschrift Arbeitgeber', grau });
+  }
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `Stundenzettel_${sz.von}_${sz.bis}${sz.mitarbeiter ? `_${dateiTeil(sz.mitarbeiter)}` : ''}.pdf` };
 }

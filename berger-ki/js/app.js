@@ -14,6 +14,8 @@ import {
   vorschlagMahngebuehr, verzugszinssatz, unterschrift, zeitenKennung, zeitBestaetigungGueltig,
   vorlageAusProjekt, projektAusVorlage, linkInhalt, linkAntwortUebernehmen, positionenKennung, auftragsText, aufmassZeile, aufmassWert, aufmassMenge, aufmassFormel, mitAufmass, aufmassPositionen, materialListe, materialText, termin, naechsteTermine, kalenderIcs, auswertung,
   neuerNachtrag, aendereNachtrag, entscheideNachtrag, beauftragteNachtraege, auftragsPositionen, NACHTRAG_STATUS,
+  WETTER, tagebuchEintrag, mitTagebuch, anwesendAusZeiten, stichworteAusZeiten, mangel, maengelAusAbnahme, offeneMaengel,
+  checklistePunkte, hakeCheckliste, checklisteZusatz, checklisteStand, stundenzettel, stundenzettelCsv, mitarbeiterNamen,
   einbehalt, EINBEHALT_ARTEN, startUebersicht, BOARD_SPALTEN, boardSpalte, statusFuerSpalte, suche,
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
 } from './logik.js';
@@ -250,7 +252,7 @@ async function renderProjekte() {
   const termineBald = naechsteTermine(projekte);
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎' };
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
   view.innerHTML = `
@@ -717,6 +719,7 @@ async function renderProjekt(id) {
       </div>
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       ${zeitAbschnitt(p, gruppen)}
+      ${baustelleAbschnitt(p)}
       <div class="stack" style="margin-top:18px">
         <button type="button" class="btn ${p.rechnung ? 'sekundaer' : ''} block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}${p.angebot?.unterschrift ? ' ✍' : ''}</button>
         ${p.angebot && !p.angebot.unterschrift ? '<button type="button" class="btn sekundaer block" id="auftrag-unterschrift">✍ Auftrag unterschreiben lassen</button>' : ''}
@@ -807,6 +810,9 @@ async function renderProjekt(id) {
   });
   view.querySelector('#nachfass-kontakt')?.addEventListener('click', () => { speichereProjekt({ ...p, nachgefasstAm: heuteIso() }); });
   view.querySelector('#nachtrag-neu')?.addEventListener('click', () => nachtragNeuDialog(p));
+  view.querySelector('#tagebuch')?.addEventListener('click', () => tagebuchSheet(p));
+  view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
+  view.querySelector('#checkliste')?.addEventListener('click', () => checklisteSheet(p));
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
   view.querySelector('#mahnen')?.addEventListener('click', async () => mahnDialog(p, p.rechnung, await store.get('kunden', p.kundeId)));
   view.querySelector('#abnahme')?.addEventListener('click', () => (p.abnahme ? abnahmeSheet(p) : abnahmeDialog(p)));
@@ -1121,10 +1127,12 @@ async function dokumentSheet(p, typ, beleg = null) {
     ${istRechnung ? `
       <div class="label">E-Rechnung</div>
       <div class="stack">
-        ${plattform.kannTeilen ? '<button type="button" class="btn sekundaer block" data-x="teilen">E-Rechnung (XRechnung) senden …</button>' : ''}
-        <button type="button" class="btn sekundaer block" data-x="laden">E-Rechnung (XRechnung) speichern</button>
+        ${plattform.kannTeilen ? '<button type="button" class="btn sekundaer block" data-z="teilen">ZUGFeRD-Rechnung (PDF mit Daten) senden …</button>' : ''}
+        <button type="button" class="btn sekundaer block" data-z="laden">ZUGFeRD-Rechnung (PDF mit Daten) speichern</button>
+        ${plattform.kannTeilen ? '<button type="button" class="btn sekundaer block" data-x="teilen">XRechnung (nur XML) senden …</button>' : ''}
+        <button type="button" class="btn sekundaer block" data-x="laden">XRechnung (nur XML) speichern</button>
       </div>
-      <p class="mute klein">Für Firmenkunden ist die E-Rechnung (XML nach EN 16931) die maßgebliche Rechnung, das PDF ist die Ansicht. Privatkunden bekommen einfach das PDF.</p>` : ''}
+      <p class="mute klein">Für Firmenkunden: ZUGFeRD ist ein normales PDF, in dem die Rechnungsdaten nach EN 16931 stecken – lesbar für Mensch und Buchhaltungssoftware. Öffentliche Auftraggeber verlangen meist die XRechnung (Leitweg-ID beim Kunden eintragen). Privatkunden bekommen einfach das PDF.</p>` : ''}
     ${istRechnung && !istStorno && dok.zeiten?.length ? '<button type="button" class="btn sekundaer block" id="stunden-pdf" style="margin-top:10px">Stundennachweis zur Rechnung (PDF)</button>' : ''}
     ${anbindungBlock(p, dok, istRechnung)}
     ${aktuelleRechnung ? `<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} stornieren …</button>` : ''}`);
@@ -1160,6 +1168,19 @@ async function dokumentSheet(p, typ, beleg = null) {
     } finally {
       btn.disabled = false;
     }
+  }));
+  s.querySelectorAll('[data-z]').forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    const text = btn.textContent;
+    btn.textContent = 'Wird erstellt …';
+    try {
+      const { zugferdPdf } = await import('./pdf.js');
+      const { blob, dateiname } = await zugferdPdf({ projekt: p, betrieb, kunde, detailgrad: s.querySelector('input[name="detail"]:checked').value, beleg: dok });
+      if (btn.dataset.z === 'teilen') await plattform.teile(new File([blob], dateiname, { type: 'application/pdf' }), `${name} ${dok.nummer}`);
+      else await plattform.speichere(blob, dateiname);
+    } catch (err) {
+      if (err.code !== 'declined') toast(err.message || 'ZUGFeRD-Rechnung fehlgeschlagen', 'fehler');
+    } finally { btn.disabled = false; btn.textContent = text; }
   }));
   s.querySelector('#stornieren')?.addEventListener('click', () => (istAbschlag ? abschlagStornoDialog(p, abschlagIndex) : stornoDialog(p)));
   s.querySelector('#stunden-pdf')?.addEventListener('click', async (e) => {
@@ -1433,6 +1454,211 @@ function nachfassLink(p, kunde) {
 }
 
 const briefAnredeText = (k) => (k?.anrede === 'Herr' && k.nachname ? `Sehr geehrter Herr ${k.nachname},` : k?.anrede === 'Frau' && k.nachname ? `Sehr geehrte Frau ${k.nachname},` : 'Guten Tag,');
+
+// ---------------------------------------------------------------------------
+// Baustelle: Bautagebuch, Mängelliste, Checkliste
+// ---------------------------------------------------------------------------
+function baustelleAbschnitt(p) {
+  if (!p.angebot) return '';
+  const tb = (p.tagebuch || []).length;
+  const offen = offeneMaengel(p).length;
+  const ueber = offeneMaengel(p).filter((m) => m.frist && m.frist < heuteIso()).length;
+  const cl = checklisteStand(p, betrieb);
+  return `
+    <h2 class="h2">Baustelle</h2>
+    <div class="karte">
+      <button type="button" class="zeile" id="tagebuch"><span class="aufgabe-icon" aria-hidden="true">📔</span><span class="zeile-main"><span class="zeile-titel">Bautagebuch</span><span class="zeile-sub">${tb ? `${tb} Eintr${tb === 1 ? 'ag' : 'äge'} · zuletzt ${esc(formatDatum(p.tagebuch.at(-1).datum))}` : 'Noch keine Einträge – KI formuliert aus Stichworten'}</span></span><span class="pfeil">›</span></button>
+      <button type="button" class="zeile" id="maengel"><span class="aufgabe-icon" aria-hidden="true">⚠</span><span class="zeile-main"><span class="zeile-titel">Mängelliste</span><span class="zeile-sub">${(p.maengel || []).length ? `${offen} offen${ueber ? ` · ${ueber} über der Frist` : ''} · ${(p.maengel || []).length - offen} erledigt` : 'Keine Mängel erfasst'}</span></span><span class="pfeil">›</span></button>
+      <button type="button" class="zeile" id="checkliste"><span class="aufgabe-icon" aria-hidden="true">✅</span><span class="zeile-main"><span class="zeile-titel">Baustellenende-Checkliste</span><span class="zeile-sub">${cl.erledigt} von ${cl.gesamt} erledigt</span></span><span class="pfeil">›</span></button>
+    </div>`;
+}
+
+const sheetZuRoute = (s) => { const zu = s.closest('.sheet-bg'); zu.addEventListener('click', (e) => { if (e.target === zu) route(); }); };
+
+async function tagebuchSheet(p) {
+  const liste = [...(p.tagebuch || [])].reverse();
+  const s = sheet(`
+    <h3>Bautagebuch</h3>
+    <p class="mute" style="margin-top:-8px">${esc(anzeigeTitel(p))}${p.ort ? ` · ${esc(p.ort)}` : ''}</p>
+    <button type="button" class="btn block" id="tb-neu">＋ Eintrag für heute</button>
+    ${liste.length ? `<div class="karte" style="margin-top:12px">${liste.map((e) => `
+      <button type="button" class="zeile" data-tb="${esc(e.id)}"><span class="zeile-main">
+        <span class="zeile-titel">${esc(kurzDatum(e.datum))}${e.wetter ? ` · ${esc(e.wetter)}` : ''}${e.temperatur !== null && e.temperatur !== undefined ? ` ${esc(String(e.temperatur))} °C` : ''}</span>
+        <span class="zeile-sub tb-text">${esc(e.arbeiten)}</span>
+        ${e.anwesend ? `<span class="zeile-sub">👷 ${esc(e.anwesend)}</span>` : ''}
+      </span><span class="pfeil">›</span></button>`).join('')}</div>
+      <button type="button" class="btn sekundaer block" id="tb-pdf" style="margin-top:12px">📄 Bautagebuch als PDF</button>` : '<p class="mute" style="margin-top:12px">Halte jeden Tag fest, wer da war und was gemacht wurde – Stichworte reichen, die KI macht daraus einen sauberen Text.</p>'}`);
+  s.querySelector('#tb-neu').addEventListener('click', () => {
+    const heute = (p.tagebuch || []).find((e) => e.datum === heuteIso());
+    tagebuchFormular(p, heute || null);
+  });
+  s.querySelectorAll('[data-tb]').forEach((b) => b.addEventListener('click', () => tagebuchFormular(p, p.tagebuch.find((e) => e.id === b.dataset.tb))));
+  s.querySelector('#tb-pdf')?.addEventListener('click', async () => {
+    const kunde = await store.get('kunden', p.kundeId);
+    pdfSheet({
+      titel: 'Bautagebuch', untertitel: `${(p.tagebuch || []).length} Einträge`, kunde,
+      erzeuge: async () => (await import('./pdf.js')).bautagebuchPdf({ projekt: p, betrieb, kunde }),
+      mail: { betreff: `Bautagebuch ${anzeigeTitel(p)}`, text: `${briefAnredeText(kunde)}\n\nanbei erhalten Sie das Bautagebuch zu ${anzeigeTitel(p)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+    });
+  });
+  sheetZuRoute(s);
+}
+
+function tagebuchFormular(p, e) {
+  const datum = e?.datum || heuteIso();
+  const s = sheet(`
+    <h3>${e ? 'Eintrag bearbeiten' : 'Neuer Eintrag'}</h3>
+    <form id="tbf">
+      <div class="reihe">
+        <label class="feld"><span>Datum</span><input type="date" name="datum" value="${esc(datum)}" required></label>
+        <label class="feld"><span>Wetter</span><select name="wetter"><option value="">–</option>${WETTER.map((w) => `<option ${e?.wetter === w ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select></label>
+        <label class="feld"><span>°C</span><input name="temperatur" inputmode="numeric" value="${esc(e?.temperatur ?? '')}"></label>
+      </div>
+      <label class="feld"><span>Anwesend</span><input name="anwesend" value="${esc(e?.anwesend ?? anwesendAusZeiten(p, datum))}" placeholder="z. B. Danny, Tom (8 Std.)"></label>
+      <label class="feld"><span>Ausgeführte Arbeiten</span><textarea name="arbeiten" rows="6" placeholder="Stichworte reichen, z. B.: Schlitze Küche, 6 Dosen gesetzt, NYM gezogen">${esc(e?.arbeiten ?? stichworteAusZeiten(p, datum))}</textarea></label>
+      <button type="button" class="btn sekundaer block" id="tb-ki" style="margin:-4px 0 14px">✨ Mit KI ausformulieren</button>
+      <label class="feld"><span>Besonderheiten / Behinderungen (optional)</span><textarea name="besonderheiten" rows="2" placeholder="z. B. Material fehlte, Kunde nicht da, Anordnung vor Ort">${esc(e?.besonderheiten ?? '')}</textarea></label>
+      <button class="btn block" type="submit">Speichern</button>
+      ${e ? '<button type="button" class="btn gefahr block" id="tb-weg" style="margin-top:10px">Eintrag löschen</button>' : ''}
+    </form>`);
+  const form = s.querySelector('#tbf');
+  form.datum.addEventListener('change', () => { if (!e && !form.anwesend.value) form.anwesend.value = anwesendAusZeiten(p, form.datum.value); });
+  s.querySelector('#tb-ki').addEventListener('click', async (ev) => {
+    const stichworte = form.arbeiten.value.trim();
+    if (!stichworte) { toast('Bitte zuerst ein paar Stichworte eintragen.'); return; }
+    const btn = ev.currentTarget;
+    btn.disabled = true; btn.textContent = 'KI schreibt …';
+    try {
+      const r = await ki.bericht({ beschreibung: `${p.beschreibung}\n\n(Bautagebuch-Eintrag für den ${formatDatum(form.datum.value)}: nur die an diesem Tag ausgeführten Arbeiten beschreiben, kurz und sachlich.)`, positionen: p.ergebnis?.positionen || [], stichworte, gewerke: betrieb.gewerke });
+      form.arbeiten.value = r.bericht;
+    } catch (err) { toast(err.message, 'fehler'); } finally { btn.disabled = false; btn.textContent = '✨ Mit KI ausformulieren'; }
+  });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const eintrag = tagebuchEintrag({ ...formularDaten(form), id: e?.id || uid() });
+      const neu = await speichereProjekt(mitTagebuch(await ladeProjekt(p.id), eintrag));
+      toast('Gespeichert', 'ok');
+      tagebuchSheet(neu);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#tb-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Diesen Tagebuch-Eintrag löschen?', { ja: 'Löschen' }))) return;
+    const frisch = await ladeProjekt(p.id);
+    tagebuchSheet(await speichereProjekt({ ...frisch, tagebuch: frisch.tagebuch.filter((x) => x.id !== e.id) }));
+  });
+}
+
+async function maengelSheet(p) {
+  const akte = await store.list('akte');
+  const fotos = Object.fromEntries(akte.map((a) => [a.id, a]));
+  const liste = [...(p.maengel || [])].sort((a, b) => (a.status === 'erledigt') - (b.status === 'erledigt') || String(a.frist || '9').localeCompare(String(b.frist || '9')));
+  const heute = heuteIso();
+  const s = sheet(`
+    <h3>Mängelliste</h3>
+    <p class="mute" style="margin-top:-8px">${offeneMaengel(p).length} offen · ${(p.maengel || []).length - offeneMaengel(p).length} erledigt</p>
+    ${liste.length ? `<div class="karte">${liste.map((m) => `
+      <div class="zeile mangel ${m.status === 'erledigt' ? 'erledigt' : ''}">
+        <button type="button" class="haken ${m.status === 'erledigt' ? 'an' : ''}" data-m-haken="${esc(m.id)}" aria-label="${m.status === 'erledigt' ? 'Wieder öffnen' : 'Als erledigt markieren'}">${m.status === 'erledigt' ? '✓' : ''}</button>
+        <span class="zeile-main"><span class="zeile-titel">${esc(m.text)}</span>
+          <span class="zeile-sub">${[m.ort, m.zustaendig ? `zuständig: ${m.zustaendig}` : '', m.status === 'erledigt' ? `erledigt ${formatDatum(m.erledigtAm)}` : m.frist ? `${m.frist < heute ? '⚠ Frist war' : 'bis'} ${formatDatum(m.frist)}` : ''].filter(Boolean).map(esc).join(' · ')}</span></span>
+        ${m.fotoId && fotos[m.fotoId] ? `<button type="button" class="rund klein-rund" data-m-foto-zeigen="${esc(m.fotoId)}" aria-label="Foto ansehen">🖼</button>` : `<label class="rund klein-rund" aria-label="Foto hinzufügen">📷<input type="file" accept="image/*" capture="environment" hidden data-m-foto="${esc(m.id)}"></label>`}
+        <button type="button" class="rund klein-rund" data-m-weg="${esc(m.id)}" aria-label="Löschen">✕</button>
+      </div>`).join('')}</div>` : ''}
+    ${p.abnahme?.maengel && maengelAusAbnahme(p, () => 'x') !== p ? '<button type="button" class="btn sekundaer block" id="m-abnahme" style="margin-top:10px">Mängel aus dem Abnahmeprotokoll übernehmen</button>' : ''}
+    <details class="nt-neu" ${liste.length ? '' : 'open'}>
+      <summary>＋ Mangel erfassen</summary>
+      <form id="mf">
+        <label class="feld"><span>Mangel / Restarbeit</span><input name="text" required placeholder="z. B. Abdeckrahmen Flur fehlt"></label>
+        <div class="reihe">
+          <label class="feld"><span>Ort / Raum</span><input name="ort" placeholder="Flur EG"></label>
+          <label class="feld"><span>Frist</span><input type="date" name="frist"></label>
+        </div>
+        <label class="feld"><span>Zuständig (optional)</span><input name="zustaendig" placeholder="z. B. Tom / Fliesenleger"></label>
+        <button class="btn sekundaer block" type="submit">Mangel speichern</button>
+      </form>
+    </details>
+    ${liste.length ? '<button type="button" class="btn sekundaer block" id="m-pdf" style="margin-top:12px">📄 Mängelliste als PDF</button>' : ''}`);
+  const neuLaden = async (aendern) => { const frisch = await ladeProjekt(p.id); maengelSheet(await speichereProjekt(aendern(frisch))); };
+  s.querySelector('#mf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const m = mangel({ ...formularDaten(e.target), id: uid() });
+      await neuLaden((x) => ({ ...x, maengel: [...(x.maengel || []), m] }));
+      toast('Mangel erfasst', 'ok');
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelectorAll('[data-m-haken]').forEach((b) => b.addEventListener('click', () => neuLaden((x) => ({
+    ...x, maengel: x.maengel.map((m) => (m.id === b.dataset.mHaken ? { ...m, status: m.status === 'erledigt' ? 'offen' : 'erledigt', erledigtAm: m.status === 'erledigt' ? '' : heuteIso() } : m)),
+  }))));
+  s.querySelectorAll('[data-m-weg]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await bestaetigen('Diesen Mangel löschen?', { ja: 'Löschen' }))) { maengelSheet(p); return; }
+    await neuLaden((x) => ({ ...x, maengel: x.maengel.filter((m) => m.id !== b.dataset.mWeg) }));
+  }));
+  s.querySelectorAll('[data-m-foto-zeigen]').forEach((b) => b.addEventListener('click', () => zeigeEintrag(fotos[b.dataset.mFotoZeigen])));
+  s.querySelectorAll('[data-m-foto]').forEach((input) => input.addEventListener('change', async () => {
+    const f = input.files?.[0];
+    if (!f) return;
+    const m = p.maengel.find((x) => x.id === input.dataset.mFoto);
+    try {
+      toast('Foto wird gespeichert …');
+      const blob = await bildAlsBlob(f, dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.82 });
+      const id = uid();
+      const name = `Mangel ${m.text.slice(0, 40)}.jpg`;
+      const { pfad, url } = await dateien.hochladen(id, name, blob, 'image/jpeg');
+      await store.put('akte', akteEintrag({ id, art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name, mime: 'image/jpeg', groesse: blob.size, pfad, url }));
+      await neuLaden((x) => ({ ...x, maengel: x.maengel.map((y) => (y.id === m.id ? { ...y, fotoId: id } : y)) }));
+      toast('Foto gespeichert – auch in der Projektakte', 'ok');
+    } catch (err) { toast(err.message || 'Foto fehlgeschlagen', 'fehler'); }
+  }));
+  s.querySelector('#m-abnahme')?.addEventListener('click', async () => {
+    const vorher = (p.maengel || []).length;
+    const frisch = maengelAusAbnahme(await ladeProjekt(p.id), uid);
+    const neu = (frisch.maengel || []).length - vorher;
+    if (!neu) { toast('Alle Mängel aus der Abnahme sind schon in der Liste.'); return; }
+    maengelSheet(await speichereProjekt(frisch));
+    toast(`${neu} Mängel übernommen`, 'ok');
+  });
+  s.querySelector('#m-pdf')?.addEventListener('click', async () => {
+    const kunde = await store.get('kunden', p.kundeId);
+    pdfSheet({
+      titel: 'Mängelliste', untertitel: `${offeneMaengel(p).length} offen`, kunde,
+      erzeuge: async () => (await import('./pdf.js')).maengelPdf({ projekt: p, betrieb, kunde, heute: heuteIso() }),
+      mail: { betreff: `Mängelliste ${anzeigeTitel(p)}`, text: `${briefAnredeText(kunde)}\n\nanbei erhalten Sie den aktuellen Stand der Mängelliste zu ${anzeigeTitel(p)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+    });
+  });
+  sheetZuRoute(s);
+}
+
+function checklisteSheet(p) {
+  const punkte = checklistePunkte(p, betrieb);
+  const stand = checklisteStand(p, betrieb);
+  const s = sheet(`
+    <h3>Baustellenende-Checkliste</h3>
+    <p class="mute" style="margin-top:-8px">${stand.erledigt} von ${stand.gesamt} erledigt${stand.erledigt === stand.gesamt ? ' – alles erledigt 👍' : ''}</p>
+    <div class="balken" style="margin-bottom:12px"><div style="width:${Math.round((stand.erledigt / Math.max(1, stand.gesamt)) * 100)}%"></div></div>
+    <div class="karte">${punkte.map((pk) => `
+      <label class="zeile check-zeile ${pk.erledigt ? 'erledigt' : ''}">
+        <input type="checkbox" data-cl="${esc(pk.id)}" ${pk.erledigt ? 'checked' : ''} ${pk.id === 'abnahme' && p.abnahme ? 'disabled' : ''}>
+        <span class="zeile-main"><span class="zeile-titel">${esc(pk.text)}</span>${pk.am ? `<span class="zeile-sub">erledigt am ${esc(formatDatum(pk.am))}</span>` : pk.id === 'abnahme' && p.abnahme ? `<span class="zeile-sub">Abnahme vom ${esc(formatDatum(p.abnahme.datum))}</span>` : ''}</span>
+      </label>`).join('')}</div>
+    <form id="clf" class="reihe" style="margin-top:12px">
+      <label class="feld"><span>Eigener Punkt für dieses Projekt</span><input name="text" placeholder="z. B. Schlüssel zurückgeben"></label>
+      <button class="btn sekundaer" type="submit" style="align-self:end;margin-bottom:14px">＋</button>
+    </form>`);
+  s.querySelectorAll('[data-cl]').forEach((cb) => cb.addEventListener('change', async () => {
+    const frisch = await ladeProjekt(p.id);
+    checklisteSheet(await speichereProjekt(hakeCheckliste(frisch, cb.dataset.cl, cb.checked)));
+  }));
+  s.querySelector('#clf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const frisch = await ladeProjekt(p.id);
+      checklisteSheet(await speichereProjekt(checklisteZusatz(frisch, { id: uid(), text: e.target.text.value })));
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  sheetZuRoute(s);
+}
 
 // ---------------------------------------------------------------------------
 // Auftragsbestätigung
@@ -1835,7 +2061,7 @@ async function abnahmeDialog(p) {
       name: personName(kunde), ort: p.ort || kunde?.ort || '',
     });
     if (!u) return;
-    const neu = await speichereProjekt({ ...p, abnahme: { datum: d.datum || heuteIso(), maengel: d.maengel, frist: d.maengel ? d.frist : '', unterschrift: u } });
+    const neu = await speichereProjekt(maengelAusAbnahme({ ...p, abnahme: { datum: d.datum || heuteIso(), maengel: d.maengel, frist: d.maengel ? d.frist : '', unterschrift: u } }, uid));
     toast('Abnahme gespeichert', 'ok');
     abnahmeSheet(neu);
   });
@@ -2054,11 +2280,51 @@ async function renderAuswertung() {
         <a class="zeile" href="#/p/${encodeURIComponent(g.projekt.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(g.projekt))}</span><span class="zeile-sub">${esc(formatMenge(g.ist))} von ${esc(formatMenge(g.soll))} Std.</span></span>
         <span class="marke ${g.abweichung > 10 ? 'rot' : g.abweichung < -10 ? 'ok' : 'grau'}">${g.abweichung > 0 ? '+' : ''}${esc(formatMenge(g.abweichung))} %</span></a>`).join('')}</div>`
       : '<p class="mute">Noch keine Projekte mit Zeiterfassung.</p>'}
+    <h2 class="h2">Stundenzettel <small>für Lohnbüro / Mitarbeiter</small></h2>
+    <form class="karte stundenzettel-form" id="szf">
+      <div class="reihe">
+        <label class="feld"><span>Monat</span><input type="month" name="monat" value="${esc(heuteIso().slice(0, 7))}" required></label>
+        <label class="feld"><span>Mitarbeiter</span><select name="mitarbeiter"><option value="">Alle</option>${mitarbeiterNamen(projekte).map((n) => `<option>${esc(n)}</option>`).join('')}</select></label>
+      </div>
+      <p class="zahl-status" id="sz-vorschau"></p>
+      <div class="reihe" style="margin-bottom:12px">
+        <button type="button" class="btn sekundaer" data-sz="pdf">PDF</button>
+        <button type="button" class="btn sekundaer" data-sz="csv">CSV (Excel)</button>
+      </div>
+    </form>
     ${a.topKunden.length ? `
       <h2 class="h2">Beste Kunden ${a.jahr}</h2>
       <div class="karte">${a.topKunden.map((k) => `
         <a class="zeile" href="#/k/${encodeURIComponent(k.kundeId)}"><span class="zeile-main"><span class="zeile-titel">${esc(kundeName(k.kundeId))}</span></span><span class="betrag">${esc(formatEuro(k.netto))}</span></a>`).join('')}</div>` : ''}`;
   view.querySelectorAll('[data-jahr]').forEach((b) => b.addEventListener('click', () => { auswertungJahr += Number(b.dataset.jahr); renderAuswertung(); }));
+  const szf = view.querySelector('#szf');
+  const szDaten = () => {
+    const [j, m] = szf.monat.value.split('-').map(Number);
+    const bis = new Date(j, m, 0);
+    return stundenzettel(projekte, { von: `${szf.monat.value}-01`, bis: `${szf.monat.value}-${String(bis.getDate()).padStart(2, '0')}`, mitarbeiter: szf.mitarbeiter.value });
+  };
+  const szVorschau = () => {
+    try {
+      const sz = szDaten();
+      view.querySelector('#sz-vorschau').innerHTML = `<span>${sz.zeilen.length} Einträge${sz.mitarbeiter ? '' : ` · ${sz.jeMitarbeiter.length} Mitarbeiter`}</span><b>${esc(formatMenge(sz.stunden))} Std.</b>`;
+    } catch (err) { view.querySelector('#sz-vorschau').innerHTML = `<span>${esc(err.message)}</span>`; }
+  };
+  szf.addEventListener('input', szVorschau);
+  szf.addEventListener('change', szVorschau);
+  szVorschau();
+  view.querySelectorAll('[data-sz]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const sz = szDaten();
+      if (!sz.zeilen.length) throw new Error('In diesem Monat sind keine Zeiten erfasst.');
+      if (b.dataset.sz === 'csv') {
+        await plattform.speichere(new Blob([stundenzettelCsv(sz)], { type: 'text/csv;charset=utf-8' }), `Stundenzettel_${sz.von.slice(0, 7)}${sz.mitarbeiter ? `_${sz.mitarbeiter.replace(/[^\wäöüÄÖÜß-]+/g, '_')}` : ''}.csv`);
+      } else {
+        const { blob, dateiname } = await (await import('./pdf.js')).stundenzettelPdf({ sz, betrieb });
+        await plattform.speichere(blob, dateiname);
+      }
+    } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); } finally { b.disabled = false; }
+  }));
 }
 
 function projektMenue(p) {
