@@ -967,3 +967,104 @@ export async function pruefprotokollPdf({ projekt, pr, betrieb, kunde }) {
   seitenzahlen(doc, RAND, grau);
   return { blob: doc.output('blob'), dateiname: `Pruefprotokoll_${dateiTeil(pr.anlage || anzeigeTitel(projekt)).slice(0, 40)}_${pr.datum}.pdf` };
 }
+
+/** Protokoll der Prüfung ortsveränderlicher Geräte (DIN EN 50699 / 50678). */
+export async function geraetepruefungPdf({ projekt, gp, betrieb, kunde }) {
+  const { G_ARTEN, bewerteGeraetepruefung, naechsteFuerGeraet } = await import('./geraete.js');
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await mitEingebettetenSchriften(doc);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  const z = bewerteGeraetepruefung(gp);
+  const mitFuss = new Set();
+  const fuss = () => { const n = doc.getCurrentPageInfo().pageNumber; if (!mitFuss.has(n)) { mitFuss.add(n); fusszeile(doc, betrieb, RAND, grau); } };
+  let y = baustellenKopf(doc, {
+    titel: 'Prüfprotokoll ortsveränderliche Geräte', projekt, betrieb, kunde, RAND, BREITE, dunkel, grau,
+    zusatz: [
+      ['Prüfung', G_ARTEN[gp.art] || ''],
+      ['Bereich', gp.bereich || '–'],
+      ['Prüfdatum', formatDatum(gp.datum)],
+      ['Prüfer', gp.pruefer || ''],
+      ['Messgerät', [gp.messgeraet, gp.kalibriertBis ? `kalibriert bis ${formatDatum(gp.kalibriertBis)}` : ''].filter(Boolean).join(' · ') || '–'],
+      ['Ergebnis', `${z.ok + z.mangel} Geräte geprüft: ${z.ok} bestanden, ${z.mangel} nicht bestanden${z.offen ? `, ${z.offen} nicht geprüft` : ''}${z.fehlt ? `, ${z.fehlt} nicht vorgefunden` : ''}`],
+    ],
+  });
+  const kurz = { ok: 'i. O.', mangel: 'Mangel' };
+  const rot = { textColor: [185, 28, 28], fontStyle: 'bold' };
+  const ST = { ok: { content: 'bestanden' }, mangel: { content: 'nicht bestanden', styles: rot }, offen: { content: 'nicht geprüft' }, fehlt: { content: 'nicht vorgef.' } };
+  doc.autoTable({
+    startY: y,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Nr.', 'Gerät', 'Standort', 'SK', 'Sicht', 'RPE Ω', 'Riso MΩ', 'IPE mA', 'IB mA', 'Funkt.', 'Ergebnis', 'Nächste']],
+    body: z.geraete.map(({ g, b }) => [
+      g.nr || '', [g.bezeichnung, [g.hersteller, g.typ].filter(Boolean).join(' '), g.seriennr ? `SN ${g.seriennr}` : '', g.bemerkung].filter(Boolean).join('\n'),
+      g.standort || '', g.schutzklasse || '', kurz[g.sicht] || '', g.rpe || '', g.riso || '', g.ipe || '', g.ib || '', kurz[g.funktion] || '',
+      { content: ST[b.status].content, styles: ST[b.status].styles || {} },
+      b.status === 'ok' ? formatDatum(naechsteFuerGeraet(g, gp.datum)) : '',
+    ]),
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 7, cellPadding: 1.1, overflow: 'linebreak', lineColor: [220, 222, 226], lineWidth: 0.1 },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold', fontSize: 6.5 },
+    columnStyles: { 0: { cellWidth: 11 }, 1: { cellWidth: 38 }, 3: { cellWidth: 7 } },
+    didDrawPage: fuss,
+  });
+  y = doc.lastAutoTable.finalY + 8;
+  const platz = (h) => { if (y + h > 265) { doc.addPage(); fuss(); y = 25; } };
+  const maengel = z.geraete.filter(({ b }) => b.status === 'mangel');
+  if (maengel.length) {
+    platz(14);
+    doc.setFontSize(10).setFont('helvetica', 'bold').setTextColor(0).text('Nicht bestandene Geräte', RAND, y);
+    y += 5;
+    doc.setFont('helvetica', 'normal').setFontSize(9);
+    const t = doc.splitTextToSize(`${maengel.map(({ g, b }) => `– ${g.nr ? `${g.nr} ` : ''}${g.bezeichnung}: ${b.meldungen.filter((m) => m.art === 'mangel').map((m) => m.text).join('; ') || 'Mangel festgestellt'}`).join('\n')}\nDiese Geräte dürfen bis zur Instandsetzung und erneuten Prüfung nicht benutzt werden.`, BREITE);
+    platz(t.length * 4.4);
+    doc.text(t, RAND, y);
+    y += t.length * 4.4 + 5;
+  }
+  if (gp.bemerkung) {
+    const t = doc.splitTextToSize(gp.bemerkung, BREITE);
+    platz(8 + t.length * 4.4);
+    doc.setFont('helvetica', 'bold').setFontSize(10).text('Bemerkungen', RAND, y);
+    y += 5;
+    doc.setFont('helvetica', 'normal').setFontSize(9).text(t, RAND, y);
+    y += t.length * 4.4 + 5;
+  }
+  doc.setFontSize(7.5).setTextColor(...grau);
+  const gz = doc.splitTextToSize('Grenzwerte der Bewertung: RPE ≤ 0,3 Ω bis 5 m Leitung (+0,1 Ω je weitere 7,5 m, höchstens 1 Ω); Riso ≥ 1 MΩ (SK I), ≥ 2 MΩ (SK II), ≥ 0,25 MΩ (SK III), SK I mit Heizung > 3,5 kW ≥ 0,3 MΩ; IPE ≤ 3,5 mA (Heizgeräte 1 mA/kW, höchstens 10 mA); IB ≤ 0,5 mA.', BREITE);
+  platz(gz.length * 3.6 + 40);
+  doc.text(gz, RAND, y);
+  y += gz.length * 3.6 + 10;
+  zeichneUnterschrift(doc, gp.unterschrift, RAND, y, { beschriftung: 'Prüfer (Elektrofachkraft)', grau });
+  zeichneUnterschrift(doc, null, 210 - RAND - 70, y, { beschriftung: 'Ort, Datum, Unterschrift Auftraggeber', grau });
+  fuss();
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `Geraetepruefung_${dateiTeil(gp.bereich || anzeigeTitel(projekt)).slice(0, 40)}_${gp.datum}.pdf` };
+}
+
+/** Prüfplaketten für bestandene Geräte: A4 mit 3 × 8 Etiketten (70 × 37 mm). */
+export async function pruefplakettenPdf({ gp, betrieb, start = 1 }) {
+  const { bewerteGeraetepruefung, naechsteFuerGeraet } = await import('./geraete.js');
+  const JsPDF = await jsPdf();
+  const doc = new JsPDF({ unit: 'mm', format: 'a4' });
+  await mitEingebettetenSchriften(doc);
+  const gruen = [22, 101, 52];
+  const geraete = bewerteGeraetepruefung(gp).geraete.filter(({ b }) => b.status === 'ok').map(({ g }) => g);
+  const norm = gp.art === 'instandsetzung' ? 'DIN EN 50678 (VDE 0701)' : 'DIN EN 50699 (VDE 0702)';
+  const monat = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
+  let feld = Math.max(0, start - 1);
+  for (const g of geraete) {
+    if (feld === 24) { doc.addPage(); feld = 0; }
+    const x = (feld % 3) * 70;
+    const y = 0.5 + Math.floor(feld / 3) * 37;
+    doc.setDrawColor(225).setLineWidth(0.1).rect(x + 0.5, y + 0.5, 69, 36);
+    doc.setFillColor(...gruen).rect(x + 3, y + 3, 64, 7.5, 'F');
+    doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(255).text('ELEKTRISCH GEPRÜFT', x + 35, y + 8.2, { align: 'center' });
+    doc.setTextColor(0).setFontSize(7).setFont('helvetica', 'normal').text(norm, x + 35, y + 14, { align: 'center' });
+    doc.setFontSize(8.5).setFont('helvetica', 'bold').text(doc.splitTextToSize(`${g.nr ? `Nr. ${g.nr} · ` : ''}${g.bezeichnung || ''}`, 62)[0], x + 4, y + 19.5);
+    doc.setFont('helvetica', 'normal').setFontSize(8).text(`Geprüft: ${formatDatum(gp.datum)}`, x + 4, y + 24.5);
+    doc.setFont('helvetica', 'bold').text(`Nächste Prüfung: ${monat(naechsteFuerGeraet(g, gp.datum))}`, x + 4, y + 29);
+    doc.setFont('helvetica', 'normal').setFontSize(6.5).setTextColor(90).text(doc.splitTextToSize([betrieb.firmenname, betrieb.telefon].filter(Boolean).join(' · '), 62)[0] || '', x + 4, y + 33.5);
+    feld++;
+  }
+  return { blob: doc.output('blob'), dateiname: `Pruefplaketten_${dateiTeil(gp.bereich || 'Geraete').slice(0, 40)}_${gp.datum}.pdf` };
+}

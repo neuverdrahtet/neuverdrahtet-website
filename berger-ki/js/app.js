@@ -36,13 +36,17 @@ import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail } 
 import { mail } from './mail.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
 import {
-  leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog,
+  leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
   einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv,
 } from './datanorm.js';
 import {
   ARTEN, NETZFORMEN, SCHUTZ, RCD_TYPEN, BESICHTIGUNG, ERPROBUNG, bewerteStromkreis, bewertePruefung, zsGrenze,
   neuePruefung, neuerStromkreis, naechsterTermin, fruehereProtokolle, faelligePruefungen,
 } from './pruefung.js';
+import {
+  G_ARTEN, SCHUTZKLASSEN, URTEILE, INTERVALLE as G_INTERVALLE, grenzwerte, bewerteGeraet, bewerteGeraetepruefung, neuesGeraet, neueGeraetepruefung,
+  naechsteInventarNr, fruehereGeraetepruefungen, faelligeGeraetepruefungen, geraeteCsv,
+} from './geraete.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -216,7 +220,7 @@ function route({ scroll = 0 } = {}) {
   if (teile[0] === 'k' && teile[1]) {
     render = () => renderKunde(teile[1]);
   } else if (teile[0] === 'p' && teile[1]) {
-    render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : teile[2] === 'pruefung' && teile[3] ? () => renderPruefung(teile[1], teile[3]) : () => renderProjekt(teile[1]);
+    render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : teile[2] === 'pruefung' && teile[3] ? () => renderPruefung(teile[1], teile[3]) : teile[2] === 'geraete' && teile[3] ? () => renderGeraetepruefung(teile[1], teile[3]) : () => renderProjekt(teile[1]);
   } else {
     [render, tab] = routen[teile[0] || ''] || routen[''];
   }
@@ -458,6 +462,9 @@ async function renderProjekte() {
   for (const f of faelligePruefungen(projekte, { heute: heuteIso() })) {
     aufgaben.push({ art: 'pruefung', projekt: f.projekt, titel: `Wiederholungsprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.pr.anlage ? `${f.pr.anlage} · ` : ''}bis ${formatDatum(f.pr.naechste)}` });
   }
+  for (const f of faelligeGeraetepruefungen(projekte, { heute: heuteIso() })) {
+    aufgaben.push({ art: 'geraete', projekt: f.projekt, titel: `Geräteprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.gp.bereich ? `${f.gp.bereich} · ` : ''}ab ${formatDatum(f.naechste)}` });
+  }
   const ueberfaelligIds = new Set(aufgaben.filter((a) => a.art === 'mahnen').map((a) => a.projekt.id));
   const termineBald = naechsteTermine(projekte);
   const versandOffen = offeneVersaende(projekte);
@@ -465,7 +472,7 @@ async function renderProjekte() {
   setTimeout(() => synchronisiereLinks(projekte), 0);
   setTimeout(() => { const box = view.querySelector('#plantafel'); if (box) zeichnePlantafel(box).catch((err) => { console.error(err); box.innerHTML = ''; }); }, 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌' };
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
   view.innerHTML = `
@@ -1258,6 +1265,7 @@ async function renderProjekt(id) {
   view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
   view.querySelector('#checkliste')?.addEventListener('click', () => checklisteSheet(p));
   view.querySelector('#pruef-neu')?.addEventListener('click', () => pruefNeuDialog(p));
+  view.querySelector('#geraete-neu')?.addEventListener('click', () => geraeteNeuDialog(p));
   view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
   bindeTeamAbschnitt(p);
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
@@ -2857,7 +2865,8 @@ const ZUSTAND_KURZ = { ok: 'i. O.', mangel: 'Mangel', entfaellt: 'entfällt' };
 
 function pruefAbschnitt(p) {
   const liste = p.pruefungen || [];
-  if (!liste.length && !elektroBetrieb()) return '';
+  const gliste = p.geraetepruefungen || [];
+  if (!liste.length && !gliste.length && !elektroBetrieb()) return '';
   return `
     <h2 class="h2">Prüfprotokolle</h2>
     <div class="karte">
@@ -2865,7 +2874,12 @@ function pruefAbschnitt(p) {
     const b = bewertePruefung(pr);
     return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/pruefung/${encodeURIComponent(pr.id)}"><span class="aufgabe-icon" aria-hidden="true">🔌</span><span class="zeile-main"><span class="zeile-titel">${esc(ARTEN[pr.art]?.split(' (')[0] || 'Prüfung')} vom ${esc(formatDatum(pr.datum))}${pr.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([pr.anlage, `${(pr.stromkreise || []).length} Stromkreise`, pr.abgeschlossen ? (b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`) : 'in Arbeit'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
   }).join('')}
+      ${[...gliste].sort((a, b) => String(b.datum).localeCompare(String(a.datum))).map((gp) => {
+    const z = bewerteGeraetepruefung(gp);
+    return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/geraete/${encodeURIComponent(gp.id)}"><span class="aufgabe-icon" aria-hidden="true">🔧</span><span class="zeile-main"><span class="zeile-titel">Geräteprüfung vom ${esc(formatDatum(gp.datum))}${gp.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([gp.bereich, `${(gp.geraete || []).length} Geräte`, gp.abgeschlossen ? `${z.ok} bestanden${z.mangel ? `, ${z.mangel} nicht bestanden` : ''}` : 'in Arbeit'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
+  }).join('')}
       <button type="button" class="zeile" id="pruef-neu"><span class="aufgabe-icon" aria-hidden="true">＋</span><span class="zeile-main"><span class="zeile-titel">Neues Prüfprotokoll</span><span class="zeile-sub">Erstprüfung oder Wiederholungsprüfung mit Messwerten</span></span><span class="pfeil">›</span></button>
+      <button type="button" class="zeile" id="geraete-neu"><span class="aufgabe-icon" aria-hidden="true">＋</span><span class="zeile-main"><span class="zeile-titel">Neue Geräteprüfung</span><span class="zeile-sub">Ortsveränderliche Geräte nach VDE 0701/0702, mit Prüfplaketten</span></span><span class="pfeil">›</span></button>
     </div>`;
 }
 
@@ -3126,6 +3140,241 @@ async function renderPruefung(id, prId) {
 function naechsteNr(nr, anzahl) {
   const m = /^(.*?)(\d+)$/.exec(String(nr || ''));
   return m ? `${m[1]}${Number(m[2]) + 1}` : String(anzahl + 1);
+}
+
+const dateiName = (t) => String(t || '').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80);
+
+// ---------------------------------------------------------------------------
+// Geräteprüfung (DIN EN 50699 / VDE 0702, DIN EN 50678 / VDE 0701)
+// ---------------------------------------------------------------------------
+const G_MARKE = { ok: '<span class="pr-marke ok">✓ bestanden</span>', mangel: '<span class="pr-marke mangel">⚠ nicht bestanden</span>', offen: '<span class="pr-marke offen">offen</span>', fehlt: '<span class="pr-marke offen">ausgemustert</span>' };
+
+async function geraeteNeuDialog(p) {
+  const projekte = await store.list('projekte');
+  const frueher = [...(p.geraetepruefungen || []).filter((gp) => (gp.geraete || []).length).map((gp) => ({ projekt: p, gp })),
+    ...fruehereGeraetepruefungen(projekte.filter((x) => x.id !== p.id), { kundeId: p.kundeId })];
+  const s = sheet(`
+    <h3>Neue Geräteprüfung</h3>
+    <p class="mute" style="margin-top:-8px">Ortsveränderliche Geräte (Bohrmaschinen, Verlängerungen, Kaffeemaschinen …) prüfen, Prüfplaketten drucken, an die nächste Prüfung erinnern.</p>
+    <form id="gn">
+      <label class="feld"><span>Art der Prüfung</span><select name="art">${Object.entries(G_ARTEN).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select></label>
+      <label class="feld"><span>Bereich / Standort</span><input name="bereich" placeholder="z. B. Büro 1. OG, Werkstatt"></label>
+      ${frueher.length ? `<label class="feld"><span>Geräte übernehmen aus</span><select name="vorlage"><option value="">– nicht übernehmen –</option>${frueher.map(({ projekt, gp }, i) => `<option value="${i}" ${i === 0 ? 'selected' : ''}>${esc(`${formatDatum(gp.datum)} · ${gp.bereich || anzeigeTitel(projekt)} · ${(gp.geraete || []).length} Geräte`)}</option>`).join('')}</select></label>
+        <p class="mute klein" style="margin-top:-6px">Gerätedaten werden ohne Messwerte übernommen, ausgemusterte Geräte nicht.</p>` : ''}
+      <button class="btn block" type="submit">Anlegen</button>
+    </form>`);
+  s.querySelector('#gn').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const vorlage = d.vorlage !== undefined && d.vorlage !== '' ? frueher[Number(d.vorlage)]?.gp : null;
+    const gp = neueGeraetepruefung({ id: uid(), datum: heuteIso(), pruefer: betrieb.inhaber || '', art: d.art, bereich: d.bereich, vorlage, idFn: uid });
+    try {
+      await speichereProjekt({ ...p, geraetepruefungen: [...(p.geraetepruefungen || []), gp] });
+      schliesseSheet();
+      geheZu(`#/p/${p.id}/geraete/${gp.id}`);
+    } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+  });
+}
+
+async function renderGeraetepruefung(id, gpId) {
+  let p = await ladeProjekt(id);
+  if (!(p.geraetepruefungen || []).some((x) => x.id === gpId)) { plattform.ersetze(`#/p/${id}`); return; }
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
+  const gp = () => p.geraetepruefungen.find((x) => x.id === gpId);
+  let filter = '';
+  let kette = Promise.resolve();
+  const aendere = (fn, { neuZeichnen = false } = {}) => {
+    kette = kette.then(async () => {
+      const neu = fn({ ...gp() });
+      p = await speichereProjekt({ ...p, geraetepruefungen: p.geraetepruefungen.map((x) => (x.id === gpId ? neu : x)) });
+      if (neuZeichnen) zeichne();
+    }).catch((err) => { if (err.code !== 'konflikt') toast(err.message, 'fehler'); });
+    return kette;
+  };
+  const auswahl = (name, wert, optionen) => `<select name="${name}">${optionen.map(([k, t]) => `<option value="${esc(k)}" ${String(wert ?? '') === String(k) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  const passt = (g) => !filter || normalisiereSuche(`${g.nr} ${g.bezeichnung} ${g.hersteller} ${g.typ} ${g.standort} ${g.seriennr}`).includes(normalisiereSuche(filter));
+
+  function liste() {
+    const z = bewerteGeraetepruefung(gp());
+    const box = view.querySelector('#g-liste');
+    const zu = !!gp().abgeschlossen;
+    const sichtbar = z.geraete.filter(({ g }) => passt(g));
+    box.innerHTML = sichtbar.map(({ g, b }) => `<button type="button" class="zeile" data-g="${esc(g.id)}" ${zu ? 'disabled' : ''}><span class="zeile-main"><span class="zeile-titel">${esc(g.nr ? `${g.nr} · ` : '')}${esc(g.bezeichnung || 'Gerät')}</span><span class="zeile-sub">${esc([[g.hersteller, g.typ].filter(Boolean).join(' '), g.standort, `SK ${g.schutzklasse}`].filter(Boolean).join(' · '))}</span></span>${G_MARKE[b.status]}</button>`).join('')
+      || `<p class="mute" style="padding:12px">${(gp().geraete || []).length ? 'Kein Gerät passt zur Suche.' : 'Noch keine Geräte.'}</p>`;
+    box.querySelectorAll('[data-g]').forEach((el) => el.addEventListener('click', () => geraetSheet(gp().geraete.findIndex((x) => x.id === el.dataset.g))));
+    view.querySelector('#g-zahlen').innerHTML = `<span class="pr-marke ok">${z.ok} bestanden</span> <span class="pr-marke mangel">${z.mangel} nicht bestanden</span> <span class="pr-marke offen">${z.offen} offen</span>${z.fehlt ? ` <span class="pr-marke offen">${z.fehlt} ausgemustert</span>` : ''}${z.naechste ? ` <span class="mute klein">· nächste Prüfung ab ${esc(formatDatum(z.naechste))}</span>` : ''}`;
+  }
+
+  function zeichne() {
+    const x = gp();
+    const zu = !!x.abgeschlossen;
+    view.innerHTML = `${kopf({ zurueck: `#/p/${encodeURIComponent(id)}` })}
+      <h1 class="h1">Geräteprüfung</h1>
+      <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))}${kunde ? ` · ${esc(kundenName(kunde))}` : ''}</p>
+      ${zu ? `<div class="karte pr-zu"><p>✍ Abgeschlossen am ${esc(formatDatum(x.unterschrift?.datum || x.datum))} von ${esc(x.unterschrift?.name || x.pruefer)}. Zum Ändern wieder öffnen.</p>
+        <div class="stack"><button type="button" class="btn block" id="g-pdf">📄 Protokoll als PDF</button><button type="button" class="btn sekundaer block" id="g-plaketten">🏷 Prüfplaketten drucken</button><button type="button" class="btn sekundaer block" id="g-csv">⤓ Geräteliste (CSV)</button><button type="button" class="btn sekundaer block" id="g-oeffnen">Wieder öffnen</button></div></div>` : ''}
+      <form id="gf"><fieldset ${zu ? 'disabled' : ''} class="pr-fs">
+        <div class="karte pr-karte">
+          <label class="feld"><span>Art der Prüfung</span>${auswahl('art', x.art, Object.entries(G_ARTEN))}</label>
+          <div class="reihe">
+            <label class="feld"><span>Prüfdatum</span><input name="datum" type="date" value="${esc(x.datum)}"></label>
+            <label class="feld"><span>Prüfer (Elektrofachkraft)</span><input name="pruefer" value="${esc(x.pruefer)}"></label>
+          </div>
+          <label class="feld"><span>Bereich / Standort</span><input name="bereich" value="${esc(x.bereich)}"></label>
+          <div class="reihe">
+            <label class="feld"><span>Messgerät (Fabrikat, Typ)</span><input name="messgeraet" value="${esc(x.messgeraet)}"></label>
+            <label class="feld"><span>kalibriert bis</span><input name="kalibriertBis" type="date" value="${esc(x.kalibriertBis)}"></label>
+          </div>
+        </div>
+      </fieldset></form>
+      <h2 class="h2">Geräte <small>${(x.geraete || []).length}</small></h2>
+      <div id="g-zahlen" class="g-zahlen"></div>
+      ${(x.geraete || []).length > 6 ? '<input class="eingabe" id="g-suche" type="search" placeholder="Suchen: Nr., Bezeichnung, Standort …" style="margin-bottom:10px">' : ''}
+      <div class="karte" id="g-liste"></div>
+      ${zu ? '' : '<button type="button" class="btn sekundaer block" id="g-neu" style="margin-top:10px">＋ Gerät</button>'}
+      <form id="gf2"><fieldset ${zu ? 'disabled' : ''} class="pr-fs">
+        <label class="feld" style="margin-top:14px"><span>Bemerkungen fürs Protokoll (optional)</span><textarea name="bemerkung" rows="3">${esc(x.bemerkung)}</textarea></label>
+      </fieldset></form>
+      ${zu ? '' : `<p class="mute klein">Bewertungshilfe nach üblichen Grenzwerten: R<sub>PE</sub> ≤ 0,3 Ω bis 5 m (+0,1 Ω je 7,5 m, max. 1 Ω), R<sub>iso</sub> ≥ 1 / 2 / 0,25 MΩ (SK I / II / III), I<sub>PE</sub> ≤ 3,5 mA, I<sub>B</sub> ≤ 0,5 mA. Maßgeblich ist dein Urteil als Elektrofachkraft.</p>
+        <div class="stack"><button type="button" class="btn block" id="g-fertig">✍ Prüfung abschließen und unterschreiben</button>
+        <button type="button" class="btn gefahr block" id="g-weg">Geräteprüfung löschen</button></div>`}`;
+    liste();
+    view.querySelector('#g-suche')?.addEventListener('input', (e) => { filter = e.target.value; liste(); });
+    const kopfWerte = () => ({ ...formularDaten(view.querySelector('#gf')), ...formularDaten(view.querySelector('#gf2')) });
+    if (!zu) {
+      view.querySelectorAll('#gf, #gf2').forEach((f) => f.addEventListener('change', () => aendere((alt) => ({ ...alt, ...kopfWerte() }))));
+      view.querySelector('#g-neu').addEventListener('click', () => geraetSheet(-1));
+      view.querySelector('#g-weg').addEventListener('click', async () => {
+        if (!(await bestaetigen('Geräteprüfung mit allen Messwerten löschen?', { ja: 'Löschen' }))) return;
+        await kette;
+        await speichereProjekt({ ...p, geraetepruefungen: p.geraetepruefungen.filter((y) => y.id !== gpId) });
+        geheZu(`#/p/${id}`);
+      });
+      view.querySelector('#g-fertig').addEventListener('click', async () => {
+        await aendere((alt) => ({ ...alt, ...kopfWerte() }));
+        const z = bewerteGeraetepruefung(gp());
+        if (!(gp().geraete || []).length) { toast('Noch keine Geräte erfasst.'); return; }
+        if (z.offen && !(await bestaetigen(`${z.offen} Gerät${z.offen === 1 ? ' ist' : 'e sind'} noch nicht geprüft. Trotzdem abschließen?`, { ja: 'Abschließen', gefahr: false }))) return;
+        const u = await unterschreibenLassen({
+          titel: 'Geräteprüfung abschließen',
+          text: `Ich habe am ${formatDatum(gp().datum)} ${z.ok + z.mangel} Geräte geprüft: ${z.ok} bestanden, ${z.mangel} nicht bestanden.`,
+          name: gp().pruefer || betrieb.inhaber || '', ort: p.ort || betrieb.ort || '',
+        });
+        if (!u) return;
+        await aendere((alt) => ({ ...alt, abgeschlossen: true, unterschrift: u }), { neuZeichnen: true });
+        toast('Geräteprüfung abgeschlossen', 'ok');
+        pdfAnzeigen();
+      });
+    } else {
+      view.querySelector('#g-pdf').addEventListener('click', pdfAnzeigen);
+      view.querySelector('#g-plaketten').addEventListener('click', plakettenSheet);
+      view.querySelector('#g-csv').addEventListener('click', async () => {
+        const name = dateiName(`Geraeteliste_${gp().bereich || anzeigeTitel(p)}_${gp().datum}`);
+        await plattform.speichere(new Blob([`﻿${geraeteCsv(gp())}`], { type: 'text/csv;charset=utf-8' }), `${name}.csv`);
+      });
+      view.querySelector('#g-oeffnen').addEventListener('click', async () => {
+        if (!(await bestaetigen('Geräteprüfung wieder öffnen? Die Unterschrift wird dabei entfernt.', { ja: 'Öffnen', gefahr: false }))) return;
+        aendere((alt) => ({ ...alt, abgeschlossen: false, unterschrift: null }), { neuZeichnen: true });
+      });
+    }
+  }
+
+  function pdfAnzeigen() {
+    const x = gp();
+    const z = bewerteGeraetepruefung(x);
+    pdfSheet({
+      titel: 'Geräteprüfung',
+      untertitel: `${formatDatum(x.datum)} · ${z.ok} bestanden · ${z.mangel} nicht bestanden`,
+      kunde,
+      erzeuge: async () => (await import('./pdf.js')).geraetepruefungPdf({ projekt: p, gp: x, betrieb, kunde }),
+      mail: { betreff: `Prüfprotokoll ortsveränderliche Geräte ${x.bereich || anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei erhalten Sie das Protokoll der Geräteprüfung vom ${formatDatum(x.datum)}.${z.mangel ? ` ${z.mangel} Gerät${z.mangel === 1 ? ' hat' : 'e haben'} die Prüfung nicht bestanden und ${z.mangel === 1 ? 'darf' : 'dürfen'} bis zur Instandsetzung nicht benutzt werden.` : ''}${z.naechste ? ` Die nächste Prüfung ist ab ${formatDatum(z.naechste)} fällig.` : ''}\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+    });
+  }
+
+  function plakettenSheet() {
+    const z = bewerteGeraetepruefung(gp());
+    const s = sheet(`<h3>Prüfplaketten</h3>
+      <p class="mute" style="margin-top:-8px">${z.ok} bestandene Geräte · A4-Bogen mit 3 × 8 Etiketten (70 × 37 mm). Für Etikettenbögen oder Normalpapier zum Ausschneiden.</p>
+      <form id="pf">
+        <label class="feld"><span>Beginnen bei Etikett Nr. (bereits benutzte überspringen)</span><input name="start" type="number" min="1" max="24" value="1"></label>
+        <button class="btn block" type="submit" ${z.ok ? '' : 'disabled'}>PDF erzeugen</button>
+      </form>`);
+    s.querySelector('#pf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const start = Math.min(24, Math.max(1, Number(formularDaten(e.target).start) || 1));
+      try {
+        const { blob, dateiname } = await (await import('./pdf.js')).pruefplakettenPdf({ gp: gp(), betrieb, start });
+        await plattform.speichere(blob, dateiname);
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+  }
+
+  function geraetSheet(index) {
+    const alle = gp().geraete || [];
+    const vorhanden = index >= 0;
+    const letzter = alle.at(-1);
+    const g = vorhanden ? alle[index] : neuesGeraet(letzter ? { nr: naechsteInventarNr(letzter.nr, alle.length), standort: letzter.standort, schutzklasse: letzter.schutzklasse, intervall: letzter.intervall } : { nr: '1', intervall: betrieb.geraeteIntervall || 12 }, uid);
+    const mess = (name, label, einheit, ph = '') => `<label class="feld pr-mess"><span>${label} <small>(${einheit})</small></span><input name="${name}" inputmode="decimal" value="${esc(g[name] ?? '')}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
+    const okMangel = (name, wert) => auswahl(name, wert, [['', '–'], ['ok', 'i. O.'], ['mangel', 'Mangel']]);
+    const s = sheet(`
+      <h3>${vorhanden ? 'Gerät' : 'Neues Gerät'}</h3>
+      <form id="gef">
+        <div class="reihe nr-reihe"><label class="feld"><span>Inv.-Nr.</span><input name="nr" value="${esc(g.nr)}"></label>
+          <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" value="${esc(g.bezeichnung)}" placeholder="z. B. Bohrhammer"></label></div>
+        <div class="reihe drei"><label class="feld"><span>Hersteller</span><input name="hersteller" value="${esc(g.hersteller)}"></label>
+          <label class="feld"><span>Typ</span><input name="typ" value="${esc(g.typ)}"></label>
+          <label class="feld"><span>Serien-Nr.</span><input name="seriennr" value="${esc(g.seriennr)}"></label></div>
+        <div class="reihe"><label class="feld"><span>Standort</span><input name="standort" value="${esc(g.standort)}"></label>
+          <label class="feld"><span>Prüffrist</span>${auswahl('intervall', g.intervall, G_INTERVALLE.map(([m, t]) => [String(m), t]))}</label></div>
+        <div class="reihe drei"><label class="feld pr-mess"><span>Schutzklasse</span>${auswahl('schutzklasse', g.schutzklasse, SCHUTZKLASSEN.map((k) => [k, k]))}</label>
+          <label class="feld pr-mess"><span>Leitung <small>(m)</small></span><input name="laenge" inputmode="decimal" value="${esc(g.laenge)}" placeholder="bis 5"></label>
+          <label class="feld pr-mess"><span>Heizleistung <small>(kW)</small></span><input name="heizKw" inputmode="decimal" value="${esc(g.heizKw)}" placeholder="–"></label></div>
+        <div class="label" style="margin-top:12px"><span>Prüfung</span></div>
+        <div class="reihe"><label class="feld"><span>Sichtprüfung</span>${okMangel('sicht', g.sicht)}</label><label class="feld"><span>Funktionsprüfung</span>${okMangel('funktion', g.funktion)}</label></div>
+        <div class="reihe vier">${mess('rpe', 'R<sub>PE</sub>', 'Ω')}${mess('riso', 'R<sub>iso</sub>', 'MΩ', '>200')}${mess('ipe', 'I<sub>PE</sub>', 'mA')}${mess('ib', 'I<sub>B</sub>', 'mA')}</div>
+        <div id="ge-bew" class="sk-bew"></div>
+        <label class="feld"><span>Urteil</span>${auswahl('urteil', g.urteil, Object.entries(URTEILE).map(([k, t]) => [k, k ? `${t} (von Hand)` : 'automatisch aus den Messwerten']))}</label>
+        <label class="feld"><span>Bemerkung</span><input name="bemerkung" value="${esc(g.bemerkung)}" placeholder="z. B. Stecker getauscht"></label>
+        <div class="stack">
+          <button class="btn block" type="submit">Speichern</button>
+          <button class="btn sekundaer block" type="submit" data-weiter>Speichern + nächstes Gerät</button>
+          ${vorhanden ? '<button type="button" class="btn gefahr block" id="ge-weg">Gerät löschen</button>' : ''}
+        </div>
+      </form>`);
+    const form = s.querySelector('#gef');
+    const werte = () => { const d = formularDaten(form); return { ...g, ...d, intervall: Number(d.intervall) || 12 }; };
+    const zeigeBew = () => {
+      const w = werte();
+      const b = bewerteGeraet(w);
+      const gw = b.gw || grenzwerte(w);
+      s.querySelector('#ge-bew').innerHTML = `${G_MARKE[b.status]} <span class="mute klein">Grenzwerte: ${[gw.rpe !== null ? `R<sub>PE</sub> ≤ ${esc(formatMenge(gw.rpe))} Ω` : '', `R<sub>iso</sub> ≥ ${esc(formatMenge(gw.riso))} MΩ`, gw.ipe !== null ? `I<sub>PE</sub> ≤ ${esc(formatMenge(gw.ipe))} mA` : '', gw.ib !== null ? `I<sub>B</sub> ≤ ${esc(formatMenge(gw.ib))} mA` : ''].filter(Boolean).join(' · ')}</span>
+        ${b.meldungen.map((m) => `<div class="sk-meldung ${m.art}">${m.art === 'mangel' ? '⚠' : 'ℹ'} ${esc(m.text)}</div>`).join('')}`;
+    };
+    form.addEventListener('input', zeigeBew);
+    form.addEventListener('change', zeigeBew);
+    zeigeBew();
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const weiter = !!e.submitter?.hasAttribute('data-weiter');
+      const neu = werte();
+      schliesseSheet();
+      await aendere((alt) => {
+        const gs = [...(alt.geraete || [])];
+        const i = gs.findIndex((y) => y.id === neu.id);
+        if (i >= 0) gs[i] = neu; else gs.push(neu);
+        return { ...alt, geraete: gs };
+      }, { neuZeichnen: true });
+      if (weiter) geraetSheet(vorhanden ? (index + 1 < (gp().geraete || []).length ? index + 1 : -1) : -1);
+    });
+    s.querySelector('#ge-weg')?.addEventListener('click', async () => {
+      if (!(await bestaetigen('Gerät aus der Liste löschen? Wenn es nur nicht mehr da ist, besser Urteil „nicht vorgefunden / ausgemustert“ wählen.', { ja: 'Löschen' }))) return;
+      schliesseSheet();
+      aendere((alt) => ({ ...alt, geraete: alt.geraete.filter((y) => y.id !== g.id) }), { neuZeichnen: true });
+    });
+    if (!vorhanden) s.querySelector('[name="bezeichnung"]').focus();
+  }
+
+  zeichne();
 }
 
 // ---------------------------------------------------------------------------
