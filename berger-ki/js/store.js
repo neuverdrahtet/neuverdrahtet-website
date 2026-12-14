@@ -1,13 +1,13 @@
 // Datenzugriff: Firestore (betriebe/{uid} + Unter-Collections) oder im
 // Demo-Modus localStorage. Beide mit derselben Schnittstelle.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch, runTransaction, query, where, onSnapshot } from '../vendor/firebase/firebase-firestore.js';
+import { getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch, runTransaction, query, where, onSnapshot, Timestamp } from '../vendor/firebase/firebase-firestore.js';
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from '../vendor/firebase/firebase-storage.js';
 import { app } from './auth.js';
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
 // Angaben; die Dateien selbst liegen im Datei-Speicher, siehe dateien).
-export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine'];
+export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten'];
 // Mitarbeiter-Zugang (siehe baustelle.js): Baustellenblätter ohne Preise und
 // Meldungen von der Baustelle. Werden nicht exportiert oder übernommen.
 export const TEAM_SAMMLUNGEN = ['baustellen', 'meldungen'];
@@ -18,6 +18,7 @@ let impl = null;
 // Bestand <sammlung>/<uid> (nur zum einmaligen Übernehmen).
 let persoenlich = null;
 let bestandId = null;
+let eigeneUid = null;
 
 // ---------------------------------------------------------------------------
 // Demo: localStorage
@@ -182,8 +183,19 @@ function gemeinsameId() {
   return null;
 }
 
-export async function initStore(uid) {
+/**
+ * bestand: fremder Bestand, in dem dieses Konto arbeitet (Mitarbeiter-Login
+ * ohne Werkora, siehe teamKonten) - sonst der eigene bzw. gemeinsame.
+ */
+export async function initStore(uid, { bestand = null } = {}) {
   const mache = (id) => (DEMO_MODUS ? demoStore(id) : firestoreStore(id));
+  eigeneUid = uid;
+  if (bestand) {
+    bestandId = bestand;
+    impl = await mache(bestand);
+    persoenlich = null;
+    return;
+  }
   bestandId = gemeinsameId();
   impl = await mache(bestandId || uid);
   persoenlich = bestandId && bestandId !== uid ? await mache(uid) : null;
@@ -239,6 +251,109 @@ export const store = {
   beobachte: (s, fn) => (impl.beobachte ? impl.beobachte(s, fn) : () => {}),
   transaktion: (lesen, fn) => impl.transaktion(lesen, fn),
   loescheAlles: () => impl.loescheAlles(),
+};
+
+// ---------------------------------------------------------------------------
+// Mitarbeiter-Login ohne Werkora: Das Büro legt eine Einladung mit Code an
+// (einladungen/{code}); der Mitarbeiter meldet sich mit eigenem Konto an und
+// löst den Code ein. Dabei entsteht teamKonten/{uid} = { betrieb,
+// mitarbeiterId, name }, über das die Regeln ihm seine Baustellen, Termine
+// und Zeiten im Bestand des Betriebs freigeben (siehe firestore.rules).
+// ---------------------------------------------------------------------------
+const KONTEN = 'teamKonten';
+const EINLADUNGEN = 'einladungen';
+
+function demoGlobal(name) {
+  const key = `kk-demo-global:${name}`;
+  const lies = () => { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { return {}; } };
+  return { lies, schreib: (w) => localStorage.setItem(key, JSON.stringify(w)) };
+}
+
+const FEHLER_CODE = 'Diesen Code gibt es nicht (mehr). Bitte im Büro einen neuen holen.';
+
+export const teamKonten = {
+  verfuegbar: true,
+  /** Bestand, für den Einladungen gelten (eigener bzw. gemeinsamer). */
+  get betrieb() { return bestandId || eigeneUid; },
+
+  /** Verknüpfung eines angemeldeten Kontos mit einem Betrieb (oder null). */
+  async lies(uidKonto) {
+    if (DEMO_MODUS) return demoGlobal(KONTEN).lies()[uidKonto] || null;
+    const s = await getDoc(doc(getFirestore(app()), KONTEN, uidKonto));
+    return s.exists() ? s.data() : null;
+  },
+
+  async einladen({ code, mitarbeiterId, name, tage = 14 }) {
+    const ablauf = new Date(Date.now() + tage * 86400000);
+    const e = { code, betrieb: this.betrieb, mitarbeiterId, name: String(name || '').slice(0, 80), erstelltVon: eigeneUid, erstelltAm: new Date().toISOString(), eingeloestVon: null };
+    if (DEMO_MODUS) {
+      const g = demoGlobal(EINLADUNGEN);
+      g.schreib({ ...g.lies(), [code]: { ...e, ablaufAm: ablauf.toISOString() } });
+    } else {
+      await setDoc(doc(getFirestore(app()), EINLADUNGEN, code), { ...e, ablaufAm: Timestamp.fromDate(ablauf) });
+    }
+    return { ...e, ablaufAm: ablauf.toISOString() };
+  },
+
+  /** Offene und eingelöste Einladungen dieses Betriebs. */
+  async einladungen() {
+    const iso = (e) => ({ ...e, ablaufAm: e.ablaufAm?.toDate ? e.ablaufAm.toDate().toISOString() : e.ablaufAm });
+    if (DEMO_MODUS) return Object.values(demoGlobal(EINLADUNGEN).lies()).filter((e) => e.betrieb === this.betrieb);
+    const s = await getDocs(query(collection(getFirestore(app()), EINLADUNGEN), where('betrieb', '==', this.betrieb)));
+    return s.docs.map((d) => iso(d.data()));
+  },
+
+  async entferneEinladung(code) {
+    if (DEMO_MODUS) { const g = demoGlobal(EINLADUNGEN); const a = g.lies(); delete a[code]; g.schreib(a); return; }
+    await deleteDoc(doc(getFirestore(app()), EINLADUNGEN, code));
+  },
+
+  /** Mit diesem Betrieb verknüpfte Konten. */
+  async konten() {
+    if (DEMO_MODUS) return Object.values(demoGlobal(KONTEN).lies()).filter((k) => k.betrieb === this.betrieb);
+    const s = await getDocs(query(collection(getFirestore(app()), KONTEN), where('betrieb', '==', this.betrieb)));
+    return s.docs.map((d) => d.data());
+  },
+
+  async entferneKonto(uidKonto) {
+    if (DEMO_MODUS) { const g = demoGlobal(KONTEN); const a = g.lies(); delete a[uidKonto]; g.schreib(a); return; }
+    await deleteDoc(doc(getFirestore(app()), KONTEN, uidKonto));
+  },
+
+  /** Code einlösen: verknüpft das angemeldete Konto (einmalig je Code). */
+  async einloesen(nutzer, code) {
+    const jetzt = new Date().toISOString();
+    const konto = (e) => ({ uid: nutzer.uid, email: String(nutzer.email || '').slice(0, 120), betrieb: e.betrieb, mitarbeiterId: e.mitarbeiterId, name: e.name || '', einladung: code, seit: jetzt });
+    if (DEMO_MODUS) {
+      const g = demoGlobal(EINLADUNGEN);
+      const alle = g.lies();
+      const e = alle[code];
+      if (!e || (e.eingeloestVon && e.eingeloestVon !== nutzer.uid)) throw new Error(FEHLER_CODE);
+      if (new Date(e.ablaufAm) < new Date()) throw new Error('Dieser Code ist abgelaufen. Bitte im Büro einen neuen holen.');
+      const k = konto(e);
+      g.schreib({ ...alle, [code]: { ...e, eingeloestVon: nutzer.uid, eingeloestAm: jetzt } });
+      const kg = demoGlobal(KONTEN);
+      kg.schreib({ ...kg.lies(), [nutzer.uid]: k });
+      return k;
+    }
+    const db = getFirestore(app());
+    const eRef = doc(db, EINLADUNGEN, code);
+    let s;
+    try { s = await getDoc(eRef); } catch { throw new Error(FEHLER_CODE); }
+    if (!s.exists()) throw new Error(FEHLER_CODE);
+    const e = s.data();
+    if (e.eingeloestVon) throw new Error(e.eingeloestVon === nutzer.uid ? 'Diesen Code hast du schon eingelöst.' : FEHLER_CODE);
+    if (e.ablaufAm?.toMillis?.() < Date.now()) throw new Error('Dieser Code ist abgelaufen. Bitte im Büro einen neuen holen.');
+    const kRef = doc(db, KONTEN, nutzer.uid);
+    // Eine frühere Verknüpfung (anderer Betrieb) zuerst lösen
+    if ((await getDoc(kRef)).exists()) await deleteDoc(kRef);
+    const k = konto(e);
+    const batch = writeBatch(db);
+    batch.set(kRef, k);
+    batch.update(eRef, { eingeloestVon: nutzer.uid, eingeloestAm: jetzt });
+    await batch.commit();
+    return k;
+  },
 };
 
 /** Datei-Speicher für Fotos und Dokumente der Akte. */

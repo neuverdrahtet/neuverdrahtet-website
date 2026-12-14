@@ -1,6 +1,6 @@
 // Berger KI Software - App-Start, Routing und alle Ansichten.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten } from './store.js';
+import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten } from './store.js';
 import * as auth from './auth.js';
 import { ki } from './ki.js';
 import {
@@ -25,7 +25,7 @@ import { links } from './links.js';
 import { werkora, lexware } from './anbindung.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
-import { tafelTermin, mitarbeiterDatensatz, freieFarbe, MA_FARBEN, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso } from './team.js';
+import { tafelTermin, mitarbeiterDatensatz, freieFarbe, MA_FARBEN, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso, zeitDatensatz, laufMinuten, zeitenFuerStundennachweis, einladungsCode, normalisiereCode, codeAnzeige, EINLADUNG_TAGE, nettoMinuten } from './team.js';
 import { INTERVALLE, ABRECHNUNG, vertrag, naechstePeriode, faelligePerioden, periodenText, vertragAbrechnen, vertragsWert, vertragsUebersicht } from './vertraege.js';
 import {
   SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
@@ -77,7 +77,20 @@ const laufendeKi = new Set();
 // ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
+const EINLADUNG_KEY = 'kk-einladung';
+/** ?einladung=CODE aus der Adresse übernehmen (bis nach der Anmeldung merken). */
+function merkeEinladung() {
+  const q = new URLSearchParams(location.search);
+  const code = normalisiereCode(q.get('einladung'));
+  if (!code) return;
+  sessionStorage.setItem(EINLADUNG_KEY, code);
+  q.delete('einladung');
+  history.replaceState(null, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`);
+}
+let einladungFehler = '';
+
 async function start() {
+  merkeEinladung();
   document.title = CONFIG.appName;
   document.querySelectorAll('[data-app-name]').forEach((el) => { el.textContent = CONFIG.appName; });
   try {
@@ -94,10 +107,29 @@ async function start() {
 
 let uebernahmeHinweis = null;
 
+/**
+ * Mitarbeiter-Login ohne Werkora: ist dieses Konto per Einladungscode mit
+ * einem Betrieb verknüpft, arbeitet es als Mitarbeiter in dessen Bestand.
+ * Ein gemerkter Code wird hier eingelöst.
+ */
+async function eigenesTeamKonto() {
+  if (!teamKonten.verfuegbar) return null;
+  let konto = await teamKonten.lies(nutzer.uid).catch(() => null);
+  const code = sessionStorage.getItem(EINLADUNG_KEY);
+  if (code) {
+    sessionStorage.removeItem(EINLADUNG_KEY);
+    try { konto = await teamKonten.einloesen(nutzer, code); toast(`Willkommen im Team, ${konto.name || 'schön dass du da bist'}!`, 'ok'); } catch (err) { einladungFehler = err.message; }
+  }
+  return konto ? { role: 'mitarbeiter', eigen: true, betrieb: konto.betrieb, mitarbeiterId: konto.mitarbeiterId, name: konto.name } : null;
+}
+
+/** Mitarbeiter-Login per Einladung (nur ohne Werkora und nicht in der Claude-Variante). */
+const eigenerTeamLogin = () => !werkora.verfuegbar && teamKonten.verfuegbar;
+
 async function ladeBetrieb() {
-  rolle = werkora.verfuegbar ? await werkora.meineRolle(nutzer.uid) : null;
+  rolle = werkora.verfuegbar ? await werkora.meineRolle(nutzer.uid) : await eigenesTeamKonto();
   mitarbeiterModus = istMitarbeiterRolle(rolle);
-  await initStore(nutzer.uid);
+  await initStore(nutzer.uid, { bestand: rolle?.eigen ? rolle.betrieb : null });
   if (mitarbeiterModus) { betrieb = null; return; }
   // Gemeinsamer Bestand noch leer, aber eigene Daten vorhanden (erster Start
   // nach der Umstellung): automatisch übernehmen.
@@ -144,7 +176,7 @@ function route({ scroll = 0 } = {}) {
     document.body.dataset.seite = 'team-zugang';
     window.scrollTo(0, 0);
     return import('./team-zugang.js').then((m) => m.renderTeamZugang({
-      view, teile, nutzer, rolle, gemeinsam: gemeinsam(),
+      view, teile, nutzer, rolle, gemeinsam: gemeinsam(), eigen: !!rolle?.eigen,
       abmelden: async () => { await auth.abmelden(); nutzer = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); },
     })).catch((err) => { console.error(err); view.innerHTML = `<div class="leer"><p>${esc(err.message || String(err))}</p></div>`; });
   }
@@ -269,6 +301,7 @@ function renderLogin(modus = 'login') {
       <form id="login-form" class="karte" style="padding:20px">
         <h2 class="h2" style="margin-top:0">${titel}</h2>
         ${modus === 'login' && CONFIG.loginHinweis ? `<p class="mute klein" style="margin:-4px 0 14px">${esc(CONFIG.loginHinweis)}</p>` : ''}
+        ${modus !== 'vergessen' && sessionStorage.getItem(EINLADUNG_KEY) ? '<p class="hinweis-band" id="einladung-hinweis">👷 Du wurdest ins Team eingeladen. Melde dich an – oder lege unten mit „Neu hier?“ ein eigenes Konto an. Danach bist du automatisch mit deinem Betrieb verbunden.</p>' : ''}
         <label class="feld"><span>E-Mail</span><input name="email" type="email" autocomplete="username" required></label>
         ${modus !== 'vergessen' ? `<label class="feld"><span>Passwort</span><input name="passwort" type="password" autocomplete="${modus === 'login' ? 'current-password' : 'new-password'}" minlength="${modus === 'login' ? 6 : 8}" required></label>` : ''}
         ${modus === 'registrieren' ? `<label class="check"><input type="checkbox" name="agb" required> <span>Ich akzeptiere die ${CONFIG.datenschutzUrl ? `<a href="${esc(CONFIG.datenschutzUrl)}" target="_blank" rel="noopener">Datenschutzerklärung</a>` : 'Datenschutzerklärung'}.</span></label>` : ''}
@@ -330,6 +363,15 @@ function renderEinrichten() {
   const b = betrieb;
   view.innerHTML = `
     <h1 class="h1">Willkommen!</h1>
+    ${eigenerTeamLogin() ? `<details class="karte einladung-karte" ${einladungFehler ? 'open' : ''}>
+      <summary>👷 Du bist Mitarbeiter und hast einen Einladungscode?</summary>
+      <p class="mute klein">Den Code bekommst du von deinem Chef (Menü › Mitarbeiter › App-Zugang). Danach siehst du deine Baustellen und erfasst deine Zeiten – einen eigenen Betrieb musst du dann nicht einrichten.</p>
+      ${einladungFehler ? `<p class="fehler">${esc(einladungFehler)}</p>` : ''}
+      <form id="code-form" class="reihe">
+        <label class="feld"><span>Einladungscode</span><input name="code" placeholder="ABCD-EFGH-JKMN" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+        <button class="btn" type="submit" style="align-self:end">Einlösen</button>
+      </form>
+    </details>` : ''}
     <p class="mute" style="margin-top:-12px">Ein paar Angaben zu deinem Betrieb – sie stehen später auf deinen Angeboten und die KI kalkuliert damit.</p>
     <form id="form" class="stack">
       <div class="label">Betrieb</div>
@@ -354,6 +396,16 @@ function renderEinrichten() {
       <label class="check"><input type="checkbox" name="kleinunternehmer" ${b.kleinunternehmer ? 'checked' : ''}> <span>Kleinunternehmer (§ 19 UStG, keine MwSt. auf Angeboten)</span></label>
       <button class="btn block" type="submit">Los geht's →</button>
     </form>`;
+  view.querySelector('#code-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const code = normalisiereCode(formularDaten(e.target).code);
+    if (code.length !== 12) { einladungFehler = 'Der Code hat 12 Zeichen (Buchstaben und Ziffern).'; route(); return; }
+    einladungFehler = '';
+    sessionStorage.setItem(EINLADUNG_KEY, code);
+    e.target.querySelector('button').disabled = true;
+    await ladeBetrieb();
+    geheZu('#/');
+  });
   const form = view.querySelector('#form');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -745,7 +797,8 @@ async function speichereProjekt(p) {
 // ---------------------------------------------------------------------------
 // Mitarbeiter-Zugang (Büro-Seite): Baustellenblatt veröffentlichen, Meldungen übernehmen
 // ---------------------------------------------------------------------------
-const teamZugangMoeglich = () => werkora.verfuegbar && gemeinsam();
+// Mit Werkora: Werkora-Konten im gemeinsamen Bestand; ohne: Konten per Einladungscode
+const teamZugangMoeglich = () => (werkora.verfuegbar ? gemeinsam() : eigenerTeamLogin());
 
 
 /** Schreibt das Baustellenblatt (ohne Preise) für zugeteilte Mitarbeiter bzw. entfernt es. */
@@ -808,8 +861,8 @@ let liveGeaendert = new Set();
 
 function starteLive() {
   stoppeLive();
-  if (!nutzer || mitarbeiterModus || !gemeinsam()) return;
-  liveBeenden = ['projekte', 'kunden', 'vertraege', 'akte', 'termine', 'mitarbeiter'].map((samm) => store.beobachte(samm, (aenderungen) => {
+  if (!nutzer || mitarbeiterModus || !(gemeinsam() || eigenerTeamLogin())) return;
+  liveBeenden = ['projekte', 'kunden', 'vertraege', 'akte', 'termine', 'mitarbeiter', 'zeiten'].map((samm) => store.beobachte(samm, (aenderungen) => {
     const fremd = aenderungen.filter((a) => a.typ === 'removed' || !a.daten?.geaendertVon || a.daten.geaendertVon !== meinName());
     if (!fremd.length) return;
     for (const a of fremd) liveGeaendert.add(`${samm}:${a.daten?.id || ''}`);
@@ -833,7 +886,7 @@ function planeLiveAktualisierung() {
   clearTimeout(liveTimer);
   liveTimer = setTimeout(() => {
     const seite = (plattform.pfad().replace(/^#\/?/, '') || '').split('/').filter(Boolean);
-    const sicher = ['', 'kunden', 'vertraege', 'auswertung'].includes(seite[0] || '') || (['p', 'k'].includes(seite[0]) && !seite[2]);
+    const sicher = ['', 'kunden', 'vertraege', 'auswertung', 'team'].includes(seite[0] || '') || (['p', 'k'].includes(seite[0]) && !seite[2]);
     const betrifft = seite[0] === 'p' ? [...liveGeaendert].some((k) => k === `projekte:${seite[1]}` || k.startsWith('akte:') || k === 'meldungen:')
       : seite[0] === 'k' ? [...liveGeaendert].some((k) => k === `kunden:${seite[1]}` || k.startsWith('projekte:') || k.startsWith('akte:')) : true;
     const beschaeftigt = document.getElementById('sheet-bg') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
@@ -877,7 +930,7 @@ async function bindeTeamAbschnitt(p) {
       <p class="mute" style="margin-top:-8px">${teamZugangMoeglich() ? 'Zugeteilte Mitarbeiter sehen in der App nur dieses Baustellenblatt: Adresse, Termine, Leistungen ohne Preise, Checkliste, Bautagebuch und Mängel. Sie können Einträge, Mängel und Fotos melden. Angebote, Preise und Rechnungen sehen sie nicht.' : 'Die Projekttermine erscheinen auf der Plantafel in den Zeilen der zugeteilten Mitarbeiter.'}</p>
       <form id="tzf">
         ${alle.filter((m) => !m.ausgeschieden || ids.includes(m.id)).map((m) => `<label class="check"><input type="checkbox" name="ma_${esc(m.id)}" ${ids.includes(m.id) ? 'checked' : ''}> <span><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span>${esc(m.name)}</span></label>`).join('') || (tafel.eigen ? '<p class="mute">Noch keine Mitarbeiter angelegt – unter <a href="#/mitarbeiter">Menü › Mitarbeiter</a>.</p>' : '<p class="mute">In Werkora sind noch keine Mitarbeiter angelegt.</p>')}
-        ${teamZugangMoeglich() ? '<p class="mute klein">Anmelden können sich Mitarbeiter mit ihrem Werkora-Konto (Rolle „Mitarbeiter“ oder „Techniker“, mit Mitarbeiter verknüpft) unter derselben Adresse wie Berger KI.</p>' : ''}
+        ${teamZugangMoeglich() ? (werkora.verfuegbar ? '<p class="mute klein">Anmelden können sich Mitarbeiter mit ihrem Werkora-Konto (Rolle „Mitarbeiter“ oder „Techniker“, mit Mitarbeiter verknüpft) unter derselben Adresse wie Berger KI.</p>' : '<p class="mute klein">Für die App braucht der Mitarbeiter einen Zugang: Menü › Mitarbeiter › Name › App-Zugang.</p>') : ''}
         <button class="btn block" type="submit">Speichern</button>
       </form>`);
     s.querySelector('#tzf').addEventListener('submit', async (e) => {
@@ -1223,6 +1276,7 @@ function zeitAbschnitt(p, gruppen) {
         <button type="button" class="btn sekundaer" id="zeit-neu">＋ Nachtragen</button>
         ${zeiten.length ? '<button type="button" class="btn sekundaer" id="zeit-pdf">Stundennachweis</button>' : ''}
       </div>
+      <div id="zeit-stempel"></div>
       ${zeiten.length ? (zeitBestaetigungGueltig(p)
         ? `<p class="mute klein" style="margin:8px 0 0">✍ Zeiten bestätigt von ${esc(p.zeitBestaetigung.name)} am ${esc(formatDatum(p.zeitBestaetigung.datum))}</p>`
         : `<button type="button" class="btn sekundaer block" id="zeit-bestaetigen" style="margin-top:10px">✍ Stunden vom Kunden bestätigen lassen</button>
@@ -1240,7 +1294,33 @@ function mitarbeiterListe(p) {
   return [...new Set([betrieb.letzterMitarbeiter, betrieb.inhaber, ...(p.zeiten || []).map((z) => z.mitarbeiter)].filter(Boolean))];
 }
 
+/** Zeiten der Mitarbeiter (App/Stempeluhr/Büro) zu diesem Projekt in den Stundennachweis übernehmen. */
+async function zeigeMitarbeiterZeiten(p) {
+  const box = view.querySelector('#zeit-stempel');
+  if (!box || !zeitQuelle.eigen) return;
+  const [zeiten, ma] = await Promise.all([store.abfrage('zeiten', 'projektId', '==', p.id), tafel.mitarbeiter().catch(() => [])]);
+  if (!box.isConnected) return;
+  const neu = zeitenFuerStundennachweis(p, zeiten, ma);
+  const laufend = zeiten.filter((z) => z.laeuft && !z._geloescht);
+  const name = (id) => ma.find((m) => m.id === id)?.name || 'Mitarbeiter';
+  box.innerHTML = `
+    ${laufend.map((z) => `<p class="mute klein" style="margin:10px 0 0">⏱ ${esc(name(z.mitarbeiterId))} arbeitet gerade hier (seit ${esc(z.startzeit)} Uhr)</p>`).join('')}
+    ${neu.length ? `<div class="hinweis-band" style="margin:10px 0 0">${neu.length} Zeit${neu.length === 1 ? '' : 'en'} aus der Zeiterfassung der Mitarbeiter (${esc(formatMenge(zeitStunden(neu)))} Std.) noch nicht im Stundennachweis.
+      <button type="button" class="btn klein" id="zeit-uebernehmen" style="display:block;margin-top:8px">In den Stundennachweis übernehmen</button></div>` : ''}`;
+  box.querySelector('#zeit-uebernehmen')?.addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      const aktuell = await store.get('projekte', p.id) || p;
+      const dazu = zeitenFuerStundennachweis(aktuell, zeiten, ma);
+      await speichereProjekt({ ...aktuell, zeiten: [...(aktuell.zeiten || []), ...dazu] });
+      toast(`${dazu.length} Zeit${dazu.length === 1 ? '' : 'en'} übernommen`, 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+  });
+}
+
 function bindeZeiterfassung(p, kunden) {
+  zeigeMitarbeiterZeiten(p).catch((err) => console.warn('Mitarbeiter-Zeiten:', err));
   clearInterval(zeitUhr);
   const uhr = view.querySelector('#zeit-uhr');
   if (p.laeuft && uhr) {
@@ -3766,7 +3846,8 @@ const TEAM_REITER = [['planen', '📅 Einplanen'], ['zeiten', '⏱ Zeiten'], ['w
 async function renderTeam() {
   const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
   // Zeiten und Wartungen lesen Werkoras Zeiterfassung/Projekte; Einplanen geht auch ohne
-  const reiterListe = werkora.verfuegbar ? TEAM_REITER : TEAM_REITER.filter(([id]) => id === 'planen');
+  // ohne Werkora: Zeiten aus der eigenen Zeiterfassung, Wartungen brauchen Werkora
+  const reiterListe = werkora.verfuegbar ? TEAM_REITER : TEAM_REITER.filter(([id]) => id !== 'wartungen');
   const reiter = reiterListe.some(([id]) => id === teile[1]) ? teile[1] : 'planen';
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Team</h1>
@@ -3999,8 +4080,12 @@ function mitarbeiterSheet(m, alle) {
         <label class="feld"><span>Ausgeschieden zum</span><input name="austrittsdatum" type="date" value="${esc(m?.austrittsdatum || '')}"></label>
       </div>
       <button class="btn block" type="submit">Speichern</button>
-      ${m ? '<button type="button" class="btn gefahr block" id="ma-weg" style="margin-top:10px">Mitarbeiter löschen</button>' : ''}
-    </form>`);
+    </form>
+    ${m && eigenerTeamLogin() ? `<div class="label" style="margin-top:18px">App-Zugang</div>
+      <div class="karte ma-zugang" id="ma-zugang"><p class="mute klein">Lade …</p></div>` : ''}
+    ${m ? '<button type="button" class="btn gefahr block" id="ma-weg" style="margin-top:14px">Mitarbeiter löschen</button>' : ''}`);
+  const zugang = s.querySelector('#ma-zugang');
+  if (zugang) zeichneZugang(zugang, m).catch((err) => { zugang.innerHTML = `<p class="fehler">${esc(err.message || String(err))}</p>`; });
   s.querySelector('#maf').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -4017,11 +4102,57 @@ function mitarbeiterSheet(m, alle) {
       for (const p of (await store.list('projekte')).filter((x) => (x.mitarbeiterIds || []).includes(m.id))) {
         await speichereProjekt({ ...p, mitarbeiterIds: p.mitarbeiterIds.filter((id) => id !== m.id) });
       }
+      if (eigenerTeamLogin()) {
+        for (const k of (await teamKonten.konten().catch(() => [])).filter((x) => x.mitarbeiterId === m.id)) await teamKonten.entferneKonto(k.uid);
+        for (const e of (await teamKonten.einladungen().catch(() => [])).filter((x) => x.mitarbeiterId === m.id && !x.eingeloestVon)) await teamKonten.entferneEinladung(e.code);
+      }
       await store.remove('mitarbeiter', m.id);
       toast(`${m.name} gelöscht`, 'ok');
       route();
     } catch (err) { toast(err.message, 'fehler'); }
   });
+}
+
+/** App-Zugang eines Mitarbeiters: verbundene Konten, offene Einladungen, neue Einladung. */
+async function zeichneZugang(box, m) {
+  const [konten, einladungen] = await Promise.all([teamKonten.konten(), teamKonten.einladungen()]);
+  if (!box.isConnected) return;
+  const jetzt = new Date().toISOString();
+  const meine = konten.filter((k) => k.mitarbeiterId === m.id);
+  const offen = einladungen.filter((e) => e.mitarbeiterId === m.id && !e.eingeloestVon && String(e.ablaufAm) > jetzt);
+  box.innerHTML = `
+    ${meine.map((k) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">✓ ${esc(k.email || 'Konto verbunden')}</span><span class="zeile-sub">verbunden seit ${esc(formatDatum(String(k.seit).slice(0, 10)))}</span></span>
+      <button type="button" class="btn klein sekundaer" data-konto-weg="${esc(k.uid)}">Entfernen</button></div>`).join('')}
+    ${offen.map((e) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel einladung-code">${esc(codeAnzeige(e.code))}</span><span class="zeile-sub">Einladung · gültig bis ${esc(formatDatum(String(e.ablaufAm).slice(0, 10)))}</span></span>
+      <button type="button" class="btn klein" data-teilen="${esc(e.code)}">Senden</button><button type="button" class="btn klein sekundaer" data-einl-weg="${esc(e.code)}" aria-label="Einladung zurückziehen">✕</button></div>`).join('')}
+    ${meine.length || offen.length ? '' : `<p class="mute klein">${esc(m.name)} hat noch keinen Zugang. Mit einer Einladung legt ${esc(m.name)} ein eigenes Konto an und sieht dann in der App nur die zugeteilten Baustellen und Termine (ohne Preise) und erfasst die Arbeitszeit.</p>`}
+    <button type="button" class="btn sekundaer block" id="einladen" style="margin-top:8px">${offen.length ? 'Neuen Code erstellen' : '✉ Einladung erstellen'}</button>`;
+  const neu = () => zeichneZugang(box, m);
+  const teilen = async (code) => {
+    const link = `${location.origin}${location.pathname}?einladung=${code}`;
+    const text = `Hallo ${m.name}, hier ist dein Zugang zur App von ${betrieb.firmenname || 'uns'}: ${link}\nMelde dich mit deiner E-Mail an (oder lege ein Konto an). Falls nach dem Code gefragt wird: ${codeAnzeige(code)}. Der Code gilt ${EINLADUNG_TAGE} Tage und nur einmal.`;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Einladung zur App', text }); return; } catch (err) { if (err?.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(text); toast('Einladung kopiert – jetzt per WhatsApp oder E-Mail schicken', 'ok'); } catch { toast(`Code: ${codeAnzeige(code)}`, 'ok'); }
+  };
+  box.querySelector('#einladen').addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      const code = einladungsCode();
+      await teamKonten.einladen({ code, mitarbeiterId: m.id, name: m.name, tage: EINLADUNG_TAGE });
+      await neu();
+      await teilen(code);
+    } catch (err) { toast(err.message, 'fehler'); neu(); }
+  });
+  box.querySelectorAll('[data-teilen]').forEach((b) => b.addEventListener('click', () => teilen(b.dataset.teilen)));
+  box.querySelectorAll('[data-einl-weg]').forEach((b) => b.addEventListener('click', async () => {
+    try { await teamKonten.entferneEinladung(b.dataset.einlWeg); neu(); } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  box.querySelectorAll('[data-konto-weg]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await bestaetigen(`Zugang von ${m.name} entfernen? Das Konto sieht danach keine Baustellen und Zeiten dieses Betriebs mehr. Erfasste Zeiten bleiben erhalten.`, { ja: 'Entfernen' }))) return;
+    try { await teamKonten.entferneKonto(b.dataset.kontoWeg); toast('Zugang entfernt', 'ok'); neu(); } catch (err) { toast(err.message, 'fehler'); }
+  }));
 }
 
 async function teamPlanen(el) {
@@ -4097,11 +4228,26 @@ function einplanenDialog(a, { ma, auslastung, kk, vorgabe = {} }) {
   sheetZuRoute(s);
 }
 
+/**
+ * Zeiteinträge: mit Werkora dessen Zeiterfassung (nur lesen), sonst Berger
+ * KIs eigene Sammlung "zeiten" (Büro, Mitarbeiter-App, Stempeluhr).
+ */
+const zeitQuelle = {
+  get eigen() { return !werkora.verfuegbar; },
+  liste: async () => (werkora.verfuegbar ? werkora.liste('zeiterfassung') : (await store.list('zeiten')).filter((z) => !z._geloescht)),
+  async projekte() {
+    if (werkora.verfuegbar) return (await werkora.liste('projekte')).map((p) => ({ id: p.id, titel: p.titel || 'Projekt' }));
+    return (await store.list('projekte')).filter((p) => !p.archiviert || p.mitarbeiterIds?.length).map((p) => ({ id: p.id, titel: anzeigeTitel(p), geaendertAm: p.geaendertAm || '' }));
+  },
+};
+
 async function teamZeiten(el, wocheRoh) {
   const woche = /^\d{4}-\d{2}-\d{2}$/.test(wocheRoh || '') ? wochenStart(wocheRoh) : wochenStart(heuteIso());
-  const [eintraege, ma, freigaben, wp] = await Promise.all([werkora.liste('zeiterfassung'), werkora.mitarbeiter(), store.list('freigaben'), werkora.liste('projekte')]);
+  const [eintraege, ma, freigaben, projekte] = await Promise.all([zeitQuelle.liste(), tafel.mitarbeiter(), store.list('freigaben'), zeitQuelle.projekte()]);
   const zeilen = wochenZeiten({ eintraege, mitarbeiter: ma, freigaben, woche });
-  const projektName = Object.fromEntries(wp.map((p) => [p.id, p.titel || 'Projekt']));
+  const projektName = Object.fromEntries(projekte.map((p) => [p.id, p.titel]));
+  const eigen = zeitQuelle.eigen;
+  const uhrzeit = (iso) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
   const { kw, jahr } = kalenderwoche(woche);
   const WT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   const STAND = { offen: ['warn', 'offen'], freigegeben: ['ok', 'freigegeben'], geaendert: ['rot', 'nach Freigabe geändert'] };
@@ -4112,6 +4258,7 @@ async function teamZeiten(el, wocheRoh) {
       <div><strong>KW ${kw}/${jahr}</strong><span class="mute">${esc(formatDatum(woche))} – ${esc(formatDatum(plusTageIso(woche, 6)))}</span></div>
       <a class="rund" href="#/team/zeiten/${plusTageIso(woche, 7)}" aria-label="Nächste Woche">›</a>
     </div>
+    ${eigen ? `<button type="button" class="btn ${offen.length > 1 ? 'sekundaer ' : ''}block" id="zeit-erfassen" style="margin-bottom:10px">＋ Zeit erfassen</button>` : ''}
     ${offen.length > 1 ? `<button type="button" class="btn block" id="alle-frei" style="margin-bottom:14px">Alle ${offen.length} offenen Wochen freigeben</button>` : ''}
     ${zeilen.length ? zeilen.map((z) => {
       const konto = zeitkonto(freigaben, z.mitarbeiterId, { bisWoche: woche });
@@ -4126,16 +4273,18 @@ async function teamZeiten(el, wocheRoh) {
           <span>Zeitkonto <b class="${konto.saldo < 0 ? 'rot' : ''}">${esc(stundenText(konto.saldo, { vorzeichen: true }))}</b> <small class="mute">(${konto.wochen} Wo. freigegeben)</small></span>
         </div>
         ${z.eintraege.length ? `<details class="zk-details"><summary>${z.eintraege.length} Eintr${z.eintraege.length === 1 ? 'ag' : 'äge'}</summary>
-          ${z.eintraege.map((e) => `<div class="zk-eintrag"><span>${esc(formatDatum(e.datum))}${e.startzeit ? ` ${esc(e.startzeit)}–${esc(e.endzeit || '')}` : ''}</span><span>${esc([projektName[e.projektId], e.taetigkeit, e.beschreibung].filter(Boolean).join(' · ') || '—')}</span><b>${esc(formatMenge(Math.round((Number(e.dauerMinuten) || 0) / 60 * 100) / 100))} h</b></div>`).join('')}
+          ${z.eintraege.map((e) => `<${eigen ? `button type="button" data-zeit-id="${esc(e.id)}"` : 'div'} class="zk-eintrag ${e.laeuft ? 'laeuft' : ''}"><span>${esc(formatDatum(e.datum))}${e.laeuft ? '' : e.startzeit ? ` ${esc(e.startzeit)}–${esc(e.endzeit || '')}` : ''}</span><span>${esc([e.laeuft ? `⏱ läuft seit ${uhrzeit(e.startAm)}` : '', projektName[e.projektId], e.taetigkeit, e.beschreibung, e.quelle === 'stempel' ? 'Stempeluhr' : e.quelle === 'mitarbeiter' ? 'vom Mitarbeiter' : ''].filter(Boolean).join(' · ') || '—')}</span><b>${e.laeuft ? '…' : `${esc(formatMenge(Math.round((Number(e.dauerMinuten) || 0) / 60 * 100) / 100))} h`}</b></${eigen ? 'button' : 'div'}>`).join('')}
         </details>` : '<p class="mute klein">Keine Zeiten in dieser Woche.</p>'}
-        ${z.freigabe ? `<p class="mute klein">Freigegeben am ${esc(formatDatum(z.freigabe.freigegebenAm))}${z.stand === 'geaendert' ? ' – danach wurden Einträge in Werkora geändert.' : ''}</p>` : ''}
+        ${z.freigabe ? `<p class="mute klein">Freigegeben am ${esc(formatDatum(z.freigabe.freigegebenAm))}${z.stand === 'geaendert' ? ` – danach wurden Einträge ${eigen ? '' : 'in Werkora '}geändert.` : ''}</p>` : ''}
         <div class="zk-knoepfe">
           ${z.stand !== 'freigegeben' && z.eintraege.length ? `<button type="button" class="btn" data-frei="${esc(z.mitarbeiterId)}">${z.stand === 'geaendert' ? 'Erneut freigeben' : 'Woche freigeben'}</button>` : ''}
           ${z.freigabe ? `<button type="button" class="btn sekundaer" data-zurueck="${esc(z.freigabe.id)}">Freigabe zurücknehmen</button>` : ''}
         </div>
       </div>`;
     }).join('') : '<div class="leer"><p>Keine Mitarbeiter und keine Zeiten in dieser Woche.</p></div>'}
-    <p class="mute klein">Soll = Wochenstunden aus Werkora (ohne Angabe 40 Std.). Feiertage, Urlaub und Krankheit bitte in Werkora als Zeit erfassen. Die Werkora-Einträge selbst werden nicht verändert.</p>`;
+    <p class="mute klein">${eigen
+      ? 'Soll = Wochenstunden des Mitarbeiters (Menü › Mitarbeiter, ohne Angabe 40 Std.). Mitarbeiter mit App-Zugang stempeln selbst oder tragen nach; freigegebene Wochen können sie nicht mehr ändern. Urlaub, Feiertage und Krankheit als Zeit mit Tätigkeit „Urlaub“ usw. erfassen.'
+      : 'Soll = Wochenstunden aus Werkora (ohne Angabe 40 Std.). Feiertage, Urlaub und Krankheit bitte in Werkora als Zeit erfassen. Die Werkora-Einträge selbst werden nicht verändert.'}</p>`;
   const gib = async (z) => store.put('freigaben', freigabe(z, { woche, uid: nutzer.uid }));
   el.querySelectorAll('[data-frei]').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true;
@@ -4150,6 +4299,67 @@ async function teamZeiten(el, wocheRoh) {
     await store.remove('freigaben', b.dataset.zurueck);
     route();
   }));
+  if (!eigen) return;
+  const aktiveMa = ma.filter((m) => !m.ausgeschieden);
+  el.querySelector('#zeit-erfassen')?.addEventListener('click', () => zeitSheet(null, { ma: aktiveMa, projekte, woche }));
+  el.querySelectorAll('[data-zeit-id]').forEach((b) => b.addEventListener('click', () => {
+    const e = eintraege.find((x) => x.id === b.dataset.zeitId);
+    if (e) zeitSheet(e, { ma: ma.filter((m) => !m.ausgeschieden || m.id === e.mitarbeiterId), projekte, woche });
+  }));
+}
+
+/** Zeit erfassen/bearbeiten (Büro, eigene Zeiterfassung). Laufende Stempelzeit: hier beenden. */
+function zeitSheet(z, { ma, projekte, woche }) {
+  const jetzt = new Date();
+  const lauf = z?.laeuft ? laufMinuten(z, jetzt) : 0;
+  const ende = z?.laeuft ? jetzt.toTimeString().slice(0, 5) : z?.endzeit || '';
+  const vorschlagTag = woche && heuteIso() >= woche && heuteIso() <= plusTageIso(woche, 6) ? heuteIso() : woche || heuteIso();
+  const projektListe = [...projekte].sort((a, b) => String(b.geaendertAm || '').localeCompare(String(a.geaendertAm || ''))).slice(0, 200);
+  const s = sheet(`
+    <h3>${z ? (z.laeuft ? 'Laufende Zeit beenden' : 'Zeit bearbeiten') : 'Zeit erfassen'}</h3>
+    ${z?.laeuft ? `<p class="mute" style="margin-top:-8px">Gestempelt seit ${esc(z.startzeit)} Uhr (${esc(stundenText(lauf))}).</p>` : ''}
+    <form id="ztf">
+      <label class="feld"><span>Mitarbeiter *</span><select name="mitarbeiterId" required>
+        ${ma.length > 1 && !z ? '<option value="">– wählen –</option>' : ''}${ma.map((m) => `<option value="${esc(m.id)}" ${z?.mitarbeiterId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+      </select></label>
+      <label class="feld"><span>Datum *</span><input type="date" name="datum" value="${esc(z?.datum || vorschlagTag)}" required></label>
+      <div class="reihe">
+        <label class="feld"><span>Beginn *</span><input type="time" name="startzeit" value="${esc(z?.startzeit || '07:00')}" required></label>
+        <label class="feld"><span>Ende *</span><input type="time" name="endzeit" value="${esc(ende || '16:00')}" required></label>
+        <label class="feld"><span>Pause (min)</span><input name="pauseMinuten" inputmode="numeric" value="${esc(z && !z.laeuft ? z.pauseMinuten ?? 0 : 30)}"></label>
+      </div>
+      <p class="mute klein" id="zt-netto"></p>
+      <label class="feld"><span>Projekt / Baustelle</span><select name="projektId"><option value="">– ohne (Werkstatt, Büro …) –</option>
+        ${projektListe.map((p) => `<option value="${esc(p.id)}" ${z?.projektId === p.id ? 'selected' : ''}>${esc(p.titel)}</option>`).join('')}
+      </select></label>
+      <label class="feld"><span>Tätigkeit</span><input name="taetigkeit" value="${esc(z?.taetigkeit || '')}" list="zt-taetigkeiten" placeholder="z. B. Montage, Fahrt, Urlaub" autocomplete="off"></label>
+      <datalist id="zt-taetigkeiten">${['Montage', 'Fahrt', 'Material holen', 'Werkstatt', 'Büro', 'Urlaub', 'Krank', 'Feiertag', 'Schule'].map((t) => `<option value="${t}">`).join('')}</datalist>
+      <label class="feld"><span>Notiz</span><textarea name="beschreibung" rows="2">${esc(z?.beschreibung || '')}</textarea></label>
+      <button class="btn block" type="submit">Speichern</button>
+      ${z ? '<button type="button" class="btn gefahr block" id="zt-weg" style="margin-top:10px">Eintrag löschen</button>' : ''}
+    </form>`);
+  const f = s.querySelector('#ztf');
+  const netto = () => {
+    const d = formularDaten(f);
+    const min = nettoMinuten(d.startzeit, d.endzeit, d.pauseMinuten);
+    s.querySelector('#zt-netto').textContent = min ? `Arbeitszeit: ${stundenText(min)}` : '';
+  };
+  f.addEventListener('input', netto);
+  netto();
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const neu = zeitDatensatz(formularDaten(f), { id: uid(), alt: z || {}, quelle: 'buero', uid: nutzer.uid });
+      await store.put('zeiten', { ...neu, geaendertVon: meinName() });
+      toast(z ? 'Gespeichert' : 'Zeit erfasst', 'ok');
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#zt-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Diesen Zeiteintrag löschen?', { ja: 'Löschen' }))) return;
+    try { await store.remove('zeiten', z.id); toast('Gelöscht', 'ok'); schliesseSheet(); route({ scroll: window.scrollY }); } catch (err) { toast(err.message, 'fehler'); }
+  });
 }
 
 async function teamWartungen(el) {

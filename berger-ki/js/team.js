@@ -129,6 +129,143 @@ export function freieFarbe(mitarbeiter) {
 }
 
 // ---------------------------------------------------------------------------
+// Eigene Zeiterfassung (ohne Werkora): Sammlung "zeiten", gleiche Felder wie
+// Werkoras Zeiterfassung (mitarbeiterId, datum, startzeit, dauerMinuten,
+// projektId), damit Wochenübersicht, Freigabe und Zeitkonto beides lesen.
+// ---------------------------------------------------------------------------
+
+const ZEIT_QUELLEN = ['buero', 'stempel', 'mitarbeiter'];
+
+const uhrMin = (u) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(u || '').trim());
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+};
+const uhr = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+const uhrVon = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+/** Netto-Minuten zwischen Beginn und Ende (über Mitternacht möglich) abzüglich Pause. */
+export function nettoMinuten(startzeit, endzeit, pauseMinuten = 0) {
+  const a = uhrMin(startzeit);
+  const b = uhrMin(endzeit);
+  if (a === null || b === null) return 0;
+  return Math.max(0, (b >= a ? b - a : b + 1440 - a) - Math.max(0, Math.round(Number(pauseMinuten) || 0)));
+}
+
+/** Gesetzliche Mindestpause (ArbZG § 4): über 6 Std. 30 min, über 9 Std. 45 min. */
+export function mindestPause(bruttoMinuten) {
+  return bruttoMinuten > 9 * 60 ? 45 : bruttoMinuten > 6 * 60 ? 30 : 0;
+}
+
+/**
+ * Zeiteintrag prüfen und vollständig machen (Büro, Mitarbeiter oder
+ * Stempeluhr). Beginn und Ende sind Pflicht, Dauer wird berechnet.
+ */
+export function zeitDatensatz(d, { id, alt = {}, quelle = 'buero', uid = '', jetzt = new Date().toISOString() } = {}) {
+  const mitarbeiterId = String(d.mitarbeiterId ?? alt.mitarbeiterId ?? '').trim();
+  if (!mitarbeiterId) throw new Error('Bitte einen Mitarbeiter wählen.');
+  const datum = String(d.datum ?? alt.datum ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) throw new Error('Bitte ein Datum angeben.');
+  const startzeit = String(d.startzeit ?? '').trim();
+  const endzeit = String(d.endzeit ?? '').trim();
+  if (uhrMin(startzeit) === null || uhrMin(endzeit) === null) throw new Error('Bitte Beginn und Ende als Uhrzeit angeben (z. B. 07:30).');
+  const pauseMinuten = Math.max(0, Math.round(Number(String(d.pauseMinuten ?? 0).replace(',', '.')) || 0));
+  const brutto = nettoMinuten(startzeit, endzeit, 0);
+  if (brutto > 16 * 60) throw new Error('Mehr als 16 Stunden am Stück – bitte Zeiten prüfen.');
+  const dauerMinuten = brutto - pauseMinuten;
+  if (dauerMinuten <= 0) throw new Error('Die Arbeitszeit ist 0 Minuten – bitte Zeiten oder Pause prüfen.');
+  const q = ZEIT_QUELLEN.includes(alt.quelle) ? alt.quelle : ZEIT_QUELLEN.includes(quelle) ? quelle : 'buero';
+  return {
+    id: alt.id || id, mitarbeiterId, datum, woche: wochenStart(datum),
+    startzeit: uhr(uhrMin(startzeit)), endzeit: uhr(uhrMin(endzeit)), pauseMinuten, dauerMinuten,
+    projektId: String(d.projektId ?? alt.projektId ?? '').trim(),
+    taetigkeit: String(d.taetigkeit ?? alt.taetigkeit ?? '').trim().slice(0, 200),
+    beschreibung: String(d.beschreibung ?? alt.beschreibung ?? '').trim().slice(0, 1000),
+    quelle: q, laeuft: false, startAm: alt.startAm || '', uid: alt.uid || uid,
+    erstelltAm: alt.erstelltAm || jetzt, aktualisiertAm: jetzt,
+  };
+}
+
+/** Stempeluhr: Kommen. Höchstens eine laufende Zeit je Mitarbeiter. */
+export function stempelStart({ id, mitarbeiterId, projektId = '', taetigkeit = '', uid = '', laufend = [], jetzt = new Date() }) {
+  if (!mitarbeiterId) throw new Error('Kein Mitarbeiter.');
+  if (laufend.some((z) => z.laeuft && z.mitarbeiterId === mitarbeiterId && !z._geloescht)) throw new Error('Deine Zeit läuft schon – erst stoppen.');
+  const datum = isoTag(jetzt);
+  return {
+    id, mitarbeiterId, datum, woche: wochenStart(datum), startzeit: uhrVon(jetzt), endzeit: '', pauseMinuten: 0, dauerMinuten: 0,
+    projektId: String(projektId || ''), taetigkeit: String(taetigkeit || '').trim().slice(0, 200), beschreibung: '',
+    quelle: 'stempel', laeuft: true, startAm: jetzt.toISOString(), uid, erstelltAm: jetzt.toISOString(), aktualisiertAm: jetzt.toISOString(),
+  };
+}
+
+/** Bisher gelaufene Minuten einer laufenden Zeit. */
+export function laufMinuten(z, jetzt = new Date()) {
+  return z?.laeuft && z.startAm ? Math.max(0, Math.floor((jetzt - new Date(z.startAm)) / 60000)) : 0;
+}
+
+/**
+ * Stempeluhr: Gehen. Pause ohne Angabe = gesetzliche Mindestpause. Unter
+ * einer Minute: null (Eintrag verwerfen). Über 16 Std.: Fehler, bitte von
+ * Hand korrigieren.
+ */
+export function stempelStopp(z, { pauseMinuten, beschreibung, jetzt = new Date() } = {}) {
+  if (!z?.laeuft) throw new Error('Es läuft keine Zeit.');
+  const brutto = laufMinuten(z, jetzt);
+  if (brutto < 1) return null;
+  if (brutto > 16 * 60) throw new Error('Die Zeit läuft seit über 16 Stunden – bitte Ende von Hand eintragen.');
+  const pause = pauseMinuten === undefined || pauseMinuten === '' || pauseMinuten === null
+    ? mindestPause(brutto) : Math.max(0, Math.round(Number(pauseMinuten) || 0));
+  const dauerMinuten = Math.max(0, brutto - pause);
+  if (dauerMinuten < 1) return null;
+  return {
+    ...z, endzeit: uhrVon(jetzt), pauseMinuten: pause, dauerMinuten, laeuft: false,
+    beschreibung: beschreibung === undefined ? z.beschreibung : String(beschreibung || '').trim().slice(0, 1000),
+    aktualisiertAm: jetzt.toISOString(),
+  };
+}
+
+/**
+ * Zeiten eines Berger-KI-Projekts, die noch nicht im Stundennachweis
+ * (projekt.zeiten) stehen, als Einträge dafür ({ datum, von, bis, pause,
+ * mitarbeiter, notiz }). Die ID verweist auf den Zeiteintrag (keine Dopplung).
+ */
+export function zeitenFuerStundennachweis(projekt, zeiten, mitarbeiter = []) {
+  const vorhanden = new Set((projekt.zeiten || []).map((z) => z.id));
+  const name = Object.fromEntries(mitarbeiter.map((m) => [m.id, m.name]));
+  return zeiten
+    .filter((z) => lebt(z) && !z.laeuft && z.projektId === projekt.id && z.startzeit && z.endzeit && !vorhanden.has(`zt-${z.id}`))
+    .sort((a, b) => `${a.datum}${a.startzeit}`.localeCompare(`${b.datum}${b.startzeit}`))
+    .map((z) => ({
+      id: `zt-${z.id}`, datum: z.datum, von: z.startzeit, bis: z.endzeit, pause: Number(z.pauseMinuten) || 0,
+      mitarbeiter: name[z.mitarbeiterId] || '', notiz: [z.taetigkeit, z.beschreibung].filter(Boolean).join(' · '),
+    }));
+}
+
+// Einladung für den Mitarbeiter-Login ohne Werkora (siehe firestore.rules:
+// einladungen/{code}, teamKonten/{uid}). Ohne 0/O/1/I/L, gut abzutippen.
+const CODE_ZEICHEN = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const EINLADUNG_TAGE = 14;
+
+/** Zufälliger Einladungscode (12 Zeichen, ca. 59 Bit), Anzeige in 4er-Gruppen. */
+export function einladungsCode(zufall = (n) => crypto.getRandomValues(new Uint8Array(n))) {
+  const bytes = zufall(24);
+  let code = '';
+  for (const b of bytes) {
+    if (b >= 248) continue; // 248 = 8 * 31: gleichverteilt
+    code += CODE_ZEICHEN[b % CODE_ZEICHEN.length];
+    if (code.length === 12) return code;
+  }
+  return code.length === 12 ? code : einladungsCode(zufall);
+}
+
+/** Eingabe normalisieren: Leerzeichen, Bindestriche, Kleinbuchstaben egal. */
+export function normalisiereCode(eingabe) {
+  return String(eingabe || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+export const codeAnzeige = (code) => String(code || '').replace(/(.{4})(?=.)/g, '$1-');
+
+// ---------------------------------------------------------------------------
 // Zeiten freigeben + Zeitkonto
 // ---------------------------------------------------------------------------
 

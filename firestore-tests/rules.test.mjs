@@ -732,7 +732,7 @@ await pruefe('R67: Gemeinsamer Berger-KI-Bestand: alle Admin- und Büro-Konten l
     await assertSucceeds(getDocs(collection(bergerDb(uid), 'bergerKi', 'gemeinsam', 'projekte')));
     await assertSucceeds(setDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam', 'projekte', 'p1'), { id: 'p1', titel: `Bad (${uid})` }));
   }
-  for (const s of ['vertraege', 'freigaben', 'mitarbeiter', 'termine']) await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', s, 'x1'), { id: 'x1' }));
+  for (const s of ['vertraege', 'freigaben', 'mitarbeiter', 'termine', 'zeiten']) await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', s, 'x1'), { id: 'x1' }));
   await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'rechnungen', 'r1'), { id: 'r1' }));
 });
 
@@ -741,7 +741,7 @@ await pruefe('R68: Gemeinsamer Berger-KI-Bestand: Mitarbeiter, Kunden und Gäste
     await assertFails(getDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam')));
     await assertFails(getDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam', 'projekte', 'p1')));
     await assertFails(setDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam', 'projekte', 'p2'), { id: 'p2' }));
-    for (const samm of ['mitarbeiter', 'termine']) {
+    for (const samm of ['mitarbeiter', 'termine', 'zeiten']) {
       await assertFails(getDocs(collection(bergerDb(uid), 'bergerKi', 'gemeinsam', samm)));
       await assertFails(setDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam', samm, 'x2'), { id: 'x2' }));
     }
