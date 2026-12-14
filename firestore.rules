@@ -603,8 +603,10 @@ service cloud.firestore {
     // Werkora): jedes Konto sieht nur seine eigenen Daten, und nur Admin/Büro
     // dürfen die App überhaupt nutzen.
     //   bergerKi/{uid}                 Firmendaten
-    //   bergerKi/{uid}/projekte|kunden|preise|akte|vorlagen|freigaben|vertraege/{id}
+    //   bergerKi/{uid}/projekte|kunden|preise|akte|vorlagen|freigaben|vertraege|
+    //                  mitarbeiter|termine|zeiten/{id}
     //   (vertraege: Verträge mit wiederkehrender Rechnung)
+    //   (mitarbeiter/termine/zeiten: nur ohne Werkora-Anbindung genutzt)
     //   (freigaben: Wochenfreigaben der Werkora-Zeiten, Team → Zeiten)
     //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
     //   bergerKiLinks/{token}          Angebot per Link (siehe unten)
@@ -620,9 +622,9 @@ service cloud.firestore {
 
       match /{sammlung}/{id} {
         allow read, delete: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'baustellen', 'meldungen'];
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'baustellen', 'meldungen'];
         allow create, update: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'baustellen', 'meldungen']
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'baustellen', 'meldungen']
           && request.resource.data.id == id;
       }
 

@@ -568,3 +568,23 @@ a.chip { text-decoration: none; }
 .farb-wahl span { display: block; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--linie); }
 .farb-wahl input:checked + span { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--text); }
 .farb-wahl input:focus-visible + span { outline: 2px solid var(--akzent); outline-offset: 4px; }
+
+/* Zeiterfassung: Stempeluhr (Mitarbeiter-App), Einträge im Büro, App-Zugang */
+.stempel-karte { padding: 14px; margin-bottom: 18px; }
+.stempel-karte.laeuft { border: 2px solid var(--akzent); }
+.stempel-info { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.stempel-info > span:nth-child(2) { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.stempel-punkt { width: 12px; height: 12px; border-radius: 50%; background: #2f9e44; flex: none; animation: stempel-puls 1.6s ease-in-out infinite; }
+@keyframes stempel-puls { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .stempel-punkt { animation: none; } }
+.stempel-uhr { font-size: 1.35rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stempel-link { display: block; text-align: center; margin-top: 10px; }
+button.zk-eintrag { width: 100%; background: none; border: 0; border-top: 1px solid var(--linie); font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+button.zk-eintrag:hover { background: var(--akzent-hell); }
+.zk-eintrag.laeuft { color: var(--akzent); font-weight: 600; }
+.einladung-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; }
+.ma-zugang { padding: 6px 14px 14px; }
+.ma-zugang .zeile { gap: 8px; }
+.einladung-karte { padding: 12px 16px; margin: 0 0 22px; }
+.einladung-karte summary { cursor: pointer; font-weight: 650; }
+.einladung-karte form { margin-top: 8px; }
