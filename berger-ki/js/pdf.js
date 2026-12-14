@@ -3,7 +3,7 @@ import {
   dauerMinuten, zeitStunden,
   gruppiereNachArt, summen, formatEuro, formatDatum, formatMenge, positionsBetrag,
   kundenAnschrift, briefAnrede, anzeigeTitel,
-  logoHoehe,
+  logoHoehe, belegBetraege, zeitBestaetigungGueltig,
 } from './logik.js';
 
 function ladeSkript(src) {
@@ -46,7 +46,54 @@ export async function angebotPdf(args) {
 
 /** Rechnungs-PDF aus projekt.rechnung (festgeschriebene Positionen). */
 export async function rechnungPdf(args) {
-  return dokumentPdf({ ...args, typ: args.beleg?.storno ? 'storno' : 'rechnung' });
+  return dokumentPdf({ ...args, typ: args.beleg?.storno ? 'storno' : args.beleg?.abschlag ? 'abschlag' : 'rechnung' });
+}
+
+/** Unterschrift (PNG) mit Name, Ort und Datum darunter. Liefert die neue y-Position. */
+function zeichneUnterschrift(doc, u, x, y, { breite = 70, beschriftung = '', grau = [107, 114, 128] } = {}) {
+  const h = breite / 3;
+  if (u?.bild) { try { doc.addImage(u.bild, 'PNG', x, y, breite, h); } catch { /* ungültig */ } }
+  doc.setDrawColor(150).line(x, y + h + 1, x + breite, y + h + 1);
+  doc.setFontSize(8).setTextColor(...grau).setFont('helvetica', 'normal');
+  const unten = u ? [`${u.name}${u.ort ? `, ${u.ort}` : ''}, ${formatDatum(u.datum)}`, beschriftung].filter(Boolean) : [beschriftung];
+  doc.text(unten, x, y + h + 5);
+  doc.setTextColor(0);
+  return y + h + 5 + unten.length * 3.6;
+}
+
+/** Dateinamen-tauglich: Umlaute umschreiben, Sonderzeichen zu _. */
+function dateiTeil(text) {
+  return String(text || '').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss')
+    .replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+function seitenzahlen(doc, RAND, grau) {
+  const seiten = doc.getNumberOfPages();
+  for (let i = 1; i <= seiten; i++) {
+    doc.setPage(i);
+    doc.setFontSize(8).setTextColor(...grau).text(`Seite ${i} von ${seiten}`, 210 - RAND, 294, { align: 'right' });
+  }
+}
+
+function neuesDokument(JsPDF) {
+  const doc = new JsPDF({ unit: 'mm', format: 'a4' });
+  doc.setFont('helvetica', 'normal');
+  return { doc, RAND: 20, BREITE: 170, dunkel: [22, 33, 62], grau: [107, 114, 128] };
+}
+
+/** Anschrift links und Infoblock rechts (wie bei Angebot/Rechnung). */
+function anschriftUndInfo(doc, { betrieb, kunde, info, RAND, grau }) {
+  const y = 50;
+  doc.setFontSize(7.5).setTextColor(...grau);
+  doc.text([betrieb.firmenname, betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' ')].filter(Boolean).join(' · '), RAND, y);
+  doc.setFontSize(11).setTextColor(0);
+  const anschrift = kundenAnschrift(kunde);
+  doc.text(anschrift.length ? anschrift : ['(Kunde)'], RAND, y + 6);
+  doc.setFontSize(9.5);
+  info.forEach(([k, v], i) => {
+    doc.setTextColor(...grau).text(k, 135, y + 6 + i * 5.2);
+    doc.setTextColor(0).text(String(v ?? ''), 210 - RAND, y + 6 + i * 5.2, { align: 'right' });
+  });
 }
 
 async function zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau }) {
@@ -83,9 +130,11 @@ function zeitraum(von, bis) {
 
 async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', typ = 'angebot', beleg = null }) {
   const istStorno = typ === 'storno';
-  const istRechnung = typ === 'rechnung' || istStorno;
+  const istRechnung = typ === 'rechnung' || typ === 'abschlag' || istStorno;
   const re = beleg || projekt.rechnung || {};
-  const titelWort = istStorno ? 'Stornorechnung' : istRechnung ? 'Rechnung' : 'Angebot';
+  const istAbschlag = !!re.abschlag && istRechnung;
+  const istSchluss = istRechnung && !istStorno && !istAbschlag && (re.abschlaege || []).length > 0;
+  const titelWort = istStorno ? (istAbschlag ? 'Stornorechnung zur Abschlagsrechnung' : 'Stornorechnung') : istAbschlag ? 'Abschlagsrechnung' : istSchluss ? 'Schlussrechnung' : istRechnung ? 'Rechnung' : 'Angebot';
   const JsPDF = await jsPdf();
   const doc = new JsPDF({ unit: 'mm', format: 'a4' });
   const RAND = 20;
@@ -111,6 +160,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   const info = istRechnung
     ? istStorno
       ? [['Storno Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['zu Rechnung', re.bezug?.nummer || ''], ['vom', formatDatum(re.bezug?.datum)]]
+      : istAbschlag
+      ? [['Rechnung Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['Abschlag', `${re.lfd || 1}. Abschlag`], ...(a.nummer ? [['Angebot Nr.', a.nummer]] : [])]
       : [['Rechnung Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['Leistung', zeitraum(re.leistungVon, re.leistungBis)], ...(a.nummer ? [['Angebot Nr.', a.nummer]] : [])]
     : [['Angebot Nr.', a.nummer || ''], ['Datum', formatDatum(a.datum)], ['Gültig bis', formatDatum(a.gueltigBis)]];
   if (kunde?.kundennummer) info.push(['Kunden-Nr.', kunde.kundennummer]);
@@ -128,7 +179,11 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   y += 9;
   doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
   const anschreiben = [briefAnrede(kunde), '', istStorno
-    ? `hiermit stornieren wir unsere Rechnung ${re.bezug?.nummer || ''} vom ${formatDatum(re.bezug?.datum)} vollständig.${re.grund ? ` Grund: ${re.grund}` : ''}`
+    ? `hiermit stornieren wir unsere ${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} ${re.bezug?.nummer || ''} vom ${formatDatum(re.bezug?.datum)} vollständig.${re.grund ? ` Grund: ${re.grund}` : ''}`
+    : istAbschlag
+    ? 'wie vereinbart berechnen wir Ihnen für den laufenden Auftrag folgende Abschlagszahlung:'
+    : istSchluss
+    ? 'vielen Dank für Ihren Auftrag. Nach Abschluss der Arbeiten berechnen wir Ihnen die Gesamtleistung abzüglich der bereits gestellten Abschlagsrechnungen:'
     : istRechnung
     ? 'vielen Dank für Ihren Auftrag. Für die ausgeführten Leistungen berechnen wir Ihnen:'
     : e.einleitung || 'vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen folgende Leistungen an:'];
@@ -150,7 +205,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     });
     y += 4;
   }
-  const positionen = istRechnung ? (re.positionen || []).map((pos) => (istStorno ? { ...pos, menge: -(Number(pos.menge) || 0) } : pos)) : e.positionen;
+  // Unterschriebenes Angebot: die Positionen zum Zeitpunkt der Unterschrift
+  const positionen = istRechnung ? (re.positionen || []).map((pos) => (istStorno ? { ...pos, menge: -(Number(pos.menge) || 0) } : pos)) : (a.unterschrift && a.positionen) || e.positionen;
   const steuer = istRechnung
     ? { steuersatz: re.steuersatz, kleinunternehmer: !!re.kleinunternehmer }
     : { steuersatz: betrieb.steuersatz, kleinunternehmer: !!betrieb.kleinunternehmer };
@@ -158,7 +214,12 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   // Positionen
   const gruppen = gruppiereNachArt(positionen);
   const body = [];
-  gruppen.forEach((g, gi) => {
+  if (istAbschlag) {
+    positionen.forEach((pos, pi) => {
+      const text = pos.beschreibung ? `${pos.bezeichnung}\n${pos.beschreibung}` : pos.bezeichnung;
+      body.push([positionen.length > 1 ? `${pi + 1}  ${text}` : text, formatMenge(pos.menge), pos.einheit, formatEuro(pos.einzelpreis), formatEuro(positionsBetrag(pos))]);
+    });
+  } else gruppen.forEach((g, gi) => {
     const kopf = g.id === 'arbeit' && !istStorno ? `${gi + 1}. ${g.titel} (ca. ${formatMenge(g.stunden)} Std.)` : `${gi + 1}. ${g.titel}`;
     if (detailgrad === 'abschnitte') {
       body.push([{ content: kopf, styles: { fontStyle: 'bold' } }, '', '', '', formatEuro(g.netto)]);
@@ -194,18 +255,39 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   y = doc.lastAutoTable.finalY + 6;
   if (y > 240) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
   const s = summen(positionen, steuer);
+  const bb = istRechnung ? belegBetraege(re) : null;
   const sumZeilen = steuer.kleinunternehmer
     ? [['Gesamtbetrag', formatEuro(s.netto)]]
-    : [['Summe netto', formatEuro(s.netto)], [`zzgl. ${formatMenge(steuer.steuersatz)} % MwSt.`, formatEuro(s.steuer)], ['Gesamtbetrag', formatEuro(s.brutto)]];
+    : [['Summe netto', formatEuro(s.netto)], [`zzgl. ${formatMenge(steuer.steuersatz)} % MwSt.`, formatEuro(s.steuer)], [istSchluss ? 'Gesamtleistung' : 'Gesamtbetrag', formatEuro(s.brutto)]];
+  // Schlussrechnung: Abschläge mit Netto und Steuer absetzen (§ 14 Abs. 5 UStG)
+  const abzugZeilen = [];
+  if (istSchluss || (istStorno && (re.abschlaege || []).length)) {
+    const f = istStorno ? -1 : 1;
+    for (const ab of re.abschlaege) {
+      abzugZeilen.push([`abzgl. Abschlag ${ab.nummer}`, formatEuro(-f * (steuer.kleinunternehmer ? ab.netto : ab.brutto)),
+        `vom ${formatDatum(ab.datum)}${steuer.kleinunternehmer ? '' : ` · netto ${formatEuro(ab.netto)}, MwSt. ${formatEuro(ab.steuer)}`}`]);
+    }
+  }
   doc.setFontSize(10);
-  sumZeilen.forEach(([k, v], i) => {
-    const letzte = i === sumZeilen.length - 1;
-    doc.setFont('helvetica', letzte ? 'bold' : 'normal').setTextColor(letzte ? 0 : 60);
-    if (letzte) doc.setDrawColor(200).line(120, y + i * 6 - 4, 210 - RAND, y + i * 6 - 4);
-    doc.text(k, 120, y + i * 6);
-    doc.text(v, 210 - RAND, y + i * 6, { align: 'right' });
+  const zeichneZeilen = (liste, { fettLetzte = true } = {}) => liste.forEach(([k, v, unter], i) => {
+    const letzte = fettLetzte && i === liste.length - 1;
+    doc.setFont('helvetica', letzte ? 'bold' : 'normal').setTextColor(letzte ? 0 : 60).setFontSize(10);
+    if (letzte) doc.setDrawColor(200).line(110, y - 4, 210 - RAND, y - 4);
+    doc.text(k, 110, y);
+    doc.text(v, 210 - RAND, y, { align: 'right' });
+    y += 6;
+    if (unter) { doc.setFontSize(8).setTextColor(...grau).text(unter, 110, y - 2.2); y += 2.5; }
   });
-  y += sumZeilen.length * 6 + 6;
+  zeichneZeilen(sumZeilen, { fettLetzte: !abzugZeilen.length });
+  if (abzugZeilen.length) {
+    if (y > 245) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
+    zeichneZeilen(abzugZeilen, { fettLetzte: false });
+    const rest = [];
+    if (!steuer.kleinunternehmer) rest.push(['verbleibend netto', formatEuro(bb.netto - bb.abzuege.netto)], ['verbleibende MwSt.', formatEuro(bb.steuer - bb.abzuege.steuer)]);
+    rest.push([istStorno ? 'Gutschrift' : 'Noch zu zahlen', formatEuro(bb.zahlbetrag)]);
+    zeichneZeilen(rest);
+  }
+  y += 6;
 
   // Schlusstext
   doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(0);
@@ -214,7 +296,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   if (istStorno) {
     schluss.push('Ein bereits gezahlter Betrag wird Ihnen erstattet bzw. mit offenen Forderungen verrechnet. Diese Stornorechnung hebt die genannte Rechnung vollständig auf.');
   } else if (istRechnung) {
-    const betrag = formatEuro(steuer.kleinunternehmer ? s.netto : s.brutto);
+    const betrag = formatEuro(bb.zahlbetrag);
     schluss.push(Number(re.zahlungszielTage) === 0
       ? `Bitte überweisen Sie den Betrag von ${betrag} sofort ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`
       : `Bitte überweisen Sie den Betrag von ${betrag} bis zum ${formatDatum(re.faelligAm)} ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`);
@@ -229,6 +311,17 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   const schlussZeilen = doc.splitTextToSize(schluss.join('\n'), BREITE);
   if (y + schlussZeilen.length * 4.4 > 265) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
   doc.text(schlussZeilen, RAND, y);
+  y += schlussZeilen.length * 4.4 + 8;
+
+  // Angebot: Auftragserteilung (mit Unterschrift, falls schon unterschrieben)
+  if (!istRechnung) {
+    const u = a.unterschrift || null;
+    if (y > 225) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
+    doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...dunkel).text('Auftragserteilung', RAND, y);
+    doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(0);
+    doc.text(doc.splitTextToSize(`Hiermit erteile ich den Auftrag gemäß diesem Angebot ${a.nummer || ''}.`, BREITE), RAND, y + 5);
+    zeichneUnterschrift(doc, u, RAND, y + 9, { beschriftung: u ? 'Auftraggeber (digital unterschrieben)' : 'Ort, Datum, Unterschrift Auftraggeber', grau });
+  }
 
   // Seitenzahlen
   const seiten = doc.getNumberOfPages();
@@ -237,7 +330,11 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     doc.setFontSize(8).setTextColor(...grau).text(`Seite ${i} von ${seiten}`, 210 - RAND, 294, { align: 'right' });
   }
 
-  const dateiname = istStorno
+  const dateiname = istAbschlag && !istStorno
+    ? `Abschlagsrechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
+    : istSchluss
+    ? `Schlussrechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
+    : istStorno
     ? `Stornorechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
     : istRechnung
     ? `Rechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
@@ -299,12 +396,15 @@ export async function stundennachweisPdf({ projekt, betrieb, kunde, beleg = null
     didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
   });
 
-  y = doc.lastAutoTable.finalY + 22;
-  if (y > 255) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 40; }
-  doc.setDrawColor(150).line(RAND, y, RAND + 70, y).line(210 - RAND - 70, y, 210 - RAND, y);
-  doc.setFontSize(8).setTextColor(...grau);
-  doc.text('Ort, Datum, Unterschrift Auftragnehmer', RAND, y + 4);
-  doc.text('Ort, Datum, Unterschrift Auftraggeber', 210 - RAND - 70, y + 4);
+  const bestaetigt = !beleg && zeitBestaetigungGueltig(projekt) ? projekt.zeitBestaetigung
+    : beleg?.zeitBestaetigung || null;
+  y = doc.lastAutoTable.finalY + 12;
+  if (y > 245) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 30; }
+  if (bestaetigt) {
+    doc.setFontSize(9).setTextColor(0).text('Die aufgeführten Arbeitszeiten werden vom Auftraggeber bestätigt.', RAND, y);
+  }
+  zeichneUnterschrift(doc, null, RAND, y + 3, { beschriftung: 'Ort, Datum, Unterschrift Auftragnehmer', grau });
+  zeichneUnterschrift(doc, bestaetigt, 210 - RAND - 70, y + 3, { beschriftung: bestaetigt ? 'Auftraggeber (digital unterschrieben)' : 'Ort, Datum, Unterschrift Auftraggeber', grau });
 
   const seiten = doc.getNumberOfPages();
   for (let i = 1; i <= seiten; i++) {
@@ -313,4 +413,98 @@ export async function stundennachweisPdf({ projekt, betrieb, kunde, beleg = null
   }
   const nr = beleg?.nummer ? `_${beleg.nummer}` : '';
   return { blob: doc.output('blob'), dateiname: `Stundennachweis${nr.replace(/[^\w-]+/g, '_')}.pdf` };
+}
+
+/** Zahlungserinnerung / Mahnung zu einer Rechnung oder Abschlagsrechnung. */
+export async function mahnungPdf({ projekt, betrieb, kunde, beleg, mahnung }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  anschriftUndInfo(doc, { betrieb, kunde, RAND, grau, info: [['Datum', formatDatum(mahnung.datum)], ['Rechnung Nr.', beleg.nummer], ['vom', formatDatum(beleg.datum)], ['fällig seit', formatDatum(beleg.faelligAm)]] });
+  let y = 95;
+  doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(...dunkel);
+  doc.text(`${mahnung.titel} zur ${beleg.abschlag ? 'Abschlagsrechnung' : 'Rechnung'} ${beleg.nummer}`, RAND, y);
+  y += 9;
+  doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
+  const text = {
+    1: `sicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung ${beleg.nummer} vom ${formatDatum(beleg.datum)} war am ${formatDatum(beleg.faelligAm)} fällig. Bis heute konnten wir keinen Zahlungseingang feststellen.`,
+    2: `leider konnten wir trotz unserer Zahlungserinnerung bis heute keinen Zahlungseingang zu unserer Rechnung ${beleg.nummer} vom ${formatDatum(beleg.datum)} feststellen.`,
+    3: `trotz unserer bisherigen Erinnerungen ist unsere Rechnung ${beleg.nummer} vom ${formatDatum(beleg.datum)} weiterhin offen. Dies ist unsere letzte Mahnung.`,
+  }[mahnung.stufe];
+  const zeilen = doc.splitTextToSize([briefAnrede(kunde), '', text].join('\n'), BREITE);
+  doc.text(zeilen, RAND, y);
+  y += zeilen.length * 4.6 + 6;
+
+  const body = [[`${beleg.abschlag ? 'Abschlagsrechnung' : 'Rechnung'} ${beleg.nummer} vom ${formatDatum(beleg.datum)}`, formatEuro(mahnung.hauptforderung)]];
+  if (mahnung.gebuehrenBisher) body.push(['Mahngebühren aus früheren Mahnungen', formatEuro(mahnung.gebuehrenBisher)]);
+  if (mahnung.gebuehr) body.push([mahnung.gebuehr >= 40 && kunde?.firma ? 'Verzugspauschale (§ 288 Abs. 5 BGB)' : 'Mahngebühr', formatEuro(mahnung.gebuehr)]);
+  if (mahnung.zinsen) body.push([`Verzugszinsen ${formatMenge(mahnung.zinssatz)} % p. a. für ${mahnung.zinsTage} Tage ab ${formatDatum(mahnung.zinsAb)}`, formatEuro(mahnung.zinsen)]);
+  doc.autoTable({
+    startY: y,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Offener Posten', 'Betrag']],
+    body,
+    foot: [['Zu zahlender Gesamtbetrag', formatEuro(mahnung.gesamt)]],
+    theme: 'plain',
+    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: { top: 2, bottom: 2, left: 1.5, right: 1.5 } },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    footStyles: { fontStyle: 'bold', fillColor: [243, 244, 246], textColor: 0 },
+    columnStyles: { 1: { cellWidth: 35, halign: 'right' } },
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+  y = doc.lastAutoTable.finalY + 10;
+  const schluss = [
+    `Bitte überweisen Sie den Betrag von ${formatEuro(mahnung.gesamt)} bis zum ${formatDatum(mahnung.frist)} unter Angabe der Rechnungsnummer ${beleg.nummer} auf das unten genannte Konto.`,
+    mahnung.stufe === 3 ? 'Sollte der Betrag bis dahin nicht eingegangen sein, werden wir die Forderung ohne weitere Ankündigung gerichtlich geltend machen bzw. an ein Inkassounternehmen übergeben. Die dadurch entstehenden Kosten gehen zu Ihren Lasten.' : '',
+    'Sollten Sie die Zahlung bereits veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.',
+    '', 'Mit freundlichen Grüßen', betrieb.inhaber || betrieb.firmenname || '',
+  ].filter((z, i) => z !== '' || i > 2);
+  doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
+  doc.text(doc.splitTextToSize(schluss.join('\n'), BREITE), RAND, y);
+  seitenzahlen(doc, RAND, grau);
+  const dateiname = `${dateiTeil(mahnung.titel)}_${dateiTeil(beleg.nummer)}_${mahnung.datum}.pdf`;
+  return { blob: doc.output('blob'), dateiname };
+}
+
+/** Abnahmeprotokoll mit Unterschrift des Auftraggebers. */
+export async function abnahmePdf({ projekt, betrieb, kunde }) {
+  const ab = projekt.abnahme;
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = 50;
+  doc.setFontSize(16).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Abnahmeprotokoll', RAND, y);
+  y += 9;
+  doc.setFontSize(9.5).setFont('helvetica', 'normal');
+  const info = [
+    ['Auftragnehmer', [betrieb.firmenname, betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')],
+    ['Auftraggeber', [kundenAnschrift(kunde)[0], kunde?.strasse, [kunde?.plz, kunde?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')],
+    ['Bauvorhaben', projekt.ergebnis?.betreff || anzeigeTitel(projekt)],
+    ...(projekt.ort ? [['Ausführungsort', projekt.ort]] : []),
+    ...(projekt.angebot?.nummer ? [['Auftrag', `Angebot ${projekt.angebot.nummer} vom ${formatDatum(projekt.angebot.datum)}`]] : []),
+    ['Abnahme am', formatDatum(ab.datum)],
+  ];
+  info.forEach(([k, v]) => {
+    const z = doc.splitTextToSize(String(v || ''), BREITE - 38);
+    doc.setTextColor(...grau).text(k, RAND, y);
+    doc.setTextColor(0).text(z, RAND + 38, y);
+    y += 5.2 * z.length;
+  });
+  y += 6;
+  doc.setFontSize(10).setTextColor(0);
+  const absatz = (t) => { const z = doc.splitTextToSize(t, BREITE); doc.text(z, RAND, y); y += z.length * 4.8 + 4; };
+  absatz(`Die vertraglich vereinbarten Leistungen wurden am ${formatDatum(ab.datum)} gemeinsam besichtigt. Der Auftraggeber nimmt die Leistungen ${ab.maengel ? 'unter dem Vorbehalt der unten aufgeführten Mängel' : 'ohne Vorbehalt'} ab.`);
+  doc.setFont('helvetica', 'bold').text('Festgestellte Mängel / Restarbeiten', RAND, y);
+  y += 5;
+  doc.setFont('helvetica', 'normal');
+  absatz(ab.maengel || 'Keine.');
+  if (ab.maengel && ab.frist) absatz(`Der Auftragnehmer beseitigt die genannten Mängel bis zum ${formatDatum(ab.frist)}.`);
+  absatz('Mit der Abnahme beginnt die Gewährleistungsfrist. Die Gefahr geht auf den Auftraggeber über.');
+  if (y > 230) { doc.addPage(); y = 30; }
+  y += 6;
+  zeichneUnterschrift(doc, null, RAND, y, { beschriftung: 'Ort, Datum, Unterschrift Auftragnehmer', grau });
+  zeichneUnterschrift(doc, ab.unterschrift, 210 - RAND - 70, y, { beschriftung: 'Auftraggeber (digital unterschrieben)', grau });
+  fusszeile(doc, betrieb, RAND, grau);
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `Abnahmeprotokoll_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}_${ab.datum}.pdf` };
 }

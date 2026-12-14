@@ -5,7 +5,7 @@
 // Pflicht zum Ausstellen gilt ab 2027/2028 (§ 14 UStG). Eine XRechnung ist
 // die rechtlich maßgebliche Rechnung, das PDF ist dann nur die Ansicht.
 // Bei Privatkunden reicht weiterhin das PDF.
-import { summen, positionsBetrag, rundeCent, kundenName } from './logik.js';
+import { summen, positionsBetrag, rundeCent, kundenName, belegBetraege } from './logik.js';
 
 export const XRECHNUNG_ID = 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0';
 
@@ -92,9 +92,15 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
   const positionen = (beleg.positionen || []).map((p) => ({ ...p, menge: faktor * (Number(p.menge) || 0) }));
   const s = summen(positionen, steuer);
   const gesamt = steuer.kleinunternehmer ? s.netto : s.brutto;
+  // Schlussrechnung: bereits gezahlte Abschläge als Vorauszahlung (BT-113)
+  const bb = belegBetraege(beleg);
+  const vorausbezahlt = bb.abzuege.gesamt;
+  const istAbschlag = !!beleg.abschlag && !istStorno;
 
   const notizen = [];
   if (istStorno) notizen.push(`Stornorechnung zu Rechnung ${beleg.bezug?.nummer || ''} vom ${beleg.bezug?.datum || ''}.${beleg.grund ? ` Grund: ${beleg.grund}` : ''}`);
+  if (istAbschlag) notizen.push(`${beleg.lfd || 1}. Abschlagsrechnung${beleg.auftragNetto ? ` zum Auftrag über ${betrag(beleg.auftragNetto)} EUR netto` : ''}.`);
+  if ((beleg.abschlaege || []).length) notizen.push(`Abzüglich Abschlagsrechnungen: ${beleg.abschlaege.map((a) => `${a.nummer} vom ${a.datum} (netto ${betrag(a.netto)} EUR, USt ${betrag(a.steuer)} EUR, brutto ${betrag(a.brutto)} EUR)`).join('; ')}.`);
   if (beleg.bericht) notizen.push(`Ausgeführte Arbeiten:\n${beleg.bericht}`);
   if (steuer.kleinunternehmer) notizen.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
   if (projekt.ort) notizen.push(`Ausführungsort: ${projekt.ort}`);
@@ -127,11 +133,12 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
     + `<cbc:ID>${esc(beleg.nummer)}</cbc:ID>`
     + `<cbc:IssueDate>${esc(beleg.datum)}</cbc:IssueDate>`
     + (!istStorno && beleg.faelligAm ? `<cbc:DueDate>${esc(beleg.faelligAm)}</cbc:DueDate>` : '')
-    + `<cbc:InvoiceTypeCode>${istStorno ? '384' : '380'}</cbc:InvoiceTypeCode>`
+    + `<cbc:InvoiceTypeCode>${istStorno ? '384' : istAbschlag ? '326' : '380'}</cbc:InvoiceTypeCode>`
     + notizen.map((n) => el('cbc:Note', n)).join('')
     + '<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>'
     + `<cbc:BuyerReference>${esc(kunde.leitwegId || kunde.kundennummer || beleg.nummer)}</cbc:BuyerReference>`
     + (beleg.leistungVon ? `<cac:InvoicePeriod><cbc:StartDate>${esc(beleg.leistungVon)}</cbc:StartDate><cbc:EndDate>${esc(beleg.leistungBis || beleg.leistungVon)}</cbc:EndDate></cac:InvoicePeriod>` : '')
+    + (beleg.abschlaege || []).filter(() => !istStorno).map((a) => `<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>${esc(a.nummer)}</cbc:ID>${el('cbc:IssueDate', a.datum)}</cac:InvoiceDocumentReference></cac:BillingReference>`).join('')
     + (istStorno ? `<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>${esc(beleg.bezug?.nummer)}</cbc:ID>${el('cbc:IssueDate', beleg.bezug?.datum)}</cac:InvoiceDocumentReference></cac:BillingReference>` : '')
     + '<cac:AccountingSupplierParty><cac:Party>'
     + `<cbc:EndpointID schemeID="EM">${esc(betrieb.email)}</cbc:EndpointID>`
@@ -161,12 +168,13 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
     + `<cbc:LineExtensionAmount${eur}>${betrag(s.netto)}</cbc:LineExtensionAmount>`
     + `<cbc:TaxExclusiveAmount${eur}>${betrag(s.netto)}</cbc:TaxExclusiveAmount>`
     + `<cbc:TaxInclusiveAmount${eur}>${betrag(gesamt)}</cbc:TaxInclusiveAmount>`
-    + `<cbc:PayableAmount${eur}>${betrag(gesamt)}</cbc:PayableAmount>`
+    + (vorausbezahlt ? `<cbc:PrepaidAmount${eur}>${betrag(vorausbezahlt)}</cbc:PrepaidAmount>` : '')
+    + `<cbc:PayableAmount${eur}>${betrag(gesamt - vorausbezahlt)}</cbc:PayableAmount>`
     + '</cac:LegalMonetaryTotal>'
     + zeilen
     + '</ubl:Invoice>\n';
 }
 
 export function xrechnungDateiname(beleg) {
-  return `${beleg.storno ? 'Stornorechnung' : 'Rechnung'}_${String(beleg.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}_XRechnung.xml`;
+  return `${beleg.storno ? 'Stornorechnung' : beleg.abschlag ? 'Abschlagsrechnung' : (beleg.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'}_${String(beleg.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}_XRechnung.xml`;
 }
