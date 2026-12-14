@@ -626,3 +626,4 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .reihe.drei input, .reihe.vier input, .reihe.vier select { min-width: 0; padding-left: 10px; padding-right: 6px; }
 .pr-mess span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pr-punkt select { font: inherit; font-size: .88rem; padding: 6px 8px; border-radius: 10px; border: 1px solid #d6d3cc; background: #fff; color: inherit; }
+.g-zahlen { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 10px; }
