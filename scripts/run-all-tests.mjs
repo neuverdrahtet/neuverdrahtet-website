@@ -36,6 +36,7 @@ const TEST_VERZEICHNISSE = [
   'cloudflare-worker-ki-assistent/tests',
   'cloudflare-worker-ki-assistent-whatsapp/tests',
   'cloudflare-worker-kostenschaetzer/tests',
+  'cloudflare-worker-lexoffice/tests',
 ];
 
 function findeTestdateien(verzeichnis) {

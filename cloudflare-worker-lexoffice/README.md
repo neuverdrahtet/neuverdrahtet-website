@@ -83,3 +83,18 @@ verlässt.
 - Neu aus lexoffice gezogene Belege landen immer in der Kategorie
   "Sonstiges" ohne Projekt-/Kundenzuordnung - lexoffice kennt Werkoras
   Kategorien/Projekte nicht. Bitte nach dem Import kurz in Werkora prüfen.
+
+## Berger KI Software (/berger-ki/)
+
+Berger KI nutzt denselben Worker mit derselben Worker-URL und demselben
+`APP_SECRET` (liest beides aus den Werkora-Einstellungen, keine eigene
+Einrichtung nötig). Zusätzliche Aktionen, jeweils streng geprüft (siehe
+`pruefeKontakt`/`pruefeAngebot`/`pruefeVerkaufsbeleg` in `worker.js`):
+
+- `contact-create`: Kunde anlegen (nur Rolle Kunde), wenn er in Lexware noch fehlt.
+- `quotation-draft`: Angebot als **Entwurf** anlegen (nie finalisiert, nur eigene Positionen).
+- `sales-voucher-create`: Eine in Berger KI ausgestellte Rechnung (auch Abschlag
+  oder Storno) als Ausgangsbeleg mit ihrer eigenen Nummer buchen und das PDF
+  anhängen - Lexware vergibt dabei keine zweite Rechnungsnummer.
+
+Tests: `node cloudflare-worker-lexoffice/tests/test_berger_ki_aktionen.mjs`

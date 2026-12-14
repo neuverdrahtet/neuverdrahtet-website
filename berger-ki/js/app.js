@@ -13,9 +13,11 @@ import {
   belegBetraege, aktiveAbschlaege, erstelleAbschlag, storniereAbschlag, offenePosten, MAHNSTUFEN, erstelleMahnung,
   vorschlagMahngebuehr, verzugszinssatz, unterschrift, zeitenKennung, zeitBestaetigungGueltig,
   vorlageAusProjekt, projektAusVorlage, linkInhalt, linkAntwortUebernehmen, positionenKennung, auftragsText, aufmassZeile, aufmassWert, aufmassMenge, aufmassFormel, mitAufmass, aufmassPositionen, materialListe, materialText, termin, naechsteTermine, kalenderIcs, auswertung,
+  werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
 import { links } from './links.js';
+import { werkora, lexware } from './anbindung.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
 
@@ -963,6 +965,7 @@ async function dokumentSheet(p, typ, beleg = null) {
       </div>
       <p class="mute klein">Für Firmenkunden ist die E-Rechnung (XML nach EN 16931) die maßgebliche Rechnung, das PDF ist die Ansicht. Privatkunden bekommen einfach das PDF.</p>` : ''}
     ${istRechnung && !istStorno && dok.zeiten?.length ? '<button type="button" class="btn sekundaer block" id="stunden-pdf" style="margin-top:10px">Stundennachweis zur Rechnung (PDF)</button>' : ''}
+    ${anbindungBlock(p, dok, istRechnung)}
     ${aktuelleRechnung ? `<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} stornieren …</button>` : ''}`);
   s.querySelector('#unterschreiben')?.addEventListener('click', () => auftragUnterschreiben(p, { danach: (neu) => dokumentSheet(neu, 'angebot') }));
   if (!istRechnung) bindeLinkBlock(s, p, kunde, () => s.querySelector('input[name="detail"]:checked').value);
@@ -980,6 +983,7 @@ async function dokumentSheet(p, typ, beleg = null) {
     const modul = await import('./pdf.js');
     return (istRechnung ? modul.rechnungPdf : modul.angebotPdf)({ projekt: p, betrieb, kunde, detailgrad, beleg: istRechnung ? dok : null });
   };
+  bindeAnbindung(s, p, dok, istRechnung ? (istStorno ? 'storno' : 'rechnung') : 'angebot', kunde, pdf);
   s.querySelectorAll('[data-x]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
     try {
@@ -1032,6 +1036,95 @@ async function dokumentSheet(p, typ, beleg = null) {
   }));
   const zu = s.closest('.sheet-bg');
   zu.addEventListener('click', (e) => { if (e.target === zu) route(); });
+}
+
+// ---------------------------------------------------------------------------
+// Anbindung an Werkora und Lexware
+// ---------------------------------------------------------------------------
+function anbindungBlock(p, dok, istRechnung) {
+  const zeilen = [];
+  if (!istRechnung && werkora.verfuegbar) {
+    zeilen.push(p.werkora?.angebotId
+      ? `<button type="button" class="btn sekundaer block" data-an="werkora">✓ In Werkora · aktualisieren</button>`
+      : `<button type="button" class="btn sekundaer block" data-an="werkora">An Werkora übergeben</button>`);
+  }
+  if (!istRechnung && lexware.verfuegbar) {
+    zeilen.push(p.lexware?.angebotId
+      ? `<button type="button" class="btn sekundaer block" data-an="lex-angebot">✓ Entwurf in Lexware · erneut anlegen</button>`
+      : `<button type="button" class="btn sekundaer block" data-an="lex-angebot">Als Angebotsentwurf an Lexware</button>`);
+  }
+  if (istRechnung && lexware.verfuegbar) {
+    zeilen.push(dok.lexwareId
+      ? `<p class="zahl-status ok"><span>✓ In Lexware gebucht</span><b>${esc(formatDatum(dok.lexwareAm || ''))}</b></p>`
+      : `<button type="button" class="btn sekundaer block" data-an="lex-beleg">In Lexware buchen (mit PDF)</button>`);
+  }
+  if (!zeilen.length) return '';
+  const hinweis = istRechnung
+    ? 'Die Rechnung kommt mit ihrer Nummer und dem PDF als Beleg in die Lexware-Buchhaltung – Lexware vergibt keine zweite Nummer.'
+    : 'Werkora: Kunde und Angebot erscheinen dort unter Kunden bzw. Angebote. Lexware: Das Angebot wird nur als Entwurf angelegt.';
+  return `<div class="label">Übertragen</div><div class="stack">${zeilen.join('')}</div><p class="mute klein">${hinweis}</p>`;
+}
+
+// Kunde in Werkora finden (verknüpft oder gleicher Name) oder anlegen.
+async function werkoraKundeFuer(kunde) {
+  if (kunde.werkoraId && await werkora.lies('kunden', kunde.werkoraId)) return kunde.werkoraId;
+  const name = kundenName(kunde).trim().toLowerCase();
+  const vorhanden = (await werkora.kunden()).find((w) => String(w.firma || '').trim().toLowerCase() === name);
+  const id = vorhanden?.id || werkora.neueId();
+  if (!vorhanden) await werkora.schreibe('kunden', { id, ...werkoraKunde(kunde) }, nutzer.uid);
+  await store.put('kunden', { ...kunde, werkoraId: id });
+  return id;
+}
+
+// Kunde in Lexware finden (verknüpft oder gleicher Name) oder anlegen.
+async function lexwareKontaktFuer(kunde) {
+  if (kunde.lexwareId) return kunde.lexwareId;
+  const name = lexwareSuchname(kunde);
+  const treffer = name.length >= 3 ? (await lexware.sucheKontakte(name)).find((c) => lexwareKontaktPasst(c, kunde)) : null;
+  const id = treffer?.id || await lexware.legeKontaktAn(lexwareKontakt(kunde));
+  await store.put('kunden', { ...kunde, lexwareId: id });
+  return id;
+}
+
+function bindeAnbindung(s, p, dok, art, kunde, pdf) {
+  s.querySelectorAll('[data-an]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!kunde) { toast('Bitte zuerst einen Kunden auswählen.', 'fehler'); return; }
+    const was = btn.dataset.an;
+    const text = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Wird übertragen …';
+    try {
+      const k = await store.get('kunden', kunde.id) || kunde;
+      if (was === 'werkora') {
+        const kundeId = await werkoraKundeFuer(k);
+        const id = p.werkora?.angebotId || werkora.neueId();
+        const alt = p.werkora?.angebotId ? await werkora.lies('angebote', id) : null;
+        await werkora.schreibe('angebote', werkoraAngebot(p, betrieb, { id, kundeId, alt: alt || {} }), nutzer.uid);
+        const neu = await speichereProjekt({ ...p, werkora: { angebotId: id, am: new Date().toISOString() } });
+        toast(alt ? 'Angebot in Werkora aktualisiert' : 'Kunde und Angebot an Werkora übergeben', 'ok');
+        dokumentSheet(neu, 'angebot');
+      } else if (was === 'lex-angebot') {
+        if (p.lexware?.angebotId && !(await bestaetigen('In Lexware gibt es schon einen Entwurf zu diesem Angebot. Noch einen anlegen?', { ja: 'Neuen Entwurf anlegen', gefahr: false }))) { dokumentSheet(p, 'angebot'); return; }
+        const contactId = await lexwareKontaktFuer(k);
+        const id = await lexware.angebotsentwurf(lexwareAngebot(p, betrieb, contactId));
+        const neu = await speichereProjekt({ ...p, lexware: { angebotId: id, am: new Date().toISOString() } });
+        toast('Angebotsentwurf in Lexware angelegt (Angebote → Entwürfe)', 'ok');
+        dokumentSheet(neu, 'angebot');
+      } else if (was === 'lex-beleg') {
+        const contactId = await lexwareKontaktFuer(k);
+        const voucher = lexwareBeleg(dok, contactId);
+        const datei = await pdf().catch(() => null);
+        const { voucherId, dateiFehler } = await lexware.bucheRechnung(voucher, datei);
+        const neu = await speichereProjekt(mitBelegFeldern(p, dok.nummer, { lexwareId: voucherId, lexwareAm: heuteIso() }));
+        toast(dateiFehler ? `In Lexware gebucht, aber ohne PDF: ${dateiFehler}` : 'Rechnung in Lexware gebucht', dateiFehler ? 'fehler' : 'ok');
+        dokumentSheet(neu, art, belegAus(neu, dok.nummer) || alleRechnungsbelege([neu]).find((x) => x.beleg.nummer === dok.nummer)?.beleg);
+      }
+    } catch (err) {
+      toast(err.message || 'Übertragung fehlgeschlagen', 'fehler');
+      btn.disabled = false;
+      btn.textContent = text;
+    }
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -1862,7 +1955,9 @@ async function renderKunden() {
       <button type="button" class="zeile" data-id="${esc(k.id)}">
         <span class="zeile-main"><span class="zeile-titel">${esc(kundenName(k))}</span><span class="zeile-sub">${esc([k.strasse, k.ort, k.telefon].filter(Boolean).join(' · '))}</span></span>
         <span class="pfeil">›</span>
-      </button>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine Kunden. Kunden werden auch direkt im Projekt angelegt.</p>'}</div>`;
+      </button>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine Kunden. Kunden werden auch direkt im Projekt angelegt.</p>'}</div>
+    ${werkora.verfuegbar ? '<button type="button" class="btn sekundaer block" id="werkora" style="margin-top:12px">Kunden aus Werkora übernehmen</button>' : ''}`;
+  view.querySelector('#werkora')?.addEventListener('click', () => werkoraImport(kunden));
   view.querySelector('#neu').addEventListener('click', () => {
     const s = sheet(`<h3>Neuer Kunde</h3>${kundenFormular()}`);
     s.querySelector('#kf').addEventListener('submit', async (e) => {
@@ -1871,6 +1966,41 @@ async function renderKunden() {
     });
   });
   view.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => geheZu(`#/k/${b.dataset.id}`)));
+}
+
+async function werkoraImport(kunden) {
+  const s = sheet(`<h3>Kunden aus Werkora</h3><p class="mute">Wird geladen …</p>`);
+  let liste;
+  try { liste = await werkora.kunden(); } catch (err) { schliesseSheet(); toast(err.message || 'Werkora nicht erreichbar', 'fehler'); return; }
+  const verknuepft = new Set(kunden.map((k) => k.werkoraId).filter(Boolean));
+  const namen = new Set(kunden.map((k) => kundenName(k).trim().toLowerCase()));
+  const neu = liste.filter((w) => !verknuepft.has(w.id) && !namen.has(String(w.firma || '').trim().toLowerCase()))
+    .sort((a, b) => String(a.firma || '').localeCompare(String(b.firma || ''), 'de'));
+  s.innerHTML = `<div class="sheet-griff"></div>
+    <h3>Kunden aus Werkora</h3>
+    <p class="mute" style="margin-top:-8px">${neu.length ? `${neu.length} Kunde${neu.length === 1 ? '' : 'n'} noch nicht in Berger KI. Antippen zum Übernehmen.` : 'Alle Werkora-Kunden sind schon da.'}</p>
+    ${neu.length > 8 ? '<input class="eingabe" id="suche" placeholder="Name suchen" aria-label="Werkora-Kunde suchen">' : ''}
+    <div class="karte" style="margin-top:12px">${neu.map((w) => `
+      <button type="button" class="zeile" data-w="${esc(w.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(w.firma || '(ohne Namen)')}</span><span class="zeile-sub">${esc([w.ansprechpartner, w.strasse, w.ort].filter(Boolean).join(' · '))}</span></span>
+        <span class="pfeil">＋</span>
+      </button>`).join('')}</div>
+    ${neu.length > 1 ? '<button type="button" class="btn sekundaer block" id="alle" style="margin-top:12px">Alle übernehmen</button>' : ''}`;
+  const uebernimm = async (ws) => {
+    for (const w of ws) await store.put('kunden', kundeAusWerkora(w, { id: uid() }));
+    toast(ws.length === 1 ? `${ws[0].firma} übernommen` : `${ws.length} Kunden übernommen`, 'ok');
+    schliesseSheet();
+    route();
+  };
+  s.querySelector('#suche')?.addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    s.querySelectorAll('[data-w]').forEach((b) => { b.hidden = q && !b.textContent.toLowerCase().includes(q); });
+  });
+  s.querySelectorAll('[data-w]').forEach((b) => b.addEventListener('click', () => uebernimm([neu.find((w) => w.id === b.dataset.w)])));
+  s.querySelector('#alle')?.addEventListener('click', async () => {
+    if (await bestaetigen(`Alle ${neu.length} Kunden aus Werkora übernehmen?`, { ja: 'Übernehmen', gefahr: false })) uebernimm(neu);
+    else werkoraImport(kunden);
+  });
 }
 
 // ---------------------------------------------------------------------------
