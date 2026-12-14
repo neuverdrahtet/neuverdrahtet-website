@@ -1052,3 +1052,193 @@ export function linkAntwortUebernehmen(projekt, link) {
     angebotLink,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Anbindung Werkora und Lexware (siehe anbindung.js)
+// ---------------------------------------------------------------------------
+const kuerze = (s, n) => String(s || '').trim().slice(0, n);
+
+/** Werkora-Kunde (Sammlung kunden) aus einem Berger-KI-Kunden. */
+export function werkoraKunde(k, alt = {}) {
+  const person = [k.vorname, k.nachname].filter(Boolean).join(' ');
+  return {
+    ...alt,
+    firma: k.firma || person || kundenName(k),
+    ansprechpartner: k.firma ? [k.anrede, person].filter(Boolean).join(' ') : (alt.ansprechpartner || ''),
+    strasse: k.strasse || '', plz: k.plz || '', ort: k.ort || '',
+    telefon: k.telefon || '', email: k.email || '',
+    ustId: k.ustId || alt.ustId || '',
+    istPrivatperson: !k.firma,
+    status: alt.status || 'kunde',
+    notizen: alt.notizen ?? '',
+    kundennummer: alt.kundennummer ?? '',
+    quelle: alt.quelle || 'berger-ki',
+  };
+}
+
+/** Berger-KI-Kunde aus einem Werkora-Kunden. */
+export function kundeAusWerkora(w, { id, jetzt = new Date().toISOString() } = {}) {
+  let firma = '', vorname = '', nachname = '', anrede = '';
+  if (w.istPrivatperson) {
+    const teile = String(w.firma || '').trim().split(/\s+/).filter(Boolean);
+    if (['Herr', 'Frau'].includes(teile[0])) anrede = teile.shift();
+    nachname = teile.pop() || '';
+    vorname = teile.join(' ');
+  } else {
+    firma = w.firma || '';
+    const teile = String(w.ansprechpartner || '').trim().split(/\s+/).filter(Boolean);
+    if (['Herr', 'Frau'].includes(teile[0])) anrede = teile.shift();
+    nachname = teile.pop() || '';
+    vorname = teile.join(' ');
+  }
+  return {
+    id, firma, anrede, vorname, nachname,
+    strasse: w.strasse || '', plz: w.plz || '', ort: w.ort || '',
+    telefon: w.telefon || '', email: w.email || '', ustId: w.ustId || '',
+    werkoraId: w.id, erstelltAm: jetzt,
+  };
+}
+
+function werkoraStatus(p) {
+  if (p.angebot?.unterschrift || ['angenommen', 'berechnet', 'bezahlt'].includes(p.status)) return 'angenommen';
+  if (p.status === 'abgelehnt') return 'abgelehnt';
+  if (p.status === 'versendet' || p.angebotLink) return 'versendet';
+  return 'entwurf';
+}
+
+/** Werkora-Angebot (Sammlung angebote) aus dem Angebot eines Projekts. */
+export function werkoraAngebot(p, betrieb, { id, kundeId, alt = {}, jetzt = new Date().toISOString() }) {
+  if (!p.angebot) throw new Error('Bitte zuerst das Angebot erstellen.');
+  const satz = betrieb.kleinunternehmer ? 0 : Number(betrieb.steuersatz) || 0;
+  const positionen = [];
+  for (const g of gruppiereNachArt(p.ergebnis?.positionen || [])) {
+    positionen.push({ id: `${id}-g${positionen.length}`, typ: 'ueberschrift', bezeichnung: g.titel });
+    for (const { pos } of g.positionen) {
+      positionen.push({
+        id: `${id}-${pos.id || positionen.length}`, bezeichnung: pos.bezeichnung || '', beschreibung: pos.beschreibung || '',
+        einheit: pos.einheit || '', menge: Number(pos.menge) || 0, einzelpreis: Number(pos.einzelpreis) || 0, steuersatz: satz,
+      });
+    }
+  }
+  const s = summen(p.ergebnis?.positionen || [], betrieb);
+  const u = p.angebot.unterschrift;
+  return {
+    ...alt,
+    id, nummer: p.angebot.nummer, kundeId, projektId: alt.projektId || '',
+    datum: p.angebot.datum, gueltigBis: p.angebot.gueltigBis,
+    status: werkoraStatus(p), betreff: p.ergebnis?.betreff || anzeigeTitel(p),
+    notizen: alt.notizen ?? '', positionen,
+    steuerart: betrieb.kleinunternehmer ? 'kleinunternehmer' : 'regel',
+    unterschriftKunde: u?.bild || alt.unterschriftKunde || '',
+    ablehnungsgrund: alt.ablehnungsgrund || '', ablehnungsgrundText: p.angebotLink?.grund || alt.ablehnungsgrundText || '',
+    annahmeGrund: alt.annahmeGrund || '', annahmeGrundText: alt.annahmeGrundText || '',
+    netto: s.netto, steuer: s.steuer, brutto: s.brutto,
+    createdAt: alt.createdAt || jetzt,
+    quelle: 'berger-ki', bergerKiProjektId: p.id,
+  };
+}
+
+/** Lexware-Kontakt (nur Rolle Kunde) aus einem Berger-KI-Kunden. */
+export function lexwareKontakt(k) {
+  const kontakt = { roles: { customer: {} } };
+  if (k.firma) {
+    kontakt.company = { name: kuerze(k.firma, 255) };
+    if (k.ustId) kontakt.company.vatRegistrationId = kuerze(k.ustId, 30);
+    if (k.nachname) kontakt.company.contactPersons = [{ salutation: k.anrede || '', firstName: kuerze(k.vorname, 50), lastName: kuerze(k.nachname, 50), primary: true }];
+  } else {
+    kontakt.person = { salutation: k.anrede || '', firstName: kuerze(k.vorname, 50), lastName: kuerze(k.nachname || kundenName(k), 50) };
+  }
+  if (k.strasse || k.plz || k.ort) kontakt.addresses = { billing: [{ street: kuerze(k.strasse, 100), zip: kuerze(k.plz, 10), city: kuerze(k.ort, 100), countryCode: 'DE' }] };
+  if (k.email) kontakt.emailAddresses = { business: [k.email] };
+  if (k.telefon) kontakt.phoneNumbers = { business: [k.telefon] };
+  return kontakt;
+}
+
+/** Name, unter dem der Kunde in Lexware gesucht wird. */
+export function lexwareSuchname(k) {
+  return k.firma || k.nachname || kundenName(k);
+}
+
+/** Passt ein Lexware-Kontakt aus der Suche zum Kunden? */
+export function lexwareKontaktPasst(c, k) {
+  const gleich = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  if (!c?.roles?.customer) return false;
+  if (k.firma) return gleich(c.company?.name, k.firma);
+  return gleich(c.person?.lastName, k.nachname) && (!k.vorname || gleich(c.person?.firstName, k.vorname));
+}
+
+const lexZeit = (datum) => `${datum}T12:00:00.000+01:00`;
+
+/** Lexware-Angebot (Entwurf) aus dem Angebot eines Projekts. */
+export function lexwareAngebot(p, betrieb, contactId) {
+  if (!p.angebot) throw new Error('Bitte zuerst das Angebot erstellen.');
+  const satz = betrieb.kleinunternehmer ? 0 : Number(betrieb.steuersatz) || 0;
+  const lineItems = (p.ergebnis?.positionen || []).filter((pos) => Number(pos.menge) > 0).map((pos) => ({
+    type: 'custom',
+    name: kuerze(pos.bezeichnung || 'Position', 255),
+    ...(pos.beschreibung ? { description: kuerze(pos.beschreibung, 2000) } : {}),
+    quantity: Math.round(Number(pos.menge) * 10000) / 10000,
+    unitName: kuerze(pos.einheit || 'Stk.', 20),
+    unitPrice: { currency: 'EUR', netAmount: Math.round(Number(pos.einzelpreis) * 10000) / 10000, taxRatePercentage: satz },
+  }));
+  if (!lineItems.length) throw new Error('Das Angebot hat keine Positionen.');
+  if (lineItems.length > 300) throw new Error('Lexware erlaubt höchstens 300 Positionen.');
+  const q = {
+    voucherDate: lexZeit(p.angebot.datum),
+    expirationDate: lexZeit(p.angebot.gueltigBis || p.angebot.datum),
+    address: { contactId },
+    lineItems,
+    totalPrice: { currency: 'EUR' },
+    taxConditions: { taxType: betrieb.kleinunternehmer ? 'vatfree' : 'net' },
+    title: 'Angebot',
+    introduction: kuerze([p.ergebnis?.betreff, p.ergebnis?.einleitung].filter(Boolean).join('\n\n'), 2000),
+    remark: kuerze([`Unsere Angebotsnummer: ${p.angebot.nummer}`, betrieb.angebotSchlusstext].filter(Boolean).join('\n\n'), 2000),
+  };
+  if (betrieb.kleinunternehmer) q.taxConditions.taxTypeNote = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.';
+  return q;
+}
+
+// Lexware-Buchungskategorien (feste IDs, für alle Lexware-Konten gleich)
+export const LEXWARE_KATEGORIE = {
+  einnahmen: '8f8664a1-fd86-11e1-a21f-0800200c9a66',
+  kleinunternehmer: 'f5c7fee8-f184-4e7a-ab04-8f7e7ad6c207',
+};
+
+/**
+ * Lexware-Beleg (Buchhaltung) für eine in Berger KI ausgestellte Rechnung,
+ * Abschlags- oder Stornorechnung - mit der Berger-KI-Nummer, damit es
+ * keinen zweiten Nummernkreis gibt. Bei der Schlussrechnung werden die schon
+ * gebuchten Abschläge abgezogen (die sind eigene Belege).
+ */
+export function lexwareBeleg(beleg, contactId) {
+  const b = belegBetraege(beleg);
+  const f = beleg.storno ? -1 : 1;
+  const netto = rundeCent(f * (b.netto - b.abzuege.netto));
+  const steuer = rundeCent(f * (b.steuer - b.abzuege.steuer));
+  if (!(netto > 0)) throw new Error('Nach Abzug der Abschläge bleibt kein Betrag – nichts zu buchen.');
+  const satz = beleg.kleinunternehmer ? 0 : Number(beleg.steuersatz) || 0;
+  return {
+    type: beleg.storno ? 'salescreditnote' : 'salesinvoice',
+    voucherNumber: beleg.nummer,
+    voucherDate: beleg.datum,
+    ...(beleg.faelligAm ? { dueDate: beleg.faelligAm } : {}),
+    ...(beleg.leistungBis ? { shippingDate: beleg.leistungBis } : {}),
+    taxType: 'net',
+    contactId,
+    totalGrossAmount: rundeCent(netto + steuer),
+    totalTaxAmount: steuer,
+    voucherItems: [{ amount: netto, taxAmount: steuer, taxRatePercent: satz, categoryId: beleg.kleinunternehmer ? LEXWARE_KATEGORIE.kleinunternehmer : LEXWARE_KATEGORIE.einnahmen }],
+    remark: kuerze(`Berger KI: ${beleg.storno ? `Storno zu ${beleg.bezug?.nummer || ''}` : beleg.betreff || beleg.text || ''}`, 1000),
+  };
+}
+
+/** Setzt Felder an einem Rechnungsbeleg (auch Abschlag oder Storno), gefunden über die Nummer. */
+export function mitBelegFeldern(p, nummer, felder) {
+  const setze = (b) => (b && b.nummer === nummer ? { ...b, ...felder } : b);
+  return {
+    ...p,
+    rechnung: setze(p.rechnung),
+    abschlaege: (p.abschlaege || []).map((a) => ({ ...setze(a), ...(a.storno ? { storno: setze(a.storno) } : {}) })),
+    archiv: (p.archiv || []).map((e) => ({ ...e, rechnung: setze(e.rechnung), storno: setze(e.storno) })),
+  };
+}

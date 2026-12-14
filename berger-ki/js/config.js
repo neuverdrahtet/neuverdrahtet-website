@@ -21,6 +21,10 @@ export const CONFIG = {
   // Öffentliche Angebots-Links (bergerKiLinks/{token}), siehe firestore.rules
   linkSammlung: 'bergerKiLinks',
   // false: keine Registrierung in der App (nur vorhandene Konten)
+  // Werkora: Kunden übernehmen, Angebote übergeben (gleiche Datenbank)
+  werkora: { aktiv: true },
+  // Lexware über den Werkora-Lexware-Worker (Adresse/App-Secret aus den Werkora-Einstellungen)
+  lexware: { pfad: 'einstellungen/global', urlFeld: 'lexofficeWorkerUrl', secretFeld: 'lexofficeAppSecret' },
   registrierungOffen: false,
   // false: "Konto löschen" entfernt nur die Daten dieser App, nicht das Login
   kontoLoeschbar: false,

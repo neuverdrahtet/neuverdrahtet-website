@@ -10,6 +10,12 @@
  * oder der genauen URL (siehe Browser-Konsole: "has been blocked by CORS
  * policy: ... No 'Access-Control-Allow-Origin' header is present").
  *
+ * Berger KI Software (/berger-ki/) nutzt denselben Worker mit demselben
+ * APP_SECRET (gelesen aus einstellungen/global) für: Kontakt anlegen,
+ * Angebotsentwurf anlegen (nie finalisiert) und eine dort ausgestellte
+ * Rechnung als Ausgangsbeleg (salesinvoice, eigene Nummer, PDF angehängt)
+ * buchen - siehe pruefeKontakt/pruefeAngebot/pruefeVerkaufsbeleg.
+ *
  * Deckt die vom Browser ausgelösten Aufrufe ab: Verbindung testen (Profil
  * abrufen), Artikel laden, Kontakt suchen, Rechnungsentwurf anlegen,
  * Beleg als Einkaufs-Voucher anlegen (POST-Aktionen, siehe fetch()-Export
@@ -184,6 +190,56 @@ async function createPurchaseVoucher(env, { fileId, totalGrossAmount, totalTaxAm
   return voucher?.id;
 }
 
+// --- Prüfungen für die Berger-KI-Aktionen: nur die Form, die Berger KI
+// erzeugt, wird durchgelassen (kein freier Durchgriff auf die API). ---
+
+const ZEITPUNKT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(Z|[+-]\d{2}:\d{2})$/;
+const DATUM = /^\d{4}-\d{2}-\d{2}$/;
+
+function pruefeKontakt(c) {
+  if (!c || typeof c !== 'object') return 'Feld "contact" fehlt.';
+  if (!c.roles || !('customer' in c.roles) || 'vendor' in c.roles) return 'Kontakt muss genau die Rolle Kunde haben.';
+  if (!c.person?.lastName && !c.company?.name) return 'Kontakt braucht einen Nachnamen oder Firmennamen.';
+  return '';
+}
+
+function pruefeAngebot(q) {
+  if (!q || typeof q !== 'object') return 'Feld "quotation" fehlt.';
+  if (!q.address?.contactId && !q.address?.name) return 'Empfänger fehlt.';
+  if (!ZEITPUNKT.test(q.voucherDate || '') || !ZEITPUNKT.test(q.expirationDate || '')) return 'Angebotsdatum/Gültigkeit fehlt oder hat das falsche Format.';
+  if (!Array.isArray(q.lineItems) || !q.lineItems.length || q.lineItems.length > 300) return 'Positionen fehlen (1 bis 300).';
+  if (q.lineItems.some((l) => !['custom', 'text'].includes(l?.type) || !l.name)) return 'Ungültige Position.';
+  if (!['net', 'vatfree'].includes(q.taxConditions?.taxType)) return 'Ungültige Steuerart.';
+  return '';
+}
+
+function pruefeVerkaufsbeleg(v) {
+  if (!v || typeof v !== 'object') return 'Feld "voucher" fehlt.';
+  if (!['salesinvoice', 'salescreditnote'].includes(v.type)) return 'Nur Ausgangsrechnungen und -gutschriften erlaubt.';
+  if (v.taxType !== 'net') return 'Ungültige Steuerart.';
+  if (!v.voucherNumber || !DATUM.test(v.voucherDate || '')) return 'Belegnummer oder -datum fehlt.';
+  if (!v.contactId && v.useCollectiveContact !== true) return 'Kontakt fehlt.';
+  if (!Array.isArray(v.voucherItems) || !v.voucherItems.length) return 'Belegpositionen fehlen.';
+  if (v.voucherItems.some((i) => !i.categoryId || !(Number(i.amount) > 0))) return 'Ungültige Belegposition.';
+  if (!(Number(v.totalGrossAmount) > 0)) return 'Betrag fehlt.';
+  return '';
+}
+
+/** Hängt eine Datei (Rechnungs-PDF) an einen bestehenden Beleg (POST /vouchers/{id}/files). */
+async function uploadDateiZuBeleg(env, voucherId, { bytes, mime, fileName }) {
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type: mime }), fileName);
+  const res = await fetch(`${API_BASE}/vouchers/${encodeURIComponent(voucherId)}/files`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.LEXOFFICE_API_KEY}`, Accept: 'application/json' },
+    body: form,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`PDF-Anhang fehlgeschlagen (${res.status}): ${text.slice(0, 200)}`);
+  }
+}
+
 /** "YYYY-MM-DD" (Werkora-Format) -> volles ISO-Datum mit Zeitzonen-Offset (von lexoffice laut allen geprüften Quellen vorausgesetzt). */
 function voucherDateToIso(datum) {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(datum || '') ? new Date(`${datum}T12:00:00Z`) : new Date();
@@ -281,6 +337,46 @@ export default {
           remark: body.remark,
         });
         return new Response(JSON.stringify({ voucherId }), { status: 200, headers: { ...headers, 'Content-Type': 'application/json' } });
+      }
+
+      // --- Berger KI Software (berger-ki/js/anbindung.js) ---
+      const json = (daten, status = 200) => new Response(JSON.stringify(daten), { status, headers: { ...headers, 'Content-Type': 'application/json' } });
+
+      if (body.action === 'contact-create') {
+        const fehler = pruefeKontakt(body.contact);
+        if (fehler) return json({ error: fehler }, 400);
+        const neu = await lexofficeFetch(env, '/contacts', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body.contact, version: 0 }),
+        });
+        return json({ id: neu?.id });
+      }
+
+      if (body.action === 'quotation-draft') {
+        const fehler = pruefeAngebot(body.quotation);
+        if (fehler) return json({ error: fehler }, 400);
+        // Immer nur ein Entwurf (finalize fehlt = false): Nummer und
+        // Versand bleiben in Lexware in Dannys Hand.
+        const neu = await lexofficeFetch(env, '/quotations', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body.quotation),
+        });
+        return json({ id: neu?.id });
+      }
+
+      if (body.action === 'sales-voucher-create') {
+        const fehler = pruefeVerkaufsbeleg(body.voucher);
+        if (fehler) return json({ error: fehler }, 400);
+        const beleg = await lexofficeFetch(env, '/vouchers', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body.voucher, version: 0 }),
+        });
+        let dateiFehler = '';
+        if (beleg?.id && body.fileBase64) {
+          try {
+            await uploadDateiZuBeleg(env, beleg.id, { bytes: base64ToBytes(body.fileBase64), mime: body.fileMime || 'application/pdf', fileName: body.fileName || 'rechnung.pdf' });
+          } catch (err) {
+            dateiFehler = err.message || 'PDF konnte nicht angehängt werden.';
+          }
+        }
+        return json({ voucherId: beleg?.id, dateiFehler });
       }
 
       return new Response(JSON.stringify({ error: `Unbekannte Aktion "${body.action}".` }), {
