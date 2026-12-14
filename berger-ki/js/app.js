@@ -13,6 +13,8 @@ import {
   belegBetraege, aktiveAbschlaege, erstelleAbschlag, storniereAbschlag, offenePosten, MAHNSTUFEN, erstelleMahnung,
   vorschlagMahngebuehr, verzugszinssatz, unterschrift, zeitenKennung, zeitBestaetigungGueltig,
   vorlageAusProjekt, projektAusVorlage, linkInhalt, linkAntwortUebernehmen, positionenKennung, auftragsText, aufmassZeile, aufmassWert, aufmassMenge, aufmassFormel, mitAufmass, aufmassPositionen, materialListe, materialText, termin, naechsteTermine, kalenderIcs, auswertung,
+  neuerNachtrag, aendereNachtrag, entscheideNachtrag, beauftragteNachtraege, auftragsPositionen, NACHTRAG_STATUS,
+  einbehalt, EINBEHALT_ARTEN, startUebersicht, BOARD_SPALTEN, boardSpalte, statusFuerSpalte, suche,
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
@@ -226,6 +228,10 @@ function renderEinrichten() {
 // ---------------------------------------------------------------------------
 // Projekte
 // ---------------------------------------------------------------------------
+const ANSICHT_KEY = 'kk-projekt-ansicht';
+let suchText = '';
+let sucheFokussieren = false;
+
 async function renderProjekte() {
   const [projekte, preise, kunden] = await Promise.all([store.list('projekte'), store.list('preise'), store.list('kunden')]);
   projekte.sort((a, b) => (b.geaendertAm || '').localeCompare(a.geaendertAm || ''));
@@ -239,25 +245,37 @@ async function renderProjekte() {
   ];
   const erledigt = schritte.filter((s) => s.erledigt).length;
   const zeigeOnboarding = erledigt < schritte.length && localStorage.getItem(ONBOARDING_KEY) !== '1';
-  const posten = offenePosten(projekte);
-  const ueberfaellig = posten.filter((o) => o.ueberfaellig > 0);
-  const ueberfaelligIds = new Set(ueberfaellig.map((o) => o.projekt.id));
+  const { kennzahlen: kz, aufgaben } = startUebersicht(projekte, { heute: heuteIso() });
+  const ueberfaelligIds = new Set(aufgaben.filter((a) => a.art === 'mahnen').map((a) => a.projekt.id));
   const termineBald = naechsteTermine(projekte);
+  const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎' };
+  const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
   view.innerHTML = `
-    <h1 class="h1">Projekte</h1>
+    <h1 class="h1">Übersicht</h1>
     ${DEMO_MODUS ? '<p class="hinweis-band">Demo-Modus: Daten werden nur in diesem Browser gespeichert.</p>' : ''}
+    ${projekte.length ? `<div class="kacheln">
+      ${kachel('Offene Forderungen', formatEuro(kz.offen), kz.ueberfaellig ? `davon ${formatEuro(kz.ueberfaellig)} überfällig` : `${kz.offenAnzahl} Rechnung${kz.offenAnzahl === 1 ? '' : 'en'}`, kz.ueberfaellig > 0)}
+      ${kachel('Auftragsbestand', formatEuro(kz.auftragsbestand), `${kz.auftraege} Auftr${kz.auftraege === 1 ? 'ag' : 'äge'} · netto`)}
+      ${kachel('Offene Angebote', formatEuro(kz.angeboteOffen), `${kz.angeboteOffenAnzahl} Angebot${kz.angeboteOffenAnzahl === 1 ? '' : 'e'} · netto`)}
+      ${kz.einbehalte ? kachel('Einbehalte', formatEuro(kz.einbehalte), 'noch auszuzahlen') : kachel('Annahmequote', kz.quote === null ? '–' : `${kz.quote} %`, 'angenommene Angebote')}
+    </div>` : ''}
     <div class="uebersicht-kopf">
-    ${ueberfaellig.length ? `<div>
-      <div class="label"><span>⚠ Überfällig</span><span>${esc(formatEuro(ueberfaellig.reduce((n, o) => n + o.betrag, 0)))}</span></div>
-      <div class="karte warn-karte" style="margin-bottom:22px">
-        ${ueberfaellig.map((o) => `
-          <a class="zeile" href="#/p/${encodeURIComponent(o.projekt.id)}">
-            <span class="zeile-main"><span class="zeile-titel">${esc(o.art === 'abschlag' ? 'Abschlag' : 'Rechnung')} ${esc(o.beleg.nummer)} · ${esc(formatEuro(o.betrag))}</span>
-            <span class="zeile-sub">${esc(kundenName(kundenById[o.projekt.kundeId]) || anzeigeTitel(o.projekt))} · seit ${o.ueberfaellig} Tag${o.ueberfaellig === 1 ? '' : 'en'} fällig${o.letzteMahnung ? ` · ${esc(o.letzteMahnung.titel)} vom ${esc(formatDatum(o.letzteMahnung.datum))}` : ''}</span></span>
-            <span class="pfeil">›</span>
-          </a>`).join('')}
+    ${aufgaben.length ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length}</span></div>
+      <div class="karte" style="margin-bottom:22px">
+        ${aufgaben.slice(0, 8).map((a) => `
+          <div class="zeile aufgabe aufgabe-${esc(a.art)}">
+            <a class="zeile-link" href="#/p/${encodeURIComponent(a.projekt.id)}">
+              <span class="aufgabe-icon" aria-hidden="true">${AUFGABE_ICON[a.art] || '•'}</span>
+              <span class="zeile-main"><span class="zeile-titel">${esc(a.titel)}${a.betrag ? ` · ${esc(formatEuro(a.betrag))}` : ''}</span>
+              <span class="zeile-sub">${esc(kundenName(kundenById[a.projekt.kundeId]) || anzeigeTitel(a.projekt))}${a.sub ? ` · ${esc(a.sub)}` : ''}</span></span>
+            </a>
+            ${a.art === 'nachfassen' ? `<button type="button" class="btn sekundaer klein-btn" data-nachgefasst="${esc(a.projekt.id)}" title="Heute nachgefasst">✓ Erledigt</button>` : '<span class="pfeil">›</span>'}
+          </div>`).join('')}
+        ${aufgaben.length > 8 ? `<p class="mute klein" style="margin:8px 12px">… und ${aufgaben.length - 8} weitere</p>` : ''}
       </div></div>` : ''}
     ${termineBald.length ? `<div>
       <div class="label"><span>📅 Nächste Termine</span><span><button type="button" class="rund klein-rund" id="alle-ics" aria-label="Alle in den Kalender">⤓</button></span></div>
@@ -283,20 +301,88 @@ async function renderProjekte() {
         <div class="leer-icon">📐</div>
         <p>Noch keine Projekte.<br>Beschreibe deinen ersten Auftrag – die KI kalkuliert ihn.</p>
         <a class="btn" href="#/neu">+ Neue Kalkulation</a>
-      </div>` : `<div class="projekt-liste">${projekte.map((p) => {
-      const sum = p.ergebnis ? summen(p.ergebnis.positionen, betrieb) : null;
-      const kunde = kundenById[p.kundeId];
-      return `
-        <a class="projekt" href="#/p/${encodeURIComponent(p.id)}">
-          <span class="thumb" style="${p.bilder?.[0] ? `background-image:url('${esc(p.bilder[0])}')` : ''}">${p.bilder?.[0] ? '' : '📝'}</span>
-          <span class="zeile-main">
-            <span class="zeile-titel ellipsis">${esc(anzeigeTitel(p))}</span>
-            <span class="zeile-sub ellipsis">${ueberfaelligIds.has(p.id) ? '⚠ überfällig · ' : ''}${p.laeuft ? '⏱ läuft · ' : ''}${kunde ? `${esc(kundenName(kunde))} · ` : ''}${esc(STATUS[p.status] || p.status)} · ${esc(relativesDatum(p.geaendertAm))}</span>
-            ${sum ? `<span class="betrag">${esc(formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto))}</span>` : ''}
-          </span>
-          <span class="pfeil">›</span>
-        </a>`;
-    }).join('')}</div>`}`;
+      </div>` : `
+      <div class="liste-kopf">
+        <h2 class="h2">Projekte <small>${projekte.length}</small></h2>
+        <label class="suche"><span aria-hidden="true">🔍</span><input id="suche" type="search" placeholder="Suchen: Kunde, Ort, Nummer, Position …" value="${esc(suchText)}" autocomplete="off" aria-label="Projekte und Kunden durchsuchen"><kbd class="nur-breit">Strg K</kbd></label>
+        <div class="segment ansicht-wahl" role="radiogroup" aria-label="Ansicht">
+          <label><input type="radio" name="ansicht" value="liste" ${ansicht === 'liste' ? 'checked' : ''}><span>☰ Liste</span></label>
+          <label><input type="radio" name="ansicht" value="board" ${ansicht === 'board' ? 'checked' : ''}><span>▦ Board</span></label>
+        </div>
+      </div>
+      <div id="projekt-bereich"></div>`}`;
+
+  const projektKarte = (p) => {
+    const sum = p.ergebnis ? summen(p.ergebnis.positionen, betrieb) : null;
+    const kunde = kundenById[p.kundeId];
+    return `
+      <a class="projekt" href="#/p/${encodeURIComponent(p.id)}">
+        <span class="thumb" style="${p.bilder?.[0] ? `background-image:url('${esc(p.bilder[0])}')` : ''}">${p.bilder?.[0] ? '' : '📝'}</span>
+        <span class="zeile-main">
+          <span class="zeile-titel ellipsis">${esc(anzeigeTitel(p))}</span>
+          <span class="zeile-sub ellipsis">${ueberfaelligIds.has(p.id) ? '⚠ überfällig · ' : ''}${p.laeuft ? '⏱ läuft · ' : ''}${kunde ? `${esc(kundenName(kunde))} · ` : ''}${esc(STATUS[p.status] || p.status)} · ${esc(relativesDatum(p.geaendertAm))}</span>
+          ${sum ? `<span class="betrag">${esc(formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto))}</span>` : ''}
+        </span>
+        <span class="pfeil">›</span>
+      </a>`;
+  };
+  const boardKarte = (p) => {
+    const sum = p.ergebnis ? summen(auftragsPositionen(p), betrieb) : null;
+    const kunde = kundenById[p.kundeId];
+    return `
+      <a class="board-karte ${ueberfaelligIds.has(p.id) ? 'warn' : ''}" href="#/p/${encodeURIComponent(p.id)}" draggable="true" data-id="${esc(p.id)}">
+        <span class="zeile-titel">${esc(anzeigeTitel(p))}</span>
+        <span class="zeile-sub">${kunde ? esc(kundenName(kunde)) : 'ohne Kunde'}${p.ort ? ` · ${esc(p.ort)}` : ''}</span>
+        <span class="board-fuss"><span>${ueberfaelligIds.has(p.id) ? '⚠ überfällig' : p.laeuft ? '⏱ läuft' : esc(STATUS[p.status] || p.status)}</span>${sum ? `<b>${esc(formatEuro(sum.netto))}</b>` : ''}</span>
+      </a>`;
+  };
+
+  const bereich = view.querySelector('#projekt-bereich');
+  const zeichne = () => {
+    if (!bereich) return;
+    const modus = view.querySelector('input[name="ansicht"]:checked')?.value || 'liste';
+    const treffer = suchText.trim() ? suche(suchText, { projekte, kunden }) : null;
+    const liste = treffer ? treffer.projekte : projekte;
+    const kundenTreffer = treffer ? treffer.kunden.slice(0, 5) : [];
+    const kundenHtml = kundenTreffer.length ? `
+      <div class="label">Kunden</div>
+      <div class="karte" style="margin-bottom:16px">${kundenTreffer.map((k) => `
+        <a class="zeile" href="#/k/${encodeURIComponent(k.id)}"><span class="zeile-main"><span class="zeile-titel">👤 ${esc(kundenName(k))}</span><span class="zeile-sub">${esc([k.ort, k.telefon, k.email].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`).join('')}
+      </div>` : '';
+    if (treffer && !liste.length && !kundenTreffer.length) {
+      bereich.innerHTML = `<p class="mute" style="text-align:center;margin:24px 0">Nichts gefunden für „${esc(suchText.trim())}“.</p>`;
+      return;
+    }
+    if (modus === 'board') {
+      const spalten = BOARD_SPALTEN.filter((sp) => sp.id !== 'abgelehnt' || liste.some((p) => boardSpalte(p) === 'abgelehnt'));
+      bereich.innerHTML = `${kundenHtml}
+        <p class="mute klein nur-breit-block">Karten mit der Maus in eine andere Spalte ziehen, um den Stand zu ändern.</p>
+        <div class="board">${spalten.map((sp) => {
+          const karten = liste.filter((p) => boardSpalte(p) === sp.id);
+          const netto = karten.reduce((n, p) => n + (p.ergebnis ? summen(auftragsPositionen(p), betrieb).netto : 0), 0);
+          return `<section class="board-spalte" data-spalte="${sp.id}">
+            <header><span>${esc(sp.titel)} <small>${karten.length}</small></span>${netto ? `<small>${esc(formatEuro(netto))}</small>` : ''}</header>
+            <div class="board-karten">${karten.map(boardKarte).join('') || '<p class="board-leer">–</p>'}</div>
+          </section>`;
+        }).join('')}</div>`;
+      bindeBoard(bereich, projekte);
+    } else {
+      bereich.innerHTML = `${kundenHtml}${treffer && kundenTreffer.length && liste.length ? '<div class="label">Projekte</div>' : ''}<div class="projekt-liste">${liste.map(projektKarte).join('')}</div>`;
+    }
+  };
+  zeichne();
+  const sucheFeld = view.querySelector('#suche');
+  sucheFeld?.addEventListener('input', () => { suchText = sucheFeld.value; zeichne(); });
+  sucheFeld?.addEventListener('keydown', (e) => { if (e.key === 'Escape') { suchText = ''; sucheFeld.value = ''; zeichne(); sucheFeld.blur(); } });
+  if (sucheFokussieren && sucheFeld) { sucheFokussieren = false; sucheFeld.focus(); sucheFeld.select(); }
+  view.querySelectorAll('input[name="ansicht"]').forEach((r) => r.addEventListener('change', () => { localStorage.setItem(ANSICHT_KEY, r.value); zeichne(); }));
+  view.querySelectorAll('[data-nachgefasst]').forEach((b) => b.addEventListener('click', async () => {
+    const p = projekte.find((x) => x.id === b.dataset.nachgefasst);
+    if (!p) return;
+    await speichereProjekt({ ...p, nachgefasstAm: heuteIso() });
+    toast('Erledigt – in 7 Tagen erinnere ich dich wieder, falls noch keine Antwort da ist.', 'ok');
+    renderProjekte();
+  }));
   view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
   view.querySelector('#onb-zu')?.addEventListener('click', (e) => {
     e.preventDefault();
@@ -304,6 +390,46 @@ async function renderProjekte() {
     renderProjekte();
   });
 }
+
+/** Board: Karten per Ziehen (Maus) in eine andere Spalte verschieben. */
+function bindeBoard(bereich, projekte) {
+  let gezogen = null;
+  bereich.querySelectorAll('.board-karte').forEach((k) => {
+    k.addEventListener('dragstart', (e) => { gezogen = k.dataset.id; e.dataTransfer.setData('text/plain', gezogen); e.dataTransfer.effectAllowed = 'move'; k.classList.add('zieht'); });
+    k.addEventListener('dragend', () => { k.classList.remove('zieht'); bereich.querySelectorAll('.board-spalte').forEach((sp) => sp.classList.remove('ziel')); });
+  });
+  bereich.querySelectorAll('.board-spalte').forEach((sp) => {
+    sp.addEventListener('dragover', (e) => { e.preventDefault(); sp.classList.add('ziel'); });
+    sp.addEventListener('dragleave', (e) => { if (!sp.contains(e.relatedTarget)) sp.classList.remove('ziel'); });
+    sp.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      sp.classList.remove('ziel');
+      const p = projekte.find((x) => x.id === (e.dataTransfer.getData('text/plain') || gezogen));
+      if (!p || boardSpalte(p) === sp.dataset.spalte) return;
+      try {
+        const status = statusFuerSpalte(p, sp.dataset.spalte);
+        if (status === 'bezahlt') { bezahltDialog(p, { danach: () => route() }); return; }
+        if (status === p.status) return;
+        await speichereProjekt({ ...p, status });
+        toast(`„${anzeigeTitel(p)}“: ${STATUS[status]}`, 'ok');
+        renderProjekte();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+  });
+}
+
+// Strg+K (bzw. ⌘K) oder „/“: Suche öffnen – von jeder Seite aus
+document.addEventListener('keydown', (e) => {
+  if (!nutzer) return;
+  const tippt = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable;
+  const strgK = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k';
+  if (!strgK && !(e.key === '/' && !tippt)) return;
+  e.preventDefault();
+  const feld = view.querySelector('#suche');
+  if (feld) { feld.focus(); feld.select(); return; }
+  sucheFokussieren = true;
+  if ((plattform.pfad().replace(/^#\/?/, '') || '') === '') route(); else geheZu('#/');
+});
 
 // ---------------------------------------------------------------------------
 // Neues Projekt erfassen
@@ -595,11 +721,20 @@ async function renderProjekt(id) {
         <button type="button" class="btn ${p.rechnung ? 'sekundaer' : ''} block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}${p.angebot?.unterschrift ? ' ✍' : ''}</button>
         ${p.angebot && !p.angebot.unterschrift ? '<button type="button" class="btn sekundaer block" id="auftrag-unterschrift">✍ Auftrag unterschreiben lassen</button>' : ''}
         ${p.angebot?.unterschrift ? `<p class="mute klein" style="margin:0">✍ Auftrag unterschrieben von ${esc(p.angebot.unterschrift.name)} am ${esc(formatDatum(p.angebot.unterschrift.datum))}${JSON.stringify(p.angebot.positionen || []) !== JSON.stringify(pos) ? ' · Achtung: Kalkulation danach geändert, das unterschriebene Angebot bleibt unverändert.' : ''}</p>` : ''}
+        ${p.status === 'versendet' && p.angebot ? `
+          <div class="karte nachfassen-karte">
+            <p class="klein" style="margin:0 0 8px">📞 Angebot vom ${esc(formatDatum(p.angebot.datum))}${p.nachgefasstAm ? ` · zuletzt nachgefasst am ${esc(formatDatum(p.nachgefasstAm))}` : ' · noch keine Antwort'}</p>
+            <div class="reihe">
+              ${kunde?.email || kunde?.telefon ? `<a class="btn sekundaer" id="nachfass-kontakt" href="${esc(nachfassLink(p, kunde))}">${kunde.email ? '✉ Nachfragen' : '📞 Anrufen'}</a>` : ''}
+              <button type="button" class="btn sekundaer" id="nachgefasst">✓ Nachgefasst</button>
+            </div>
+          </div>` : ''}
         ${abschlagAbschnitt(p)}
+        ${nachtragAbschnitt(p)}
         ${p.angebot ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
         ${p.rechnung && p.status !== 'bezahlt' && p.rechnung.faelligAm < heuteIso() ? `<button type="button" class="btn warn block" id="mahnen">⚠ Überfällig seit ${esc(formatDatum(p.rechnung.faelligAm))} – mahnen</button>` : ''}
-        ${p.rechnung ? (p.status === 'bezahlt' ? '' : `
-          <button type="button" class="btn sekundaer block" data-status="bezahlt">✓ Als bezahlt markieren</button>`) : p.angebot ? `
+        ${p.rechnung ? (p.status === 'bezahlt' ? einbehaltAnzeige(p) : `
+          <button type="button" class="btn sekundaer block" id="bezahlt-dialog">✓ Als bezahlt markieren</button>`) : p.angebot ? `
           <div class="reihe">
             <button type="button" class="btn sekundaer" data-status="angenommen">✓ Auftrag erhalten</button>
             <button type="button" class="btn sekundaer" data-status="abgelehnt">Abgelehnt</button>
@@ -658,6 +793,21 @@ async function renderProjekt(id) {
     dokumentSheet(p, b.dataset.art, b.dataset.art === 'storno' ? a.storno : a.rechnung);
   }));
   view.querySelector('#auftrag-unterschrift')?.addEventListener('click', () => auftragUnterschreiben(p));
+  view.querySelector('#bezahlt-dialog')?.addEventListener('click', () => bezahltDialog(p));
+  view.querySelector('#einbehalt-erhalten')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`${p.rechnung.einbehalt.titel} über ${formatEuro(p.rechnung.einbehalt.betrag)} als ausgezahlt markieren?`, { ja: 'Ja, erhalten', gefahr: false }))) return;
+    await speichereProjekt({ ...p, rechnung: { ...p.rechnung, einbehalt: { ...p.rechnung.einbehalt, erhalten: true, erhaltenAm: heuteIso() } } });
+    toast('Einbehalt erhalten', 'ok');
+    route();
+  });
+  view.querySelector('#nachgefasst')?.addEventListener('click', async () => {
+    await speichereProjekt({ ...p, nachgefasstAm: heuteIso() });
+    toast('Notiert – ich erinnere dich in 7 Tagen wieder.', 'ok');
+    route();
+  });
+  view.querySelector('#nachfass-kontakt')?.addEventListener('click', () => { speichereProjekt({ ...p, nachgefasstAm: heuteIso() }); });
+  view.querySelector('#nachtrag-neu')?.addEventListener('click', () => nachtragNeuDialog(p));
+  view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
   view.querySelector('#mahnen')?.addEventListener('click', async () => mahnDialog(p, p.rechnung, await store.get('kunden', p.kundeId)));
   view.querySelector('#abnahme')?.addEventListener('click', () => (p.abnahme ? abnahmeSheet(p) : abnahmeDialog(p)));
   view.querySelector('#abschlag-neu')?.addEventListener('click', () => {
@@ -957,6 +1107,7 @@ async function dokumentSheet(p, typ, beleg = null) {
     ${!istRechnung ? (dok.unterschrift
       ? `<p class="zahl-status ok"><span>✍ Auftrag unterschrieben</span><b>${esc(dok.unterschrift.name)}, ${esc(formatDatum(dok.unterschrift.datum))}</b></p>`
       : `<button type="button" class="btn sekundaer block" id="unterschreiben" style="margin-bottom:12px">✍ Auftrag jetzt unterschreiben lassen</button>${linkBlock(p)}`) : ''}
+    ${!istRechnung && (dok.unterschrift || ['angenommen', 'berechnet', 'bezahlt'].includes(p.status)) ? '<button type="button" class="btn sekundaer block" id="ab-pdf" style="margin-bottom:12px">📄 Auftragsbestätigung (PDF)</button>' : ''}
     <div class="segment" role="radiogroup" aria-label="Detailgrad">
       <label><input type="radio" name="detail" value="einzelpreise" checked><span>Alle Positionen</span></label>
       <label><input type="radio" name="detail" value="abschnitte"><span>Nur Summen je Bereich</span></label>
@@ -978,8 +1129,10 @@ async function dokumentSheet(p, typ, beleg = null) {
     ${anbindungBlock(p, dok, istRechnung)}
     ${aktuelleRechnung ? `<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} stornieren …</button>` : ''}`);
   s.querySelector('#unterschreiben')?.addEventListener('click', () => auftragUnterschreiben(p, { danach: (neu) => dokumentSheet(neu, 'angebot') }));
+  s.querySelector('#ab-pdf')?.addEventListener('click', () => auftragsbestaetigungSheet(p, kunde));
   if (!istRechnung) bindeLinkBlock(s, p, kunde, () => s.querySelector('input[name="detail"]:checked').value);
   s.querySelector('#bezahlt')?.addEventListener('click', async () => {
+    if (!istAbschlag) { bezahltDialog(p, { danach: (neu) => dokumentSheet(neu, typ, neu.rechnung) }); return; }
     const neu = istAbschlag
       ? await speichereProjekt(mitBeleg(p, dok, (b) => ({ ...b, bezahlt: true, bezahltAm: heuteIso() })))
       : await speichereProjekt({ ...p, status: 'bezahlt', rechnung: { ...p.rechnung, bezahltAm: heuteIso() } });
@@ -1273,6 +1426,221 @@ async function auftragUnterschreiben(p, { danach } = {}) {
   if (danach) danach(neu); else route();
 }
 
+function nachfassLink(p, kunde) {
+  if (!kunde?.email) return `tel:${kunde?.telefon || ''}`;
+  const text = `${briefAnredeText(kunde)}\n\nich wollte kurz nachfragen, ob Sie unser Angebot ${p.angebot.nummer} vom ${formatDatum(p.angebot.datum)} erhalten haben und ob noch Fragen offen sind. Gerne bespreche ich es auch telefonisch mit Ihnen.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.telefon || ''}`;
+  return `mailto:${encodeURIComponent(kunde.email)}?subject=${encodeURIComponent(`Unser Angebot ${p.angebot.nummer}`)}&body=${encodeURIComponent(text)}`;
+}
+
+const briefAnredeText = (k) => (k?.anrede === 'Herr' && k.nachname ? `Sehr geehrter Herr ${k.nachname},` : k?.anrede === 'Frau' && k.nachname ? `Sehr geehrte Frau ${k.nachname},` : 'Guten Tag,');
+
+// ---------------------------------------------------------------------------
+// Auftragsbestätigung
+// ---------------------------------------------------------------------------
+function auftragsbestaetigungSheet(p, kunde) {
+  const termine = (p.termine || []).filter((t) => t.datum >= heuteIso()).sort((a, b) => a.datum.localeCompare(b.datum));
+  const vorschlag = termine.length ? `ab ${formatDatum(termine[0].datum)}` : '';
+  pdfSheet({
+    titel: 'Auftragsbestätigung',
+    untertitel: `zu Angebot ${p.angebot.nummer}${p.angebot.unterschrift ? ` · beauftragt am ${formatDatum(p.angebot.unterschrift.datum)}` : ''}`,
+    kunde,
+    extra: `<label class="feld" style="margin-top:14px"><span>Geplante Ausführung (optional, steht im PDF)</span><input id="ab-ausfuehrung" value="${esc(vorschlag)}" placeholder="z. B. KW 3 / ab 12.01.2027"></label>`,
+    erzeuge: async () => (await import('./pdf.js')).auftragsbestaetigungPdf({ projekt: p, betrieb, kunde, ausfuehrung: document.querySelector('#ab-ausfuehrung')?.value.trim() || '' }),
+    mail: { betreff: `Auftragsbestätigung zu Angebot ${p.angebot.nummer}`, text: `${briefAnredeText(kunde)}\n\nvielen Dank für Ihren Auftrag. Anbei erhalten Sie unsere Auftragsbestätigung.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Zahlungseingang mit Einbehalt
+// ---------------------------------------------------------------------------
+function einbehaltAnzeige(p) {
+  const e = p.rechnung?.einbehalt;
+  if (!e) return '';
+  if (e.erhalten) return `<p class="mute klein" style="margin:0">🔓 ${esc(e.titel)} über ${esc(formatEuro(e.betrag))} erhalten am ${esc(formatDatum(e.erhaltenAm))}</p>`;
+  const faellig = e.freigabeAm <= heuteIso();
+  return `<div class="zahl-status ${faellig ? 'warn' : ''}"><span>${faellig ? '🔓' : '🔒'} ${esc(e.titel)} ${faellig ? `seit ${esc(formatDatum(e.freigabeAm))} zurückfordern` : `bis ${esc(formatDatum(e.freigabeAm))}`}</span><b>${esc(formatEuro(e.betrag))}</b></div>
+    <button type="button" class="btn sekundaer block" id="einbehalt-erhalten">✓ Einbehalt erhalten</button>`;
+}
+
+function bezahltDialog(p, { danach } = {}) {
+  const zahl = belegBetraege(p.rechnung).zahlbetrag;
+  const s = sheet(`
+    <h3>Zahlung eingegangen</h3>
+    <p class="mute" style="margin-top:-8px">${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} über ${esc(formatEuro(zahl))}</p>
+    <form id="bzf">
+      <label class="feld"><span>Bezahlt am</span><input name="am" type="date" value="${esc(heuteIso())}" required></label>
+      <label class="check"><input type="checkbox" name="mitEinbehalt"> <span>Kunde hat einen Teil einbehalten (Sicherheits- oder Gewährleistungseinbehalt)</span></label>
+      <div id="eb-felder" hidden>
+        <div class="segment" role="radiogroup" aria-label="Art des Einbehalts">
+          ${Object.entries(EINBEHALT_ARTEN).map(([id, a], i) => `<label><input type="radio" name="art" value="${id}" ${i === 1 ? 'checked' : ''}><span>${esc(a.titel.replace('einbehalt', ''))}</span></label>`).join('')}
+        </div>
+        <div class="reihe">
+          <label class="feld"><span>Prozent</span><input name="prozent" type="number" min="0" max="99" step="any" inputmode="decimal" value="5"></label>
+          <label class="feld"><span>oder Betrag (€)</span><input name="betrag" type="number" min="0" step="0.01" inputmode="decimal" placeholder="fester Betrag"></label>
+        </div>
+        <label class="feld"><span>Auszahlung fällig am</span><input name="freigabeAm" type="date"></label>
+        <p class="zahl-status" id="eb-vorschau"></p>
+        <p class="mute klein">Sicherheitseinbehalt: meist bis die Mängel beseitigt sind. Gewährleistungseinbehalt: bis die Gewährleistung endet (BGB 5 Jahre, VOB/B 4 Jahre). Du wirst auf der Übersicht erinnert, wenn du ihn zurückfordern kannst.</p>
+      </div>
+      <button class="btn block" type="submit">Als bezahlt speichern</button>
+    </form>`);
+  const form = s.querySelector('#bzf');
+  const felder = s.querySelector('#eb-felder');
+  const vorschlagDatum = () => {
+    const art = form.querySelector('input[name="art"]:checked').value;
+    const d = new Date(`${form.am.value || heuteIso()}T12:00:00`);
+    d.setMonth(d.getMonth() + EINBEHALT_ARTEN[art].monate);
+    return heuteIso(d);
+  };
+  let datumSelbst = false;
+  form.freigabeAm.addEventListener('input', () => { datumSelbst = true; });
+  const aktualisiere = () => {
+    felder.hidden = !form.mitEinbehalt.checked;
+    if (!datumSelbst) form.freigabeAm.value = vorschlagDatum();
+    try {
+      const e = einbehalt({ art: form.querySelector('input[name="art"]:checked').value, prozent: form.prozent.value, betrag: form.betrag.value, freigabeAm: form.freigabeAm.value }, zahl);
+      s.querySelector('#eb-vorschau').innerHTML = `<span>Eingang jetzt ${esc(formatEuro(Math.round((zahl - e.betrag) * 100) / 100))} · einbehalten</span><b>${esc(formatEuro(e.betrag))}</b>`;
+    } catch (err) { s.querySelector('#eb-vorschau').innerHTML = `<span>${esc(err.message)}</span>`; }
+  };
+  form.addEventListener('input', aktualisiere);
+  form.addEventListener('change', aktualisiere);
+  aktualisiere();
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const e = form.mitEinbehalt.checked
+        ? einbehalt({ art: form.querySelector('input[name="art"]:checked').value, prozent: form.prozent.value, betrag: form.betrag.value, freigabeAm: form.freigabeAm.value }, zahl, form.am.value)
+        : null;
+      const neu = await speichereProjekt({ ...p, status: 'bezahlt', rechnung: { ...p.rechnung, bezahltAm: form.am.value || heuteIso(), einbehalt: e } });
+      toast(e ? `Bezahlt – ${e.titel} ${formatEuro(e.betrag)} bis ${formatDatum(e.freigabeAm)} vorgemerkt` : 'Als bezahlt markiert', 'ok');
+      if (danach) danach(neu); else route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Nachträge
+// ---------------------------------------------------------------------------
+function nachtragAbschnitt(p) {
+  if (!p.angebot) return '';
+  const liste = p.nachtraege || [];
+  if (!liste.length && p.rechnung) return '';
+  return `
+    <div class="label"><span>Nachträge</span>${beauftragteNachtraege(p).length ? `<span>beauftragt ${esc(formatEuro(summen(beauftragteNachtraege(p).flatMap((n) => n.positionen), betrieb).netto))} netto</span>` : ''}</div>
+    ${liste.length ? `<div class="karte">${liste.map((n) => `
+      <button type="button" class="zeile" data-nachtrag="${esc(n.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(n.titel)} · ${esc(formatEuro(summen(n.positionen || [], betrieb).netto))}</span>
+        <span class="zeile-sub">${esc(n.nummer)} · <span class="nt-status nt-${esc(n.status)}">${esc(NACHTRAG_STATUS[n.status] || n.status)}</span>${n.unterschrift ? ' ✍' : ''}</span></span>
+        <span class="pfeil">›</span>
+      </button>`).join('')}</div>` : ''}
+    ${p.rechnung ? '' : '<button type="button" class="btn sekundaer block" id="nachtrag-neu">➕ Nachtrag erstellen</button>'}`;
+}
+
+function nachtragNeuDialog(p) {
+  if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); return; }
+  const s = sheet(`
+    <h3>Neuer Nachtrag</h3>
+    <p class="mute" style="margin-top:-8px">Zusätzliche Leistungen zum Auftrag ${esc(p.angebot.nummer)} – der Kunde unterschreibt, danach landen sie automatisch in der Schlussrechnung.</p>
+    <form id="ntf">
+      <label class="feld"><span>Titel</span><input name="titel" placeholder="z. B. Zusätzliche Steckdosen Küche" required></label>
+      <label class="feld"><span>Grund (optional, steht im PDF)</span><input name="grund" placeholder="z. B. auf Wunsch des Kunden / bei Ausführung festgestellt"></label>
+      <button class="btn block" type="submit">Weiter zu den Positionen</button>
+    </form>`);
+  s.querySelector('#ntf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const d = formularDaten(e.target);
+      const id = uid();
+      const neu = await speichereProjekt(neuerNachtrag(p, { id, titel: d.titel, grund: d.grund }));
+      nachtragSheet(neu, id);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function nachtragSheet(p, id) {
+  const n = (p.nachtraege || []).find((x) => x.id === id);
+  if (!n) return;
+  const kunde = await store.get('kunden', p.kundeId);
+  const offen = n.status === 'offen' && !p.rechnung;
+  const sum = summen(n.positionen || [], betrieb);
+  const s = sheet(`
+    <h3>${esc(n.titel)}</h3>
+    <p class="mute" style="margin-top:-8px">${esc(n.nummer)} vom ${esc(formatDatum(n.datum))} · ${esc(NACHTRAG_STATUS[n.status])}${n.grund ? ` · ${esc(n.grund)}` : ''}</p>
+    ${n.unterschrift ? `<p class="zahl-status ok"><span>✍ Beauftragt</span><b>${esc(n.unterschrift.name)}, ${esc(formatDatum(n.unterschrift.datum))}</b></p>` : ''}
+    <div class="karte" style="margin-bottom:10px">
+      ${(n.positionen || []).map((pos, i) => `
+        <div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(pos.bezeichnung)}</span><span class="zeile-sub">${esc(formatMenge(pos.menge))} ${esc(pos.einheit)} × ${esc(formatEuro(pos.einzelpreis))} = ${esc(formatEuro(positionsBetrag(pos)))}</span></span>
+        ${offen ? `<button type="button" class="rund klein-rund" data-weg="${i}" aria-label="Position löschen">✕</button>` : ''}</div>`).join('') || '<p class="mute" style="margin:12px">Noch keine Positionen.</p>'}
+    </div>
+    ${(n.positionen || []).length ? `<p class="zahl-status"><span>Summe netto${betrieb.kleinunternehmer ? '' : ` · brutto ${esc(formatEuro(sum.brutto))}`}</span><b>${esc(formatEuro(sum.netto))}</b></p>` : ''}
+    ${offen ? `
+      <details class="nt-neu" ${(n.positionen || []).length ? '' : 'open'}>
+        <summary>＋ Position hinzufügen</summary>
+        <form id="ntp">
+          <label class="feld"><span>Art</span><select name="art">${POSITIONS_ARTEN.map((a) => `<option value="${a.id}">${esc(a.titel)}</option>`).join('')}</select></label>
+          <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" required></label>
+          <div class="reihe">
+            <label class="feld"><span>Menge</span><input name="menge" inputmode="decimal" value="1" required></label>
+            <label class="feld"><span>Einheit</span><input name="einheit" placeholder="Stk."></label>
+            <label class="feld"><span>Einzelpreis €</span><input name="einzelpreis" inputmode="decimal" required></label>
+          </div>
+          <button class="btn sekundaer block" type="submit">Position übernehmen</button>
+        </form>
+      </details>` : ''}
+    <div class="stack" style="margin-top:14px">
+      ${offen && (n.positionen || []).length ? '<button type="button" class="btn block" id="nt-unterschrift">✍ Vom Kunden unterschreiben lassen</button>' : ''}
+      ${(n.positionen || []).length ? '<button type="button" class="btn sekundaer block" id="nt-pdf">📄 Nachtrag als PDF senden …</button>' : ''}
+      ${offen ? `<div class="reihe">
+        ${(n.positionen || []).length ? '<button type="button" class="btn sekundaer" id="nt-ohne">✓ Beauftragt (ohne Unterschrift)</button>' : ''}
+        <button type="button" class="btn sekundaer" id="nt-abgelehnt">Abgelehnt</button>
+      </div>` : ''}
+      ${offen && p.nachtraege.at(-1)?.id === n.id ? '<button type="button" class="btn gefahr block" id="nt-loeschen">Nachtrag löschen</button>' : ''}
+    </div>`);
+  const neuLaden = async (neu) => { await speichereProjekt(neu); const frisch = await ladeProjekt(p.id); nachtragSheet(frisch, id); };
+  s.querySelector('#ntp')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const d = formularDaten(e.target);
+      await neuLaden(aendereNachtrag(p, id, (alt) => ({ ...alt, positionen: [...alt.positionen, d] })));
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelectorAll('[data-weg]').forEach((b) => b.addEventListener('click', async () => {
+    try { await neuLaden(aendereNachtrag(p, id, (alt) => ({ ...alt, positionen: alt.positionen.filter((_, i) => i !== Number(b.dataset.weg)) }))); } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  s.querySelector('#nt-unterschrift')?.addEventListener('click', async () => {
+    const u = await unterschreibenLassen({
+      titel: 'Nachtrag beauftragen',
+      text: `Hiermit beauftrage ich die Leistungen gemäß Nachtrag ${n.nummer} über ${formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto)}${betrieb.kleinunternehmer ? '' : ' brutto'} zusätzlich zum Auftrag ${p.angebot.nummer}.`,
+      name: personName(kunde), ort: p.ort || kunde?.ort || '',
+    });
+    if (!u) { nachtragSheet(await ladeProjekt(p.id), id); return; }
+    try {
+      await neuLaden(entscheideNachtrag(await ladeProjekt(p.id), id, { angenommen: true, unterschrift: u }));
+      toast('Nachtrag beauftragt – er wird mit der Schlussrechnung abgerechnet.', 'ok');
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#nt-ohne')?.addEventListener('click', async () => {
+    try { await neuLaden(entscheideNachtrag(p, id, { angenommen: true })); toast('Nachtrag als beauftragt markiert', 'ok'); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#nt-abgelehnt')?.addEventListener('click', async () => {
+    try { await neuLaden(entscheideNachtrag(p, id, { angenommen: false })); toast('Nachtrag als abgelehnt markiert'); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#nt-loeschen')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`Nachtrag „${n.titel}“ löschen?`, { ja: 'Löschen' }))) return;
+    await speichereProjekt({ ...p, nachtraege: p.nachtraege.filter((x) => x.id !== id) });
+    route();
+  });
+  s.querySelector('#nt-pdf')?.addEventListener('click', () => pdfSheet({
+    titel: `Nachtrag ${n.nummer}`,
+    untertitel: n.titel,
+    kunde,
+    erzeuge: async () => (await import('./pdf.js')).nachtragPdf({ projekt: p, betrieb, kunde, beleg: n }),
+    mail: { betreff: `Nachtrag ${n.nummer}: ${n.titel}`, text: `${briefAnredeText(kunde)}\n\nanbei erhalten Sie unser Nachtragsangebot ${n.nummer} zu Ihrem Auftrag ${p.angebot.nummer}. Bitte senden Sie es uns unterschrieben zurück, damit wir die Leistungen ausführen können.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+  }));
+  const zu = s.closest('.sheet-bg');
+  zu.addEventListener('click', (e) => { if (e.target === zu) route(); });
+}
+
 // ---------------------------------------------------------------------------
 // Abschlagsrechnungen
 // ---------------------------------------------------------------------------
@@ -1297,7 +1665,7 @@ function abschlagAbschnitt(p) {
 
 function abschlagDialog(p) {
   if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
-  const auftrag = summen(p.ergebnis?.positionen || [], betrieb);
+  const auftrag = summen(auftragsPositionen(p), betrieb);
   const bisher = aktiveAbschlaege(p).reduce((n, a) => n + belegBetraege(a).netto, 0);
   const s = sheet(`
     <h3>${aktiveAbschlaege(p).length + 1}. Abschlagsrechnung</h3>
