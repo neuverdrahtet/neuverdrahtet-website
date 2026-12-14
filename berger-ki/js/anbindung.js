@@ -79,6 +79,24 @@ export const werkora = {
       return { id, name: o.name || v.name || '', farbe: o.farbe || v.farbe || '', wochenstunden: v.wochenstunden, ausgeschieden: !!(v.austrittsdatum && v.austrittsdatum < new Date().toISOString().slice(0, 10)) };
     }).filter((m) => m.name);
   },
+  /**
+   * Rolle des angemeldeten Kontos aus Werkora (users/{uid}: role, mitarbeiterId).
+   * null, wenn nicht lesbar. Im Demo: ?rolle=mitarbeiter&ma=<id>.
+   */
+  async meineRolle(uid) {
+    if (DEMO) {
+      const q = new URLSearchParams(globalThis.location?.search || '');
+      return q.get('rolle') ? { role: q.get('rolle'), mitarbeiterId: q.get('ma') || '', name: q.get('nutzer') || '' } : { role: 'admin', mitarbeiterId: '' };
+    }
+    try {
+      const u = await werkoraImpl.lies('users', uid);
+      return u ? { role: u.role || '', mitarbeiterId: u.mitarbeiterId || '', name: u.name || u.displayName || '' } : null;
+    } catch (err) { console.warn('Werkora users:', err?.message || err); return null; }
+  },
+  /** Werkora-Einstellungen (einstellungen/global), z. B. agbText und widerrufText; null, wenn nicht lesbar. */
+  async einstellungen() {
+    try { return await werkoraImpl.lies('einstellungen', 'global'); } catch (err) { console.warn('Werkora einstellungen:', err?.message || err); return null; }
+  },
   lies: (s, id) => werkoraImpl.lies(s, id),
   schreibe: (s, obj, uid) => werkoraImpl.schreibe(s, obj, uid),
 };

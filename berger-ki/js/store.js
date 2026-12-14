@@ -1,13 +1,16 @@
 // Datenzugriff: Firestore (betriebe/{uid} + Unter-Collections) oder im
 // Demo-Modus localStorage. Beide mit derselben Schnittstelle.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch, runTransaction } from '../vendor/firebase/firebase-firestore.js';
+import { getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch, runTransaction, query, where, onSnapshot } from '../vendor/firebase/firebase-firestore.js';
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from '../vendor/firebase/firebase-storage.js';
 import { app } from './auth.js';
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
 // Angaben; die Dateien selbst liegen im Datei-Speicher, siehe dateien).
 export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege'];
+// Mitarbeiter-Zugang (siehe baustelle.js): Baustellenblätter ohne Preise und
+// Meldungen von der Baustelle. Werden nicht exportiert oder übernommen.
+export const TEAM_SAMMLUNGEN = ['baustellen', 'meldungen'];
 
 let impl = null;
 // Gemeinsamer Datenbestand: alle berechtigten Konten arbeiten in
@@ -35,6 +38,23 @@ function demoStore(uid) {
       return obj;
     },
     async remove(samm, id) { const alle = lies(samm) || {}; delete alle[id]; schreib(samm, alle); },
+    /** Änderungen aus anderen Tabs (storage-Ereignis) melden. */
+    beobachte(samm, fn) {
+      const h = (e) => {
+        if (e.key !== key(samm)) return;
+        let alt = {}, neu = {};
+        try { alt = JSON.parse(e.oldValue || '{}') || {}; neu = JSON.parse(e.newValue || '{}') || {}; } catch { return; }
+        const aenderungen = [];
+        for (const [id, o] of Object.entries(neu)) if (JSON.stringify(o) !== JSON.stringify(alt[id])) aenderungen.push({ typ: alt[id] ? 'modified' : 'added', daten: o });
+        for (const [id, o] of Object.entries(alt)) if (!(id in neu)) aenderungen.push({ typ: 'removed', daten: o });
+        if (aenderungen.length) fn(aenderungen);
+      };
+      globalThis.addEventListener?.('storage', h);
+      return () => globalThis.removeEventListener?.('storage', h);
+    },
+    async abfrage(samm, feld, op, wert) {
+      return Object.values(lies(samm) || {}).filter((o) => (op === 'array-contains' ? (o[feld] || []).includes(wert) : o[feld] === wert));
+    },
     async transaktion(lesen, fn) {
       const docs = lesen.map(([samm, id]) => (lies(samm) || {})[id] || null);
       const { betrieb, schreiben = [], wert } = fn(lies('betrieb') || {}, docs);
@@ -42,7 +62,7 @@ function demoStore(uid) {
       for (const [samm, obj] of schreiben) { const alle = lies(samm) || {}; alle[obj.id] = obj; schreib(samm, alle); }
       return wert;
     },
-    async loescheAlles() { ['betrieb', ...SAMMLUNGEN].forEach((n) => localStorage.removeItem(key(n))); },
+    async loescheAlles() { ['betrieb', ...SAMMLUNGEN, ...TEAM_SAMMLUNGEN].forEach((n) => localStorage.removeItem(key(n))); },
     // Dateien liegen im Demo-Modus direkt im Eintrag (Data-URL).
     dateien: inlineDateien(400 * 1024),
   };
@@ -106,6 +126,23 @@ async function firestoreStore(uid) {
     async put(samm, obj) { await setDoc(doc(betriebRef, samm, obj.id), sauber(obj)); return obj; },
     async remove(samm, id) { await deleteDoc(doc(betriebRef, samm, id)); },
     /**
+     * Live: meldet Änderungen anderer Konten an einer Sammlung (eigene,
+     * noch nicht bestätigte Schreibvorgänge und den Anfangsstand nicht).
+     */
+    beobachte(samm, fn) {
+      let erst = true;
+      return onSnapshot(collection(betriebRef, samm), (snap) => {
+        if (erst) { erst = false; return; }
+        const aenderungen = snap.docChanges().filter((c) => !c.doc.metadata.hasPendingWrites).map((c) => ({ typ: c.type, daten: c.doc.data() }));
+        if (aenderungen.length) fn(aenderungen);
+      }, (err) => console.warn(`Live-Aktualisierung ${samm}:`, err?.message || err));
+    },
+    /** Gefilterte Liste (nötig, wo die Regeln nur einen Teil freigeben, z. B. Mitarbeiter). */
+    async abfrage(samm, feld, op, wert) {
+      const s = await getDocs(query(collection(betriebRef, samm), where(feld, op, wert)));
+      return s.docs.map((d) => d.data());
+    },
+    /**
      * Atomar: liest Firmendaten + die angegebenen Dokumente, fn berechnet
      * { betrieb: Änderung, schreiben: [[sammlung, obj]], wert } (fn muss ohne
      * Nebenwirkungen sein, Firestore wiederholt sie bei Konflikten).
@@ -125,7 +162,7 @@ async function firestoreStore(uid) {
     async loescheAlles() {
       const akte = await getDocs(collection(betriebRef, 'akte'));
       for (const d of akte.docs) await dateien.loeschen(d.data().pfad);
-      for (const samm of SAMMLUNGEN) {
+      for (const samm of [...SAMMLUNGEN, ...TEAM_SAMMLUNGEN]) {
         const s = await getDocs(collection(betriebRef, samm));
         for (let i = 0; i < s.docs.length; i += 400) {
           const batch = writeBatch(db);
@@ -197,6 +234,9 @@ export const store = {
   get: (s, id) => impl.get(s, id),
   put: (s, o) => impl.put(s, o),
   remove: (s, id) => impl.remove(s, id),
+  abfrage: (s, feld, op, wert) => impl.abfrage(s, feld, op, wert),
+  /** Live-Änderungen; liefert eine Funktion zum Beenden. */
+  beobachte: (s, fn) => (impl.beobachte ? impl.beobachte(s, fn) : () => {}),
   transaktion: (lesen, fn) => impl.transaktion(lesen, fn),
   loescheAlles: () => impl.loescheAlles(),
 };

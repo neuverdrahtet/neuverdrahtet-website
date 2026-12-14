@@ -6,6 +6,7 @@ import {
   logoHoehe, belegBetraege, zeitBestaetigungGueltig, heuteIso,
   aufmassPositionen, aufmassFormel, aufmassWert, aufmassMenge,
 } from './logik.js';
+import { schlusstextFuerBeleg, textBloecke } from './texte.js';
 
 function ladeSkript(src) {
   return new Promise((resolve, reject) => {
@@ -98,12 +99,12 @@ export async function auftragsbestaetigungPdf(args) {
  * ZUGFeRD-Rechnung (PDF/A-3b mit eingebettetem CII-XML, Profil EN 16931).
  * Sieht aus wie die normale Rechnung, enthält aber die maschinenlesbaren Daten.
  */
-export async function zugferdPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', beleg }) {
+export async function zugferdPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', beleg, anhaenge = [] }) {
   const { zugferdXml } = await import('./erechnung.js');
   const xml = zugferdXml({ beleg, betrieb, kunde, projekt });
   const typ = beleg.storno ? 'storno' : beleg.abschlag ? 'abschlag' : 'rechnung';
   const [{ blob, dateiname }, PDFLib, icc, { pdfA3MitXml }] = await Promise.all([
-    dokumentPdf({ projekt, betrieb, kunde, detailgrad, typ, beleg, pdfa: true }), pdfLib(), vendorDatei('srgb.icc'), import('./zugferd.js'),
+    dokumentPdf({ projekt, betrieb, kunde, detailgrad, typ, beleg, anhaenge, pdfa: true }), pdfLib(), vendorDatei('srgb.icc'), import('./zugferd.js'),
   ]);
   const name = typ === 'storno' ? 'Stornorechnung' : typ === 'abschlag' ? 'Abschlagsrechnung' : (beleg.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung';
   const bytes = await pdfA3MitXml(PDFLib, new Uint8Array(await blob.arrayBuffer()), {
@@ -384,7 +385,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
       : `Bitte überweisen Sie den Betrag von ${betrag} bis zum ${formatDatum(re.faelligAm)} ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`);
     // § 14 Abs. 4 Nr. 9 UStG: Hinweis auf die Aufbewahrungspflicht bei Privatkunden
     if (!steuer.kleinunternehmer && kunde && !kunde.firma) schluss.push('Als Privatperson sind Sie verpflichtet, diese Rechnung zwei Jahre aufzubewahren (§ 14b Abs. 1 Satz 5 UStG).');
-    if (betrieb.rechnungSchlusstext) schluss.push(betrieb.rechnungSchlusstext);
+    const eigener = opts.schlusstext ?? schlusstextFuerBeleg(betrieb, 'rechnung', re);
+    if (eigener) schluss.push(eigener);
   } else if (istNachtrag) {
     schluss.push('Die Preise dieses Nachtrags gelten zusätzlich zum ursprünglichen Auftrag. Die Leistungen führen wir nach Ihrer Beauftragung aus; sie werden mit der Schlussrechnung abgerechnet.');
   } else if (istAB) {
@@ -392,7 +394,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     schluss.push('Abgerechnet wird nach tatsächlichem Aufwand und Verbrauch. Wir freuen uns auf die Zusammenarbeit.');
   } else {
     schluss.push('Die Mengen beruhen auf einer Schätzung; abgerechnet wird nach tatsächlichem Aufwand und Verbrauch. Abweichungen teilen wir Ihnen vor Ausführung mit.');
-    if (betrieb.angebotSchlusstext) schluss.push(betrieb.angebotSchlusstext);
+    const eigener = opts.schlusstext ?? schlusstextFuerBeleg(betrieb, 'angebot', a);
+    if (eigener) schluss.push(eigener);
   }
   schluss.push('', 'Mit freundlichen Grüßen', betrieb.inhaber || betrieb.firmenname || '');
   const schlussZeilen = doc.splitTextToSize(schluss.join('\n'), BREITE);
@@ -417,6 +420,9 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     zeichneUnterschrift(doc, u, RAND, y + 9, { beschriftung: u ? 'Auftraggeber (digital unterschrieben)' : 'Ort, Datum, Unterschrift Auftraggeber', grau });
   }
 
+  // Anhänge (AGB, Widerrufsbelehrung) als eigene Seiten
+  zeichneAnhaenge(doc, opts.anhaenge, { betrieb, RAND, BREITE, dunkel, grau });
+
   // Seitenzahlen
   const seiten = doc.getNumberOfPages();
   for (let i = 1; i <= seiten; i++) {
@@ -438,6 +444,52 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     ? `Rechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
     : `Angebot_${(a.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`;
   return { blob: doc.output('blob'), dateiname };
+}
+
+/** Nur die Anhänge als eigenes PDF (Vorschau unter Profil → Schlusstexte, AGB & Widerruf). */
+export async function anhangPdf({ betrieb, anhaenge }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  zeichneAnhaenge(doc, anhaenge, { betrieb, RAND, BREITE, dunkel, grau });
+  doc.deletePage(1);
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `${dateiTeil(anhaenge[0]?.titel || 'Anhang')}.pdf` };
+}
+
+/** Hängt Textseiten an (Zeilen mit „## “ werden Zwischenüberschriften). */
+function zeichneAnhaenge(doc, anhaenge, { betrieb, RAND, BREITE, dunkel, grau }) {
+  for (const anhang of anhaenge || []) {
+    doc.addPage();
+    fusszeile(doc, betrieb, RAND, grau);
+    let y = 25;
+    const platz = (bedarf) => {
+      if (y + bedarf <= 266) return;
+      doc.addPage();
+      fusszeile(doc, betrieb, RAND, grau);
+      y = 22;
+    };
+    doc.setFont('helvetica', 'bold').setFontSize(14).setTextColor(...dunkel).text(anhang.titel, RAND, y);
+    y += 4;
+    doc.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(...grau).text(betrieb.firmenname || '', RAND, y + 1.5);
+    y += 8;
+    for (const block of textBloecke(anhang.text)) {
+      if (block.art === 'ueberschrift') {
+        platz(12);
+        y += 1.5;
+        doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...dunkel);
+        for (const z of doc.splitTextToSize(block.text, BREITE)) { doc.text(z, RAND, y); y += 4.6; }
+        y += 0.8;
+        continue;
+      }
+      doc.setFont('helvetica', 'normal').setFontSize(8.8).setTextColor(0);
+      for (const z of doc.splitTextToSize(block.text, BREITE)) {
+        platz(4.2);
+        doc.text(z, RAND, y);
+        y += 3.9;
+      }
+      y += 2.2;
+    }
+  }
 }
 
 function fusszeile(doc, b, rand, grau) {

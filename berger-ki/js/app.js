@@ -27,6 +27,13 @@ import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsData
 import { plattform } from './plattform.js';
 import { warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso } from './team.js';
 import { INTERVALLE, ABRECHNUNG, vertrag, naechstePeriode, faelligePerioden, periodenText, vertragAbrechnen, vertragsWert, vertragsUebersicht } from './vertraege.js';
+import {
+  SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
+  schlusstextFuerBeleg, schlusstextIdFuerBeleg, rechtstexte, anhangVorschlag, anhangSeiten,
+} from './texte.js';
+import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail } from './versand.js';
+import { mail } from './mail.js';
+import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -36,6 +43,9 @@ const ONBOARDING_KEY = 'kk-onboarding-aus';
 
 let nutzer = null;
 let betrieb = null;
+// Werkora-Rolle des Kontos; Mitarbeiter bekommen nur das Baustellen-Team-Modul
+let rolle = null;
+let mitarbeiterModus = false;
 const laufendeKi = new Set();
 
 // ---------------------------------------------------------------------------
@@ -59,7 +69,10 @@ async function start() {
 let uebernahmeHinweis = null;
 
 async function ladeBetrieb() {
+  rolle = werkora.verfuegbar ? await werkora.meineRolle(nutzer.uid) : null;
+  mitarbeiterModus = istMitarbeiterRolle(rolle);
   await initStore(nutzer.uid);
+  if (mitarbeiterModus) { betrieb = null; return; }
   // Gemeinsamer Bestand noch leer, aber eigene Daten vorhanden (erster Start
   // nach der Umstellung): automatisch übernehmen.
   if (gemeinsam()) {
@@ -73,6 +86,14 @@ async function ladeBetrieb() {
   }
   betrieb = { ...STANDARD_BETRIEB, ...(await store.getBetrieb() || {}) };
   if (!betrieb.email && nutzer.email) betrieb.email = nutzer.email;
+  starteLive();
+  // Rückkehr vom Stripe-Checkout
+  if (new URLSearchParams(location.search).get('abo') === 'ok') {
+    const q = new URLSearchParams(location.search);
+    q.delete('abo');
+    history.replaceState(null, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`);
+    setTimeout(() => toast('Danke! Pro wird freigeschaltet – das dauert höchstens eine Minute.', 'ok'), 300);
+  }
 }
 
 async function speichereBetrieb(update) {
@@ -83,11 +104,23 @@ async function speichereBetrieb(update) {
 function route({ scroll = 0 } = {}) {
   ansichtVeraltet = false;
   schliesseSheet();
+  document.getElementById('live-hinweis')?.remove();
   const teile = (plattform.pfad().replace(/^#\/?/, '') || '').split('/').filter(Boolean);
   if (!nutzer) {
     tabbar.hidden = true;
     document.body.classList.remove('angemeldet');
     return renderLogin();
+  }
+  if (mitarbeiterModus) {
+    tabbar.hidden = true;
+    document.body.classList.add('ohne-tabs');
+    document.body.classList.remove('angemeldet');
+    document.body.dataset.seite = 'team-zugang';
+    window.scrollTo(0, 0);
+    return import('./team-zugang.js').then((m) => m.renderTeamZugang({
+      view, teile, nutzer, rolle, gemeinsam: gemeinsam(),
+      abmelden: async () => { await auth.abmelden(); nutzer = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); },
+    })).catch((err) => { console.error(err); view.innerHTML = `<div class="leer"><p>${esc(err.message || String(err))}</p></div>`; });
   }
   if (!betrieb.eingerichtet && teile[0] !== 'einrichten') {
     plattform.ersetze('#/einrichten');
@@ -106,6 +139,8 @@ function route({ scroll = 0 } = {}) {
     team: [renderTeam, ''],
     gobd: [renderGobd, ''],
     felder: [renderFelder, ''],
+    texte: [renderTexte, ''],
+    automatik: [renderAutomatik, ''],
     vertraege: [renderVertraege, ''],
   };
   let render;
@@ -278,8 +313,10 @@ async function renderProjekte() {
   const { kennzahlen: kz, aufgaben } = startUebersicht(projekte, { heute: heuteIso() });
   const ueberfaelligIds = new Set(aufgaben.filter((a) => a.art === 'mahnen').map((a) => a.projekt.id));
   const termineBald = naechsteTermine(projekte);
+  const versandOffen = offeneVersaende(projekte);
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
+  setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
   const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
@@ -294,9 +331,10 @@ async function renderProjekte() {
       ${kz.einbehalte ? kachel('Einbehalte', formatEuro(kz.einbehalte), 'noch auszuzahlen') : kachel('Annahmequote', kz.quote === null ? '–' : `${kz.quote} %`, 'angenommene Angebote')}
     </div>` : ''}
     <div class="uebersicht-kopf">
-    ${aufgaben.length || vHinweis ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0)}</span></div>
+    ${aufgaben.length || vHinweis || versandOffen.length ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0)}</span></div>
       <div class="karte" style="margin-bottom:22px">
+        ${versandOffen.length ? `<div class="zeile aufgabe aufgabe-versand"><button type="button" class="zeile-link" id="versand-offen"><span class="aufgabe-icon" aria-hidden="true">✉️</span><span class="zeile-main"><span class="zeile-titel">${versandOffen.length} Rechnung${versandOffen.length === 1 ? '' : 'en'} per E-Mail senden</span><span class="zeile-sub">${esc(versandOffen.map((x) => x.beleg.nummer).slice(0, 4).join(', '))} · Google-Verbindung fehlte</span></span></button><span class="pfeil">›</span></div>` : ''}
         ${vHinweis ? `<div class="zeile aufgabe aufgabe-vertrag"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${vHinweis.anzahlFaellig} Vertragsrechnung${vHinweis.anzahlFaellig === 1 ? '' : 'en'} fällig</span><span class="zeile-sub">${esc(vHinweis.faellig.map((x) => x.v.titel).slice(0, 3).join(', '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${aufgaben.slice(0, 8).map((a) => `
           <div class="zeile aufgabe aufgabe-${esc(a.art)}">
@@ -416,6 +454,7 @@ async function renderProjekte() {
     renderProjekte();
   }));
   view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
+  view.querySelector('#versand-offen')?.addEventListener('click', () => versandSheet());
   view.querySelector('#uebernehmen')?.addEventListener('click', async (e) => {
     if (!(await bestaetigen(`Deine eigenen ${eigeneDaten.projekte} Projekte und ${eigeneDaten.kunden} Kunden in den gemeinsamen Bestand übernehmen? Danach sehen alle Admin- und Büro-Konten sie. Die Firmendaten des gemeinsamen Bestands bleiben, die Rechnungsnummern laufen mit der höheren Nummer weiter.`, { ja: 'Übernehmen', gefahr: false }))) return;
     e.target.disabled = true;
@@ -612,10 +651,160 @@ async function speichereProjekt(p) {
       throw Object.assign(new Error(text), { code: 'konflikt' });
     }
   }
-  const neu = { ...p, geaendertAm: new Date().toISOString(), geaendertVon: meinName() };
+  let neu = { ...p, geaendertAm: new Date().toISOString(), geaendertVon: meinName() };
   await store.put('projekte', neu);
   ansichtVeraltet = true;
+  neu = await veroeffentlicheBaustelle(neu);
   return neu;
+}
+
+// ---------------------------------------------------------------------------
+// Mitarbeiter-Zugang (Büro-Seite): Baustellenblatt veröffentlichen, Meldungen übernehmen
+// ---------------------------------------------------------------------------
+const teamZugangMoeglich = () => werkora.verfuegbar && gemeinsam();
+
+/** Schreibt das Baustellenblatt (ohne Preise) für zugeteilte Mitarbeiter bzw. entfernt es. */
+async function veroeffentlicheBaustelle(p) {
+  if (!teamZugangMoeglich()) return p;
+  const ids = p.mitarbeiterIds || [];
+  try {
+    if (ids.length) {
+      const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
+      await store.put('baustellen', baustelleAusProjekt(p, kunde, betrieb));
+      if (!p.baustelleAktiv) { p = { ...p, baustelleAktiv: true }; await store.put('projekte', p); }
+    } else if (p.baustelleAktiv) {
+      await store.remove('baustellen', p.id);
+      p = { ...p, baustelleAktiv: false };
+      await store.put('projekte', p);
+    }
+  } catch (err) { console.error('Baustellenblatt:', err); toast('Baustellenblatt fürs Team konnte nicht aktualisiert werden.', 'fehler'); }
+  return p;
+}
+
+let meldungenGeholt = 0;
+/** Holt Meldungen von der Baustelle und trägt sie in die Projekte ein (höchstens alle 30 s). */
+async function holeMeldungen({ sofort = false } = {}) {
+  if (!teamZugangMoeglich() || (!sofort && Date.now() - meldungenGeholt < 30000)) return 0;
+  meldungenGeholt = Date.now();
+  let meldungen;
+  try { meldungen = await store.list('meldungen'); } catch (err) { console.warn('Meldungen:', err?.message); return 0; }
+  if (!meldungen.length) return 0;
+  let gesamt = 0;
+  const proProjekt = new Map();
+  for (const m of meldungen) proProjekt.set(m.projektId, [...(proProjekt.get(m.projektId) || []), m]);
+  for (const [projektId, liste] of proProjekt) {
+    // Als Transaktion: holen zwei Büro-Geräte gleichzeitig ab, zählt jede Meldung nur einmal
+    // (meldungenUebernommen im Projekt).
+    let gespeichert = null;
+    try {
+      const n = await store.transaktion([['projekte', projektId]], (_b, [p]) => {
+        if (!p) return { wert: 0 };
+        const { projekt, akte, uebernommen } = meldungenAnwenden(p, liste, { neueId: uid });
+        if (!uebernommen) return { wert: 0 };
+        gespeichert = { ...projekt, geaendertAm: new Date().toISOString(), geaendertVon: meinName() };
+        return { schreiben: [['projekte', gespeichert], ...akte.map((a) => ['akte', a])], wert: uebernommen };
+      });
+      gesamt += n;
+      if (n && gespeichert) await veroeffentlicheBaustelle(gespeichert);
+      for (const m of liste) await store.remove('meldungen', m.id).catch(() => {});
+    } catch (err) { console.warn('Meldungen übernehmen:', err?.message || err); }
+  }
+  if (gesamt) ansichtVeraltet = true;
+  if (gesamt) toast(`👷 ${gesamt} Meldung${gesamt === 1 ? '' : 'en'} von der Baustelle übernommen`, 'ok');
+  return gesamt;
+}
+
+// ---------------------------------------------------------------------------
+// Live: Änderungen von Kolleginnen und Kollegen sofort sehen (gemeinsamer Bestand)
+// ---------------------------------------------------------------------------
+let liveBeenden = [];
+let liveTimer = null;
+let liveGeaendert = new Set();
+
+function starteLive() {
+  stoppeLive();
+  if (!nutzer || mitarbeiterModus || !gemeinsam()) return;
+  liveBeenden = ['projekte', 'kunden', 'vertraege', 'akte'].map((samm) => store.beobachte(samm, (aenderungen) => {
+    const fremd = aenderungen.filter((a) => a.typ === 'removed' || !a.daten?.geaendertVon || a.daten.geaendertVon !== meinName());
+    if (!fremd.length) return;
+    for (const a of fremd) liveGeaendert.add(`${samm}:${a.daten?.id || ''}`);
+    planeLiveAktualisierung();
+  }));
+  if (teamZugangMoeglich()) {
+    liveBeenden.push(store.beobachte('meldungen', (aenderungen) => {
+      if (!aenderungen.some((a) => a.typ === 'added')) return;
+      holeMeldungen({ sofort: true }).then((n) => { if (n) { liveGeaendert.add('meldungen:'); planeLiveAktualisierung(); } });
+    }));
+  }
+}
+
+function stoppeLive() {
+  liveBeenden.forEach((f) => { try { f(); } catch { /* schon beendet */ } });
+  liveBeenden = [];
+}
+
+/** Sammelt Änderungen kurz und erneuert dann die Ansicht – nie mitten in einer Eingabe. */
+function planeLiveAktualisierung() {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    const seite = (plattform.pfad().replace(/^#\/?/, '') || '').split('/').filter(Boolean);
+    const sicher = ['', 'kunden', 'vertraege', 'auswertung'].includes(seite[0] || '') || (['p', 'k'].includes(seite[0]) && !seite[2]);
+    const betrifft = seite[0] === 'p' ? [...liveGeaendert].some((k) => k === `projekte:${seite[1]}` || k.startsWith('akte:') || k === 'meldungen:')
+      : seite[0] === 'k' ? [...liveGeaendert].some((k) => k === `kunden:${seite[1]}` || k.startsWith('projekte:') || k.startsWith('akte:')) : true;
+    const beschaeftigt = document.getElementById('sheet-bg') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    if (!betrifft) { liveGeaendert.clear(); return; }
+    if (sicher && !beschaeftigt) {
+      liveGeaendert.clear();
+      route({ scroll: window.scrollY });
+      return;
+    }
+    zeigeLiveHinweis();
+  }, 700);
+}
+
+function zeigeLiveHinweis() {
+  if (document.getElementById('live-hinweis')) return;
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.id = 'live-hinweis';
+  el.className = 'live-hinweis';
+  el.textContent = '🔄 Neue Änderungen von Kollegen – tippen zum Aktualisieren';
+  el.addEventListener('click', () => { el.remove(); liveGeaendert.clear(); route({ scroll: window.scrollY }); });
+  document.body.appendChild(el);
+}
+
+function teamAbschnitt(p) {
+  if (!teamZugangMoeglich()) return '';
+  return `<h2 class="h2">Team auf der Baustelle</h2>
+    <div class="chip-reihe" id="team-baustelle"><button type="button" class="chip ${(p.mitarbeiterIds || []).length ? '' : 'grau'}" id="team-zuteilen">👷 ${(p.mitarbeiterIds || []).length ? `${p.mitarbeiterIds.length} zugeteilt …` : 'Mitarbeiter zuteilen'}</button></div>`;
+}
+
+async function bindeTeamAbschnitt(p) {
+  const box = view.querySelector('#team-baustelle');
+  if (!box) return;
+  let alle = [];
+  try { alle = await werkora.mitarbeiter(); } catch { /* Namen optional */ }
+  const name = (id) => alle.find((m) => m.id === id)?.name || 'Mitarbeiter';
+  const ids = p.mitarbeiterIds || [];
+  if (ids.length) box.querySelector('#team-zuteilen').textContent = `👷 ${ids.map(name).join(', ')}`;
+  box.querySelector('#team-zuteilen').addEventListener('click', () => {
+    const s = sheet(`<h3>Team auf der Baustelle</h3>
+      <p class="mute" style="margin-top:-8px">Zugeteilte Mitarbeiter sehen in der App nur dieses Baustellenblatt: Adresse, Termine, Leistungen ohne Preise, Checkliste, Bautagebuch und Mängel. Sie können Einträge, Mängel und Fotos melden. Angebote, Preise und Rechnungen sehen sie nicht.</p>
+      <form id="tzf">
+        ${alle.filter((m) => !m.ausgeschieden || ids.includes(m.id)).map((m) => `<label class="check"><input type="checkbox" name="ma_${esc(m.id)}" ${ids.includes(m.id) ? 'checked' : ''}> <span><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span>${esc(m.name)}</span></label>`).join('') || '<p class="mute">In Werkora sind noch keine Mitarbeiter angelegt.</p>'}
+        <p class="mute klein">Anmelden können sich Mitarbeiter mit ihrem Werkora-Konto (Rolle „Mitarbeiter“ oder „Techniker“, mit Mitarbeiter verknüpft) unter derselben Adresse wie Berger KI.</p>
+        <button class="btn block" type="submit">Speichern</button>
+      </form>`);
+    s.querySelector('#tzf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const neu = Object.entries(formularDaten(e.target)).filter(([k, v]) => k.startsWith('ma_') && v).map(([k]) => k.slice(3));
+      try {
+        await speichereProjekt({ ...p, mitarbeiterIds: neu });
+        toast(neu.length ? `Baustellenblatt für ${neu.length} Mitarbeiter freigegeben` : 'Kein Mitarbeiter mehr zugeteilt', 'ok');
+        route();
+      } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+    });
+  });
 }
 
 /**
@@ -713,6 +902,18 @@ async function renderFragen(id) {
   });
 }
 
+/** Knöpfe „Pro freischalten“ / „Abo verwalten“ (Stripe, über den KI-Server). */
+function bindeAboKnoepfe(el) {
+  el.querySelectorAll('#abo-checkout, #abo-portal').forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const { url } = await (btn.id === 'abo-checkout' ? ki.aboCheckout() : ki.aboPortal());
+      if (!/^https:\/\//.test(url || '')) throw new Error('Bezahlseite nicht verfügbar.');
+      location.href = url;
+    } catch (err) { btn.disabled = false; toast(err.message, 'fehler'); }
+  }));
+}
+
 async function kalkuliere(id) {
   zeigeLaden('Die KI kalkuliert …', 'Sie schätzt den Arbeitsaufwand je Arbeitsschritt und kalkuliert das Material. Das dauert meist 1–2 Minuten – die App kann so lange offen bleiben.');
   if (laufendeKi.has(id)) return;
@@ -726,8 +927,9 @@ async function kalkuliere(id) {
     geheZu(`#/p/${id}`);
   } catch (err) {
     if (!plattform.pfad().startsWith(`#/p/${id}`)) { toast(err.message, 'fehler'); return; }
-    zeigeFehler(id, err.status === 402 ? `${err.message} Im nächsten Monat geht es weiter – oder melde dich für mehr Kalkulationen.` : `Die Kalkulation ist fehlgeschlagen: ${err.message}`,
-      err.status === 402 ? [{ text: 'Zum Projekt', tun: () => geheZu(`#/p/${id}`) }] : [{ text: 'Erneut versuchen', tun: () => kalkuliere(id) }]);
+    const abo = err.status === 402 && err.kontingent?.abo?.verfuegbar;
+    zeigeFehler(id, err.status === 402 ? `${err.message} ${abo ? 'Mit Pro kalkulierst du unbegrenzt.' : 'Im nächsten Monat geht es weiter – oder melde dich für mehr Kalkulationen.'}` : `Die Kalkulation ist fehlgeschlagen: ${err.message}`,
+      err.status === 402 ? [...(abo ? [{ text: 'Pro freischalten', tun: () => geheZu('#/profil') }] : []), { text: 'Zum Projekt', tun: () => geheZu(`#/p/${id}`) }] : [{ text: 'Erneut versuchen', tun: () => kalkuliere(id) }]);
   } finally {
     laufendeKi.delete(id);
   }
@@ -745,6 +947,7 @@ async function renderProjekt(id) {
   const gruppen = gruppiereNachArt(pos);
   const sum = summen(pos, betrieb);
   setTimeout(() => synchronisiereLinks([p]), 0);
+  setTimeout(() => holeMeldungen().then((n) => { if (n && plattform.pfad().includes(id) && !document.getElementById('sheet-bg')) route(); }), 0);
 
   view.innerHTML = `
     ${kopf({ rechts: `<button type="button" class="rund" id="menue" aria-label="Mehr">${ICON.mehr}</button>` })}
@@ -765,6 +968,7 @@ async function renderProjekt(id) {
       ${kunde ? `<a class="chip" href="#/k/${encodeURIComponent(kunde.id)}">🗂 Kundenakte</a>` : ''}
     </div>
     ${terminAbschnitt(p)}
+    ${teamAbschnitt(p)}
     </div><div class="spalte-haupt">
 
     ${p.ergebnis ? `
@@ -888,6 +1092,7 @@ async function renderProjekt(id) {
   view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
   view.querySelector('#checkliste')?.addEventListener('click', () => checklisteSheet(p));
   view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
+  bindeTeamAbschnitt(p);
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
   view.querySelector('#mahnen')?.addEventListener('click', async () => mahnDialog(p, p.rechnung, await store.get('kunden', p.kundeId)));
   view.querySelector('#abnahme')?.addEventListener('click', () => (p.abnahme ? abnahmeSheet(p) : abnahmeDialog(p)));
@@ -1125,7 +1330,8 @@ async function rechnungDialog(projekt) {
     try {
       const { projekt: p } = await mitNummer(projekt, (b, aktuell) => erstelleRechnung(aktuell, b, d));
       toast(`Rechnung ${p.rechnung.nummer} erstellt`, 'ok');
-      dokumentSheet(p, 'rechnung');
+      const nachher = await automatikNachRechnung(p, p.rechnung);
+      dokumentSheet(nachher, 'rechnung', nachher.rechnung);
     } catch (err) {
       toast(err.message, 'fehler');
     }
@@ -1147,7 +1353,8 @@ function stornoDialog(p) {
       const { projekt: gespeichert } = await mitNummer(p, (b, aktuell) => storniereRechnung(aktuell, b, daten));
       const storno = gespeichert.archiv[gespeichert.archiv.length - 1].storno;
       toast(`Stornorechnung ${storno.nummer} erstellt`, 'ok');
-      dokumentSheet(gespeichert, 'storno', storno);
+      const nachher = await automatikNachRechnung(gespeichert, storno);
+      dokumentSheet(nachher, 'storno', findeBeleg(nachher, storno.nummer) || storno);
     } catch (err) {
       toast(err.message, 'fehler');
     }
@@ -1156,8 +1363,9 @@ function stornoDialog(p) {
 
 async function dokumentSheet(p, typ, beleg = null) {
   const istRechnung = typ === 'rechnung' || typ === 'storno' || typ === 'abschlag';
-  const dok = beleg || (istRechnung ? p.rechnung : p.angebot);
+  let dok = beleg || (istRechnung ? p.rechnung : p.angebot);
   const istStorno = !!dok.storno;
+  const textFuer = istStorno ? null : istRechnung ? 'rechnung' : 'angebot';
   const istAbschlag = !!dok.abschlag;
   const abschlagIndex = istAbschlag && !istStorno ? (p.abschlaege || []).findIndex((a) => a.nummer === dok.nummer) : -1;
   const aktuelleRechnung = istRechnung && !istStorno && (istAbschlag ? abschlagIndex >= 0 && !p.abschlaege[abschlagIndex].storno : p.rechnung && p.rechnung.nummer === dok.nummer);
@@ -1188,9 +1396,12 @@ async function dokumentSheet(p, typ, beleg = null) {
       <label><input type="radio" name="detail" value="einzelpreise" checked><span>Alle Positionen</span></label>
       <label><input type="radio" name="detail" value="abschnitte"><span>Nur Summen je Bereich</span></label>
     </div>
+    ${textFuer ? texteBlock({ fuer: textFuer, typ: istRechnung ? 'rechnung' : 'angebot', beleg: dok, kunde }) : ''}
     <div class="stack">
       ${plattform.kannTeilen ? '<button type="button" class="btn block" data-a="teilen">Senden / Teilen …</button>' : ''}
       <button type="button" class="btn ${plattform.kannTeilen ? 'sekundaer' : ''} block" data-a="laden">PDF herunterladen</button>
+      ${istRechnung && mail.verfuegbar && (kunde?.rechnungEmail || kunde?.email) ? `<button type="button" class="btn sekundaer block" id="gmail-senden">✉️ ${dok.versendetAm ? 'Erneut per' : 'Per'} E-Mail an ${esc(kunde.rechnungEmail || kunde.email)} senden</button>` : ''}
+      ${dok.versendetAm ? `<p class="mute klein">✓ Per E-Mail gesendet am ${esc(formatDatum(dok.versendetAm.slice(0, 10)))} an ${esc(dok.versendetAn || '')}</p>` : ''}
       ${kunde?.email && plattform.kannMail ? `<button type="button" class="btn sekundaer block" data-a="mail">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
     </div>
     <p class="mute klein">${plattform.kannMail ? 'Bei „E-Mail vorbereiten" wird das PDF heruntergeladen – bitte im Mailprogramm anhängen.' : 'Das PDF landet in deinen Downloads bzw. Dateien und kann von dort per WhatsApp oder E-Mail verschickt werden.'}</p>
@@ -1208,7 +1419,32 @@ async function dokumentSheet(p, typ, beleg = null) {
     ${aktuelleRechnung ? `<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} stornieren …</button>` : ''}`);
   s.querySelector('#unterschreiben')?.addEventListener('click', () => auftragUnterschreiben(p, { danach: (neu) => dokumentSheet(neu, 'angebot') }));
   s.querySelector('#ab-pdf')?.addEventListener('click', () => auftragsbestaetigungSheet(p, kunde));
-  if (!istRechnung) bindeLinkBlock(s, p, kunde, () => s.querySelector('input[name="detail"]:checked').value);
+  bindeTexteBlock(s, textFuer, dok);
+  // Gewählten Schlusstext und Anhänge am Beleg merken (Rechnung: Text wird fest)
+  const merkeTexte = async (t) => {
+    if (!t?.wahl) return;
+    const gleicheAnhaenge = !!dok.anhaenge && dok.anhaenge.agb === t.wahl.anhaenge.agb && dok.anhaenge.widerruf === t.wahl.anhaenge.widerruf;
+    if (!istRechnung) {
+      if (gleicheAnhaenge && (p.angebot.schlusstextId || '') === t.wahl.schlusstextId) return;
+      p = await speichereProjekt({ ...p, angebot: { ...p.angebot, schlusstextId: t.wahl.schlusstextId, anhaenge: t.wahl.anhaenge } });
+      dok = p.angebot;
+      return;
+    }
+    const fest = typeof dok.schlusstext === 'string';
+    if (fest && gleicheAnhaenge) return;
+    p = await speichereProjekt(mitBelegFeldern(p, dok.nummer, { ...(fest ? {} : { schlusstext: t.schlusstext || '' }), anhaenge: t.wahl.anhaenge }));
+    dok = belegAus(p, dok.nummer) || dok;
+    const box = s.querySelector('[data-texte]');
+    box?.setAttribute('data-fest', '');
+    const sel = box?.querySelector('select[name="schlusstext"]');
+    if (sel) sel.disabled = true;
+  };
+  const texteVorbereiten = async () => {
+    const t = await texteFuerPdf(s, textFuer, dok);
+    await merkeTexte(t);
+    return t;
+  };
+  if (!istRechnung) bindeLinkBlock(s, () => p, kunde, () => s.querySelector('input[name="detail"]:checked').value, texteVorbereiten);
   s.querySelector('#bezahlt')?.addEventListener('click', async () => {
     if (!istAbschlag) { bezahltDialog(p, { danach: (neu) => dokumentSheet(neu, typ, neu.rechnung) }); return; }
     const neu = istAbschlag
@@ -1221,10 +1457,26 @@ async function dokumentSheet(p, typ, beleg = null) {
   s.querySelectorAll('[data-mahnung]').forEach((b) => b.addEventListener('click', () => mahnungSheet(p, dok, dok.mahnungen[Number(b.dataset.mahnung)], kunde)));
   const pdf = async () => {
     const detailgrad = s.querySelector('input[name="detail"]:checked').value;
+    const t = await texteVorbereiten();
     const modul = await import('./pdf.js');
-    return (istRechnung ? modul.rechnungPdf : modul.angebotPdf)({ projekt: p, betrieb, kunde, detailgrad, beleg: istRechnung ? dok : null });
+    return (istRechnung ? modul.rechnungPdf : modul.angebotPdf)({ projekt: p, betrieb, kunde, detailgrad, beleg: istRechnung ? dok : null, schlusstext: t.schlusstext, anhaenge: t.anhaenge });
   };
-  bindeAnbindung(s, p, dok, istRechnung ? (istStorno ? 'storno' : 'rechnung') : 'angebot', kunde, pdf);
+  bindeAnbindung(s, () => p, () => dok, istRechnung ? (istStorno ? 'storno' : 'rechnung') : 'angebot', kunde, pdf);
+  s.querySelector('#gmail-senden')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const an = kunde.rechnungEmail || kunde.email;
+    if (dok.versendetAm && !(await bestaetigen(`${dok.nummer} wurde schon am ${formatDatum(dok.versendetAm.slice(0, 10))} gesendet. Nochmal an ${an} senden?`))) return;
+    btn.disabled = true;
+    try {
+      await mail.verbinden();
+      const datei = await pdf();
+      p = await sendeRechnungPerMail(p, dok, kunde, an, datei);
+      dok = belegAus(p, dok.nummer) || dok;
+      toast(`${dok.nummer} an ${an} gesendet`, 'ok');
+      dokumentSheet(p, typ, dok);
+    } catch (err) { btn.disabled = false; toast(err.message || 'Senden fehlgeschlagen', 'fehler'); }
+  });
+  if (istRechnung) mail.vorbereiten().catch(() => {});
   s.querySelectorAll('[data-x]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
     try {
@@ -1245,7 +1497,8 @@ async function dokumentSheet(p, typ, beleg = null) {
     btn.textContent = 'Wird erstellt …';
     try {
       const { zugferdPdf } = await import('./pdf.js');
-      const { blob, dateiname } = await zugferdPdf({ projekt: p, betrieb, kunde, detailgrad: s.querySelector('input[name="detail"]:checked').value, beleg: dok });
+      const t = await texteVorbereiten();
+      const { blob, dateiname } = await zugferdPdf({ projekt: p, betrieb, kunde, detailgrad: s.querySelector('input[name="detail"]:checked').value, beleg: dok, anhaenge: t.anhaenge });
       if (btn.dataset.z === 'teilen') await plattform.teile(new File([blob], dateiname, { type: 'application/pdf' }), `${name} ${dok.nummer}`);
       else await plattform.speichere(blob, dateiname);
     } catch (err) {
@@ -1340,9 +1593,11 @@ async function lexwareKontaktFuer(kunde) {
   return id;
 }
 
-function bindeAnbindung(s, p, dok, art, kunde, pdf) {
+function bindeAnbindung(s, holeP, holeDok, art, kunde, pdf) {
   s.querySelectorAll('[data-an]').forEach((btn) => btn.addEventListener('click', async () => {
     if (!kunde) { toast('Bitte zuerst einen Kunden auswählen.', 'fehler'); return; }
+    let p = holeP();
+    const dok = holeDok();
     const was = btn.dataset.an;
     const text = btn.textContent;
     btn.disabled = true;
@@ -1368,6 +1623,7 @@ function bindeAnbindung(s, p, dok, art, kunde, pdf) {
         const contactId = await lexwareKontaktFuer(k);
         const voucher = lexwareBeleg(dok, contactId);
         const datei = await pdf().catch(() => null);
+        p = holeP(); // pdf() kann Schlusstext/Anhänge am Beleg gespeichert haben
         const { voucherId, dateiFehler } = await lexware.bucheRechnung(voucher, datei);
         const neu = await speichereProjekt(mitBelegFeldern(p, dok.nummer, { lexwareId: voucherId, lexwareAm: heuteIso() }));
         toast(dateiFehler ? `In Lexware gebucht, aber ohne PDF: ${dateiFehler}` : 'Rechnung in Lexware gebucht', dateiFehler ? 'fehler' : 'ok');
@@ -1430,16 +1686,24 @@ async function sendeLink(p, art) {
   }
 }
 
-function bindeLinkBlock(s, p, kunde, detailgrad) {
+function bindeLinkBlock(s, holeP, kunde, detailgrad, texteVorbereiten) {
   s.querySelectorAll('[data-link]').forEach((btn) => btn.addEventListener('click', async () => {
     const art = btn.dataset.link;
     btn.disabled = true;
     try {
+      let p = holeP();
       if (art === 'neu') {
         if (!kunde) throw new Error('Bitte zuerst einen Kunden auswählen.');
+        const t = await texteVorbereiten();
+        p = holeP();
         if (p.angebotLink?.status === 'offen') await links.loesche(p.angebotLink.token);
         const token = links.neuerToken();
-        const inhalt = linkInhalt(p, betrieb, kunde, { detailgrad: detailgrad() });
+        // Kunde sieht denselben Schlusstext und dieselben Anhänge wie im PDF
+        const texte = await aktuelleRechtstexte();
+        const linkBetrieb = { ...betrieb, angebotSchlusstext: t.schlusstext ?? schlusstextFuerBeleg(betrieb, 'angebot', p.angebot), agbText: texte.agb.text, widerrufText: texte.widerruf.text };
+        const inhalt = { ...linkInhalt(p, linkBetrieb, kunde, { detailgrad: detailgrad() }), anhaenge: t.wahl?.anhaenge || anhangVorschlag({ betrieb, kunde, typ: 'angebot', beleg: p.angebot }) };
+        if (!inhalt.anhaenge.agb) delete inhalt.betrieb.agbText;
+        if (!inhalt.anhaenge.widerruf) delete inhalt.betrieb.widerrufText;
         await links.erstelle(token, nutzer.uid, inhalt);
         const neu = await speichereProjekt({
           ...p,
@@ -1740,8 +2004,11 @@ function auftragsbestaetigungSheet(p, kunde) {
     titel: 'Auftragsbestätigung',
     untertitel: `zu Angebot ${p.angebot.nummer}${p.angebot.unterschrift ? ` · beauftragt am ${formatDatum(p.angebot.unterschrift.datum)}` : ''}`,
     kunde,
-    extra: `<label class="feld" style="margin-top:14px"><span>Geplante Ausführung (optional, steht im PDF)</span><input id="ab-ausfuehrung" value="${esc(vorschlag)}" placeholder="z. B. KW 3 / ab 12.01.2027"></label>`,
-    erzeuge: async () => (await import('./pdf.js')).auftragsbestaetigungPdf({ projekt: p, betrieb, kunde, ausfuehrung: document.querySelector('#ab-ausfuehrung')?.value.trim() || '' }),
+    extra: `<label class="feld" style="margin-top:14px"><span>Geplante Ausführung (optional, steht im PDF)</span><input id="ab-ausfuehrung" value="${esc(vorschlag)}" placeholder="z. B. KW 3 / ab 12.01.2027"></label>
+      ${texteBlock({ fuer: null, typ: 'auftragsbestaetigung', beleg: null, kunde })}`,
+    erzeuge: async (s) => (await import('./pdf.js')).auftragsbestaetigungPdf({
+      projekt: p, betrieb, kunde, ausfuehrung: document.querySelector('#ab-ausfuehrung')?.value.trim() || '', anhaenge: (await texteFuerPdf(s, null)).anhaenge,
+    }),
     mail: { betreff: `Auftragsbestätigung zu Angebot ${p.angebot.nummer}`, text: `${briefAnredeText(kunde)}\n\nvielen Dank für Ihren Auftrag. Anbei erhalten Sie unsere Auftragsbestätigung.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
   });
 }
@@ -1930,7 +2197,8 @@ async function nachtragSheet(p, id) {
     titel: `Nachtrag ${n.nummer}`,
     untertitel: n.titel,
     kunde,
-    erzeuge: async () => (await import('./pdf.js')).nachtragPdf({ projekt: p, betrieb, kunde, beleg: n }),
+    extra: texteBlock({ fuer: null, typ: 'nachtrag', beleg: null, kunde }),
+    erzeuge: async (s) => (await import('./pdf.js')).nachtragPdf({ projekt: p, betrieb, kunde, beleg: n, anhaenge: (await texteFuerPdf(s, null)).anhaenge }),
     mail: { betreff: `Nachtrag ${n.nummer}: ${n.titel}`, text: `${briefAnredeText(kunde)}\n\nanbei erhalten Sie unser Nachtragsangebot ${n.nummer} zu Ihrem Auftrag ${p.angebot.nummer}. Bitte senden Sie es uns unterschrieben zurück, damit wir die Leistungen ausführen können.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
   }));
   const zu = s.closest('.sheet-bg');
@@ -1999,7 +2267,8 @@ function abschlagDialog(p) {
         prozent: d.art === 'prozent' ? d.prozent : '', betrag: d.art === 'betrag' ? d.betrag : '', text: d.text, zahlungszielTage: d.zahlungszielTage,
       }));
       toast(`Abschlagsrechnung ${abschlag.nummer} erstellt`, 'ok');
-      dokumentSheet(gespeichert, 'abschlag', gespeichert.abschlaege.at(-1));
+      const nachher = await automatikNachRechnung(gespeichert, gespeichert.abschlaege.at(-1));
+      dokumentSheet(nachher, 'abschlag', nachher.abschlaege.at(-1));
     } catch (err) { toast(err.message, 'fehler'); }
   });
 }
@@ -2019,12 +2288,246 @@ function abschlagStornoDialog(p, index) {
       const daten = formularDaten(e.target);
       const { projekt: gespeichert, storno } = await mitNummer(p, (b, aktuell) => storniereAbschlag(aktuell, b, index, daten));
       toast(`Stornorechnung ${storno.nummer} erstellt`, 'ok');
-      dokumentSheet(gespeichert, 'storno', gespeichert.abschlaege[index].storno);
+      const nachher = await automatikNachRechnung(gespeichert, gespeichert.abschlaege[index].storno);
+      dokumentSheet(nachher, 'storno', nachher.abschlaege[index].storno);
     } catch (err) { toast(err.message, 'fehler'); }
   });
 }
 
 /** Projekt mit geändertem Beleg (Rechnung oder Abschlag, über die Nummer gefunden). */
+// ---------------------------------------------------------------------------
+// Automatik: Rechnungen per E-Mail versenden und in Lexware buchen
+// ---------------------------------------------------------------------------
+const findeBeleg = (p, nummer) => alleRechnungsbelege([p]).find((x) => x.beleg.nummer === nummer)?.beleg || null;
+
+/** Rechnungs-PDF ohne Dialog: Schlusstext und Anhänge wie voreingestellt (und am Beleg festgehalten). */
+async function automatikPdf(p, beleg, kunde, { zugferd = false } = {}) {
+  const typ = beleg.storno ? 'storno' : 'rechnung';
+  const wahl = anhangVorschlag({ betrieb, kunde, typ, beleg });
+  const fest = {};
+  if (!beleg.storno && typeof beleg.schlusstext !== 'string') fest.schlusstext = schlusstextFuerBeleg(betrieb, 'rechnung', beleg);
+  if (!beleg.anhaenge) fest.anhaenge = wahl;
+  let projekt = p;
+  let dok = beleg;
+  if (Object.keys(fest).length) {
+    projekt = await speichereProjekt(mitBelegFeldern(p, beleg.nummer, fest));
+    dok = findeBeleg(projekt, beleg.nummer) || { ...beleg, ...fest };
+  }
+  const anhaenge = anhangSeiten(wahl, await aktuelleRechtstexte());
+  const modul = await import('./pdf.js');
+  let pdf = null;
+  if (zugferd) {
+    try { pdf = await modul.zugferdPdf({ projekt, betrieb, kunde, detailgrad: 'einzelpreise', beleg: dok, anhaenge }); } catch (err) { console.warn('ZUGFeRD für Versand nicht möglich:', err.message); }
+  }
+  pdf ||= await modul.rechnungPdf({ projekt, betrieb, kunde, detailgrad: 'einzelpreise', beleg: dok, anhaenge });
+  return { projekt, dok, pdf };
+}
+
+/** Schickt die Rechnung an den Kunden und vermerkt den Versand am Beleg. */
+async function sendeRechnungPerMail(p, dok, kunde, an, pdf) {
+  const { betreff, text } = rechnungsMail({ betrieb, kunde, beleg: dok, projekt: p });
+  await mail.sende({ an, betreff, text, antwortAn: betrieb.email || '', anhaenge: [{ name: pdf.dateiname, mime: 'application/pdf', blob: pdf.blob }] });
+  return speichereProjekt(mitBelegFeldern(p, dok.nummer, { versendetAm: new Date().toISOString(), versendetAn: an, versandOffen: false }));
+}
+
+/**
+ * Nach dem Erstellen einer Rechnung/Abschlags-/Stornorechnung: je nach
+ * Einstellung in Lexware buchen und per E-Mail senden. Fehler brechen nichts
+ * ab; ohne Google-Verbindung wartet die E-Mail unter „Braucht dich“.
+ */
+async function automatikNachRechnung(p, beleg, { bericht = null } = {}) {
+  if (!beleg) return p;
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
+  const buchen = lexware.verfuegbar && sollBuchen(betrieb, { beleg });
+  const m = sollMailen(betrieb, { beleg, projekt: p, kunde });
+  if (!buchen && !m.ja) return p;
+  const teile = [];
+  let projekt = p;
+  try {
+    const erg = await automatikPdf(p, beleg, kunde, { zugferd: m.ja && !!kunde?.firma && betrieb.autoMailZugferd !== false });
+    projekt = erg.projekt;
+    const { dok, pdf } = erg;
+    if (buchen) {
+      try {
+        if (!kunde) throw new Error('kein Kunde');
+        const contactId = await lexwareKontaktFuer(kunde);
+        const { voucherId, dateiFehler } = await lexware.bucheRechnung(lexwareBeleg(dok, contactId), pdf);
+        projekt = await speichereProjekt(mitBelegFeldern(projekt, dok.nummer, { lexwareId: voucherId, lexwareAm: heuteIso() }));
+        teile.push(dateiFehler ? 'in Lexware gebucht (ohne PDF)' : 'in Lexware gebucht');
+      } catch (err) { teile.push(`Lexware-Fehler: ${err.message}`); }
+    }
+    if (m.ja) {
+      if (mail.bereit()) {
+        try {
+          projekt = await sendeRechnungPerMail(projekt, findeBeleg(projekt, dok.nummer) || dok, kunde, m.an, pdf);
+          teile.push(`an ${m.an} gesendet`);
+        } catch (err) {
+          projekt = await speichereProjekt(mitBelegFeldern(projekt, dok.nummer, { versandOffen: true }));
+          teile.push(`E-Mail wartet (${err.message})`);
+        }
+      } else {
+        projekt = await speichereProjekt(mitBelegFeldern(projekt, dok.nummer, { versandOffen: true }));
+        teile.push('E-Mail wartet auf Google-Verbindung (Übersicht → Braucht dich)');
+      }
+    }
+  } catch (err) {
+    teile.push(`Automatik-Fehler: ${err.message}`);
+  }
+  const text = `${beleg.nummer}: ${teile.join(', ')}`;
+  if (bericht) bericht.push(text); else toast(text, teile.some((t) => /Fehler|wartet/.test(t)) ? 'info' : 'ok');
+  return projekt;
+}
+
+/** Rechnungen, deren E-Mail noch wartet. */
+function offeneVersaende(projekte) {
+  return projekte.flatMap((p) => alleRechnungsbelege([p]).filter((x) => x.beleg.versandOffen && !x.beleg.versendetAm).map((x) => ({ projekt: p, beleg: x.beleg })));
+}
+
+async function versandSheet() {
+  const offen = offeneVersaende(await store.list('projekte'));
+  const kunden = Object.fromEntries((await store.list('kunden')).map((k) => [k.id, k]));
+  const s = sheet(`<h3>Rechnungen per E-Mail senden</h3>
+    <p class="mute" style="margin-top:-8px">Diese Rechnungen sollten automatisch rausgehen, aber die Google-Verbindung fehlte.</p>
+    <div class="karte">${offen.map(({ projekt: p, beleg: b }) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(b.nummer)} · ${esc(formatEuro(belegBetraege(b).zahlbetrag))}</span><span class="zeile-sub">${esc(kundenName(kunden[p.kundeId]))} · ${esc(sollMailen({ autoMail: 'alle' }, { beleg: { ...b, versendetAm: '' }, projekt: p, kunde: kunden[p.kundeId] }).an || 'keine E-Mail-Adresse')}</span></span></div>`).join('') || '<p class="mute" style="padding:12px">Nichts offen.</p>'}</div>
+    <button type="button" class="btn block" id="v-senden" ${offen.length ? '' : 'disabled'} style="margin-top:12px">${mail.bereit() ? '✉️ Jetzt senden' : '✉️ Mit Google verbinden und senden'}</button>
+    <button type="button" class="btn sekundaer block" id="v-verwerfen" ${offen.length ? '' : 'disabled'}>Nicht senden (selbst verschicken)</button>`);
+  mail.vorbereiten().catch(() => {});
+  s.querySelector('#v-senden').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await mail.verbinden();
+      let n = 0;
+      for (const { projekt, beleg } of offen) {
+        const p = await store.get('projekte', projekt.id);
+        const b = findeBeleg(p, beleg.nummer);
+        const kunde = kunden[p.kundeId];
+        const an = sollMailen({ autoMail: 'alle' }, { beleg: { ...b, versendetAm: '' }, projekt: p, kunde }).an;
+        if (!b || !an) continue;
+        const { projekt: p2, dok, pdf } = await automatikPdf(p, b, kunde, { zugferd: !!kunde?.firma && betrieb.autoMailZugferd !== false });
+        await sendeRechnungPerMail(p2, dok, kunde, an, pdf);
+        n += 1;
+      }
+      toast(`${n} Rechnung${n === 1 ? '' : 'en'} gesendet`, 'ok');
+      route();
+    } catch (err) { btn.disabled = false; toast(err.message || 'Senden fehlgeschlagen', 'fehler'); }
+  });
+  s.querySelector('#v-verwerfen').addEventListener('click', async () => {
+    for (const { projekt, beleg } of offen) {
+      const p = await store.get('projekte', projekt.id);
+      if (p) await speichereProjekt(mitBelegFeldern(p, beleg.nummer, { versandOffen: false }));
+    }
+    route();
+  });
+}
+
+function renderAutomatik() {
+  const b = betrieb;
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Automatik: Versand & Buchhaltung</h1>
+    <p class="mute">Was nach dem Erstellen einer Rechnung von selbst passieren soll – auch bei Vertragsrechnungen, die automatisch entstehen.</p>
+    <form id="amf">
+      <div class="label">E-Mail an den Kunden</div>
+      <label class="feld"><span>Rechnungen automatisch senden</span><select name="autoMail">${Object.entries(AUTO_MAIL).map(([k, v]) => `<option value="${k}" ${(b.autoMail || 'aus') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" name="autoMailZugferd" ${b.autoMailZugferd !== false ? 'checked' : ''}> <span>Firmenkunden bekommen die ZUGFeRD-Rechnung (PDF mit E-Rechnungsdaten)</span></label>
+      <label class="feld"><span>Betreff</span><input name="mailBetreff" value="${esc(b.mailBetreff || '')}" placeholder="{belegart} {nummer}: {projekt} – {firma}"></label>
+      <label class="feld"><span>Text</span><textarea name="mailText" rows="9" placeholder="${esc(MAIL_TEXT_STANDARD)}">${esc(b.mailText || '')}</textarea></label>
+      <p class="mute klein">Platzhalter: {anrede}, {belegart}, {nummer}, {betrag}, {faellig}, {projekt}, {absender}, {firma}. Leer = Standardtext. Gesendet wird über das Google-Konto des Betriebs (Gmail); Antworten gehen an ${esc(b.email || 'deine E-Mail-Adresse')}. Die Rechnung kommt als PDF mit Schlusstext und den voreingestellten Anhängen.</p>
+      <div class="zahl-status ${mail.bereit() ? 'ok' : ''}" id="g-status"><span>${mail.bereit() ? '✓ Google verbunden' : 'Google nicht verbunden'}</span><b>${mail.bereit() ? 'Versand ohne Rückfrage möglich' : 'Wird beim ersten Senden abgefragt'}</b></div>
+      ${mail.bereit() ? '' : '<button type="button" class="btn sekundaer block" id="g-verbinden" style="margin-bottom:14px">Mit Google verbinden</button>'}
+      ${lexware.verfuegbar ? `<div class="label">Lexware Office</div>
+      <label class="check"><input type="checkbox" name="autoLexware" ${b.autoLexware ? 'checked' : ''}> <span>Neue Rechnungen, Abschlags- und Stornorechnungen automatisch in Lexware buchen (mit PDF)</span></label>
+      <p class="mute klein">Gebucht wird wie mit „In Lexware buchen“: als Ausgangsbeleg mit derselben Rechnungsnummer, der Kunde wird gesucht oder angelegt. Schon gebuchte Rechnungen werden nicht doppelt gebucht.</p>` : ''}
+      <button class="btn block" type="submit">Speichern</button>
+    </form>`;
+  mail.vorbereiten().catch(() => {});
+  view.querySelector('#g-verbinden')?.addEventListener('click', async () => {
+    try { await mail.verbinden(); toast('Google verbunden', 'ok'); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#amf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    await speichereBetrieb({
+      autoMail: AUTO_MAIL[d.autoMail] ? d.autoMail : 'aus', autoMailZugferd: !!d.autoMailZugferd,
+      mailBetreff: d.mailBetreff || '', mailText: d.mailText || '',
+      ...(lexware.verfuegbar ? { autoLexware: !!d.autoLexware } : {}),
+    });
+    toast('Gespeichert', 'ok');
+    geheZu('#/profil');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Schlusstext und Anhänge (AGB, Widerrufsbelehrung) je Beleg
+// ---------------------------------------------------------------------------
+let werkoraEinstellungen; // undefined = noch nicht geladen
+async function aktuelleRechtstexte() {
+  if (werkora.verfuegbar && werkoraEinstellungen === undefined) werkoraEinstellungen = await werkora.einstellungen();
+  return rechtstexte(betrieb, werkoraEinstellungen || null);
+}
+
+/** Auswahlblock im Beleg-Sheet. fuer = 'angebot' | 'rechnung' | null (nur Anhänge). */
+function texteBlock({ fuer, typ, beleg, kunde }) {
+  const fest = fuer === 'rechnung' && typeof beleg?.schlusstext === 'string';
+  const gewaehlt = fuer ? schlusstextIdFuerBeleg(betrieb, fuer, beleg) : '';
+  const liste = fuer ? schlusstexteFuer(betrieb, fuer) : [];
+  const wahl = anhangVorschlag({ betrieb, kunde, typ, beleg });
+  const verbraucher = kunde && !kunde.firma;
+  return `<details class="mehr-felder texte-wahl" data-texte ${fest ? 'data-fest' : ''}>
+    <summary>Schlusstext & Anhänge <span class="mute klein" data-texte-info></span></summary>
+    ${fuer ? `<label class="feld"><span>Schlusstext</span>
+      <select name="schlusstext" ${fest ? 'disabled' : ''}>
+        ${fest && gewaehlt === '' ? '<option value="" selected>Wie beim ersten Erstellen</option>' : ''}
+        ${liste.map((t) => `<option value="${esc(t.id)}" ${t.id === gewaehlt ? 'selected' : ''}>${esc(t.titel)}${t.standard ? ' (Standard)' : ''}</option>`).join('')}
+        <option value="${KEIN_SCHLUSSTEXT}" ${gewaehlt === KEIN_SCHLUSSTEXT ? 'selected' : ''}>Ohne Schlusstext</option>
+      </select></label>
+      <p class="mute klein schluss-vorschau" data-schluss-vorschau></p>
+      ${fest ? '<p class="mute klein">Bei Rechnungen bleibt der Schlusstext nach dem ersten Erstellen fest, damit jede Kopie gleich aussieht.</p>' : ''}` : ''}
+    <label class="check"><input type="checkbox" name="anhang-agb" ${wahl.agb ? 'checked' : ''}> <span>AGB als Anlage anhängen</span></label>
+    <label class="check"><input type="checkbox" name="anhang-widerruf" ${wahl.widerruf ? 'checked' : ''}> <span>Widerrufsbelehrung mit Muster-Formular anhängen${verbraucher ? ' <span class="mute klein">(Privatkunde)</span>' : ''}</span></label>
+    <p class="mute klein"><a href="#/texte">Texte bearbeiten</a></p>
+  </details>`;
+}
+
+function bindeTexteBlock(s, fuer, beleg) {
+  const box = s.querySelector('[data-texte]');
+  if (!box) return;
+  const info = () => {
+    const w = leseTexteWahl(s);
+    const teile = [];
+    if (fuer) {
+      const t = schlusstextFuerBeleg(betrieb, fuer, box.hasAttribute('data-fest') ? beleg : { schlusstextId: w.schlusstextId });
+      const v = box.querySelector('[data-schluss-vorschau]');
+      if (v) v.textContent = t ? `„${t}“` : 'Kein eigener Schlusstext.';
+      if (!t) teile.push('ohne Schlusstext');
+    }
+    if (w.anhaenge.agb) teile.push('+ AGB');
+    if (w.anhaenge.widerruf) teile.push('+ Widerruf');
+    box.querySelector('[data-texte-info]').textContent = teile.length ? `· ${teile.join(' ')}` : '';
+  };
+  box.addEventListener('change', info);
+  info();
+}
+
+function leseTexteWahl(s) {
+  const box = s.querySelector('[data-texte]');
+  return {
+    schlusstextId: box?.querySelector('select[name="schlusstext"]')?.value || '',
+    anhaenge: { agb: !!box?.querySelector('[name="anhang-agb"]')?.checked, widerruf: !!box?.querySelector('[name="anhang-widerruf"]')?.checked },
+  };
+}
+
+/** Was ins PDF kommt: Schlusstext (undefined = Standardlogik) und Anhangseiten. */
+async function texteFuerPdf(s, fuer, beleg) {
+  const box = s.querySelector('[data-texte]');
+  if (!box) return { anhaenge: [] };
+  const w = leseTexteWahl(s);
+  const anhaenge = anhangSeiten(w.anhaenge, await aktuelleRechtstexte());
+  if (!fuer) return { anhaenge, wahl: w };
+  const fest = box.hasAttribute('data-fest');
+  return { anhaenge, wahl: w, schlusstext: schlusstextFuerBeleg(betrieb, fuer, fest ? beleg : { schlusstextId: w.schlusstextId }) };
+}
+
 function mitBeleg(p, dok, aendern) {
   if (p.rechnung?.nummer === dok.nummer) return { ...p, rechnung: aendern(p.rechnung) };
   return { ...p, abschlaege: (p.abschlaege || []).map((a) => (a.nummer === dok.nummer ? aendern(a) : a)) };
@@ -2087,10 +2590,11 @@ function pdfSheet({ titel, untertitel = '', kunde, erzeuge, mail, extra = '' }) 
       ${kunde?.email && plattform.kannMail && mail ? `<button type="button" class="btn sekundaer block" data-a="mail">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
     </div>
     ${extra}`);
+  bindeTexteBlock(s, null, null);
   s.querySelectorAll('[data-a]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
     try {
-      const { blob, dateiname } = await erzeuge();
+      const { blob, dateiname } = await erzeuge(s);
       if (btn.dataset.a === 'teilen') await plattform.teile(new File([blob], dateiname, { type: 'application/pdf' }), titel);
       else {
         await plattform.speichere(blob, dateiname);
@@ -3006,6 +3510,8 @@ async function renderProfil() {
       <a class="zeile" href="#/auswertung"><span class="zeile-main"><span class="zeile-titel">Auswertung</span><span class="zeile-sub">Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist</span></span><span class="pfeil">›</span></a>
       ${werkora.verfuegbar ? '<a class="zeile" href="#/team"><span class="zeile-main"><span class="zeile-titel">Team</span><span class="zeile-sub">Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen (Werkora)</span></span><span class="pfeil">›</span></a>' : ''}
       <a class="zeile" href="#/vertraege"><span class="zeile-main"><span class="zeile-titel">Verträge</span><span class="zeile-sub">Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung</span></span><span class="pfeil">›</span></a>
+      <a class="zeile" href="#/automatik"><span class="zeile-main"><span class="zeile-titel">Automatik: Versand & Buchhaltung</span><span class="zeile-sub">Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}</span></span><span class="pfeil">›</span></a>
+      <a class="zeile" href="#/texte"><span class="zeile-main"><span class="zeile-titel">Schlusstexte, AGB & Widerruf</span><span class="zeile-sub">Texte zur Auswahl und Anlagen für Angebote und Rechnungen</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/felder"><span class="zeile-main"><span class="zeile-titel">Eigene Datenfelder</span><span class="zeile-sub">Zusätzliche Angaben bei Projekten und Kunden</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/gobd"><span class="zeile-main"><span class="zeile-titel">GoBD-Verfahrensdokumentation</span><span class="zeile-sub">Für Finanzamt und Steuerbüro als PDF</span></span><span class="pfeil">›</span></a>
     </div>
@@ -3029,9 +3535,11 @@ async function renderProfil() {
     el.innerHTML = k.titel
       ? `<b>${esc(k.titel)}</b><span>${esc(k.hinweis || '')}</span>`
       : k.unbegrenzt
-      ? '<b>Unbegrenzt</b><span>Kalkulationen in deinem Paket</span>'
+      ? `<b>Unbegrenzt</b><span>Kalkulationen in deinem Paket</span>${k.abo?.verfuegbar && k.abo.kunde ? '<button type="button" class="btn sekundaer klein" id="abo-portal" style="margin-top:10px">Abo verwalten</button>' : ''}`
       : `<b>${esc(Math.max(0, k.limit - k.genutzt))} von ${esc(k.limit)}</b><span>Kalkulationen diesen Monat übrig</span>
-         <div class="balken"><div style="width:${Math.min(100, Math.round((k.genutzt / k.limit) * 100))}%"></div></div>`;
+         <div class="balken"><div style="width:${Math.min(100, Math.round((k.genutzt / k.limit) * 100))}%"></div></div>
+         ${k.abo?.verfuegbar ? '<button type="button" class="btn klein" id="abo-checkout" style="margin-top:10px">Pro freischalten – unbegrenzt kalkulieren</button>' : ''}`;
+    bindeAboKnoepfe(el);
   }).catch((err) => {
     const el = view.querySelector('#kontingent');
     if (el) el.innerHTML = `<span class="mute">${esc(err.message)}</span>`;
@@ -3045,7 +3553,7 @@ async function renderProfil() {
       await plattform.speichere(new Blob([JSON.stringify(daten, null, 2)], { type: 'application/json' }), `berger-ki-export-${new Date().toISOString().slice(0, 10)}.json`);
     } catch (err) { if (err.code !== 'declined') toast(err.message || 'Export fehlgeschlagen', 'fehler'); }
   });
-  view.querySelector('#logout')?.addEventListener('click', async () => { await auth.abmelden(); nutzer = null; betrieb = null; geheZu('#/'); });
+  view.querySelector('#logout')?.addEventListener('click', async () => { stoppeLive(); await auth.abmelden(); nutzer = null; betrieb = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); });
   view.querySelector('#loeschen')?.addEventListener('click', async () => {
     if (!(await bestaetigen(`Wirklich ALLE Daten (Projekte, Kunden, Preise, Firmendaten)${nurDatenLoeschen() ? '' : ' und das Konto'} endgültig löschen? Das kann nicht rückgängig gemacht werden.`, { ja: 'Alles löschen' }))) return;
     try {
@@ -3109,14 +3617,12 @@ function renderFirma() {
       <label class="check"><input type="checkbox" name="kleinunternehmer" ${b.kleinunternehmer ? 'checked' : ''}> <span>Kleinunternehmer (§ 19 UStG)</span></label>
       <div class="label">Angebot</div>
       ${feld('angebotPrefix', 'Präfix der Angebotsnummer')}
-      <label class="feld"><span>Schlusstext</span><textarea name="angebotSchlusstext" rows="3">${esc(b.angebotSchlusstext)}</textarea></label>
-      ${links.verfuegbar ? `<label class="feld"><span>Widerrufsbelehrung für Online-Annahme durch Privatkunden</span><textarea name="widerrufText" rows="4" placeholder="Wird Privatkunden beim Angebot per Link angezeigt (Muster-Widerrufsbelehrung, Anlage 1 zu Art. 246a EGBGB)">${esc(b.widerrufText)}</textarea></label>` : ''}
+      <p class="mute klein">Schlusstexte, AGB und Widerrufsbelehrung: <a href="#/texte">Profil → Schlusstexte, AGB & Widerruf</a></p>
       <div class="label">Rechnung</div>
       <div class="reihe">
         ${feld('rechnungPrefix', 'Präfix der Rechnungsnummer')}
         <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" step="1" min="0" inputmode="numeric" value="${esc(b.zahlungszielTage ?? 14)}"></label>
       </div>
-      <label class="feld"><span>Schlusstext</span><textarea name="rechnungSchlusstext" rows="3">${esc(b.rechnungSchlusstext ?? '')}</textarea></label>
       <div class="label">Mahnwesen</div>
       <div class="reihe">
         <label class="feld"><span>Mahngebühr Privatkunden (€)</span><input name="mahngebuehr" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(b.mahngebuehr ?? 2.5)}"></label>
@@ -3391,6 +3897,115 @@ function renderGobd() {
 }
 
 // ---------------------------------------------------------------------------
+// Schlusstexte, AGB und Widerrufsbelehrung
+// ---------------------------------------------------------------------------
+async function renderTexte() {
+  const liste = schlusstexte(betrieb);
+  const texte = await aktuelleRechtstexte().catch(() => rechtstexte(betrieb, null));
+  const quelle = (q) => (q === 'eigen' ? 'Eigener Text' : q === 'werkora' ? 'Aus Werkora übernommen (Werkora → Einstellungen)' : 'Mustertext von Berger KI');
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Schlusstexte, AGB & Widerruf</h1>
+    <p class="mute">Lege mehrere Schlusstexte an und wähle beim Angebot oder bei der Rechnung, welcher darunter steht. AGB und Widerrufsbelehrung hängst du dort mit einem Haken als eigene Seiten an.</p>
+    ${Object.entries(SCHLUSS_FUER).map(([fuer, name]) => {
+      const eigene = liste.filter((t) => t.fuer === fuer);
+      const vorschlaege = SCHLUSS_VORSCHLAEGE.filter((v) => v.fuer === fuer && !eigene.some((t) => t.text === v.text));
+      return `<h2 class="h2">Schlusstexte für ${name} <small>${eigene.length || ''}</small></h2>
+        ${eigene.length ? `<div class="karte">${eigene.map((t) => `
+          <div class="zeile schluss-zeile">
+            <button type="button" class="zeile-main" data-bearbeiten="${esc(t.id)}"><span class="zeile-titel">${esc(t.titel)}${t.standard ? ' <span class="badge">Standard</span>' : ''}</span><span class="zeile-sub">${esc(t.text)}</span></button>
+            ${t.standard ? '' : `<button type="button" class="btn klein sekundaer" data-standard="${esc(t.id)}">Als Standard</button>`}
+            <button type="button" class="rund" data-weg="${esc(t.id)}" aria-label="Schlusstext ${esc(t.titel)} löschen">✕</button>
+          </div>`).join('')}</div>` : '<p class="mute">Noch keine Schlusstexte – dann steht nur der Pflichttext (z. B. Zahlungshinweis) im Beleg.</p>'}
+        <div class="chip-reihe" style="margin-top:8px">
+          <button type="button" class="chip" data-neu="${fuer}">＋ Eigener Text</button>
+          ${vorschlaege.map((v) => `<button type="button" class="chip" data-vorschlag="${esc(SCHLUSS_VORSCHLAEGE.indexOf(v))}">＋ ${esc(v.titel)}</button>`).join('')}
+        </div>`;
+    }).join('')}
+
+    <h2 class="h2">Anhänge</h2>
+    <form id="af" class="karte" style="padding:14px">
+      <label class="check"><input type="checkbox" name="agbBeiAngebot" ${betrieb.agbBeiAngebot !== false ? 'checked' : ''}> <span>AGB bei Angeboten, Nachträgen und Auftragsbestätigungen vorausgewählt</span></label>
+      <label class="check"><input type="checkbox" name="agbBeiRechnung" ${betrieb.agbBeiRechnung ? 'checked' : ''}> <span>AGB bei Rechnungen vorausgewählt</span></label>
+      <label class="check"><input type="checkbox" name="widerrufBeiPrivat" ${betrieb.widerrufBeiPrivat !== false ? 'checked' : ''}> <span>Widerrufsbelehrung bei Angeboten an Privatkunden vorausgewählt</span></label>
+      <p class="mute klein">Die Vorauswahl lässt sich bei jedem Beleg ändern. Eine Widerrufsbelehrung brauchen Privatkunden, wenn der Vertrag außerhalb deiner Geschäftsräume (z. B. beim Kunden vor Ort) oder per E-Mail, Telefon oder Link geschlossen wird.</p>
+
+      <label class="feld"><span>Allgemeine Geschäftsbedingungen <small class="mute">· ${esc(quelle(texte.agb.quelle))}</small></span>
+        <textarea name="agbText" rows="8" placeholder="Leer lassen = ${esc(quelle(texte.agb.quelle === 'eigen' ? 'standard' : texte.agb.quelle))}">${esc(betrieb.agbText || '')}</textarea></label>
+      <div class="reihe">
+        <button type="button" class="btn klein sekundaer" data-einfuegen="agb">Aktuellen Text zum Bearbeiten einfügen</button>
+        <button type="button" class="btn klein sekundaer" data-ansehen="agb">PDF-Vorschau</button>
+      </div>
+
+      <label class="feld" style="margin-top:14px"><span>Widerrufsbelehrung mit Muster-Formular <small class="mute">· ${esc(quelle(texte.widerruf.quelle))}</small></span>
+        <textarea name="widerrufText" rows="8" placeholder="Leer lassen = ${esc(quelle(texte.widerruf.quelle === 'eigen' ? 'standard' : texte.widerruf.quelle))}">${esc(betrieb.widerrufText || '')}</textarea></label>
+      <div class="reihe">
+        <button type="button" class="btn klein sekundaer" data-einfuegen="widerruf">Aktuellen Text zum Bearbeiten einfügen</button>
+        <button type="button" class="btn klein sekundaer" data-ansehen="widerruf">PDF-Vorschau</button>
+      </div>
+      <p class="mute klein">Zeilen, die mit „## “ beginnen, werden im PDF als Zwischenüberschrift gesetzt. Platzhalter im Mustertext ({firma}, {anschrift}, {telefon}, {email}) füllt die App mit deinen Firmendaten. Die Mustertexte sind keine Rechtsberatung – bitte vor dem ersten Einsatz von Kammer, Innung oder Anwalt prüfen lassen.</p>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>`;
+
+  const speichereListe = async (neu) => {
+    await speichereBetrieb(schlusstexteUpdate(neu));
+    route();
+  };
+  const textDialog = (vorlage) => {
+    const s = sheet(`<h3>${vorlage.id ? 'Schlusstext bearbeiten' : `Neuer Schlusstext für ${SCHLUSS_FUER[vorlage.fuer]}`}</h3>
+      <form id="stf">
+        <label class="feld"><span>Name (nur für dich)</span><input name="titel" maxlength="80" required value="${esc(vorlage.titel || '')}" placeholder="z. B. Mit Termin"></label>
+        <label class="feld"><span>Text</span><textarea name="text" rows="5" maxlength="2000" required>${esc(vorlage.text || '')}</textarea></label>
+        <label class="check"><input type="checkbox" name="standard" ${vorlage.standard || !liste.some((t) => t.fuer === vorlage.fuer) ? 'checked' : ''}> <span>Standard für neue ${SCHLUSS_FUER[vorlage.fuer]}</span></label>
+        <button class="btn block" type="submit">Speichern</button>
+      </form>`);
+    s.querySelector('#stf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = formularDaten(e.target);
+      const eintrag = { id: vorlage.id || uid(), fuer: vorlage.fuer, titel: d.titel, text: d.text, standard: !!d.standard };
+      let neu = vorlage.id ? liste.map((t) => (t.id === vorlage.id ? eintrag : t)) : [...liste, eintrag];
+      if (eintrag.standard) neu = neu.map((t) => (t.fuer === eintrag.fuer && t.id !== eintrag.id ? { ...t, standard: false } : t));
+      await speichereListe(neu);
+    });
+  };
+  view.querySelectorAll('[data-neu]').forEach((b) => b.addEventListener('click', () => textDialog({ fuer: b.dataset.neu })));
+  view.querySelectorAll('[data-vorschlag]').forEach((b) => b.addEventListener('click', () => textDialog({ ...SCHLUSS_VORSCHLAEGE[Number(b.dataset.vorschlag)], standard: false })));
+  view.querySelectorAll('[data-bearbeiten]').forEach((b) => b.addEventListener('click', () => textDialog(liste.find((t) => t.id === b.dataset.bearbeiten))));
+  view.querySelectorAll('[data-standard]').forEach((b) => b.addEventListener('click', async () => {
+    const t = liste.find((x) => x.id === b.dataset.standard);
+    await speichereListe(liste.map((x) => (x.fuer === t.fuer ? { ...x, standard: x.id === t.id } : x)));
+  }));
+  view.querySelectorAll('[data-weg]').forEach((b) => b.addEventListener('click', async () => {
+    const t = liste.find((x) => x.id === b.dataset.weg);
+    if (!(await bestaetigen(`Schlusstext „${t.titel}“ löschen? Bereits erstellte Rechnungen behalten ihren Text.`, { ja: 'Löschen' }))) return;
+    await speichereListe(liste.filter((x) => x.id !== t.id));
+  }));
+  const form = view.querySelector('#af');
+  view.querySelectorAll('[data-einfuegen]').forEach((b) => b.addEventListener('click', () => {
+    const feld = form[b.dataset.einfuegen === 'agb' ? 'agbText' : 'widerrufText'];
+    if (feld.value.trim()) { toast('Das Feld enthält schon einen eigenen Text.'); return; }
+    feld.value = texte[b.dataset.einfuegen].text;
+    feld.focus();
+  }));
+  view.querySelectorAll('[data-ansehen]').forEach((b) => b.addEventListener('click', () => {
+    const art = b.dataset.ansehen;
+    const feld = form[art === 'agb' ? 'agbText' : 'widerrufText'];
+    const text = feld.value.trim() || texte[art].text;
+    const titel = art === 'agb' ? 'Allgemeine Geschäftsbedingungen' : 'Widerrufsbelehrung';
+    pdfSheet({ titel, erzeuge: async () => (await import('./pdf.js')).anhangPdf({ betrieb, anhaenge: [{ titel, text }] }) });
+  }));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(form);
+    await speichereBetrieb({
+      agbBeiAngebot: !!d.agbBeiAngebot, agbBeiRechnung: !!d.agbBeiRechnung, widerrufBeiPrivat: !!d.widerrufBeiPrivat,
+      agbText: String(d.agbText || '').trim(), widerrufText: String(d.widerrufText || '').trim(),
+    });
+    toast('Gespeichert', 'ok');
+    route();
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Eigene Datenfelder
 // ---------------------------------------------------------------------------
 function renderFelder() {
@@ -3509,6 +4124,12 @@ function rechneVertraegeAb(liste) {
       ansichtVeraltet = true;
       neu.push(...r.projekte);
     }
+    // Versand / Lexware-Buchung (falls eingeschaltet) – nur auf dem Gerät, das die Rechnung erstellt hat
+    const berichte = [];
+    for (const p of neu) {
+      try { await automatikNachRechnung(p, p.rechnung, { bericht: berichte }); } catch (err) { console.error(err); }
+    }
+    if (berichte.length) toast(berichte.join(' · '), berichte.some((b) => /wartet|Fehler|:/.test(b)) ? 'info' : 'ok');
     return neu;
   });
   return vertragsLauf;

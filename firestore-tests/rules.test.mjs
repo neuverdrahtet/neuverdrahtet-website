@@ -57,6 +57,8 @@ await seedUser('kunde-1', { role: 'kunde', kundeId: 'kunde-1' });
 await seedUser('kunde-2', { role: 'kunde', kundeId: 'kunde-2' });
 await seedUser('techniker-1', { role: 'techniker', mitarbeiterId: 'ma-tech-1' });
 await seedUser('techniker-2', { role: 'techniker', mitarbeiterId: 'ma-tech-2' });
+await seedUser('mitarbeiter-2', { role: 'mitarbeiter', mitarbeiterId: 'ma-2' });
+await seedUser('mitarbeiter-3', { role: 'mitarbeiter', mitarbeiterId: 'ma-3' });
 await testEnv.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(ctx.firestore(), 'siriGeraeteTokens', 'tok-1'), { label: 'Test' });
   await setDoc(doc(ctx.firestore(), 'jarvisAktionen', 'akt-1'), { status: 'pending' });
@@ -760,6 +762,67 @@ await pruefe('R70: Rechnungsnummer im gemeinsamen Bestand per Transaktion: zwei 
   const nummern = await Promise.all(['admin-1', 'buero-1', 'admin-2', 'buero-1', 'admin-1'].map(ziehe));
   if (new Set(nummern).size !== nummern.length) throw new Error(`doppelte Nummern: ${nummern}`);
   if (Math.max(...nummern) !== 5) throw new Error(`Lücke: ${nummern}`);
+});
+
+// Mitarbeiter-Zugang: Baustellenblätter und Meldungen
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'bergerKi', 'gemeinsam', 'baustellen', 'p1'), { id: 'p1', projektId: 'p1', titel: 'Bad', mitarbeiterIds: ['ma-2', 'ma-tech-1'] });
+  await setDoc(doc(db, 'bergerKi', 'gemeinsam', 'baustellen', 'p9'), { id: 'p9', projektId: 'p9', titel: 'Geheim', mitarbeiterIds: ['ma-3'] });
+  await setDoc(doc(db, 'bergerKi', 'gemeinsam', 'meldungen', 'm-fremd'), { id: 'm-fremd', projektId: 'p9', mitarbeiterId: 'ma-3', uid: 'mitarbeiter-3', art: 'notiz', daten: { text: 'x' }, name: '', am: '2026-12-14' });
+});
+const meld = (id, extra = {}) => ({ id, projektId: 'p1', mitarbeiterId: 'ma-2', uid: 'mitarbeiter-2', name: 'Max', art: 'tagebuch', daten: { datum: '2026-12-14', arbeiten: 'Kabel gezogen' }, am: '2026-12-14T10:00:00.000Z', ...extra });
+
+await pruefe('R71: Mitarbeiter lesen nur ihre zugeteilten Baustellenblätter', async () => {
+  const db = bergerDb('mitarbeiter-2');
+  await assertSucceeds(getDoc(doc(db, 'bergerKi', 'gemeinsam', 'baustellen', 'p1')));
+  await assertFails(getDoc(doc(db, 'bergerKi', 'gemeinsam', 'baustellen', 'p9')));
+  const { query, where } = await import('firebase/firestore');
+  await assertSucceeds(getDocs(query(collection(db, 'bergerKi', 'gemeinsam', 'baustellen'), where('mitarbeiterIds', 'array-contains', 'ma-2'))));
+  await assertFails(getDocs(collection(db, 'bergerKi', 'gemeinsam', 'baustellen')));
+  await assertSucceeds(getDoc(doc(bergerDb('techniker-1'), 'bergerKi', 'gemeinsam', 'baustellen', 'p1')));
+  for (const uid of ['mitarbeiter-1', 'kunde-1', 'techniker-2']) await assertFails(getDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam', 'baustellen', 'p1')));
+});
+
+await pruefe('R72: Mitarbeiter sehen keine Projekte, Kunden, Firmendaten und schreiben keine Baustellenblätter', async () => {
+  const db = bergerDb('mitarbeiter-2');
+  await assertFails(getDoc(doc(db, 'bergerKi', 'gemeinsam')));
+  await assertFails(getDoc(doc(db, 'bergerKi', 'gemeinsam', 'projekte', 'p1')));
+  await assertFails(getDocs(collection(db, 'bergerKi', 'gemeinsam', 'kunden')));
+  await assertFails(setDoc(doc(db, 'bergerKi', 'gemeinsam', 'baustellen', 'p1'), { id: 'p1', mitarbeiterIds: ['ma-2'], titel: 'x' }));
+  await assertFails(setDoc(doc(db, 'bergerKi', 'gemeinsam', 'baustellen', 'p5'), { id: 'p5', mitarbeiterIds: ['ma-2'] }));
+});
+
+await pruefe('R73: Meldungen: nur für zugeteilte Baustellen, unter eigenem Namen, nur bekannte Felder', async () => {
+  const db = bergerDb('mitarbeiter-2');
+  const ref = (id) => doc(db, 'bergerKi', 'gemeinsam', 'meldungen', id);
+  await assertSucceeds(setDoc(ref('m1'), meld('m1')));
+  await assertFails(setDoc(ref('m2'), meld('m2', { projektId: 'p9' })));
+  await assertFails(setDoc(ref('m3'), meld('m3', { mitarbeiterId: 'ma-3' })));
+  await assertFails(setDoc(ref('m4'), meld('m4', { uid: 'mitarbeiter-3' })));
+  await assertFails(setDoc(ref('m5'), meld('m5', { art: 'rechnung' })));
+  await assertFails(setDoc(ref('m6'), meld('m6', { preis: 100 })));
+  await assertFails(setDoc(ref('anders'), meld('m7')));
+  await assertFails(setDoc(ref('m1'), meld('m1', { name: 'geändert' })), 'kein Überschreiben');
+  await assertFails(deleteDoc(ref('m1')));
+  await assertSucceeds(getDoc(ref('m1')));
+  await assertFails(getDoc(ref('m-fremd')));
+  const { query, where } = await import('firebase/firestore');
+  await assertSucceeds(getDocs(query(collection(db, 'bergerKi', 'gemeinsam', 'meldungen'), where('mitarbeiterId', '==', 'ma-2'))));
+  await assertFails(getDocs(collection(db, 'bergerKi', 'gemeinsam', 'meldungen')));
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-1'), 'bergerKi', 'gemeinsam', 'meldungen', 'm8'), meld('m8', { uid: 'mitarbeiter-1' })), 'ohne mitarbeiterId');
+  await assertFails(setDoc(doc(bergerDb('kunde-1'), 'bergerKi', 'gemeinsam', 'meldungen', 'm9'), meld('m9', { uid: 'kunde-1' })));
+});
+
+await pruefe('R74: Büro schreibt Baustellenblätter, liest und löscht Meldungen; Mitarbeiter-Zugang nur im gemeinsamen Bestand', async () => {
+  const db = bergerDb('buero-1');
+  await assertSucceeds(setDoc(doc(db, 'bergerKi', 'gemeinsam', 'baustellen', 'p2'), { id: 'p2', mitarbeiterIds: ['ma-2'] }));
+  await assertSucceeds(getDocs(collection(db, 'bergerKi', 'gemeinsam', 'meldungen')));
+  await assertSucceeds(deleteDoc(doc(db, 'bergerKi', 'gemeinsam', 'meldungen', 'm1')));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'bergerKi', 'admin-1', 'baustellen', 'p1'), { id: 'p1', mitarbeiterIds: ['ma-2'] });
+  });
+  await assertFails(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'admin-1', 'baustellen', 'p1')));
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
