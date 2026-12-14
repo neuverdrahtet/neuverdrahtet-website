@@ -81,9 +81,10 @@ export async function entpackeZip(bytes) {
 // ---------------------------------------------------------------------------
 const PE = { 0: 1, 1: 10, 2: 100, 3: 1000 };
 const EINHEITEN = {
-  st: 'Stk.', stk: 'Stk.', stck: 'Stk.', 'stk.': 'Stk.', stueck: 'Stk.', stück: 'Stk.', pce: 'Stk.', c62: 'Stk.',
+  st: 'Stk.', stk: 'Stk.', stck: 'Stk.', 'stk.': 'Stk.', stueck: 'Stk.', pce: 'Stk.', c62: 'Stk.',
   m: 'm', mtr: 'm', lfm: 'm', km: 'km', m2: 'm²', qm: 'm²', mtk: 'm²', m3: 'm³', cbm: 'm³',
   kg: 'kg', kgm: 'kg', g: 'g', l: 'l', ltr: 'l', pak: 'Pak.', pck: 'Pak.', pa: 'Pak.', rol: 'Rolle', rll: 'Rolle', rolle: 'Rolle',
+  'm²': 'm²', 'm³': 'm³', meter: 'm', stück: 'Stk.', 'st.': 'Stk.', 'std.': 'Std.', pauschal: 'psch', psch: 'psch', 'pausch.': 'psch',
   satz: 'Satz', set: 'Set', paar: 'Paar', pr: 'Paar', ktn: 'Karton', krt: 'Karton', h: 'Std.', std: 'Std.',
 };
 export const einheit = (me) => EINHEITEN[String(me || '').trim().toLowerCase()] || String(me || '').trim() || 'Stk.';
@@ -392,6 +393,38 @@ export function positionAusArtikel(a, { aufschlag = 0 } = {}) {
     ek: a.ek, artikelnummer: a.nr, lieferantId: a.lieferantId, lieferant: a.lieferant,
     quelle: `${a.lieferant} Art.-Nr. ${a.nr}`.slice(0, 80), imKatalog: true,
   };
+}
+
+/**
+ * Nach der KI-Kalkulation: Materialpositionen mit sicherem Katalogtreffer und
+ * gleicher Einheit bekommen Artikelnummer und Großhandelspreis (EK + Aufschlag).
+ * Eigene Preisliste, schon zugeordnete und pauschale Positionen bleiben.
+ * Der Preis der KI bleibt in `kiPreis` (zum Zurücknehmen), `katalogAuto` markiert
+ * die Zuordnung bis zur Prüfung. Liefert { positionen, anzahl }.
+ */
+export function katalogAufKalkulation(positionen, index, { aufschlag = 0, mindest = 75 } = {}) {
+  let anzahl = 0;
+  if (!index?.length) return { positionen, anzahl };
+  const neu = positionen.map((pos) => {
+    if ((pos.art || 'material') !== 'material' || pos.eigenerPreis || pos.artikelnummer) return pos;
+    const e = einheit(pos.einheit);
+    if (e === 'psch') return pos;
+    const a = besterTreffer(index, pos.bezeichnung);
+    if (!a || a.sicherheit < mindest || !(a.ek > 0) || einheit(a.einheit) !== e) return pos;
+    anzahl++;
+    return {
+      ...pos, ...positionAusArtikel(a, { aufschlag }),
+      bezeichnung: pos.bezeichnung, einheit: pos.einheit, menge: pos.menge,
+      kiPreis: pos.einzelpreis, kiQuelle: pos.quelle || '', katalogText: a.text, katalogAuto: true,
+    };
+  });
+  return { positionen: neu, anzahl };
+}
+
+/** Automatische Zuordnung zurücknehmen (KI-Preis und Quelle wiederherstellen). */
+export function ohneKatalog(pos) {
+  const { ek, artikelnummer, lieferantId, lieferant, imKatalog, kiPreis, kiQuelle, katalogText, katalogAuto, ...rest } = pos;
+  return { ...rest, einzelpreis: kiPreis ?? pos.einzelpreis, quelle: kiQuelle ?? pos.quelle };
 }
 
 // ---------------------------------------------------------------------------
