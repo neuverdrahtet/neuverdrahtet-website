@@ -492,3 +492,8 @@ a.chip { text-decoration: none; }
 .wartung-zeile { align-items: center; }
 .btn.klein { padding: 8px 12px; font-size: 14px; width: auto; flex: none; }
 @media (max-width: 420px) { .zk-eintrag { grid-template-columns: 1fr auto; } .zk-eintrag span:first-child { grid-column: 1 / -1; color: var(--mute); } }
+
+/* Verträge */
+.v-pos { display: grid; grid-template-columns: 1fr 3.6em 5.5em 6em auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+.v-pos input { min-width: 0; padding: 10px 8px; border: 1px solid var(--linie); border-radius: 10px; font: inherit; font-size: 14px; background: var(--karte); }
+@media (max-width: 480px) { .v-pos { grid-template-columns: 1fr 1fr 1fr auto; } .v-pos input[name="bez"] { grid-column: 1 / -1; } }

@@ -603,7 +603,8 @@ service cloud.firestore {
     // Werkora): jedes Konto sieht nur seine eigenen Daten, und nur Admin/Büro
     // dürfen die App überhaupt nutzen.
     //   bergerKi/{uid}                 Firmendaten
-    //   bergerKi/{uid}/projekte|kunden|preise|akte|vorlagen|freigaben/{id}
+    //   bergerKi/{uid}/projekte|kunden|preise|akte|vorlagen|freigaben|vertraege/{id}
+    //   (vertraege: Verträge mit wiederkehrender Rechnung)
     //   (freigaben: Wochenfreigaben der Werkora-Zeiten, Team → Zeiten)
     //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
     //   bergerKiLinks/{token}          Angebot per Link (siehe unten)
@@ -612,9 +613,9 @@ service cloud.firestore {
 
       match /{sammlung}/{id} {
         allow read, delete: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben'];
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege'];
         allow create, update: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben']
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege']
           && request.resource.data.id == id;
       }
     }
