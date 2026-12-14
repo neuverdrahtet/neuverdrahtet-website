@@ -346,3 +346,58 @@ a.chip { text-decoration: none; }
 .link-block .reihe { margin-top: 8px; }
 .warn-text { color: var(--rot); font-size: 14px; margin: 0 0 8px; }
 .kunde-gruppe .pos-kopf { color: var(--akzent); font-size: 14px; text-transform: uppercase; letter-spacing: .03em; }
+
+/* ---------------------------------------------------------------------------
+   Größere Bildschirme: Tablet und PC. Auf dem Handy bleibt alles wie oben.
+   --------------------------------------------------------------------------- */
+.tabbar .nur-breit { display: none; }
+.projekt-liste .projekt:last-child { margin-bottom: 0; }
+
+@media (hover: hover) and (pointer: fine) {
+  a.zeile:hover, button.zeile:hover, .pos:hover { background: rgba(15, 92, 87, .04); }
+  .projekt:hover { box-shadow: 0 2px 4px rgba(20, 30, 25, .06), 0 10px 28px rgba(20, 30, 25, .1); }
+  .btn:not(:disabled):hover { filter: brightness(.96); }
+  .tabbar a:not(.aktiv):hover { color: var(--text); }
+}
+
+/* Tablet (hoch und quer) */
+@media (min-width: 760px) {
+  .view { max-width: 860px; padding-left: 28px; padding-right: 28px; }
+  .projekt-liste { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .projekt-liste .projekt { margin: 0; height: 100%; }
+  .uebersicht-kopf { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 18px; }
+  .sheet { max-width: 640px; max-height: 88vh; padding-left: 24px; padding-right: 24px; }
+  .tabbar a { min-width: 104px; }
+}
+
+/* Quer-Tablet und PC: Projekt in zwei Spalten */
+@media (min-width: 1000px) {
+  .view { max-width: 1120px; }
+  .spalten { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 0 36px; align-items: start; }
+  .spalte-info { position: sticky; top: 16px; }
+  .spalte-haupt > .h2:first-child, .spalte-haupt > .hinweis-bearbeiten:first-child { margin-top: 28px; }
+}
+
+/* PC und großes Tablet quer: Navigation als Seitenleiste */
+@media (min-width: 1100px) {
+  body.angemeldet .tabbar, body.angemeldet .tabbar[hidden] {
+    display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+    left: 0; top: 0; bottom: 0; transform: none; width: 232px; border-radius: 0; padding: calc(22px + env(safe-area-inset-top, 0px)) 14px 22px;
+    background: var(--karte); box-shadow: 1px 0 0 var(--linie); backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  body.angemeldet .tabbar::before { order: -2; content: 'Berger KI'; font-weight: 750; font-size: 19px; letter-spacing: -.01em; padding: 0 12px 18px; color: var(--akzent); }
+  body.angemeldet .tabbar a { flex-direction: row; justify-content: flex-start; gap: 12px; min-width: 0; height: 46px; padding: 0 14px; border-radius: 12px; font-size: 15px; }
+  body.angemeldet .tabbar .tab-icon { width: 22px; text-align: center; }
+  body.angemeldet .tabbar .tab-neu { order: -1; width: auto; height: 48px; margin: 0 0 14px; border-radius: 999px; justify-content: center; }
+  body.angemeldet .tabbar .tab-neu .tab-plus { font-size: 22px; }
+  body.angemeldet .tabbar .tab-neu::after { content: 'Neue Kalkulation'; font-weight: 650; }
+  body.angemeldet .tabbar .nur-breit { display: flex; }
+  body.angemeldet .view { margin-left: 232px; margin-right: 0; max-width: none; padding: calc(26px + env(safe-area-inset-top, 0px)) 40px 48px; }
+  body.angemeldet .view > * { max-width: 1120px; margin-inline: auto; }
+  body.angemeldet .toasts { left: 232px; }
+  body.angemeldet .sheet-bg { padding-left: 232px; }
+}
+
+@media (min-width: 1500px) {
+  .projekt-liste { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
