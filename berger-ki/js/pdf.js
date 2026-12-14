@@ -879,3 +879,91 @@ export async function gobdPdf({ abschnitte, betrieb, stand }) {
   seitenzahlen(doc, RAND, grau);
   return { blob: doc.output('blob'), dateiname: `GoBD-Verfahrensdokumentation_${stand}.pdf` };
 }
+
+/** Prüfprotokoll einer elektrischen Anlage (VDE 0100-600 / 0105-100). */
+export async function pruefprotokollPdf({ projekt, pr, betrieb, kunde }) {
+  const { ARTEN, BESICHTIGUNG, ERPROBUNG, ZUSTAENDE, bewertePruefung, zahl } = await import('./pruefung.js');
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await mitEingebettetenSchriften(doc); // Ω, Δ, ≤, ≥ brauchen eine Unicode-Schrift
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  const b = bewertePruefung(pr);
+  let y = baustellenKopf(doc, {
+    titel: 'Prüfprotokoll', projekt, betrieb, kunde, RAND, BREITE, dunkel, grau,
+    zusatz: [
+      ['Prüfung', ARTEN[pr.art] || ''],
+      ['Anlage', pr.anlage || ''],
+      ['Prüfdatum', formatDatum(pr.datum)],
+      ['Prüfer', pr.pruefer || ''],
+      ['Netz', [pr.netz, pr.spannung, pr.netzbetreiber ? `Netzbetreiber: ${pr.netzbetreiber}` : ''].filter(Boolean).join(' · ')],
+      ['Messgerät', [pr.messgeraet, pr.kalibriertBis ? `kalibriert bis ${formatDatum(pr.kalibriertBis)}` : ''].filter(Boolean).join(' · ') || '–'],
+    ],
+  });
+  const mitFuss = new Set();
+  const fuss = () => { const n = doc.getCurrentPageInfo().pageNumber; if (!mitFuss.has(n)) { mitFuss.add(n); fusszeile(doc, betrieb, RAND, grau); } };
+  const tabelle = (kopf, body, opts = {}) => {
+    doc.autoTable({
+      startY: y,
+      margin: { left: RAND, right: RAND, bottom: 28 },
+      head: [kopf],
+      body,
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 8, cellPadding: 1.4, overflow: 'linebreak', lineColor: [220, 222, 226], lineWidth: 0.1 },
+      headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+      didDrawPage: fuss,
+      ...opts,
+    });
+    y = doc.lastAutoTable.finalY + 7;
+  };
+  const zustand = (v) => ({ content: ZUSTAENDE[v] || '–', styles: v === 'mangel' ? { textColor: [185, 28, 28], fontStyle: 'bold' } : {} });
+  tabelle(['Besichtigung', 'Ergebnis'], BESICHTIGUNG.map(([k, t]) => [t, zustand(pr.besichtigung?.[k])]), { columnStyles: { 1: { cellWidth: 24 } } });
+  tabelle(['Erprobung', 'Ergebnis'], ERPROBUNG.map(([k, t]) => [t, zustand(pr.erprobung?.[k])]), { columnStyles: { 1: { cellWidth: 24 } } });
+  const anlage = [
+    zahl(pr.potentialausgleich) !== null ? `Schutzpotentialausgleich: ${pr.potentialausgleich} Ω` : '',
+    zahl(pr.erdung) !== null ? `Erdungswiderstand RA: ${pr.erdung} Ω` : '',
+  ].filter(Boolean).join('   ·   ');
+  if (anlage) { doc.setFontSize(9).setTextColor(0).text(`Messungen an der Anlage: ${anlage}`, RAND, y); y += 7; }
+  if ((pr.stromkreise || []).length) {
+    const fmt0 = (n) => (n === null || n === undefined ? '' : new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 }).format(n));
+    tabelle(
+      ['Nr.', 'Stromkreis', 'Leitung', 'Schutz', 'RCD', 'RPE Ω', 'Riso MΩ', 'Zs Ω', 'Ik A', 'tA ms', 'IΔ mA', 'UB V', 'Urteil'],
+      b.stromkreise.map(({ sk, b: bb }) => [
+        sk.nr || '', sk.bezeichnung || '', [sk.leitung, sk.adern && sk.querschnitt ? `${sk.adern}×${sk.querschnitt}` : ''].filter(Boolean).join(' '),
+        sk.schutz && sk.in ? `${sk.schutz}${sk.in}` : '', sk.rcd ? `${sk.rcd} mA ${sk.rcdTyp || ''}`.trim() : '–',
+        sk.rpe || '', sk.riso || '', sk.zs || '', fmt0(bb.ik), sk.ta || '', sk.ia || '', sk.ub || '',
+        { content: bb.status === 'ok' ? 'i. O.' : bb.status === 'mangel' ? 'Mangel' : '–', styles: bb.status === 'mangel' ? { textColor: [185, 28, 28], fontStyle: 'bold' } : {} },
+      ]),
+      { styles: { font: 'helvetica', fontSize: 7, cellPadding: 1.1, overflow: 'linebreak', lineColor: [220, 222, 226], lineWidth: 0.1 }, headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold', fontSize: 6.5 }, columnStyles: { 0: { cellWidth: 9 }, 1: { cellWidth: 28 }, 2: { cellWidth: 19 } } },
+    );
+  }
+  const platz = (h) => { if (y + h > 265) { doc.addPage(); fuss(); y = 25; } };
+  platz(30);
+  doc.setFontSize(10).setFont('helvetica', 'bold').setTextColor(0).text('Festgestellte Mängel / Bemerkungen', RAND, y);
+  y += 5;
+  doc.setFont('helvetica', 'normal').setFontSize(9);
+  const maengelText = pr.maengel || (b.maengel.length ? b.maengel.map((m) => `– ${m}`).join('\n') : 'Keine.');
+  const zeilen = doc.splitTextToSize(maengelText, BREITE);
+  platz(zeilen.length * 4.4);
+  doc.text(zeilen, RAND, y);
+  y += zeilen.length * 4.4 + 5;
+  platz(30);
+  doc.setFont('helvetica', 'bold').setFontSize(10).text('Ergebnis', RAND, y);
+  y += 5;
+  doc.setFont('helvetica', 'normal').setFontSize(9);
+  const ergebnis = b.ok
+    ? 'Bei der Prüfung wurden keine Mängel festgestellt. Die Anlage entspricht nach dem Ergebnis der Prüfung den anerkannten Regeln der Elektrotechnik.'
+    : 'Bei der Prüfung wurden Mängel festgestellt. Sie sind umgehend zu beseitigen; danach ist die Anlage erneut zu prüfen.';
+  const ez = doc.splitTextToSize(`${ergebnis}${pr.naechste ? ` Nächste Prüfung empfohlen bis ${formatDatum(pr.naechste)}.` : ''}`, BREITE);
+  doc.text(ez, RAND, y);
+  y += ez.length * 4.4 + 3;
+  doc.setFontSize(7.5).setTextColor(...grau);
+  const gz = doc.splitTextToSize('Grenzwerte der Bewertung: Riso ≥ 1 MΩ bei 500 V (SELV/PELV ≥ 0,5 MΩ bei 250 V); Zs ≤ 2/3 · U0/Ia (Ia = 5/10/20 · In für B/C/D); RCD: tA ≤ 300 ms bei IΔn (selektiv 130–500 ms), Auslösestrom 0,5–1,0 · IΔn, UB ≤ 50 V.', BREITE);
+  doc.text(gz, RAND, y);
+  y += gz.length * 3.6 + 8;
+  platz(32);
+  zeichneUnterschrift(doc, pr.unterschrift, RAND, y, { beschriftung: 'Prüfer (Elektrofachkraft)', grau });
+  zeichneUnterschrift(doc, null, 210 - RAND - 70, y, { beschriftung: 'Ort, Datum, Unterschrift Auftraggeber', grau });
+  fuss();
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `Pruefprotokoll_${dateiTeil(pr.anlage || anzeigeTitel(projekt)).slice(0, 40)}_${pr.datum}.pdf` };
+}
