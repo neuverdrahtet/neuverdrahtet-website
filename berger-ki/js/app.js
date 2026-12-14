@@ -35,6 +35,10 @@ import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, versch
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail } from './versand.js';
 import { mail } from './mail.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
+import {
+  leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel,
+  einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv,
+} from './datanorm.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -193,6 +197,7 @@ function route({ scroll = 0 } = {}) {
     vorlagen: [renderVorlagen, ''],
     auswertung: [renderAuswertung, ''],
     preise: [renderPreise, ''],
+    grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
     mitarbeiter: [renderMitarbeiter, ''],
@@ -240,6 +245,7 @@ function menue() {
     ] },
     { titel: 'Kalkulation', eintraege: [
       { route: 'preise', icon: '€', titel: 'Eigene Preise', sub: 'Haben bei der Kalkulation Vorrang' },
+      { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm)', sub: 'Artikel und Einkaufspreise deiner Großhändler' },
       { route: 'vorlagen', icon: '★', titel: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
     ] },
     { titel: 'Angebote & Rechnungen', eintraege: [
@@ -1124,6 +1130,7 @@ async function renderProjekt(id) {
         </div>`).join('') || '<p class="mute">Keine Positionen.</p>'}
       <button type="button" class="btn sekundaer block" id="pos-neu" style="margin-top:14px">＋ Position hinzufügen</button>
       ${aufmassPositionen(p).length ? '<button type="button" class="btn sekundaer block" id="aufmass-pdf" style="margin-top:10px">📏 Aufmaßblatt (PDF)</button>' : ''}
+      ${materialListe(p).length ? '<button type="button" class="btn sekundaer block" id="abgleich" style="margin-top:10px">🏬 Materialpreise mit Großhandel abgleichen</button>' : ''}
       ${materialListe(p).length ? `<button type="button" class="btn sekundaer block" id="material" style="margin-top:10px">🛒 Materialliste${Object.values(p.materialAbgehakt || {}).filter(Boolean).length ? ` · ${Object.values(p.materialAbgehakt).filter(Boolean).length}/${materialListe(p).length} besorgt` : ''}</button>` : ''}
       <div class="summen">
         ${gruppen.map((g) => `<div class="summe"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></div>`).join('')}
@@ -1183,6 +1190,7 @@ async function renderProjekt(id) {
   bindeAkte(akteFuerProjekt(akte, id), { projektId: id, kundeId: p.kundeId || '' }, kiFotos);
   bindeTermine(p);
   view.querySelector('#material')?.addEventListener('click', () => materialSheet(p));
+  view.querySelector('#abgleich')?.addEventListener('click', () => abgleichSheet(p));
   view.querySelector('#aufmass-pdf')?.addEventListener('click', async () => {
     const kunde = await store.get('kunden', p.kundeId);
     pdfSheet({
@@ -2886,7 +2894,11 @@ function materialSheet(p) {
   const zeichne = () => {
     const ab = projekt.materialAbgehakt || {};
     const fertig = liste.filter((m) => ab[m.schluessel]).length;
-    const s = sheet(`
+    const materialPos = () => (projekt.ergebnis?.positionen || []).filter((pos) => artVon(pos) === 'material');
+    const offeneIds = () => (s?.querySelector('#nur-offen')?.checked ? new Set(liste.filter((m) => !(projekt.materialAbgehakt || {})[m.schluessel]).map((m) => m.schluessel)) : null);
+    const bestellung = bestellListe(materialPos());
+    let s = null;
+    s = sheet(`
       <h3>Materialliste</h3>
       <p class="mute" style="margin-top:-8px">${fertig} von ${liste.length} besorgt · Abhaken beim Einkauf oder auf der Baustelle</p>
       <div class="karte" style="margin-bottom:12px">${liste.map((m) => `
@@ -2898,11 +2910,30 @@ function materialSheet(p) {
       <div class="stack">
         ${navigator.share ? '<button type="button" class="btn block" data-t="teilen">Liste senden (WhatsApp, Mail …)</button>' : ''}
         <button type="button" class="btn ${navigator.share ? 'sekundaer' : ''} block" data-t="kopieren">Liste kopieren</button>
-      </div>`);
+      </div>
+      ${bestellung.some((g) => g.lieferantId) ? `<div class="label" style="margin-top:18px">Beim Großhändler bestellen</div>
+        <div class="karte">${bestellung.map((g, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(g.lieferant)}</span><span class="zeile-sub">${g.zeilen.length} Artikel${g.lieferantId ? '' : ' ohne Artikelnummer'}</span></span>
+          <button type="button" class="btn klein" data-b="${i}">Bestelltext</button>${g.lieferantId ? `<button type="button" class="btn klein sekundaer" data-csv="${i}">CSV</button>` : ''}</div>`).join('')}</div>
+        <p class="mute klein">CSV (Artikelnummer;Menge;Einheit;Bezeichnung) passt in die Schnellerfassung der meisten Webshops. Es zählt die Auswahl „nur noch nicht besorgtes Material“.</p>` : ''}`);
     s.querySelectorAll('[data-m]').forEach((c) => c.addEventListener('change', async () => {
       projekt = await speichereProjekt({ ...projekt, materialAbgehakt: { ...(projekt.materialAbgehakt || {}), [c.dataset.m]: c.checked } });
       c.closest('.zeile').classList.toggle('erledigt', c.checked);
       s.querySelector('p.mute').textContent = `${liste.filter((m) => projekt.materialAbgehakt[m.schluessel]).length} von ${liste.length} besorgt · Abhaken beim Einkauf oder auf der Baustelle`;
+    }));
+    const gruppe = (i) => bestellListe(materialPos(), { nurIds: offeneIds() }).find((g) => g.lieferantId === bestellung[i].lieferantId);
+    s.querySelectorAll('[data-b]').forEach((b) => b.addEventListener('click', async () => {
+      const g = gruppe(Number(b.dataset.b));
+      if (!g) { toast('Für diesen Großhändler ist alles besorgt.'); return; }
+      const text = bestellText(g, { firma: betrieb.firmenname, kommission: [kundenName(await store.get('kunden', projekt.kundeId).catch(() => null)), projekt.ort].filter(Boolean).join(', '), betreff: projekt.ergebnis?.betreff || anzeigeTitel(projekt) });
+      try {
+        if (navigator.share) await navigator.share({ title: `Bestellung ${g.lieferant}`, text });
+        else { await navigator.clipboard.writeText(text); toast('Bestelltext kopiert', 'ok'); }
+      } catch (err) { if (err.name !== 'AbortError') toast('Teilen nicht möglich.', 'fehler'); }
+    }));
+    s.querySelectorAll('[data-csv]').forEach((b) => b.addEventListener('click', async () => {
+      const g = gruppe(Number(b.dataset.csv));
+      if (!g) { toast('Für diesen Großhändler ist alles besorgt.'); return; }
+      await plattform.speichere(new Blob([`\ufeff${bestellCsv(g)}`], { type: 'text/csv;charset=utf-8' }), `Bestellung_${g.lieferant.replace(/[^\wäöüÄÖÜß-]+/g, '_')}.csv`);
     }));
     s.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', async () => {
       const text = materialText(projekt, { nurOffen: s.querySelector('#nur-offen').checked });
@@ -3132,11 +3163,14 @@ function projektMenue(p) {
   });
 }
 
-function bearbeitePosition(p, index) {
+function bearbeitePosition(p, index, vorbelegt = null) {
   const vorhanden = index >= 0 ? p.ergebnis.positionen[index] : null;
-  const pos = vorhanden ? { ...vorhanden, art: artVon(vorhanden) } : { art: 'material', gewerk: '', bezeichnung: '', beschreibung: '', einheit: 'Stk.', menge: 1, einzelpreis: 0, quelle: 'Manuell', annahme: '' };
+  const basis = vorhanden ? { ...vorhanden, art: artVon(vorhanden) } : { art: 'material', gewerk: '', bezeichnung: '', beschreibung: '', einheit: 'Stk.', menge: 1, einzelpreis: 0, quelle: 'Manuell', annahme: '' };
+  const pos = vorbelegt ? { ...basis, ...vorbelegt } : basis;
   const s = sheet(`
     <h3>${vorhanden ? 'Position bearbeiten' : 'Neue Position'}</h3>
+    ${pos.artikelnummer ? `<p class="mute klein" style="margin-top:-8px">🏬 ${esc(pos.lieferant || 'Großhandel')} · Art.-Nr. ${esc(pos.artikelnummer)}${pos.ek ? ` · EK ${esc(formatEuro(pos.ek))}/${esc(pos.einheit)} · Aufschlag ${esc(formatMenge(betrieb.materialaufschlag || 0))} %` : ''}</p>` : ''}
+    <button type="button" class="btn sekundaer block" id="aus-katalog" style="margin-bottom:12px">🔎 Artikel aus dem Großhandelskatalog</button>
     <form id="f">
       <label class="feld"><span>Bereich</span><select name="art">${POSITIONS_ARTEN.map((a) => `<option value="${a.id}" ${a.id === pos.art ? 'selected' : ''}>${esc(a.kurz)}</option>`).join('')}</select></label>
       <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" value="${esc(pos.bezeichnung)}" required></label>
@@ -3180,9 +3214,250 @@ function bearbeitePosition(p, index) {
     toast(gleich ? 'Eigener Preis aktualisiert' : 'Als eigener Preis gespeichert – gilt ab der nächsten Kalkulation', 'ok');
   });
   s.querySelector('#aufmass')?.addEventListener('click', () => aufmassSheet(p, index));
+  s.querySelector('#aus-katalog').addEventListener('click', () => {
+    // Eingegebenes nicht verlieren: Menge und Text der Position bleiben
+    const d = formularDaten(s.querySelector('#f'));
+    katalogSucheSheet({
+      vorschlag: d.bezeichnung || '',
+      onWahl: (a) => bearbeitePosition(p, index, { ...d, menge: Number(d.menge) || 1, ...positionAusArtikel(a, { aufschlag: betrieb.materialaufschlag }), beschreibung: d.beschreibung || '' }),
+    });
+  });
   s.querySelector('#del')?.addEventListener('click', async () => {
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: p.ergebnis.positionen.filter((_, i) => i !== index) } });
     route();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Großhandelskatalog (Datanorm/CSV): Lieferanten, Pakete, Suche
+// ---------------------------------------------------------------------------
+let katalogCache = null;
+/** Lieferanten und Suchindex (einmal je Sitzung geladen, nach Änderungen neu). */
+async function katalogDaten() {
+  if (!katalogCache) {
+    katalogCache = (async () => {
+      const lieferanten = (await store.list('lieferanten')).filter((l) => !l._geloescht);
+      const pakete = lieferanten.length ? await store.list('katalog') : [];
+      return { lieferanten, index: baueIndex(pakete, lieferanten), anzahl: pakete.reduce((n, x) => n + (x.artikel?.length || 0), 0) };
+    })();
+    katalogCache.catch(() => { katalogCache = null; });
+  }
+  return katalogCache;
+}
+const katalogNeu = () => { katalogCache = null; };
+
+function trefferZeile(a, { knopf = true } = {}) {
+  const vk = verkaufspreis(a.ek, betrieb.materialaufschlag);
+  return `<${knopf ? `button type="button" data-treffer="${esc(`${a.lieferantId}|${a.nr}`)}"` : 'div'} class="zeile treffer">
+    <span class="zeile-main"><span class="zeile-titel">${esc(a.text)}</span>
+    <span class="zeile-sub">${esc(a.lieferant)} · Art.-Nr. ${esc(a.nr)} · EK ${esc(formatEuro(a.ek))}/${esc(a.einheit)}${a.listenpreis && a.nettopreis == null ? ` (Liste ${esc(formatEuro(a.listenpreis))})` : ''}</span></span>
+    <span class="betrag">${esc(formatEuro(vk))}</span></${knopf ? 'button' : 'div'}>`;
+}
+
+/** Suche im Katalog; onWahl(artikel) bei Auswahl. */
+async function katalogSucheSheet({ vorschlag = '', onWahl }) {
+  const s = sheet(`<h3>Großhandelskatalog</h3><p class="mute">Lade Katalog …</p>`);
+  const { lieferanten, index, anzahl } = await katalogDaten();
+  if (!document.body.contains(s)) return;
+  if (!lieferanten.length) {
+    s.innerHTML = `<h3>Großhandelskatalog</h3>
+      <p>Noch kein Katalog eingelesen. Deine Großhändler stellen ihre Artikel mit deinen Preisen als <b>Datanorm</b>-Datei bereit (meist im Webshop unter „Datenaustausch“ oder auf Anfrage beim Außendienst).</p>
+      <a class="btn block" href="#/grosshandel">Katalog einlesen</a>`;
+    return;
+  }
+  s.innerHTML = `<h3>Großhandelskatalog</h3>
+    <p class="mute klein" style="margin-top:-8px">${esc(anzahl.toLocaleString('de-DE'))} Artikel von ${esc(lieferanten.map((l) => l.name).join(', '))} · Preis rechts = EK + ${esc(formatMenge(betrieb.materialaufschlag || 0))} % Aufschlag</p>
+    <input class="eingabe" id="ks" type="search" placeholder="Suchen: Bezeichnung, Artikelnummer oder EAN" value="${esc(vorschlag)}" autocomplete="off">
+    <div class="karte treffer-liste" id="kt" style="margin-top:10px"></div>`;
+  const feld = s.querySelector('#ks');
+  const liste = s.querySelector('#kt');
+  let treffer = [];
+  const zeige = () => {
+    treffer = katalogSuche(index, feld.value, { limit: 40 });
+    liste.innerHTML = treffer.map((a) => trefferZeile(a)).join('') || `<p class="mute" style="padding:12px">${feld.value.trim() ? 'Nichts gefunden. Weniger oder andere Wörter versuchen.' : 'Suchbegriff eingeben.'}</p>`;
+    liste.querySelectorAll('[data-treffer]').forEach((b) => b.addEventListener('click', () => {
+      const a = treffer.find((x) => `${x.lieferantId}|${x.nr}` === b.dataset.treffer);
+      if (a) { schliesseSheet(); onWahl(a); }
+    }));
+  };
+  let t = null;
+  feld.addEventListener('input', () => { clearTimeout(t); t = setTimeout(zeige, 150); });
+  zeige();
+  feld.focus();
+}
+
+/** Materialpositionen des Projekts mit dem Katalog abgleichen (Vorschläge zum Übernehmen). */
+async function abgleichSheet(p) {
+  const s = sheet('<h3>Preise mit Großhandel abgleichen</h3><p class="mute">Suche passende Artikel …</p>');
+  const { lieferanten, index } = await katalogDaten();
+  if (!document.body.contains(s)) return;
+  if (!lieferanten.length) { schliesseSheet(); katalogSucheSheet({ onWahl: () => {} }); return; }
+  const vorschlaege = (p.ergebnis.positionen || []).map((pos, i) => ({ pos, i }))
+    .filter(({ pos }) => artVon(pos) === 'material')
+    .map(({ pos, i }) => ({ pos, i, a: pos.artikelnummer ? null : besterTreffer(index, `${pos.bezeichnung} ${pos.beschreibung || ''}`) }));
+  const mit = vorschlaege.filter((v) => v.a);
+  s.innerHTML = `<h3>Preise mit Großhandel abgleichen</h3>
+    <p class="mute" style="margin-top:-8px">${mit.length ? `Für ${mit.length} von ${vorschlaege.length} Materialpositionen gibt es einen passenden Artikel. Bitte prüfen – übernommen werden Artikelnummer und Preis (EK + ${esc(formatMenge(betrieb.materialaufschlag || 0))} %), Menge bleibt.` : 'Keine sicheren Treffer gefunden. Einzelne Positionen kannst du antippen und „Artikel aus dem Großhandelskatalog“ suchen.'}</p>
+    <form id="ab">${vorschlaege.map(({ pos, i, a }) => `
+      <div class="abgleich ${a ? '' : 'ohne'}">
+        <div class="abgleich-pos"><b>${esc(pos.bezeichnung)}</b><span class="mute klein">${esc(formatMenge(pos.menge))} ${esc(pos.einheit)} × ${esc(formatEuro(pos.einzelpreis))}${pos.artikelnummer ? ` · schon zugeordnet (Art.-Nr. ${esc(pos.artikelnummer)})` : ''}</span></div>
+        ${a ? `<label class="check"><input type="checkbox" name="i${i}" ${a.sicherheit >= 75 ? 'checked' : ''}> <span>${esc(a.text)}<br><span class="mute klein">${esc(a.lieferant)} · Art.-Nr. ${esc(a.nr)} · ${esc(formatEuro(verkaufspreis(a.ek, betrieb.materialaufschlag)))}/${esc(a.einheit)} · Übereinstimmung ${a.sicherheit} %</span></span></label>` : ''}
+      </div>`).join('')}
+      ${mit.length ? '<button class="btn block" type="submit" style="margin-top:12px">Ausgewählte übernehmen</button>' : ''}
+    </form>`;
+  s.querySelector('#ab').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const positionen = p.ergebnis.positionen.slice();
+    let n = 0;
+    for (const { pos, i, a } of mit) {
+      if (!d[`i${i}`]) continue;
+      positionen[i] = { ...pos, ...positionAusArtikel(a, { aufschlag: betrieb.materialaufschlag }), bezeichnung: pos.bezeichnung, menge: pos.menge, einheit: a.einheit || pos.einheit };
+      n++;
+    }
+    if (!n) { toast('Nichts ausgewählt.'); return; }
+    try {
+      await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
+      toast(`${n} Position${n === 1 ? '' : 'en'} mit Großhandelspreis`, 'ok');
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+  });
+}
+
+async function renderGrosshandel() {
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Großhandel</h1><p class="mute">Lade …</p>`;
+  const { lieferanten, index, anzahl } = await katalogDaten();
+  lieferanten.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Großhandel</h1>
+    <p class="mute" style="margin-top:-12px">Artikel und Einkaufspreise deiner Großhändler aus Datanorm-Dateien (oder CSV aus dem Webshop). Im Angebot suchst du Artikel direkt heraus; der Verkaufspreis ist dein EK plus Materialaufschlag (${esc(formatMenge(betrieb.materialaufschlag || 0))} %, unter Menü › Firma).</p>
+    ${lieferanten.length ? `<div class="karte">${lieferanten.map((l) => `
+      <button type="button" class="zeile" data-l="${esc(l.id)}">
+        <span class="menue-icon" aria-hidden="true">🏬</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(l.name)}</span>
+        <span class="zeile-sub">${esc((l.anzahl || 0).toLocaleString('de-DE'))} Artikel · ${esc(l.format || '')}${l.stand ? ` · Stand ${esc(formatDatum(l.stand))}` : ''} · ${Object.keys(l.rabatte || {}).length} Rabattgruppen</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
+    <label class="btn block" style="margin-top:14px">⬆ Katalog einlesen (Datanorm, ZIP oder CSV)<input type="file" id="dn-datei" multiple hidden accept=".zip,.csv,.txt,.rab,.wrg,.RAB,.WRG,.001,.002,.003,.004,.005,.006,.007,.008,.009,.010,application/zip,text/csv,text/plain"></label>
+    <p class="mute klein">Alle Dateien der Lieferung auf einmal auswählen (z. B. DATANORM.001, DATANORM.RAB, DATANORM.WRG, DATPREIS.001) oder die ZIP-Datei. Datanorm 4 wird gelesen; Datanorm 5 bitte als Datanorm 4 beim Großhändler anfordern.</p>
+    ${anzahl ? `<h2 class="h2">Artikel suchen</h2>
+      <input class="eingabe" id="gs" type="search" placeholder="Bezeichnung, Artikelnummer oder EAN" autocomplete="off">
+      <div class="karte treffer-liste" id="gt" style="margin-top:10px"></div>` : ''}`;
+  view.querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => lieferantSheet(lieferanten.find((l) => l.id === b.dataset.l))));
+  view.querySelector('#dn-datei').addEventListener('change', (e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) katalogImport(f, lieferanten); });
+  const feld = view.querySelector('#gs');
+  if (feld) {
+    let t = null;
+    feld.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const tr = katalogSuche(index, feld.value, { limit: 30 });
+        view.querySelector('#gt').innerHTML = feld.value.trim() ? (tr.map((a) => trefferZeile(a, { knopf: false })).join('') || '<p class="mute" style="padding:12px">Nichts gefunden.</p>') : '';
+      }, 150);
+    });
+  }
+}
+
+/** Dateien lesen, Vorschau zeigen, Katalog speichern (ersetzt einen vorhandenen gleichen Namens). */
+async function katalogImport(dateien, lieferanten) {
+  const s = sheet('<h3>Katalog einlesen</h3><p class="mute">Lese Dateien …</p>');
+  let gelesen;
+  try {
+    const roh = await Promise.all(dateien.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
+    gelesen = await leseDateien(roh);
+  } catch (err) {
+    s.innerHTML = `<h3>Katalog einlesen</h3><p class="fehler">${esc(err.message || String(err))}</p>`;
+    return;
+  }
+  const vorschlagName = gelesen.kopf.info || dateien[0].name.replace(/\.[^.]+$/, '');
+  const beispiele = gelesen.artikel.slice(0, 3);
+  s.innerHTML = `<h3>Katalog einlesen</h3>
+    <p><b>${esc(gelesen.artikel.length.toLocaleString('de-DE'))} Artikel</b> · ${esc(gelesen.kopf.version === 'CSV' ? 'CSV' : `Datanorm ${Number(gelesen.kopf.version) || 4}`)}${gelesen.kopf.datum ? ` · Stand ${esc(formatDatum(gelesen.kopf.datum))}` : ''} · ${Object.keys(gelesen.rabatte).length} Rabattgruppen</p>
+    <div class="karte" style="margin-bottom:12px">${beispiele.map((a) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(a.text)}</span><span class="zeile-sub">Art.-Nr. ${esc(a.nr)} · ${a.nettopreis != null ? `Netto ${esc(formatEuro(a.nettopreis))}` : `Liste ${esc(formatEuro(a.listenpreis || 0))}`}/${esc(a.einheit)}${a.rabattgruppe ? ` · Rabattgr. ${esc(a.rabattgruppe)}` : ''}</span></span></div>`).join('')}</div>
+    <form id="kf">
+      <label class="feld"><span>Großhändler</span><input name="name" value="${esc(vorschlagName)}" list="kf-l" required></label>
+      <datalist id="kf-l">${lieferanten.map((l) => `<option value="${esc(l.name)}">`).join('')}</datalist>
+      <p class="mute klein" id="kf-hinweis"></p>
+      ${!Object.keys(gelesen.rabatte).length && gelesen.artikel.some((a) => a.nettopreis == null) ? '<p class="hinweis-band" style="margin:0 0 12px">Die Datei hat Listenpreise ohne Rabattgruppen. Deine Rabatte (z. B. aus der Datei DATANORM.RAB oder der Konditionsliste) trägst du danach beim Großhändler ein.</p>' : ''}
+      <button class="btn block" type="submit">Speichern</button>
+    </form>`;
+  const f = s.querySelector('#kf');
+  const hinweis = () => {
+    const l = lieferanten.find((x) => x.name.toLowerCase() === f.name.value.trim().toLowerCase());
+    s.querySelector('#kf-hinweis').textContent = l ? `Ersetzt den Katalog von ${l.name} (${(l.anzahl || 0).toLocaleString('de-DE')} Artikel). Deine Rabatte bleiben.` : 'Neuer Großhändler.';
+  };
+  f.name.addEventListener('input', hinweis);
+  hinweis();
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    const name = f.name.value.trim();
+    const alt = lieferanten.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    try {
+      const id = alt?.id || uid();
+      const pakete = katalogPakete(id, gelesen.artikel);
+      const l = lieferantDatensatz({ id, name, gelesen, alt: alt || {}, anzahl: gelesen.artikel.length, pakete: pakete.length });
+      // zuerst als "wird eingelesen" markieren, dann Pakete, dann fertig
+      await store.put('lieferanten', { ...l, _geloescht: !alt });
+      for (let i = 0; i < pakete.length; i++) {
+        btn.textContent = `Speichere … ${Math.round(((i + 1) / pakete.length) * 100)} %`;
+        await store.put('katalog', pakete[i]);
+      }
+      if (alt) for (let i = pakete.length; i < (alt.pakete || 0); i++) await store.remove('katalog', `${id}-${String(i).padStart(4, '0')}`);
+      await store.put('lieferanten', l);
+      katalogNeu();
+      toast(`${gelesen.artikel.length.toLocaleString('de-DE')} Artikel von ${name} gespeichert`, 'ok');
+      schliesseSheet();
+      route();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = 'Speichern';
+      toast(err.message || String(err), 'fehler');
+    }
+  });
+}
+
+/** Rabatte eines Großhändlers pflegen, Katalog löschen. */
+function lieferantSheet(l) {
+  const gruppen = Object.keys(l.rabatte || {}).sort();
+  const s = sheet(`<h3>${esc(l.name)}</h3>
+    <p class="mute" style="margin-top:-8px">${esc((l.anzahl || 0).toLocaleString('de-DE'))} Artikel · ${esc(l.format || '')}${l.stand ? ` · Stand ${esc(formatDatum(l.stand))}` : ''} · eingelesen am ${esc(formatDatum(String(l.importiertAm).slice(0, 10)))}</p>
+    <form id="lf">
+      <label class="feld"><span>Name</span><input name="name" value="${esc(l.name)}" required></label>
+      <label class="feld"><span>Standardrabatt auf Listenpreise (%)</span><input name="standardRabatt" inputmode="decimal" value="${esc(String(l.standardRabatt ?? 0).replace('.', ','))}"></label>
+      <p class="mute klein">Gilt für Artikel mit Listenpreis, deren Rabattgruppe unten nicht steht. Artikel mit Nettopreis bleiben unverändert.</p>
+      ${gruppen.length ? `<div class="label">Rabattgruppen (%)</div><div class="rabatt-raster">${gruppen.map((g) => `<label class="feld"><span>${esc(g)}${l.rabattTexte?.[g] ? ` · ${esc(l.rabattTexte[g])}` : ''}</span><input name="r_${esc(g)}" inputmode="decimal" value="${esc(String(l.rabatte[g]).replace('.', ','))}"></label>`).join('')}</div>` : ''}
+      <button class="btn block" type="submit">Speichern</button>
+      <button type="button" class="btn gefahr block" id="lf-weg" style="margin-top:10px">Katalog löschen</button>
+    </form>`);
+  const prozent = (v) => {
+    const n = Number(String(v ?? '').replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0 || n >= 100) throw new Error('Rabatte zwischen 0 und 99,99 %.');
+    return n;
+  };
+  s.querySelector('#lf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const d = formularDaten(e.target);
+      const rabatte = Object.fromEntries(gruppen.map((g) => [g, prozent(d[`r_${g}`])]));
+      if (!String(d.name || '').trim()) throw new Error('Bitte einen Namen eingeben.');
+      await store.put('lieferanten', { ...l, name: d.name.trim().slice(0, 80), standardRabatt: prozent(d.standardRabatt), rabatte });
+      katalogNeu();
+      toast('Gespeichert – neue Einkaufspreise gelten ab sofort für neu gewählte Artikel', 'ok');
+      schliesseSheet();
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#lf-weg').addEventListener('click', async () => {
+    if (!(await bestaetigen(`Katalog von ${l.name} löschen? Angebote und Rechnungen bleiben unverändert.`, { ja: 'Löschen' }))) return;
+    try {
+      await store.put('lieferanten', { ...l, _geloescht: true });
+      for (let i = 0; i < (l.pakete || 0); i++) await store.remove('katalog', `${l.id}-${String(i).padStart(4, '0')}`);
+      await store.remove('lieferanten', l.id);
+      katalogNeu();
+      toast('Katalog gelöscht', 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
   });
 }
 
@@ -3710,7 +3985,7 @@ async function renderProfil() {
 
   view.querySelector('#export').addEventListener('click', async () => {
     const daten = { exportiertAm: new Date().toISOString(), betrieb: await store.getBetrieb() };
-    for (const s of ['kunden', 'preise', 'vorlagen', 'vertraege', 'freigaben', 'mitarbeiter', 'termine']) daten[s] = await store.list(s);
+    for (const s of ['kunden', 'preise', 'vorlagen', 'vertraege', 'freigaben', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten']) daten[s] = await store.list(s);
     daten.projekte = await Promise.all((await store.list('projekte')).map((p) => store.get('projekte', p.id)));
     try {
       await plattform.speichere(new Blob([JSON.stringify(daten, null, 2)], { type: 'application/json' }), `berger-ki-export-${new Date().toISOString().slice(0, 10)}.json`);
