@@ -1,0 +1,124 @@
+// Mitarbeiter-Zugang: Werkora-Konten mit der Rolle „mitarbeiter“ (oder
+// „techniker“) sehen nur ein Baustellenblatt der Projekte, denen sie
+// zugeteilt sind – ohne Preise, Angebote und Rechnungen. Sie melden
+// Tagebuch, Mängel, Checkliste, Fotos und Notizen; das Büro übernimmt die
+// Meldungen ins Projekt. Reine Logik ohne DOM, in Node testbar.
+import { tagebuchEintrag, mitTagebuch, mangel, checklistePunkte, hakeCheckliste, akteEintrag, kundenName, anzeigeTitel } from './logik.js';
+
+export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
+export const MELDUNG_ARTEN = {
+  tagebuch: 'Bautagebuch',
+  mangel: 'Mangel',
+  mangelErledigt: 'Mangel erledigt',
+  check: 'Checkliste',
+  foto: 'Foto',
+  notiz: 'Notiz',
+};
+
+const text = (t, max = 2000) => String(t ?? '').trim().slice(0, max);
+
+/** Ob ein Konto nur den Mitarbeiter-Zugang bekommt. */
+export function istMitarbeiterRolle(rolle) {
+  return MITARBEITER_ROLLEN.includes(rolle?.role);
+}
+
+/**
+ * Baustellenblatt für das Team: nur, was auf der Baustelle gebraucht wird.
+ * Keine Preise, keine Beträge, keine Belege.
+ */
+export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new Date().toISOString() } = {}) {
+  const positionen = (p.angebot?.positionen || p.ergebnis?.positionen || []).map((x) => ({
+    bezeichnung: text(x.bezeichnung, 200),
+    beschreibung: text(x.beschreibung, 600),
+    menge: Number(x.menge) || 0,
+    einheit: text(x.einheit, 20),
+  }));
+  return {
+    id: p.id,
+    projektId: p.id,
+    mitarbeiterIds: [...new Set((p.mitarbeiterIds || []).map(String).filter(Boolean))],
+    titel: anzeigeTitel(p),
+    beschreibung: text(p.beschreibung, 2000),
+    ort: text(p.ort || [kunde?.strasse, [kunde?.plz, kunde?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '), 200),
+    kunde: kunde ? {
+      name: kundenName(kunde),
+      ansprechpartner: [kunde.vorname, kunde.nachname].filter(Boolean).join(' '),
+      telefon: text(kunde.telefon || kunde.mobil, 40),
+      strasse: text(kunde.strasse, 120), plz: text(kunde.plz, 10), ort: text(kunde.ort, 80),
+    } : null,
+    termine: (p.termine || []).map((t) => ({ id: t.id, datum: t.datum, von: t.von || '', bis: t.bis || '', titel: t.titel || '', notiz: t.notiz || '' })),
+    leistungen: positionen,
+    checkliste: checklistePunkte(p, betrieb).map((c) => ({ id: c.id, text: c.text, erledigt: c.erledigt })),
+    tagebuch: (p.tagebuch || []).slice(-30).map((e) => ({ id: e.id, datum: e.datum, arbeiten: e.arbeiten, besonderheiten: e.besonderheiten || '', anwesend: e.anwesend || '' })),
+    maengel: (p.maengel || []).map((m) => ({ id: m.id, text: m.text, ort: m.ort || '', frist: m.frist || '', status: m.status })),
+    aktualisiertAm: jetzt,
+  };
+}
+
+/** Eine Meldung von der Baustelle (wird geprüft, damit nur Sinnvolles ankommt). */
+export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, daten = {}, jetzt = new Date().toISOString() }) {
+  if (!MELDUNG_ARTEN[art]) throw new Error('Unbekannte Meldung.');
+  if (!projektId || !mitarbeiterId || !uid) throw new Error('Meldung ohne Projekt oder Mitarbeiter.');
+  let d;
+  if (art === 'tagebuch') {
+    const e = tagebuchEintrag({ id: id, datum: daten.datum, arbeiten: daten.arbeiten, besonderheiten: daten.besonderheiten, wetter: daten.wetter, temperatur: daten.temperatur });
+    d = { datum: e.datum, arbeiten: e.arbeiten, besonderheiten: e.besonderheiten, wetter: e.wetter, temperatur: e.temperatur };
+  } else if (art === 'mangel') {
+    const m = mangel({ id, text: daten.text, ort: daten.ort });
+    d = { text: m.text, ort: m.ort };
+  } else if (art === 'mangelErledigt') {
+    if (!daten.mangelId) throw new Error('Welcher Mangel?');
+    d = { mangelId: String(daten.mangelId) };
+  } else if (art === 'check') {
+    if (!daten.punktId) throw new Error('Welcher Punkt?');
+    d = { punktId: String(daten.punktId), an: !!daten.an };
+  } else if (art === 'foto') {
+    if (!daten.url) throw new Error('Foto fehlt.');
+    d = { url: String(daten.url), pfad: String(daten.pfad || ''), name: text(daten.name, 120) || 'Foto', mime: text(daten.mime, 60), groesse: Number(daten.groesse) || 0, notiz: text(daten.notiz, 500) };
+  } else {
+    const t = text(daten.text);
+    if (!t) throw new Error('Bitte einen Text eingeben.');
+    d = { text: t };
+  }
+  return { id: String(id), projektId: String(projektId), mitarbeiterId: String(mitarbeiterId), uid: String(uid), name: text(name, 80), art, daten: d, am: jetzt };
+}
+
+/**
+ * Übernimmt Meldungen ins Projekt. Liefert { projekt, akte: [neue Akte-Einträge], uebernommen }.
+ * Reihenfolge nach Zeitpunkt; doppelte Meldungen (gleiche ID) zählen einmal.
+ */
+export function meldungenAnwenden(projekt, meldungen, { neueId }) {
+  let p = projekt;
+  const akte = [];
+  let uebernommen = 0;
+  const gesehen = new Set(p.meldungenUebernommen || []);
+  for (const m of [...meldungen].sort((a, b) => String(a.am).localeCompare(String(b.am)))) {
+    if (m.projektId !== p.id || gesehen.has(m.id)) continue;
+    gesehen.add(m.id);
+    const von = m.name ? ` (${m.name})` : '';
+    try {
+      if (m.art === 'tagebuch') {
+        const e = tagebuchEintrag({ id: m.id, ...m.daten, anwesend: m.name || '' });
+        p = mitTagebuch(p, e);
+      } else if (m.art === 'mangel') {
+        p = { ...p, maengel: [...(p.maengel || []), { ...mangel({ id: m.id, text: m.daten.text, ort: m.daten.ort }), quelle: 'team', gemeldetVon: m.name || '' }] };
+      } else if (m.art === 'mangelErledigt') {
+        p = { ...p, maengel: (p.maengel || []).map((x) => (x.id === m.daten.mangelId && x.status !== 'erledigt' ? { ...x, status: 'erledigt', erledigtAm: String(m.am).slice(0, 10) } : x)) };
+      } else if (m.art === 'check') {
+        p = hakeCheckliste(p, m.daten.punktId, m.daten.an, new Date(m.am));
+      } else if (m.art === 'foto') {
+        akte.push(akteEintrag({
+          id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: m.daten.notiz ? `${m.daten.name} – ${m.daten.notiz}` : `${m.daten.name}${von}`,
+          mime: m.daten.mime, groesse: m.daten.groesse, pfad: m.daten.pfad, url: m.daten.url, jetzt: m.am,
+        }));
+      } else if (m.art === 'notiz') {
+        akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
+      } else continue;
+      uebernommen += 1;
+    } catch (err) {
+      console.warn('Meldung nicht übernommen:', m.id, err?.message);
+    }
+  }
+  // Die letzten IDs merken, damit eine doppelt zugestellte Meldung nicht zweimal zählt.
+  return { projekt: { ...p, meldungenUebernommen: [...gesehen].slice(-200) }, akte, uebernommen };
+}

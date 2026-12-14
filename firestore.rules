@@ -620,10 +620,36 @@ service cloud.firestore {
 
       match /{sammlung}/{id} {
         allow read, delete: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege'];
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'baustellen', 'meldungen'];
         allow create, update: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege']
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'baustellen', 'meldungen']
           && request.resource.data.id == id;
+      }
+
+      // Mitarbeiter-Zugang (nur im gemeinsamen Bestand): Werkora-Konten mit
+      // Rolle mitarbeiter/techniker lesen nur Baustellenblätter (ohne Preise),
+      // denen ihre mitarbeiterId zugeteilt ist, und legen Meldungen an, die das
+      // Büro übernimmt. Projekte, Kunden, Belege bleiben für sie gesperrt.
+      function teamKonto() {
+        return uid == 'gemeinsam' && hasRole(['mitarbeiter', 'techniker'])
+          && myMitarbeiterId() is string && myMitarbeiterId().size() > 0;
+      }
+      match /baustellen/{id} {
+        allow get, list: if teamKonto() && myMitarbeiterId() in resource.data.mitarbeiterIds;
+      }
+      match /meldungen/{id} {
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == myMitarbeiterId();
+        allow create: if teamKonto()
+          && request.resource.data.keys().hasOnly(['id', 'projektId', 'mitarbeiterId', 'uid', 'name', 'art', 'daten', 'am'])
+          && request.resource.data.id == id
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.mitarbeiterId == myMitarbeiterId()
+          && request.resource.data.art in ['tagebuch', 'mangel', 'mangelErledigt', 'check', 'foto', 'notiz']
+          && request.resource.data.daten is map
+          && request.resource.data.name is string && request.resource.data.name.size() <= 80
+          && request.resource.data.am is string && request.resource.data.am.size() <= 40
+          && request.resource.data.projektId is string
+          && myMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(request.resource.data.projektId)).data.mitarbeiterIds;
       }
     }
 

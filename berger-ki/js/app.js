@@ -31,6 +31,7 @@ import {
   SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
   schlusstextFuerBeleg, schlusstextIdFuerBeleg, rechtstexte, anhangVorschlag, anhangSeiten,
 } from './texte.js';
+import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -40,6 +41,9 @@ const ONBOARDING_KEY = 'kk-onboarding-aus';
 
 let nutzer = null;
 let betrieb = null;
+// Werkora-Rolle des Kontos; Mitarbeiter bekommen nur das Baustellen-Team-Modul
+let rolle = null;
+let mitarbeiterModus = false;
 const laufendeKi = new Set();
 
 // ---------------------------------------------------------------------------
@@ -63,7 +67,10 @@ async function start() {
 let uebernahmeHinweis = null;
 
 async function ladeBetrieb() {
+  rolle = werkora.verfuegbar ? await werkora.meineRolle(nutzer.uid) : null;
+  mitarbeiterModus = istMitarbeiterRolle(rolle);
   await initStore(nutzer.uid);
+  if (mitarbeiterModus) { betrieb = null; return; }
   // Gemeinsamer Bestand noch leer, aber eigene Daten vorhanden (erster Start
   // nach der Umstellung): automatisch übernehmen.
   if (gemeinsam()) {
@@ -92,6 +99,17 @@ function route({ scroll = 0 } = {}) {
     tabbar.hidden = true;
     document.body.classList.remove('angemeldet');
     return renderLogin();
+  }
+  if (mitarbeiterModus) {
+    tabbar.hidden = true;
+    document.body.classList.add('ohne-tabs');
+    document.body.classList.remove('angemeldet');
+    document.body.dataset.seite = 'team-zugang';
+    window.scrollTo(0, 0);
+    return import('./team-zugang.js').then((m) => m.renderTeamZugang({
+      view, teile, nutzer, rolle, gemeinsam: gemeinsam(),
+      abmelden: async () => { await auth.abmelden(); nutzer = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); },
+    })).catch((err) => { console.error(err); view.innerHTML = `<div class="leer"><p>${esc(err.message || String(err))}</p></div>`; });
   }
   if (!betrieb.eingerichtet && teile[0] !== 'einrichten') {
     plattform.ersetze('#/einrichten');
@@ -285,6 +303,7 @@ async function renderProjekte() {
   const termineBald = naechsteTermine(projekte);
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
+  setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
   const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
@@ -617,10 +636,92 @@ async function speichereProjekt(p) {
       throw Object.assign(new Error(text), { code: 'konflikt' });
     }
   }
-  const neu = { ...p, geaendertAm: new Date().toISOString(), geaendertVon: meinName() };
+  let neu = { ...p, geaendertAm: new Date().toISOString(), geaendertVon: meinName() };
   await store.put('projekte', neu);
   ansichtVeraltet = true;
+  neu = await veroeffentlicheBaustelle(neu);
   return neu;
+}
+
+// ---------------------------------------------------------------------------
+// Mitarbeiter-Zugang (Büro-Seite): Baustellenblatt veröffentlichen, Meldungen übernehmen
+// ---------------------------------------------------------------------------
+const teamZugangMoeglich = () => werkora.verfuegbar && gemeinsam();
+
+/** Schreibt das Baustellenblatt (ohne Preise) für zugeteilte Mitarbeiter bzw. entfernt es. */
+async function veroeffentlicheBaustelle(p) {
+  if (!teamZugangMoeglich()) return p;
+  const ids = p.mitarbeiterIds || [];
+  try {
+    if (ids.length) {
+      const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
+      await store.put('baustellen', baustelleAusProjekt(p, kunde, betrieb));
+      if (!p.baustelleAktiv) { p = { ...p, baustelleAktiv: true }; await store.put('projekte', p); }
+    } else if (p.baustelleAktiv) {
+      await store.remove('baustellen', p.id);
+      p = { ...p, baustelleAktiv: false };
+      await store.put('projekte', p);
+    }
+  } catch (err) { console.error('Baustellenblatt:', err); toast('Baustellenblatt fürs Team konnte nicht aktualisiert werden.', 'fehler'); }
+  return p;
+}
+
+let meldungenGeholt = 0;
+/** Holt Meldungen von der Baustelle und trägt sie in die Projekte ein (höchstens alle 30 s). */
+async function holeMeldungen({ sofort = false } = {}) {
+  if (!teamZugangMoeglich() || (!sofort && Date.now() - meldungenGeholt < 30000)) return 0;
+  meldungenGeholt = Date.now();
+  let meldungen;
+  try { meldungen = await store.list('meldungen'); } catch (err) { console.warn('Meldungen:', err?.message); return 0; }
+  if (!meldungen.length) return 0;
+  let gesamt = 0;
+  const proProjekt = new Map();
+  for (const m of meldungen) proProjekt.set(m.projektId, [...(proProjekt.get(m.projektId) || []), m]);
+  for (const [projektId, liste] of proProjekt) {
+    const p = await store.get('projekte', projektId);
+    if (p) {
+      const { projekt, akte, uebernommen } = meldungenAnwenden(p, liste, { neueId: uid });
+      for (const a of akte) await store.put('akte', a);
+      if (uebernommen || akte.length) { await speichereProjekt(projekt); gesamt += uebernommen; }
+    }
+    for (const m of liste) await store.remove('meldungen', m.id);
+  }
+  if (gesamt) toast(`👷 ${gesamt} Meldung${gesamt === 1 ? '' : 'en'} von der Baustelle übernommen`, 'ok');
+  return gesamt;
+}
+
+function teamAbschnitt(p) {
+  if (!teamZugangMoeglich()) return '';
+  return `<h2 class="h2">Team auf der Baustelle</h2>
+    <div class="chip-reihe" id="team-baustelle"><button type="button" class="chip ${(p.mitarbeiterIds || []).length ? '' : 'grau'}" id="team-zuteilen">👷 ${(p.mitarbeiterIds || []).length ? `${p.mitarbeiterIds.length} zugeteilt …` : 'Mitarbeiter zuteilen'}</button></div>`;
+}
+
+async function bindeTeamAbschnitt(p) {
+  const box = view.querySelector('#team-baustelle');
+  if (!box) return;
+  let alle = [];
+  try { alle = await werkora.mitarbeiter(); } catch { /* Namen optional */ }
+  const name = (id) => alle.find((m) => m.id === id)?.name || 'Mitarbeiter';
+  const ids = p.mitarbeiterIds || [];
+  if (ids.length) box.querySelector('#team-zuteilen').textContent = `👷 ${ids.map(name).join(', ')}`;
+  box.querySelector('#team-zuteilen').addEventListener('click', () => {
+    const s = sheet(`<h3>Team auf der Baustelle</h3>
+      <p class="mute" style="margin-top:-8px">Zugeteilte Mitarbeiter sehen in der App nur dieses Baustellenblatt: Adresse, Termine, Leistungen ohne Preise, Checkliste, Bautagebuch und Mängel. Sie können Einträge, Mängel und Fotos melden. Angebote, Preise und Rechnungen sehen sie nicht.</p>
+      <form id="tzf">
+        ${alle.filter((m) => !m.ausgeschieden || ids.includes(m.id)).map((m) => `<label class="check"><input type="checkbox" name="ma_${esc(m.id)}" ${ids.includes(m.id) ? 'checked' : ''}> <span><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span>${esc(m.name)}</span></label>`).join('') || '<p class="mute">In Werkora sind noch keine Mitarbeiter angelegt.</p>'}
+        <p class="mute klein">Anmelden können sich Mitarbeiter mit ihrem Werkora-Konto (Rolle „Mitarbeiter“ oder „Techniker“, mit Mitarbeiter verknüpft) unter derselben Adresse wie Berger KI.</p>
+        <button class="btn block" type="submit">Speichern</button>
+      </form>`);
+    s.querySelector('#tzf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const neu = Object.entries(formularDaten(e.target)).filter(([k, v]) => k.startsWith('ma_') && v).map(([k]) => k.slice(3));
+      try {
+        await speichereProjekt({ ...p, mitarbeiterIds: neu });
+        toast(neu.length ? `Baustellenblatt für ${neu.length} Mitarbeiter freigegeben` : 'Kein Mitarbeiter mehr zugeteilt', 'ok');
+        route();
+      } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+    });
+  });
 }
 
 /**
@@ -750,6 +851,7 @@ async function renderProjekt(id) {
   const gruppen = gruppiereNachArt(pos);
   const sum = summen(pos, betrieb);
   setTimeout(() => synchronisiereLinks([p]), 0);
+  setTimeout(() => holeMeldungen().then((n) => { if (n && plattform.pfad().includes(id) && !document.getElementById('sheet-bg')) route(); }), 0);
 
   view.innerHTML = `
     ${kopf({ rechts: `<button type="button" class="rund" id="menue" aria-label="Mehr">${ICON.mehr}</button>` })}
@@ -770,6 +872,7 @@ async function renderProjekt(id) {
       ${kunde ? `<a class="chip" href="#/k/${encodeURIComponent(kunde.id)}">🗂 Kundenakte</a>` : ''}
     </div>
     ${terminAbschnitt(p)}
+    ${teamAbschnitt(p)}
     </div><div class="spalte-haupt">
 
     ${p.ergebnis ? `
@@ -893,6 +996,7 @@ async function renderProjekt(id) {
   view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
   view.querySelector('#checkliste')?.addEventListener('click', () => checklisteSheet(p));
   view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
+  bindeTeamAbschnitt(p);
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
   view.querySelector('#mahnen')?.addEventListener('click', async () => mahnDialog(p, p.rechnung, await store.get('kunden', p.kundeId)));
   view.querySelector('#abnahme')?.addEventListener('click', () => (p.abnahme ? abnahmeSheet(p) : abnahmeDialog(p)));
@@ -3167,7 +3271,7 @@ async function renderProfil() {
       await plattform.speichere(new Blob([JSON.stringify(daten, null, 2)], { type: 'application/json' }), `berger-ki-export-${new Date().toISOString().slice(0, 10)}.json`);
     } catch (err) { if (err.code !== 'declined') toast(err.message || 'Export fehlgeschlagen', 'fehler'); }
   });
-  view.querySelector('#logout')?.addEventListener('click', async () => { await auth.abmelden(); nutzer = null; betrieb = null; geheZu('#/'); });
+  view.querySelector('#logout')?.addEventListener('click', async () => { await auth.abmelden(); nutzer = null; betrieb = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); });
   view.querySelector('#loeschen')?.addEventListener('click', async () => {
     if (!(await bestaetigen(`Wirklich ALLE Daten (Projekte, Kunden, Preise, Firmendaten)${nurDatenLoeschen() ? '' : ' und das Konto'} endgültig löschen? Das kann nicht rückgängig gemacht werden.`, { ja: 'Alles löschen' }))) return;
     try {
