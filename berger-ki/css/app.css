@@ -333,3 +333,16 @@ a.chip { text-decoration: none; }
 .aufmass-wert { font-variant-numeric: tabular-nums; text-align: right; }
 .aufmass-wert.rot { color: var(--rot); }
 .aufmass-summe { display: flex; justify-content: space-between; font-size: 18px; padding: 14px 2px; }
+
+/* Kundenseite: Angebot per Link */
+.kunde-seite { padding-bottom: 40px; }
+.kunde-kopf { display: flex; justify-content: center; padding: 8px 0 18px; }
+.kunde-logo { max-height: 64px; max-width: 70%; object-fit: contain; }
+.kunde-firma { font-size: 20px; font-weight: 800; color: var(--akzent); }
+.kunde-leer { text-align: center; padding-top: 12vh; }
+.kunde-symbol { font-size: 44px; margin-bottom: 10px; }
+.kunde-fuss { text-align: center; margin-top: 36px; }
+.link-block { margin-bottom: 12px; }
+.link-block .reihe { margin-top: 8px; }
+.warn-text { color: var(--rot); font-size: 14px; margin: 0 0 8px; }
+.kunde-gruppe .pos-kopf { color: var(--akzent); font-size: 14px; text-transform: uppercase; letter-spacing: .03em; }

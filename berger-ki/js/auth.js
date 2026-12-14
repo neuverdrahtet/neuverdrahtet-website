@@ -3,7 +3,7 @@
 import { CONFIG, DEMO_MODUS } from './config.js';
 // Statisch importiert (wie in Werkora): dynamisches import() lieferte in
 // Safari auf iOS ein Modul ohne initializeApp.
-import { initializeApp } from '../vendor/firebase/firebase-app.js';
+import { initializeApp, getApps } from '../vendor/firebase/firebase-app.js';
 import * as firebaseAuth from '../vendor/firebase/firebase-auth.js';
 
 let firebaseApp = null;
@@ -15,7 +15,7 @@ export function app() { return firebaseApp; }
 async function init() {
   if (auth || DEMO_MODUS) return;
   authMod = firebaseAuth;
-  firebaseApp = initializeApp(CONFIG.firebase);
+  firebaseApp = getApps()[0] || initializeApp(CONFIG.firebase);
   auth = authMod.getAuth(firebaseApp);
   auth.languageCode = 'de';
 }

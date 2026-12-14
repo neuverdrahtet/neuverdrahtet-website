@@ -12,8 +12,10 @@ import {
   akteEintrag, akteFuerProjekt, akteFuerKunde, kundenUebersicht,
   belegBetraege, aktiveAbschlaege, erstelleAbschlag, storniereAbschlag, offenePosten, MAHNSTUFEN, erstelleMahnung,
   vorschlagMahngebuehr, verzugszinssatz, unterschrift, zeitenKennung, zeitBestaetigungGueltig,
-  vorlageAusProjekt, projektAusVorlage, aufmassZeile, aufmassWert, aufmassMenge, aufmassFormel, mitAufmass, aufmassPositionen, materialListe, materialText, termin, naechsteTermine, kalenderIcs, auswertung,
+  vorlageAusProjekt, projektAusVorlage, linkInhalt, linkAntwortUebernehmen, positionenKennung, auftragsText, aufmassZeile, aufmassWert, aufmassMenge, aufmassFormel, mitAufmass, aufmassPositionen, materialListe, materialText, termin, naechsteTermine, kalenderIcs, auswertung,
 } from './logik.js';
+import { unterschreibenLassen } from './unterschrift.js';
+import { links } from './links.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
 
@@ -234,6 +236,7 @@ async function renderProjekte() {
   const ueberfaellig = posten.filter((o) => o.ueberfaellig > 0);
   const ueberfaelligIds = new Set(ueberfaellig.map((o) => o.projekt.id));
   const termineBald = naechsteTermine(projekte);
+  setTimeout(() => synchronisiereLinks(projekte), 0);
 
   view.innerHTML = `
     <h1 class="h1">Projekte</h1>
@@ -532,6 +535,7 @@ async function renderProjekt(id) {
   const pos = p.ergebnis?.positionen || [];
   const gruppen = gruppiereNachArt(pos);
   const sum = summen(pos, betrieb);
+  setTimeout(() => synchronisiereLinks([p]), 0);
 
   view.innerHTML = `
     ${kopf({ rechts: `<button type="button" class="rund" id="menue" aria-label="Mehr">${ICON.mehr}</button>` })}
@@ -940,7 +944,7 @@ async function dokumentSheet(p, typ, beleg = null) {
         <button type="button" class="zeile" data-mahnung="${i}"><span class="zeile-main"><span class="zeile-titel">${esc(m.titel)} vom ${esc(formatDatum(m.datum))}</span><span class="zeile-sub">${esc(formatEuro(m.gesamt))} · Frist ${esc(formatDatum(m.frist))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}` : ''}
     ${!istRechnung ? (dok.unterschrift
       ? `<p class="zahl-status ok"><span>✍ Auftrag unterschrieben</span><b>${esc(dok.unterschrift.name)}, ${esc(formatDatum(dok.unterschrift.datum))}</b></p>`
-      : '<button type="button" class="btn sekundaer block" id="unterschreiben" style="margin-bottom:12px">✍ Auftrag jetzt unterschreiben lassen</button>') : ''}
+      : `<button type="button" class="btn sekundaer block" id="unterschreiben" style="margin-bottom:12px">✍ Auftrag jetzt unterschreiben lassen</button>${linkBlock(p)}`) : ''}
     <div class="segment" role="radiogroup" aria-label="Detailgrad">
       <label><input type="radio" name="detail" value="einzelpreise" checked><span>Alle Positionen</span></label>
       <label><input type="radio" name="detail" value="abschnitte"><span>Nur Summen je Bereich</span></label>
@@ -961,6 +965,7 @@ async function dokumentSheet(p, typ, beleg = null) {
     ${istRechnung && !istStorno && dok.zeiten?.length ? '<button type="button" class="btn sekundaer block" id="stunden-pdf" style="margin-top:10px">Stundennachweis zur Rechnung (PDF)</button>' : ''}
     ${aktuelleRechnung ? `<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} stornieren …</button>` : ''}`);
   s.querySelector('#unterschreiben')?.addEventListener('click', () => auftragUnterschreiben(p, { danach: (neu) => dokumentSheet(neu, 'angebot') }));
+  if (!istRechnung) bindeLinkBlock(s, p, kunde, () => s.querySelector('input[name="detail"]:checked').value);
   s.querySelector('#bezahlt')?.addEventListener('click', async () => {
     const neu = istAbschlag
       ? await speichereProjekt(mitBeleg(p, dok, (b) => ({ ...b, bezahlt: true, bezahltAm: heuteIso() })))
@@ -1030,6 +1035,115 @@ async function dokumentSheet(p, typ, beleg = null) {
 }
 
 // ---------------------------------------------------------------------------
+// Angebot per Link
+// ---------------------------------------------------------------------------
+function linkBlock(p) {
+  if (!links.verfuegbar) return '';
+  const l = p.angebotLink;
+  const aktiv = l?.status === 'offen' && l.ablaufAm > new Date().toISOString();
+  if (aktiv) {
+    const veraltet = l.kennung && l.kennung !== positionenKennung(p.ergebnis?.positionen || []);
+    return `
+      <div class="link-block">
+        <div class="zahl-status"><span>🔗 Online-Link aktiv · wartet auf Antwort</span><b>bis ${esc(formatDatum(l.ablaufAm.slice(0, 10)))}</b></div>
+        ${veraltet ? '<p class="warn-text">⚠ Die Positionen wurden seit dem Link geändert – der Kunde sieht noch den alten Stand. „Neu erstellen“ erzeugt einen neuen Link.</p>' : ''}
+        <div class="reihe">
+          <button type="button" class="btn sekundaer" data-link="senden">Link senden</button>
+          <button type="button" class="btn sekundaer" data-link="kopieren">Kopieren</button>
+        </div>
+        <div class="reihe">
+          ${veraltet ? '<button type="button" class="btn sekundaer" data-link="neu">Neu erstellen</button>' : ''}
+          <button type="button" class="btn sekundaer" data-link="weg">Link zurückziehen</button>
+        </div>
+      </div>`;
+  }
+  return `
+    <div class="link-block">
+      ${l?.status === 'abgelehnt' ? `<div class="zahl-status warn"><span>Online abgelehnt${l.name ? ` von ${esc(l.name)}` : ''}</span><b>${esc(formatDatum((l.antwortAm || '').slice(0, 10)))}</b></div>${l.grund ? `<p class="mute">„${esc(l.grund)}“</p>` : ''}` : ''}
+      <button type="button" class="btn block" data-link="neu">🔗 Zum Online-Annehmen senden</button>
+      <p class="mute klein">Der Kunde öffnet das Angebot ohne Anmeldung, lädt das PDF und unterschreibt auf dem Handy. Der Link gilt 30 Tage; die Antwort erscheint hier automatisch.</p>
+    </div>`;
+}
+
+function linkNachricht(p, url) {
+  return `Guten Tag,\n\nhier können Sie unser Angebot ${p.angebot.nummer} ansehen, als PDF speichern und direkt online annehmen:\n${url}\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}${betrieb.telefon ? `\n${betrieb.telefon}` : ''}`;
+}
+
+async function sendeLink(p, art) {
+  const url = links.url(p.angebotLink.token);
+  const text = linkNachricht(p, url);
+  try {
+    if (art === 'senden' && navigator.share) {
+      try { await navigator.share({ title: `Angebot ${p.angebot.nummer}`, text }); return; } catch (err) { if (err?.name === 'AbortError') return; }
+    }
+    await navigator.clipboard.writeText(art === 'kopieren' ? url : text);
+    toast(art === 'kopieren' ? 'Link kopiert' : 'Nachricht mit Link kopiert – z. B. in WhatsApp oder eine E-Mail einfügen', 'ok');
+  } catch (err) {
+    if (err?.name !== 'AbortError') toast(`Kopieren nicht möglich. Link: ${url}`, 'fehler');
+  }
+}
+
+function bindeLinkBlock(s, p, kunde, detailgrad) {
+  s.querySelectorAll('[data-link]').forEach((btn) => btn.addEventListener('click', async () => {
+    const art = btn.dataset.link;
+    btn.disabled = true;
+    try {
+      if (art === 'neu') {
+        if (!kunde) throw new Error('Bitte zuerst einen Kunden auswählen.');
+        if (p.angebotLink?.status === 'offen') await links.loesche(p.angebotLink.token);
+        const token = links.neuerToken();
+        const inhalt = linkInhalt(p, betrieb, kunde, { detailgrad: detailgrad() });
+        await links.erstelle(token, nutzer.uid, inhalt);
+        const neu = await speichereProjekt({
+          ...p,
+          status: ['kalkuliert', 'entwurf', 'fragen'].includes(p.status) ? 'versendet' : p.status,
+          angebotLink: { token, status: 'offen', erstelltAm: new Date().toISOString(), ablaufAm: inhalt.ablaufAm, kennung: positionenKennung(p.ergebnis?.positionen || []) },
+        });
+        dokumentSheet(neu, 'angebot');
+        toast('Link erstellt – jetzt „Link senden“ tippen', 'ok');
+      } else if (art === 'weg') {
+        if (!(await bestaetigen('Link zurückziehen? Der Kunde kann das Angebot dann nicht mehr öffnen.', { ja: 'Zurückziehen' }))) { dokumentSheet(p, 'angebot'); return; }
+        await links.loesche(p.angebotLink.token);
+        const neu = await speichereProjekt({ ...p, angebotLink: null });
+        toast('Link zurückgezogen', 'ok');
+        dokumentSheet(neu, 'angebot');
+      } else {
+        await sendeLink(p, art);
+      }
+    } catch (err) {
+      toast(err.message || 'Link fehlgeschlagen', 'fehler');
+    } finally { btn.disabled = false; }
+  }));
+}
+
+// Antworten aus offenen Links abholen (Übersicht und Projekt), höchstens
+// alle 30 Sekunden je Link.
+const linkGeprueft = new Map();
+let linkPruefungLaeuft = false;
+async function synchronisiereLinks(projekte) {
+  if (!links.verfuegbar || linkPruefungLaeuft) return;
+  const jetzt = Date.now();
+  const offen = projekte.filter((p) => p.angebotLink?.status === 'offen' && !(jetzt - (linkGeprueft.get(p.angebotLink.token) || 0) < 30000));
+  if (!offen.length) return;
+  linkPruefungLaeuft = true;
+  const vorher = plattform.pfad();
+  let geaendert = 0;
+  try {
+    for (const p of offen) {
+      linkGeprueft.set(p.angebotLink.token, jetzt);
+      const link = await links.lies(p.angebotLink.token).catch(() => null);
+      const neu = linkAntwortUebernehmen(p, link);
+      if (!neu) continue;
+      await speichereProjekt(neu);
+      geaendert++;
+      if (neu.angebotLink.status === 'angenommen') toast(`✍ ${neu.angebot.unterschrift?.name || 'Der Kunde'} hat Angebot ${neu.angebot.nummer} online angenommen!`, 'ok');
+      else toast(`Angebot ${neu.angebot.nummer} wurde online abgelehnt.`);
+    }
+  } finally { linkPruefungLaeuft = false; }
+  if (geaendert && plattform.pfad() === vorher && !document.getElementById('sheet-bg')) route();
+}
+
+// ---------------------------------------------------------------------------
 // Unterschrift auf dem Bildschirm
 // ---------------------------------------------------------------------------
 function personName(k) {
@@ -1037,102 +1151,13 @@ function personName(k) {
   return [k.vorname, k.nachname].filter(Boolean).join(' ') || (k.firma ? '' : kundenName(k));
 }
 
-/** Unterschrift-Sheet. Liefert das Unterschrift-Objekt oder null (abgebrochen). */
-function unterschreibenLassen({ titel, text, name = '', ort = '' }) {
-  return new Promise((resolve) => {
-    const s = sheet(`
-      <h3>${esc(titel)}</h3>
-      <p style="margin-top:-4px">${esc(text)}</p>
-      <div class="unterschrift-feld">
-        <canvas aria-label="Unterschriftsfeld"></canvas>
-        <span class="unterschrift-linie"></span>
-        <span class="unterschrift-hinweis">Hier mit dem Finger unterschreiben</span>
-        <button type="button" class="btn sekundaer klein-btn" data-leeren>Löschen</button>
-      </div>
-      <form id="uf">
-        <div class="reihe">
-          <label class="feld"><span>Name (Druckbuchstaben)</span><input name="name" value="${esc(name)}" autocomplete="off"></label>
-          <label class="feld"><span>Ort</span><input name="ort" value="${esc(ort)}" autocomplete="off"></label>
-        </div>
-        <button class="btn block" type="submit">Unterschrift übernehmen</button>
-      </form>`);
-    const bg = s.closest('.sheet-bg');
-    const canvas = s.querySelector('canvas');
-    const hinweis = s.querySelector('.unterschrift-hinweis');
-    const ctx = canvas.getContext('2d');
-    const dpr = window.devicePixelRatio || 1;
-    const groesse = () => {
-      const r = canvas.getBoundingClientRect();
-      canvas.width = Math.round(r.width * dpr);
-      canvas.height = Math.round(r.height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111827';
-    };
-    groesse();
-    let striche = [];
-    let aktiv = null;
-    const punkt = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    const zeichne = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      for (const st of striche) {
-        ctx.beginPath();
-        st.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-        if (st.length === 1) ctx.lineTo(st[0][0] + 0.1, st[0][1] + 0.1);
-        ctx.stroke();
-      }
-      hinweis.hidden = striche.length > 0;
-    };
-    canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); canvas.setPointerCapture(e.pointerId); aktiv = [punkt(e)]; striche.push(aktiv); zeichne(); });
-    canvas.addEventListener('pointermove', (e) => {
-      if (!aktiv) return;
-      for (const ev of e.getCoalescedEvents ? e.getCoalescedEvents() : [e]) aktiv.push(punkt(ev));
-      zeichne();
-    });
-    const ende = () => { aktiv = null; };
-    canvas.addEventListener('pointerup', ende);
-    canvas.addEventListener('pointercancel', ende);
-    s.querySelector('[data-leeren]').addEventListener('click', () => { striche = []; zeichne(); });
-    let fertig = false;
-    const beende = (wert) => { if (fertig) return; fertig = true; beobachter.disconnect(); resolve(wert); };
-    const beobachter = new MutationObserver(() => { if (!bg.isConnected) beende(null); });
-    beobachter.observe(document.body, { childList: true });
-    s.querySelector('#uf').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const pkte = striche.flat();
-      if (pkte.length < 8) { toast('Bitte im Feld unterschreiben.'); return; }
-      // Zuschneiden und auf max. 600 × 200 px als PNG
-      const xs = pkte.map((q) => q[0]); const ys = pkte.map((q) => q[1]);
-      const rand = 6;
-      const x0 = Math.min(...xs) - rand; const y0 = Math.min(...ys) - rand;
-      const w = Math.max(...xs) - x0 + rand; const h = Math.max(...ys) - y0 + rand;
-      const aus = document.createElement('canvas');
-      aus.width = 600; aus.height = 200;
-      const f = Math.min(600 / w, 200 / h);
-      const c2 = aus.getContext('2d');
-      c2.lineWidth = Math.max(2, 2.4 * f * 0.8); c2.lineCap = 'round'; c2.lineJoin = 'round'; c2.strokeStyle = '#111827';
-      const ox = (600 - w * f) / 2; const oy = (200 - h * f) / 2;
-      for (const st of striche) {
-        c2.beginPath();
-        st.forEach(([x, y], i) => { const px = ox + (x - x0) * f; const py = oy + (y - y0) * f; if (i) c2.lineTo(px, py); else c2.moveTo(px, py); });
-        if (st.length === 1) c2.lineTo(ox + (st[0][0] - x0) * f + 0.5, oy + (st[0][1] - y0) * f + 0.5);
-        c2.stroke();
-      }
-      try {
-        const u = unterschrift({ bild: aus.toDataURL('image/png'), ...formularDaten(e.target) });
-        beende(u);
-        schliesseSheet();
-      } catch (err) { toast(err.message, 'fehler'); }
-    });
-  });
-}
 
 async function auftragUnterschreiben(p, { danach } = {}) {
   if (!p.angebot) return;
   const kunde = await store.get('kunden', p.kundeId);
-  const sum = summen(p.ergebnis?.positionen || [], betrieb);
   const u = await unterschreibenLassen({
     titel: 'Auftrag erteilen',
-    text: `Hiermit erteile ich den Auftrag gemäß Angebot ${p.angebot.nummer} vom ${formatDatum(p.angebot.datum)} über ${formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto)}${betrieb.kleinunternehmer ? '' : ' (brutto)'}.`,
+    text: auftragsText(p, betrieb),
     name: personName(kunde), ort: p.ort || kunde?.ort || '',
   });
   if (!u) return;
@@ -2228,6 +2253,7 @@ function renderFirma() {
       <div class="label">Angebot</div>
       ${feld('angebotPrefix', 'Präfix der Angebotsnummer')}
       <label class="feld"><span>Schlusstext</span><textarea name="angebotSchlusstext" rows="3">${esc(b.angebotSchlusstext)}</textarea></label>
+      ${links.verfuegbar ? `<label class="feld"><span>Widerrufsbelehrung für Online-Annahme durch Privatkunden</span><textarea name="widerrufText" rows="4" placeholder="Wird Privatkunden beim Angebot per Link angezeigt (Muster-Widerrufsbelehrung, Anlage 1 zu Art. 246a EGBGB)">${esc(b.widerrufText)}</textarea></label>` : ''}
       <div class="label">Rechnung</div>
       <div class="reihe">
         ${feld('rechnungPrefix', 'Präfix der Rechnungsnummer')}

@@ -978,3 +978,77 @@ export function aufmassPositionen(projekt) {
   const quelle = projekt.rechnung?.positionen || projekt.ergebnis?.positionen || [];
   return quelle.map((pos, i) => ({ pos, nr: i + 1 })).filter(({ pos }) => pos.aufmass?.length);
 }
+
+// ---------------------------------------------------------------------------
+// Angebot per Link: Kunde sieht, lädt und unterschreibt ohne Anmeldung
+// ---------------------------------------------------------------------------
+export const LINK_TAGE = 30;
+
+// Nur was auch auf dem Angebots-PDF steht (keine KI-Annahmen, Fotos, Zeiten).
+const LINK_BETRIEB = ['firmenname', 'inhaber', 'strasse', 'plz', 'ort', 'telefon', 'email', 'website', 'steuernummer', 'ustId',
+  'iban', 'bic', 'bank', 'kontoinhaber', 'kleinunternehmer', 'steuersatz', 'logoDataUrl', 'logoPosition', 'logoGroesse',
+  'angebotSchlusstext', 'widerrufText'];
+const LINK_KUNDE = ['firma', 'anrede', 'vorname', 'nachname', 'strasse', 'plz', 'ort', 'kundennummer'];
+const LINK_POSITION = ['id', 'art', 'gewerk', 'bezeichnung', 'beschreibung', 'einheit', 'menge', 'einzelpreis', 'aufmass'];
+
+const nimm = (obj, felder) => Object.fromEntries(felder.filter((f) => obj?.[f] !== undefined && obj?.[f] !== null && obj?.[f] !== '').map((f) => [f, obj[f]]));
+
+/** Kennung der Positionen: ändert sie sich, zeigt der Link einen alten Stand. */
+export function positionenKennung(positionen = []) {
+  const t = JSON.stringify(positionen.map((p) => nimm(p, LINK_POSITION)));
+  let h = 0;
+  for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+  return `${positionen.length}:${(h >>> 0).toString(36)}`;
+}
+
+/** Inhalt des öffentlichen Link-Dokuments (ohne token/uid, die setzt der Speicher). */
+export function linkInhalt(projekt, betrieb, kunde, { detailgrad = 'einzelpreise', jetzt = new Date(), tage = LINK_TAGE } = {}) {
+  if (!projekt.angebot?.nummer) throw new Error('Bitte zuerst das Angebot erstellen.');
+  if (projekt.angebot.unterschrift) throw new Error('Das Angebot ist bereits unterschrieben.');
+  const positionen = (projekt.ergebnis?.positionen || []).map((p) => nimm(p, LINK_POSITION));
+  if (!positionen.length) throw new Error('Das Angebot hat keine Positionen.');
+  return {
+    projektId: projekt.id,
+    status: 'offen',
+    detailgrad: detailgrad === 'abschnitte' ? 'abschnitte' : 'einzelpreise',
+    ablaufAm: new Date(jetzt.getTime() + tage * 86400000).toISOString(),
+    betrieb: nimm(betrieb, LINK_BETRIEB),
+    kunde: nimm(kunde, LINK_KUNDE),
+    projekt: {
+      titel: projekt.titel || '',
+      ort: projekt.ort || '',
+      ergebnis: { betreff: projekt.ergebnis?.betreff || '', positionen },
+      angebot: nimm(projekt.angebot, ['nummer', 'datum', 'gueltigBis']),
+    },
+  };
+}
+
+/** Text, den der Kunde mit seiner Unterschrift bestätigt. */
+export function auftragsText(projekt, betrieb) {
+  const a = projekt.angebot;
+  const sum = summen(a.positionen || projekt.ergebnis?.positionen || [], betrieb);
+  return `Hiermit erteile ich den Auftrag gemäß Angebot ${a.nummer} vom ${formatDatum(a.datum)} über ${formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto)}${betrieb.kleinunternehmer ? '' : ' (brutto)'}.`;
+}
+
+/** Übernimmt die Antwort des Kunden aus dem Link ins Projekt; null, wenn nichts zu tun ist. */
+export function linkAntwortUebernehmen(projekt, link) {
+  const l = projekt.angebotLink;
+  if (!l || !link || l.status !== 'offen' || !['angenommen', 'abgelehnt'].includes(link.status)) return null;
+  const spaet = ['berechnet', 'bezahlt'].includes(projekt.status);
+  const angebotLink = { ...l, status: link.status, antwortAm: link.antwortAm || link.antwort?.zeitpunkt || '' };
+  if (link.status === 'abgelehnt') {
+    return { ...projekt, status: spaet ? projekt.status : 'abgelehnt', angebotLink: { ...angebotLink, grund: link.antwort?.grund || '', name: link.antwort?.name || '' } };
+  }
+  if (projekt.angebot?.unterschrift) return { ...projekt, angebotLink };
+  const u = link.antwort || {};
+  return {
+    ...projekt,
+    status: spaet ? projekt.status : 'angenommen',
+    angebot: {
+      ...projekt.angebot,
+      unterschrift: { bild: u.bild, name: u.name, ort: u.ort || '', zeitpunkt: u.zeitpunkt, datum: u.datum, online: true },
+      positionen: link.projekt?.ergebnis?.positionen || projekt.ergebnis?.positionen || [],
+    },
+    angebotLink,
+  };
+}

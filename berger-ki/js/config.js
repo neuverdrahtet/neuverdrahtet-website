@@ -18,6 +18,8 @@ export const CONFIG = {
   kiApiUrlAusFirestore: { pfad: 'einstellungen/global', feld: 'aiWorkerUrl', anhang: '/berger-ki' },
   // Firestore-Sammlung für die Betriebe (betriebe/{uid}/...)
   firestoreSammlung: 'bergerKi',
+  // Öffentliche Angebots-Links (bergerKiLinks/{token}), siehe firestore.rules
+  linkSammlung: 'bergerKiLinks',
   // false: keine Registrierung in der App (nur vorhandene Konten)
   registrierungOffen: false,
   // false: "Konto löschen" entfernt nur die Daten dieser App, nicht das Login

@@ -1,0 +1,77 @@
+// Angebot per Link: öffentliches Dokument <linkSammlung>/{token}. Wer den
+// Schlüssel kennt (32 Zufallszeichen, nur im #-Teil der Adresse), darf das
+// Angebot bis zum Ablauf lesen und genau einmal annehmen oder ablehnen
+// (siehe firestore.rules). Im Demo-Modus im localStorage dieses Browsers.
+import { CONFIG, DEMO_MODUS } from './config.js';
+import { initializeApp, getApps } from '../vendor/firebase/firebase-app.js';
+import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp, Timestamp } from '../vendor/firebase/firebase-firestore.js';
+
+const SAMMLUNG = CONFIG.linkSammlung || 'angebotLinks';
+const DEMO_KEY = 'kk-demo-links';
+
+const db = () => getFirestore(getApps()[0] || initializeApp(CONFIG.firebase));
+const ref = (token) => doc(db(), SAMMLUNG, token);
+const demoAlle = () => { try { return JSON.parse(localStorage.getItem(DEMO_KEY) || '{}'); } catch { return {}; } };
+const demoSchreib = (alle) => localStorage.setItem(DEMO_KEY, JSON.stringify(alle));
+const iso = (t) => (t?.toDate ? t.toDate().toISOString() : t || '');
+const sauber = (o) => JSON.parse(JSON.stringify(o));
+
+export const links = {
+  verfuegbar: true,
+
+  /** 24 Zufallsbytes als base64url = 32 Zeichen. */
+  neuerToken() {
+    const b = crypto.getRandomValues(new Uint8Array(24));
+    return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  },
+
+  /** Adresse der Kundenseite (liegt neben der App). */
+  url(token) { return new URL(`angebot.html#${token}`, location.href).href; },
+
+  async erstelle(token, uid, inhalt) {
+    const daten = { ...sauber(inhalt), token, uid };
+    if (DEMO_MODUS) { const alle = demoAlle(); alle[token] = { ...daten, erstelltAm: new Date().toISOString() }; demoSchreib(alle); return; }
+    await setDoc(ref(token), { ...daten, ablaufAm: Timestamp.fromDate(new Date(inhalt.ablaufAm)), erstelltAm: serverTimestamp() });
+  },
+
+  /** Liefert das Link-Dokument oder null (unbekannt, abgelaufen, gelöscht). */
+  async lies(token, { alsKunde = false } = {}) {
+    if (!/^[\w-]{32,}$/.test(token || '')) return null;
+    if (DEMO_MODUS) {
+      const l = demoAlle()[token] || null;
+      return l && alsKunde && l.ablaufAm < new Date().toISOString() ? null : l;
+    }
+    try {
+      const s = await getDoc(ref(token));
+      if (!s.exists()) return null;
+      const d = s.data();
+      return { ...d, ablaufAm: iso(d.ablaufAm), erstelltAm: iso(d.erstelltAm), antwortAm: iso(d.antwortAm) };
+    } catch (err) {
+      if (err?.code === 'permission-denied') return null;
+      throw err;
+    }
+  },
+
+  /** Antwort des Kunden: status 'angenommen' (mit Unterschrift) oder 'abgelehnt'. */
+  async antworte(token, status, antwort) {
+    if (DEMO_MODUS) {
+      const alle = demoAlle();
+      const l = alle[token];
+      if (!l || l.status !== 'offen' || l.ablaufAm < new Date().toISOString()) throw new Error('Dieser Link ist nicht mehr gültig.');
+      alle[token] = { ...l, status, antwort: sauber(antwort), antwortAm: new Date().toISOString() };
+      demoSchreib(alle);
+      return;
+    }
+    try {
+      await updateDoc(ref(token), { status, antwort: sauber(antwort), antwortAm: serverTimestamp() });
+    } catch (err) {
+      if (err?.code === 'permission-denied') throw new Error('Dieser Link ist nicht mehr gültig oder wurde bereits beantwortet.');
+      throw err;
+    }
+  },
+
+  async loesche(token) {
+    if (DEMO_MODUS) { const alle = demoAlle(); delete alle[token]; demoSchreib(alle); return; }
+    await deleteDoc(ref(token)).catch((e) => { if (e?.code !== 'not-found') throw e; });
+  },
+};

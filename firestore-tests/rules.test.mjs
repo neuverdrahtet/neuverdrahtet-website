@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, Timestamp, serverTimestamp } from 'firebase/firestore';
 
 const hierDir = path.dirname(fileURLToPath(import.meta.url));
 const rules = fs.readFileSync(path.join(hierDir, '..', 'firestore.rules'), 'utf8');
@@ -662,6 +662,62 @@ await pruefe('R61: Berger KI Vorlagen: Eigentümer darf, fremder Admin nicht', a
   await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'vorlagen', 'v1')));
   await assertFails(getDoc(doc(bergerDb('admin-2'), 'bergerKi', 'admin-1', 'vorlagen', 'v1')));
   await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'vorlagen', 'v2'), { id: 'falsch', name: 'x' }));
+});
+
+await pruefe('R62: Angebot per Link: nur Admin/Büro legt an, mit langem Schlüssel und max. 91 Tagen', async () => {
+  const tok = 'A'.repeat(32);
+  const inhalt = (uid, tage = 30) => ({ token: tok, uid, status: 'offen', projektId: 'p1', ablaufAm: Timestamp.fromMillis(Date.now() + tage * 86400000) });
+  await assertFails(setDoc(doc(bergerDb('admin-2'), 'bergerKiLinks', tok), inhalt('admin-1')));
+  await assertFails(setDoc(doc(testEnv.unauthenticatedContext().firestore(), 'bergerKiLinks', tok), inhalt('admin-1')));
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', 'kurz'), { ...inhalt('admin-1'), token: 'kurz' }));
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', tok), inhalt('admin-1', 120)));
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', tok), { ...inhalt('admin-1'), status: 'angenommen' }));
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', tok), inhalt('admin-1')));
+});
+
+await pruefe('R63: Angebot per Link: Kunde liest ohne Login, Auflisten verboten', async () => {
+  const tok = 'A'.repeat(32);
+  const kunde = testEnv.unauthenticatedContext().firestore();
+  await assertSucceeds(getDoc(doc(kunde, 'bergerKiLinks', tok)));
+  await assertFails(getDocs(collection(kunde, 'bergerKiLinks')));
+  await assertFails(getDocs(collection(bergerDb('admin-1'), 'bergerKiLinks')));
+  await assertFails(getDoc(doc(kunde, 'bergerKiLinks', 'B'.repeat(32))));
+});
+
+await pruefe('R64: Angebot per Link: Kunde antwortet genau einmal und nur mit Status/Antwort', async () => {
+  const tok = 'A'.repeat(32);
+  const kunde = testEnv.unauthenticatedContext().firestore();
+  const ref = doc(kunde, 'bergerKiLinks', tok);
+  const bild = 'data:image/png;base64,iVBORw0KGgo=';
+  await assertFails(updateDoc(ref, { status: 'angenommen', antwort: { name: 'Erika', bild }, antwortAm: serverTimestamp(), uid: 'boese' }));
+  await assertFails(updateDoc(ref, { status: 'angenommen', antwort: { name: '', bild }, antwortAm: serverTimestamp() }));
+  await assertFails(updateDoc(ref, { status: 'angenommen', antwort: { name: 'Erika', bild: 'javascript:alert(1)' }, antwortAm: serverTimestamp() }));
+  await assertFails(updateDoc(ref, { status: 'angenommen', antwort: { name: 'Erika', bild, extra: 1 }, antwortAm: serverTimestamp() }));
+  await assertFails(updateDoc(ref, { status: 'offen', antwort: { name: 'Erika' }, antwortAm: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { status: 'angenommen', antwort: { name: 'Erika Muster', ort: 'Essen', bild, zeitpunkt: '2026-12-15T09:00:00.000Z', datum: '2026-12-15' }, antwortAm: serverTimestamp() }));
+  await assertFails(updateDoc(ref, { status: 'abgelehnt', antwort: { grund: 'doch nicht' }, antwortAm: serverTimestamp() }));
+});
+
+await pruefe('R65: Angebot per Link: abgelaufen = für Kunden unsichtbar, Inhaber liest und löscht', async () => {
+  const tok = 'C'.repeat(32);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'bergerKiLinks', tok), { token: tok, uid: 'admin-1', status: 'offen', ablaufAm: Timestamp.fromMillis(Date.now() - 1000) });
+  });
+  const kunde = testEnv.unauthenticatedContext().firestore();
+  await assertFails(getDoc(doc(kunde, 'bergerKiLinks', tok)));
+  await assertFails(updateDoc(doc(kunde, 'bergerKiLinks', tok), { status: 'abgelehnt', antwort: {}, antwortAm: serverTimestamp() }));
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', tok)));
+  await assertFails(deleteDoc(doc(bergerDb('admin-2'), 'bergerKiLinks', tok)));
+  await assertFails(deleteDoc(doc(kunde, 'bergerKiLinks', tok)));
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', tok)));
+});
+
+await pruefe('R66: Angebot per Link: Ablehnen mit Grund geht ohne Unterschrift', async () => {
+  const tok = 'D'.repeat(32);
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', tok), { token: tok, uid: 'admin-1', status: 'offen', ablaufAm: Timestamp.fromMillis(Date.now() + 86400000) }));
+  const ref = doc(testEnv.unauthenticatedContext().firestore(), 'bergerKiLinks', tok);
+  await assertFails(updateDoc(ref, { status: 'abgelehnt', antwort: { grund: 'x'.repeat(1001) }, antwortAm: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { status: 'abgelehnt', antwort: { grund: 'Zu teuer' }, antwortAm: serverTimestamp() }));
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
