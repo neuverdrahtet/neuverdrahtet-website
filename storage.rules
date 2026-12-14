@@ -53,6 +53,15 @@ service firebase.storage {
       allow create, update: if istEingeloggt() && request.auth.uid == uid
         && istBildOderPdf() && request.resource.size < 25 * 1024 * 1024;
     }
+    // Gemeinsamer Bestand (bergerKi/gemeinsam/...): Storage kann die Rolle
+    // nicht prüfen (siehe oben), daher nur Einzelabruf/Löschen über den
+    // genauen Pfad (nicht erratbare Eintrags-ID aus der Akte, die nur
+    // Admin/Büro lesen dürfen) - kein Auflisten des Ordners.
+    match /bergerKi/gemeinsam/{eintragId}/{dateiname} {
+      allow get, delete: if istEingeloggt();
+      allow create, update: if istEingeloggt()
+        && istBildOderPdf() && request.resource.size < 25 * 1024 * 1024;
+    }
 
     // Ausgaben/Belege (Finanzbelege) - Fotos oder gescannte PDFs, siehe
     // ausgaben.js/belegimport.js/postfach.js.

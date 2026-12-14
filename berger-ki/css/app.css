@@ -497,3 +497,7 @@ a.chip { text-decoration: none; }
 .v-pos { display: grid; grid-template-columns: 1fr 3.6em 5.5em 6em auto; gap: 6px; align-items: center; margin-bottom: 6px; }
 .v-pos input { min-width: 0; padding: 10px 8px; border: 1px solid var(--linie); border-radius: 10px; font: inherit; font-size: 14px; background: var(--karte); }
 @media (max-width: 480px) { .v-pos { grid-template-columns: 1fr 1fr 1fr auto; } .v-pos input[name="bez"] { grid-column: 1 / -1; } }
+
+/* Gemeinsamer Datenbestand */
+.hinweis-band.uebernahme { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.geaendert-von { margin: 6px 0 0; }

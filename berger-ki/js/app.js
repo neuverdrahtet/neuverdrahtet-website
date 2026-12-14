@@ -1,6 +1,6 @@
 // Berger KI Software - App-Start, Routing und alle Ansichten.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { initStore, store, uid, dateien } from './store.js';
+import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten } from './store.js';
 import * as auth from './auth.js';
 import { ki } from './ki.js';
 import {
@@ -17,6 +17,7 @@ import {
   WETTER, tagebuchEintrag, mitTagebuch, anwesendAusZeiten, stichworteAusZeiten, mangel, maengelAusAbnahme, offeneMaengel,
   checklistePunkte, hakeCheckliste, checklisteZusatz, checklisteStand, stundenzettel, stundenzettelCsv, mitarbeiterNamen,
   einbehalt, EINBEHALT_ARTEN, startUebersicht, BOARD_SPALTEN, boardSpalte, statusFuerSpalte, suche,
+  zaehlerAus, zaehlerZusammen, aenderungskonflikt,
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
@@ -55,8 +56,21 @@ async function start() {
   plattform.start();
 }
 
+let uebernahmeHinweis = null;
+
 async function ladeBetrieb() {
   await initStore(nutzer.uid);
+  // Gemeinsamer Bestand noch leer, aber eigene Daten vorhanden (erster Start
+  // nach der Umstellung): automatisch übernehmen.
+  if (gemeinsam()) {
+    try {
+      const eigene = await persoenlicheDaten();
+      if (eigene && !(await store.getBetrieb())?.eingerichtet) {
+        const n = await uebernimmPersoenlicheDaten(zaehlerZusammen);
+        uebernahmeHinweis = `Deine bisherigen Daten (${eigene.projekte} Projekte, ${eigene.kunden} Kunden, ${n} Einträge insgesamt) sind jetzt im gemeinsamen Bestand.`;
+      }
+    } catch (err) { console.error('Übernahme in den gemeinsamen Bestand:', err); }
+  }
   betrieb = { ...STANDARD_BETRIEB, ...(await store.getBetrieb() || {}) };
   if (!betrieb.email && nutzer.email) betrieb.email = nutzer.email;
 }
@@ -240,11 +254,15 @@ function renderEinrichten() {
 const ANSICHT_KEY = 'kk-projekt-ansicht';
 let suchText = '';
 let sucheFokussieren = false;
+let eigeneDatenGeprueft = null;
 
 async function renderProjekte() {
   const vertraege = await vertraegeBeimStart();
   if (vertraege.neu.length) toast(`${vertraege.neu.length} Vertragsrechnung${vertraege.neu.length === 1 ? '' : 'en'} automatisch erstellt: ${vertraege.neu.map((p) => p.rechnung.nummer).join(', ')}`, 'ok');
   const vHinweis = vertraege.hinweis;
+  if (uebernahmeHinweis) { toast(uebernahmeHinweis, 'ok'); uebernahmeHinweis = null; }
+  if (gemeinsam() && eigeneDatenGeprueft === null) eigeneDatenGeprueft = (await persoenlicheDaten().catch(() => null)) || false;
+  const eigeneDaten = eigeneDatenGeprueft;
   const [projekte, preise, kunden] = await Promise.all([store.list('projekte'), store.list('preise'), store.list('kunden')]);
   projekte.sort((a, b) => (b.geaendertAm || '').localeCompare(a.geaendertAm || ''));
   const kundenById = Object.fromEntries(kunden.map((k) => [k.id, k]));
@@ -268,6 +286,7 @@ async function renderProjekte() {
   view.innerHTML = `
     <h1 class="h1">Übersicht</h1>
     ${DEMO_MODUS ? '<p class="hinweis-band">Demo-Modus: Daten werden nur in diesem Browser gespeichert.</p>' : ''}
+    ${eigeneDaten ? `<div class="hinweis-band uebernahme">Du hast noch eigene Daten aus der Zeit vor dem gemeinsamen Bestand (${eigeneDaten.projekte} Projekte, ${eigeneDaten.kunden} Kunden). Sie sind für die anderen nicht sichtbar. <button type="button" class="btn klein" id="uebernehmen">In den gemeinsamen Bestand übernehmen</button></div>` : ''}
     ${projekte.length ? `<div class="kacheln">
       ${kachel('Offene Forderungen', formatEuro(kz.offen), kz.ueberfaellig ? `davon ${formatEuro(kz.ueberfaellig)} überfällig` : `${kz.offenAnzahl} Rechnung${kz.offenAnzahl === 1 ? '' : 'en'}`, kz.ueberfaellig > 0)}
       ${kachel('Auftragsbestand', formatEuro(kz.auftragsbestand), `${kz.auftraege} Auftr${kz.auftraege === 1 ? 'ag' : 'äge'} · netto`)}
@@ -397,6 +416,17 @@ async function renderProjekte() {
     renderProjekte();
   }));
   view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
+  view.querySelector('#uebernehmen')?.addEventListener('click', async (e) => {
+    if (!(await bestaetigen(`Deine eigenen ${eigeneDaten.projekte} Projekte und ${eigeneDaten.kunden} Kunden in den gemeinsamen Bestand übernehmen? Danach sehen alle Admin- und Büro-Konten sie. Die Firmendaten des gemeinsamen Bestands bleiben, die Rechnungsnummern laufen mit der höheren Nummer weiter.`, { ja: 'Übernehmen', gefahr: false }))) return;
+    e.target.disabled = true;
+    try {
+      const n = await uebernimmPersoenlicheDaten(zaehlerZusammen);
+      await ladeBetrieb();
+      eigeneDatenGeprueft = false;
+      toast(`${n} Einträge übernommen`, 'ok');
+      route();
+    } catch (err) { e.target.disabled = false; toast(err.message, 'fehler'); }
+  });
   view.querySelector('#onb-zu')?.addEventListener('click', (e) => {
     e.preventDefault();
     localStorage.setItem(ONBOARDING_KEY, '1');
@@ -568,11 +598,42 @@ async function ladeProjekt(id) {
   return p;
 }
 
+function meinName() {
+  return nutzer?.name || nutzer?.anzeige || nutzer?.email || 'Unbekannt';
+}
+
 async function speichereProjekt(p) {
-  const neu = { ...p, geaendertAm: new Date().toISOString() };
+  if (gemeinsam() && p.geaendertAm) {
+    const gespeichert = await store.get('projekte', p.id);
+    if (aenderungskonflikt(gespeichert, p, meinName())) {
+      const text = `${gespeichert.geaendertVon} hat dieses Projekt gerade geändert. Die Ansicht wurde neu geladen – bitte deine Änderung noch einmal machen.`;
+      toast(text, 'fehler');
+      route();
+      throw Object.assign(new Error(text), { code: 'konflikt' });
+    }
+  }
+  const neu = { ...p, geaendertAm: new Date().toISOString(), geaendertVon: meinName() };
   await store.put('projekte', neu);
   ansichtVeraltet = true;
   return neu;
+}
+
+/**
+ * Vergibt eine Angebots-/Rechnungsnummer und speichert Zähler und Projekt in
+ * einer Transaktion - auch wenn mehrere Konten gleichzeitig Rechnungen
+ * schreiben, gibt es keine doppelte Nummer und keine Lücke.
+ * erzeuge(betriebMitFrischenZaehlern, aktuellesProjekt) liefert { projekt, betriebUpdate, ... }.
+ */
+async function mitNummer(projekt, erzeuge) {
+  const jetzt = new Date().toISOString();
+  const wert = await store.transaktion([['projekte', projekt.id]], (frisch, [aktuell]) => {
+    const e = erzeuge({ ...betrieb, ...zaehlerAus(frisch) }, aktuell || projekt);
+    const neu = { ...e.projekt, geaendertAm: jetzt, geaendertVon: meinName() };
+    return { betrieb: e.betriebUpdate, schreiben: [['projekte', neu]], wert: { ...e, projekt: neu } };
+  });
+  betrieb = { ...betrieb, ...wert.betriebUpdate };
+  ansichtVeraltet = true;
+  return wert;
 }
 
 // Wurde in einem Sheet gespeichert, zeigt die Ansicht dahinter noch den alten
@@ -689,6 +750,7 @@ async function renderProjekt(id) {
     ${kopf({ rechts: `<button type="button" class="rund" id="menue" aria-label="Mehr">${ICON.mehr}</button>` })}
     <h1 class="h1 h1-detail">${esc(anzeigeTitel(p))}</h1>
     <span class="status status-${esc(p.status)}">${esc(STATUS[p.status] || p.status)}${p.angebot ? ` · ${esc(p.angebot.nummer)}` : ''}</span>
+    ${gemeinsam() && p.geaendertVon ? `<p class="mute klein geaendert-von">Zuletzt geändert von ${esc(p.geaendertVon === meinName() ? 'dir' : p.geaendertVon)} · ${esc(relativesDatum(p.geaendertAm))}</p>` : ''}
 
     <div class="spalten"><div class="spalte-info">
     <h2 class="h2">Beschreibung</h2>
@@ -1006,9 +1068,7 @@ async function angebotDialog(projekt) {
   if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
   let p = projekt;
   if (!p.angebot) {
-    const { projekt: mitAngebot, betriebUpdate } = erstelleAngebot(p, betrieb);
-    await speichereBetrieb(betriebUpdate);
-    p = await speichereProjekt(mitAngebot);
+    p = (await mitNummer(p, (b, aktuell) => (aktuell.angebot ? { projekt: aktuell, betriebUpdate: null } : erstelleAngebot(aktuell, b)))).projekt;
   }
   dokumentSheet(p, 'angebot');
 }
@@ -1063,9 +1123,7 @@ async function rechnungDialog(projekt) {
     e.preventDefault();
     const d = formularDaten(form);
     try {
-      const { projekt: mitRechnung, betriebUpdate } = erstelleRechnung(projekt, betrieb, d);
-      await speichereBetrieb(betriebUpdate);
-      const p = await speichereProjekt(mitRechnung);
+      const { projekt: p } = await mitNummer(projekt, (b, aktuell) => erstelleRechnung(aktuell, b, d));
       toast(`Rechnung ${p.rechnung.nummer} erstellt`, 'ok');
       dokumentSheet(p, 'rechnung');
     } catch (err) {
@@ -1085,9 +1143,8 @@ function stornoDialog(p) {
   s.querySelector('#sf').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      const { projekt: neu, betriebUpdate } = storniereRechnung(p, betrieb, formularDaten(e.target));
-      await speichereBetrieb(betriebUpdate);
-      const gespeichert = await speichereProjekt(neu);
+      const daten = formularDaten(e.target);
+      const { projekt: gespeichert } = await mitNummer(p, (b, aktuell) => storniereRechnung(aktuell, b, daten));
       const storno = gespeichert.archiv[gespeichert.archiv.length - 1].storno;
       toast(`Stornorechnung ${storno.nummer} erstellt`, 'ok');
       dokumentSheet(gespeichert, 'storno', storno);
@@ -1938,11 +1995,9 @@ function abschlagDialog(p) {
     e.preventDefault();
     const d = { ...formularDaten(form), art: form.querySelector('input[name="art"]:checked').value };
     try {
-      const { projekt: neu, betriebUpdate, abschlag } = erstelleAbschlag(p, betrieb, {
+      const { projekt: gespeichert, abschlag } = await mitNummer(p, (b, aktuell) => erstelleAbschlag(aktuell, b, {
         prozent: d.art === 'prozent' ? d.prozent : '', betrag: d.art === 'betrag' ? d.betrag : '', text: d.text, zahlungszielTage: d.zahlungszielTage,
-      });
-      await speichereBetrieb(betriebUpdate);
-      const gespeichert = await speichereProjekt(neu);
+      }));
       toast(`Abschlagsrechnung ${abschlag.nummer} erstellt`, 'ok');
       dokumentSheet(gespeichert, 'abschlag', gespeichert.abschlaege.at(-1));
     } catch (err) { toast(err.message, 'fehler'); }
@@ -1961,9 +2016,8 @@ function abschlagStornoDialog(p, index) {
   s.querySelector('#sf').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      const { projekt: neu, betriebUpdate, storno } = storniereAbschlag(p, betrieb, index, formularDaten(e.target));
-      await speichereBetrieb(betriebUpdate);
-      const gespeichert = await speichereProjekt(neu);
+      const daten = formularDaten(e.target);
+      const { projekt: gespeichert, storno } = await mitNummer(p, (b, aktuell) => storniereAbschlag(aktuell, b, index, daten));
       toast(`Stornorechnung ${storno.nummer} erstellt`, 'ok');
       dokumentSheet(gespeichert, 'storno', gespeichert.abschlaege[index].storno);
     } catch (err) { toast(err.message, 'fehler'); }
@@ -2955,11 +3009,12 @@ async function renderProfil() {
       <a class="zeile" href="#/felder"><span class="zeile-main"><span class="zeile-titel">Eigene Datenfelder</span><span class="zeile-sub">Zusätzliche Angaben bei Projekten und Kunden</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/gobd"><span class="zeile-main"><span class="zeile-titel">GoBD-Verfahrensdokumentation</span><span class="zeile-sub">Für Finanzamt und Steuerbüro als PDF</span></span><span class="pfeil">›</span></a>
     </div>
+    ${gemeinsam() ? '<p class="hinweis-band" style="margin:0 0 18px">👥 Gemeinsamer Datenbestand: Alle Admin- und Büro-Konten sehen und bearbeiten dieselben Projekte, Kunden und Belege. Rechnungsnummern werden fortlaufend für alle vergeben.</p>' : ''}
     <div class="label">Konto</div>
     <div class="karte">
       <button type="button" class="zeile" id="export"><span class="zeile-main"><span class="zeile-titel">Alle Daten exportieren</span><span class="zeile-sub">Als JSON-Datei (DSGVO-Auskunft, Sicherung)</span></span></button>
       ${nutzer.demo || nutzer.ohneLogin ? '' : '<button type="button" class="zeile" id="logout"><span class="zeile-main"><span class="zeile-titel">Abmelden</span></span></button>'}
-      <button type="button" class="zeile" id="loeschen"><span class="zeile-main"><span class="zeile-titel rot">${nutzer.demo ? 'Demo-Daten löschen' : nurDatenLoeschen() ? 'Alle Daten löschen' : 'Konto und alle Daten löschen'}</span></span></button>
+      ${gemeinsam() ? '' : `<button type="button" class="zeile" id="loeschen"><span class="zeile-main"><span class="zeile-titel rot">${nutzer.demo ? 'Demo-Daten löschen' : nurDatenLoeschen() ? 'Alle Daten löschen' : 'Konto und alle Daten löschen'}</span></span></button>`}
     </div>
     <p class="mute klein" style="text-align:center;margin-top:22px">
       ${esc(CONFIG.appName)}
@@ -2991,7 +3046,7 @@ async function renderProfil() {
     } catch (err) { if (err.code !== 'declined') toast(err.message || 'Export fehlgeschlagen', 'fehler'); }
   });
   view.querySelector('#logout')?.addEventListener('click', async () => { await auth.abmelden(); nutzer = null; betrieb = null; geheZu('#/'); });
-  view.querySelector('#loeschen').addEventListener('click', async () => {
+  view.querySelector('#loeschen')?.addEventListener('click', async () => {
     if (!(await bestaetigen(`Wirklich ALLE Daten (Projekte, Kunden, Preise, Firmendaten)${nurDatenLoeschen() ? '' : ' und das Konto'} endgültig löschen? Das kann nicht rückgängig gemacht werden.`, { ja: 'Alles löschen' }))) return;
     try {
       await store.loescheAlles();
@@ -3437,13 +3492,22 @@ function rechneVertraegeAb(liste) {
   vertragsLauf = (vertragsLauf || Promise.resolve()).catch(() => {}).then(async () => {
     const neu = [];
     for (const alt of liste) {
-      const v = (await store.get('vertraege', alt.id)) || alt;
-      const r = vertragAbrechnen(v, betrieb, { heute: heuteIso(), neueId: uid });
+      // IDs vorab, weil Firestore die Transaktion bei Konflikten wiederholt
+      const ids = Array.from({ length: 30 }, () => uid());
+      const jetzt = new Date();
+      const r = await store.transaktion([['vertraege', alt.id]], (frisch, [v]) => {
+        if (!v) return { wert: { projekte: [] } };
+        let i = 0;
+        const e = vertragAbrechnen(v, { ...betrieb, ...zaehlerAus(frisch) }, { heute: heuteIso(), neueId: () => ids[i++], jetzt });
+        if (!e.projekte.length) return { wert: e };
+        const projekte = e.projekte.map((p) => ({ ...p, geaendertVon: meinName() }));
+        // Rechnungen, Zähler und Vertragsstand in einem Schritt (zwei Konten gleichzeitig → keine doppelte Rechnung)
+        return { betrieb: e.betriebUpdate, schreiben: [...projekte.map((p) => ['projekte', p]), ['vertraege', e.vertrag]], wert: { ...e, projekte } };
+      });
       if (!r.projekte.length) continue;
-      // Zähler zuerst sichern: lieber eine erklärbare Lücke als eine doppelte Nummer
-      await speichereBetrieb(r.betriebUpdate);
-      for (const p of r.projekte) neu.push(await speichereProjekt(p));
-      await store.put('vertraege', r.vertrag);
+      betrieb = { ...betrieb, ...r.betriebUpdate };
+      ansichtVeraltet = true;
+      neu.push(...r.projekte);
     }
     return neu;
   });
