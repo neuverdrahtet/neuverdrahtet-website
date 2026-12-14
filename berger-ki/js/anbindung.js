@@ -57,6 +57,28 @@ export const werkora = {
   async kunden() {
     return (await werkoraImpl.liste('kunden')).filter((k) => !k._geloescht);
   },
+  /** Alle (nicht gelöschten) Einträge einer Werkora-Sammlung (projekte, termine, zeiterfassung, ...). */
+  async liste(s) {
+    return (await werkoraImpl.liste(s)).filter((x) => !x._geloescht);
+  },
+  /** Wie liste(), aber leer statt Fehler, wenn die Rolle die Sammlung nicht lesen darf (z. B. rechnungen). */
+  async listeOderLeer(s) {
+    try { return await this.liste(s); } catch (err) { console.warn(`Werkora ${s}:`, err?.message || err); return []; }
+  },
+  /**
+   * Mitarbeiter: Name/Farbe aus mitarbeiterOeffentlich (für alle Rollen lesbar),
+   * Wochenstunden aus mitarbeiter (nur Admin/Büro), soweit lesbar.
+   */
+  async mitarbeiter() {
+    const [oeff, voll] = await Promise.all([this.listeOderLeer('mitarbeiterOeffentlich'), this.listeOderLeer('mitarbeiter')]);
+    const vollById = Object.fromEntries(voll.map((m) => [m.id, m]));
+    const ids = new Set([...oeff.map((m) => m.id), ...voll.map((m) => m.id)]);
+    return [...ids].map((id) => {
+      const o = oeff.find((m) => m.id === id) || {};
+      const v = vollById[id] || {};
+      return { id, name: o.name || v.name || '', farbe: o.farbe || v.farbe || '', wochenstunden: v.wochenstunden, ausgeschieden: !!(v.austrittsdatum && v.austrittsdatum < new Date().toISOString().slice(0, 10)) };
+    }).filter((m) => m.name);
+  },
   lies: (s, id) => werkoraImpl.lies(s, id),
   schreibe: (s, obj, uid) => werkoraImpl.schreibe(s, obj, uid),
 };
