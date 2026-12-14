@@ -31,6 +31,7 @@ import {
   SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
   schlusstextFuerBeleg, schlusstextIdFuerBeleg, rechtstexte, anhangVorschlag, anhangSeiten,
 } from './texte.js';
+import { OHNE, plantafelEintraege, plantafelWoche, verschiebeWerkoraTermin, verschiebeKiTermin, tageZwischen } from './plantafel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail } from './versand.js';
 import { mail } from './mail.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
@@ -131,7 +132,7 @@ function route({ scroll = 0 } = {}) {
     neu: [renderNeu, 'neu'],
     profil: [renderProfil, 'profil'],
     firma: [renderFirma, ''],
-    kunden: [renderKunden, ''],
+    kunden: [renderKunden, 'kunden'],
     vorlagen: [renderVorlagen, ''],
     auswertung: [renderAuswertung, ''],
     preise: [renderPreise, ''],
@@ -152,6 +153,7 @@ function route({ scroll = 0 } = {}) {
   } else {
     [render, tab] = routen[teile[0] || ''] || routen[''];
   }
+  baueNavigation();
   tabbar.hidden = !tab;
   document.body.classList.toggle('ohne-tabs', !tab);
   // Breite Bildschirme: Navigation als Seitenleiste auf allen Seiten (außer Einrichtung)
@@ -166,12 +168,65 @@ function route({ scroll = 0 } = {}) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Menü: eine Liste für Menü-Seite, Seitenleiste (PC) und Wegweiser
+// ---------------------------------------------------------------------------
+function menue() {
+  return [
+    { titel: 'Arbeit', eintraege: [
+      { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
+      { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
+      werkora.verfuegbar && { route: 'team', icon: '👷', titel: 'Team', sub: 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' },
+      { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist' },
+    ] },
+    { titel: 'Kalkulation', eintraege: [
+      { route: 'preise', icon: '€', titel: 'Eigene Preise', sub: 'Haben bei der Kalkulation Vorrang' },
+      { route: 'vorlagen', icon: '★', titel: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
+    ] },
+    { titel: 'Angebote & Rechnungen', eintraege: [
+      { route: 'texte', icon: '📝', titel: 'Schlusstexte, AGB & Widerruf', sub: 'Texte zur Auswahl und Anlagen für Angebote und Rechnungen' },
+      { route: 'automatik', icon: '✉️', titel: 'Automatik: Versand & Buchhaltung', kurz: 'Automatik', sub: `Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}` },
+    ] },
+    { titel: 'Einstellungen', eintraege: [
+      { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
+      { route: 'felder', icon: '🧩', titel: 'Eigene Datenfelder', kurz: 'Datenfelder', sub: 'Zusätzliche Angaben bei Projekten und Kunden' },
+      { route: 'gobd', icon: '📘', titel: 'GoBD-Verfahrensdokumentation', kurz: 'GoBD-Dokumentation', sub: 'Für Finanzamt und Steuerbüro als PDF' },
+    ] },
+  ].map((g) => ({ ...g, eintraege: g.eintraege.filter(Boolean) }));
+}
+
+function menuePunkt(route) {
+  for (const g of menue()) {
+    const e = g.eintraege.find((x) => x.route === route);
+    if (e) return { gruppe: g.titel, ...e };
+  }
+  return null;
+}
+
+let navSignatur = '';
+/** Tableiste (Handy: Übersicht, Kunden, ＋, Menü) bzw. Seitenleiste mit allen Bereichen (PC). */
+function baueNavigation() {
+  const gruppen = menue();
+  const sig = JSON.stringify(gruppen.map((g) => g.eintraege.map((e) => e.route)));
+  if (sig === navSignatur) return;
+  navSignatur = sig;
+  tabbar.innerHTML = `
+    <a href="#/" data-tab="projekte"><span class="tab-icon">▦</span><span>Übersicht</span></a>
+    <a href="#/kunden" data-tab="kunden"><span class="tab-icon">👤</span><span>Kunden</span></a>
+    <a href="#/neu" data-tab="neu" class="tab-neu" aria-label="Neue Kalkulation"><span class="tab-plus">＋</span></a>
+    ${gruppen.map((g) => `<span class="tab-gruppe nur-breit">${esc(g.titel)}</span>${g.eintraege.filter((e) => e.route !== 'kunden').map((e) => `<a href="#/${e.route}" data-tab="${e.route}" class="nur-breit"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span></a>`).join('')}`).join('')}
+    <a href="#/profil" data-tab="profil" class="tab-menue"><span class="tab-icon">☰</span><span>Menü</span></a>`;
+}
+
 function geheZu(hash) {
   plattform.geheZu(hash);
 }
 
 function kopf({ zurueck = '#/', rechts = '' } = {}) {
-  return `<div class="topbar"><a class="rund" href="${zurueck}" aria-label="Zurück">${ICON.zurueck}</a>${rechts}</div>`;
+  // Wegweiser: Menü › Bereich, damit klar ist, wo die Seite liegt
+  const punkt = zurueck === '#/profil' ? menuePunkt(plattform.pfad().replace(/^#\/?/, '').split('/')[0]) : null;
+  const krume = punkt ? `<nav class="krume" aria-label="Pfad"><a href="#/profil">Menü</a><span aria-hidden="true">›</span><span>${esc(punkt.gruppe)}</span></nav>` : '';
+  return `<div class="topbar"><a class="rund" href="${zurueck}" aria-label="Zurück">${ICON.zurueck}</a>${krume}${rechts}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -316,6 +371,7 @@ async function renderProjekte() {
   const versandOffen = offeneVersaende(projekte);
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
+  setTimeout(() => { const box = view.querySelector('#plantafel'); if (box) zeichnePlantafel(box).catch((err) => { console.error(err); box.innerHTML = ''; }); }, 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
   const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
@@ -366,6 +422,7 @@ async function renderProjekte() {
           </a>`).join('')}
       </div></div>` : ''}
     </div>
+    <section class="plantafel-bereich" id="plantafel" aria-label="Plantafel"></section>
     ${projekte.length === 0 ? `
       <div class="leer">
         <div class="leer-icon">📐</div>
@@ -3494,27 +3551,18 @@ async function renderProfil() {
   const name = betrieb.inhaber || betrieb.firmenname || nutzer.email;
   const initialen = String(name).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((t) => t[0].toUpperCase()).join('');
   view.innerHTML = `
-    <h1 class="h1">Profil</h1>
+    <h1 class="h1">Menü</h1>
     <div class="profil-kopf">
       ${betrieb.logoDataUrl ? `<img class="avatar" src="${esc(betrieb.logoDataUrl)}" alt="Logo">` : `<div class="avatar">${esc(initialen || '?')}</div>`}
       <div><strong>${esc(betrieb.firmenname || 'Mein Betrieb')}</strong><span class="mute">${esc(nutzer.demo ? 'Demo-Modus' : nutzer.email || nutzer.anzeige || '')}</span></div>
     </div>
-    <div class="label">Kalkulationen</div>
-    <div class="kontingent" id="kontingent"><span class="mute">Lade Kontingent …</span></div>
-    <div class="label">Betrieb</div>
-    <div class="karte" style="margin-bottom:26px">
-      <a class="zeile" href="#/firma"><span class="zeile-main"><span class="zeile-titel">Firmendaten & Kalkulation</span><span class="zeile-sub">Logo, Adresse, Bank, Stundensatz, MwSt., Angebotstexte</span></span><span class="pfeil">›</span></a>
-      <a class="zeile" href="#/kunden"><span class="zeile-main"><span class="zeile-titel">Kunden</span><span class="zeile-sub">Kundenakte mit Projekten, Belegen, Fotos und Dokumenten</span></span><span class="pfeil">›</span></a>
-      <a class="zeile" href="#/preise"><span class="zeile-main"><span class="zeile-titel">Eigene Preise</span><span class="zeile-sub">Haben bei der Kalkulation Vorrang</span></span><span class="pfeil">›</span></a>
-      <a class="zeile" href="#/vorlagen"><span class="zeile-main"><span class="zeile-titel">Vorlagen</span><span class="zeile-sub">Häufige Aufträge in Sekunden als Angebot</span></span><span class="pfeil">›</span></a>
-      <a class="zeile" href="#/auswertung"><span class="zeile-main"><span class="zeile-titel">Auswertung</span><span class="zeile-sub">Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist</span></span><span class="pfeil">›</span></a>
-      ${werkora.verfuegbar ? '<a class="zeile" href="#/team"><span class="zeile-main"><span class="zeile-titel">Team</span><span class="zeile-sub">Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen (Werkora)</span></span><span class="pfeil">›</span></a>' : ''}
-      <a class="zeile" href="#/vertraege"><span class="zeile-main"><span class="zeile-titel">Verträge</span><span class="zeile-sub">Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung</span></span><span class="pfeil">›</span></a>
-      <a class="zeile" href="#/automatik"><span class="zeile-main"><span class="zeile-titel">Automatik: Versand & Buchhaltung</span><span class="zeile-sub">Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}</span></span><span class="pfeil">›</span></a>
-      <a class="zeile" href="#/texte"><span class="zeile-main"><span class="zeile-titel">Schlusstexte, AGB & Widerruf</span><span class="zeile-sub">Texte zur Auswahl und Anlagen für Angebote und Rechnungen</span></span><span class="pfeil">›</span></a>
-      <a class="zeile" href="#/felder"><span class="zeile-main"><span class="zeile-titel">Eigene Datenfelder</span><span class="zeile-sub">Zusätzliche Angaben bei Projekten und Kunden</span></span><span class="pfeil">›</span></a>
-      <a class="zeile" href="#/gobd"><span class="zeile-main"><span class="zeile-titel">GoBD-Verfahrensdokumentation</span><span class="zeile-sub">Für Finanzamt und Steuerbüro als PDF</span></span><span class="pfeil">›</span></a>
-    </div>
+    <div class="label">KI-Kalkulationen</div>
+    <div class="kontingent" id="kontingent" style="margin-bottom:22px"><span class="mute">Lade Kontingent …</span></div>
+    ${menue().map((g) => `
+    <div class="label">${esc(g.titel)}</div>
+    <div class="karte menue-karte" style="margin-bottom:22px">
+      ${g.eintraege.map((e) => `<a class="zeile" href="#/${e.route}"><span class="menue-icon" aria-hidden="true">${e.icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(e.titel)}</span><span class="zeile-sub">${esc(e.sub)}</span></span><span class="pfeil">›</span></a>`).join('')}
+    </div>`).join('')}
     ${gemeinsam() ? '<p class="hinweis-band" style="margin:0 0 18px">👥 Gemeinsamer Datenbestand: Alle Admin- und Büro-Konten sehen und bearbeiten dieselben Projekte, Kunden und Belege. Rechnungsnummern werden fortlaufend für alle vergeben.</p>' : ''}
     <div class="label">Konto</div>
     <div class="karte">
@@ -3617,7 +3665,7 @@ function renderFirma() {
       <label class="check"><input type="checkbox" name="kleinunternehmer" ${b.kleinunternehmer ? 'checked' : ''}> <span>Kleinunternehmer (§ 19 UStG)</span></label>
       <div class="label">Angebot</div>
       ${feld('angebotPrefix', 'Präfix der Angebotsnummer')}
-      <p class="mute klein">Schlusstexte, AGB und Widerrufsbelehrung: <a href="#/texte">Profil → Schlusstexte, AGB & Widerruf</a></p>
+      <p class="mute klein">Schlusstexte, AGB und Widerrufsbelehrung: <a href="#/texte">Menü → Schlusstexte, AGB & Widerruf</a></p>
       <div class="label">Rechnung</div>
       <div class="reihe">
         ${feld('rechnungPrefix', 'Präfix der Rechnungsnummer')}
@@ -3703,6 +3751,199 @@ async function renderTeam() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Plantafel (Übersicht): Woche × Mitarbeiter, Termine aus Werkora und Berger KI
+// ---------------------------------------------------------------------------
+let ptWoche = null;
+const WOCHENTAG_KURZ = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+async function zeichnePlantafel(box) {
+  const woche = ptWoche || wochenStart(heuteIso());
+  const [kiP, kk, termine, ma] = await Promise.all([
+    store.list('projekte'), store.list('kunden'),
+    werkora.verfuegbar ? werkora.liste('termine').catch(() => []) : [],
+    werkora.verfuegbar ? werkora.mitarbeiter().catch(() => []) : [],
+  ]);
+  if (!box.isConnected) return;
+  const eintraege = plantafelEintraege({ termine, kiProjekte: kiP, kiKunden: kk });
+  const tafel = plantafelWoche({ woche, eintraege, mitarbeiter: ma });
+  const { kw, jahr } = kalenderwoche(woche);
+  const heute = heuteIso();
+  const nurTermine = tafel.zeilen.length === 1;
+  const liste = [];
+  const eintragHtml = (e, tag) => {
+    liste.push(e);
+    const fortsetzung = e.von < tag;
+    const farbe = e.farbe || (e.quelle === 'ki' ? 'var(--akzent)' : '#94a3b8');
+    return `<button type="button" class="pt-eintrag ${e.quelle === 'ki' ? 'pt-ki' : ''} ${e.status === 'erledigt' || e.status === 'dokumentiert' ? 'pt-fertig' : ''}" data-e="${liste.length - 1}" data-tag="${tag}" style="--f:${esc(farbe)}" title="${esc([e.titel, e.kunde, e.ort].filter(Boolean).join(' · '))}">
+      <span class="pt-zeit">${fortsetzung ? '↦' : esc(e.zeit || '')}</span><span class="pt-titel">${esc(e.titel)}</span></button>`;
+  };
+  box.innerHTML = `
+    <div class="label pt-kopf"><span>🗓 Plantafel · KW ${kw}/${jahr}</span>
+      <span class="pt-nav"><button type="button" class="rund klein-rund" data-pt="-7" aria-label="Vorige Woche">‹</button><button type="button" class="btn sekundaer klein" data-pt="0">Heute</button><button type="button" class="rund klein-rund" data-pt="7" aria-label="Nächste Woche">›</button></span></div>
+    <div class="karte pt-karte"><div class="pt-raster" style="--tage:${tafel.tage.length}" role="grid" aria-label="Plantafel KW ${kw}">
+      <div class="pt-ecke" role="columnheader">${nurTermine ? '' : 'Team'}</div>
+      ${tafel.tage.map((t) => `<div class="pt-tag ${t === heute ? 'heute' : ''}" role="columnheader"><b>${WOCHENTAG_KURZ[new Date(`${t}T12:00:00`).getDay()]}</b> ${esc(formatDatum(t).slice(0, 6))}</div>`).join('')}
+      ${tafel.zeilen.map((z) => `
+        <div class="pt-name" role="rowheader">${z.id === OHNE ? '' : `<span class="ma-punkt" style="background:${esc(z.farbe || '#94a3b8')}"></span>`}<span>${esc(nurTermine ? 'Termine' : z.name)}${z.id !== OHNE ? `<small>${z.belegteTage ? `${z.belegteTage} von ${tafel.tage.length} Tagen` : 'frei'}</small>` : ''}</span></div>
+        ${z.zellen.map((zelle, i) => `<div class="pt-zelle ${tafel.tage[i] === heute ? 'heute' : ''} ${tafel.tage[i] < heute ? 'vergangen' : ''}" data-zeile="${esc(z.id)}" data-tag="${tafel.tage[i]}" role="gridcell">
+          ${zelle.map((e) => eintragHtml(e, tafel.tage[i])).join('')}
+          ${tafel.tage[i] >= heute ? `<button type="button" class="pt-plus" aria-label="Am ${esc(formatDatum(tafel.tage[i]))}${z.id === OHNE ? '' : ` für ${esc(z.name)}`} einplanen">＋</button>` : ''}
+        </div>`).join('')}`).join('')}
+    </div></div>
+    <p class="mute klein pt-hilfe">${werkora.verfuegbar ? 'Termine kommen aus der Werkora-Plantafel und deinen Projekten.' : 'Termine aus deinen Projekten.'} ＋ plant einen Auftrag ein${werkora.verfuegbar ? '; am PC lassen sich Termine auf einen anderen Tag oder Mitarbeiter ziehen' : ''}.</p>`;
+
+  // Schmaler Bildschirm: zum heutigen Tag scrollen
+  const karte = box.querySelector('.pt-karte');
+  const heuteKopf = box.querySelector('.pt-tag.heute');
+  if (karte && heuteKopf && karte.scrollWidth > karte.clientWidth) karte.scrollLeft = Math.max(0, heuteKopf.offsetLeft - box.querySelector('.pt-ecke').offsetWidth);
+  box.querySelectorAll('[data-pt]').forEach((b) => b.addEventListener('click', () => {
+    const d = Number(b.dataset.pt);
+    ptWoche = d ? plusTageIso(woche, d) : wochenStart(heute);
+    zeichnePlantafel(box);
+  }));
+  const kontext = { ma, termine, kiP, kk };
+  box.querySelectorAll('.pt-plus').forEach((b) => b.addEventListener('click', () => {
+    const z = b.closest('.pt-zelle');
+    plantafelPlanen(z.dataset.tag, z.dataset.zeile, kontext);
+  }));
+  box.querySelectorAll('.pt-eintrag').forEach((b) => b.addEventListener('click', () => {
+    const e = liste[Number(b.dataset.e)];
+    if (e.kiProjektId) geheZu(`#/p/${encodeURIComponent(e.kiProjektId)}`);
+    else plantafelTerminSheet(e, kontext);
+  }));
+  // Ziehen und Ablegen (Maus): Tag und/oder Mitarbeiter ändern
+  const kannZiehen = matchMedia('(pointer: fine)').matches;
+  let gezogen = null;
+  box.querySelectorAll('.pt-eintrag').forEach((b) => {
+    const e = liste[Number(b.dataset.e)];
+    if (!kannZiehen || (e.quelle === 'werkora' && !werkora.verfuegbar)) return;
+    b.draggable = true;
+    b.addEventListener('dragstart', (ev) => {
+      gezogen = { e, tag: b.dataset.tag, zeile: b.closest('.pt-zelle').dataset.zeile };
+      ev.dataTransfer.effectAllowed = 'move';
+      ev.dataTransfer.setData('text/plain', e.titel);
+      b.classList.add('zieht');
+    });
+    b.addEventListener('dragend', () => { b.classList.remove('zieht'); box.querySelectorAll('.pt-ziel').forEach((z) => z.classList.remove('pt-ziel')); });
+  });
+  box.querySelectorAll('.pt-zelle').forEach((z) => {
+    z.addEventListener('dragover', (ev) => { if (gezogen) { ev.preventDefault(); z.classList.add('pt-ziel'); } });
+    z.addEventListener('dragleave', () => z.classList.remove('pt-ziel'));
+    z.addEventListener('drop', async (ev) => {
+      ev.preventDefault();
+      z.classList.remove('pt-ziel');
+      const g = gezogen;
+      gezogen = null;
+      if (!g || (g.tag === z.dataset.tag && g.zeile === z.dataset.zeile)) return;
+      try {
+        await verschiebeEintrag(g.e, { nachTag: plusTageIso(g.e.von, tageZwischen(g.tag, z.dataset.tag)), vonZeile: g.zeile, nachZeile: z.dataset.zeile });
+        toast(`„${g.e.titel}“ verschoben`, 'ok');
+      } catch (err) { toast(err.message || 'Verschieben fehlgeschlagen', 'fehler'); }
+      zeichnePlantafel(box);
+    });
+  });
+}
+
+/** Verschiebt einen Plantafel-Eintrag (Werkora-Termin und ggf. verknüpften Projekttermin bzw. Projekttermin). */
+async function verschiebeEintrag(e, { nachTag, vonZeile, nachZeile }) {
+  if (e.quelle === 'werkora') {
+    const aktuell = (await werkora.lies('termine', e.id)) || e.roh;
+    await werkora.schreibe('termine', verschiebeWerkoraTermin(aktuell, { nachTag, vonZeile, nachZeile }), nutzer.uid);
+    if (e.kiProjektId) {
+      const p = await store.get('projekte', e.kiProjektId);
+      if (p) await speichereProjekt({ ...p, termine: (p.termine || []).map((t) => (t.werkoraTerminId === e.id ? { ...t, datum: nachTag } : t)) });
+    }
+    return;
+  }
+  const p = await store.get('projekte', e.kiProjektId);
+  if (!p) throw new Error('Projekt nicht gefunden.');
+  await speichereProjekt(verschiebeKiTermin(p, e.terminId, { nachTag, vonZeile, nachZeile }));
+}
+
+/** ＋ in einer Zelle: Auftrag wählen (ohne Termin zuerst) oder freien Termin anlegen. */
+async function plantafelPlanen(tag, zeile, { ma, termine, kiP, kk }) {
+  const heute = heuteIso();
+  const [wp, wk] = werkora.verfuegbar ? await Promise.all([werkora.liste('projekte').catch(() => []), werkora.kunden().catch(() => [])]) : [[], []];
+  const ohneTermin = new Set(warteschlange({ werkoraProjekte: wp, termine, kiProjekte: kiP, werkoraKunden: wk, kiKunden: kk, heute }).map((a) => `${a.quelle}:${a.id}`));
+  const alle = warteschlange({ werkoraProjekte: wp, termine: [], kiProjekte: kiP.map((p) => ({ ...p, termine: [] })), werkoraKunden: wk, kiKunden: kk, heute })
+    .map((a) => ({ ...a, ohne: ohneTermin.has(`${a.quelle}:${a.id}`) }))
+    .sort((a, b) => Number(b.ohne) - Number(a.ohne));
+  const person = zeile !== OHNE ? ma.find((m) => m.id === zeile) : null;
+  const s = sheet(`
+    <h3>Einplanen am ${esc(formatDatum(tag))}</h3>
+    <p class="mute" style="margin-top:-8px">${person ? `für ${esc(person.name)} · ` : ''}Welcher Auftrag?</p>
+    ${alle.length ? `<div class="karte">${alle.map((a, i) => `
+      <button type="button" class="zeile" data-a="${i}">
+        <span class="aufgabe-icon" aria-hidden="true">${a.quelle === 'ki' ? '🧮' : '🗂'}</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(a.titel)}</span><span class="zeile-sub">${esc([a.kunde, a.ort].filter(Boolean).join(' · '))}</span></span>
+        ${a.ohne ? '<span class="marke">ohne Termin</span>' : '<span class="pfeil">›</span>'}
+      </button>`).join('')}</div>` : '<p class="mute">Keine angenommenen Aufträge.</p>'}
+    ${werkora.verfuegbar ? '<button type="button" class="btn sekundaer block" id="pt-frei" style="margin-top:12px">Freier Termin (ohne Auftrag)</button>' : ''}`);
+  const auslastung = (mid) => termine.filter((t) => t.status !== 'storniert' && (t.mitarbeiterIds || []).includes(mid) && String(t.start).slice(0, 10) >= heute && String(t.start).slice(0, 10) <= plusTageIso(heute, 13)).length;
+  const vorgabe = { datum: tag, maIds: person ? [person.id] : [] };
+  s.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
+    const a = alle[Number(b.dataset.a)];
+    if (werkora.verfuegbar) einplanenDialog(a, { ma, auslastung, kk, vorgabe });
+    else kiTerminDialog(a, tag);
+  }));
+  s.querySelector('#pt-frei')?.addEventListener('click', () => einplanenDialog({ quelle: 'frei', titel: '', ort: '', kundeId: '', id: '' }, { ma, auslastung, kk, vorgabe }));
+}
+
+/** Ohne Werkora: Termin direkt im Berger-KI-Projekt. */
+function kiTerminDialog(a, tag) {
+  const s = sheet(`
+    <h3>Termin am ${esc(formatDatum(tag))}</h3>
+    <p class="mute" style="margin-top:-8px">${esc([a.titel, a.kunde].filter(Boolean).join(' · '))}</p>
+    <form id="ktf">
+      <label class="feld"><span>Was?</span><input name="titel" value="Ausführung" required></label>
+      <div class="reihe"><label class="feld"><span>Beginn</span><input name="von" type="time" value="07:30"></label><label class="feld"><span>Ende</span><input name="bis" type="time"></label></div>
+      <button class="btn block" type="submit">Eintragen</button>
+    </form>`);
+  s.querySelector('#ktf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    try {
+      const p = await store.get('projekte', a.id);
+      await speichereProjekt({ ...p, termine: [...(p.termine || []), termin({ id: uid(), datum: tag, von: d.von, bis: d.bis, titel: d.titel })] });
+      toast(`Eingeplant am ${formatDatum(tag)}`, 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/** Werkora-Termin ohne Berger-KI-Projekt: ansehen, Tag/Mitarbeiter ändern (auch am Handy). */
+function plantafelTerminSheet(e, { ma }) {
+  const t = e.roh;
+  const s = sheet(`
+    <h3>${esc(e.titel)}</h3>
+    <p class="mute" style="margin-top:-8px">${esc([e.von === e.bis ? formatDatum(e.von) : `${formatDatum(e.von)} – ${formatDatum(e.bis)}`, e.zeit, e.ort].filter(Boolean).join(' · '))}</p>
+    ${e.notizen ? `<p class="hinweis-band" style="white-space:pre-line">${esc(e.notizen)}</p>` : ''}
+    <form id="ptf">
+      <div class="reihe">
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(e.von)}" required></label>
+        <label class="feld"><span>Beginn</span><input name="uhrzeit" type="time" value="${esc(e.zeit || '')}"></label>
+      </div>
+      <div class="label">Mitarbeiter</div>
+      <div class="karte ma-wahl">${ma.filter((m) => !m.ausgeschieden).map((m) => `<label class="zeile check-zeile"><input type="checkbox" name="ma" value="${esc(m.id)}" ${e.mitarbeiterIds.includes(m.id) ? 'checked' : ''}><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span></span></label>`).join('') || '<p class="mute" style="padding:12px">Keine Mitarbeiter in Werkora.</p>'}</div>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>
+    <p class="mute klein">Weitere Angaben (Serie, Geräte, Teams) in der Werkora-Plantafel.</p>`);
+  s.querySelector('#ptf').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      if (d.uhrzeit && !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.uhrzeit)) throw new Error('Uhrzeit bitte als HH:MM.');
+      const aktuell = (await werkora.lies('termine', e.id)) || t;
+      const verschoben = verschiebeWerkoraTermin(aktuell, { nachTag: d.datum });
+      const neu = { ...verschoben, start: `${d.datum}T${d.uhrzeit || String(aktuell.start).slice(11, 16) || '08:00'}`, mitarbeiterIds: [...ev.target.querySelectorAll('input[name="ma"]:checked')].map((c) => c.value) };
+      await werkora.schreibe('termine', neu, nutzer.uid);
+      toast('Termin gespeichert', 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
 async function teamPlanen(el) {
   const heute = heuteIso();
   const [wp, termine, kiP, wk, kk, ma] = await Promise.all([
@@ -3728,14 +3969,14 @@ function naechsterWerktag(iso) {
   return t;
 }
 
-function einplanenDialog(a, { ma, auslastung, kk }) {
+function einplanenDialog(a, { ma, auslastung, kk, vorgabe = {} }) {
   const s = sheet(`
-    <h3>Einplanen</h3>
-    <p class="mute" style="margin-top:-8px">${esc([a.titel, a.kunde].filter(Boolean).join(' · '))}</p>
+    <h3>${a.quelle === 'frei' ? 'Freier Termin' : 'Einplanen'}</h3>
+    ${a.quelle === 'frei' ? '' : `<p class="mute" style="margin-top:-8px">${esc([a.titel, a.kunde].filter(Boolean).join(' · '))}</p>`}
     <form id="ef">
-      <label class="feld"><span>Titel auf der Plantafel</span><input name="titel" value="${esc(a.titel)}" required></label>
+      <label class="feld"><span>Titel auf der Plantafel</span><input name="titel" value="${esc(a.titel)}" placeholder="z. B. Besichtigung, Material holen" required></label>
       <div class="reihe">
-        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(naechsterWerktag(heuteIso()))}" required></label>
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(vorgabe.datum || naechsterWerktag(heuteIso()))}" required></label>
         <label class="feld"><span>Beginn</span><input name="uhrzeit" type="time" value="07:30"></label>
       </div>
       <label class="feld"><span>Bis (bei mehreren Tagen)</span><input name="bisDatum" type="date"></label>
@@ -3743,7 +3984,7 @@ function einplanenDialog(a, { ma, auslastung, kk }) {
       <div class="label">Mitarbeiter</div>
       ${ma.length ? `<div class="karte ma-wahl">${ma.filter((m) => !m.ausgeschieden).sort((x, y) => x.name.localeCompare(y.name, 'de')).map((m) => {
         const n = auslastung(m.id);
-        return `<label class="zeile check-zeile"><input type="checkbox" name="ma" value="${esc(m.id)}"><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span><span class="zeile-sub">${n ? `${n} Termin${n === 1 ? '' : 'e'} in den nächsten 14 Tagen` : 'frei in den nächsten 14 Tagen'}</span></span></label>`;
+        return `<label class="zeile check-zeile"><input type="checkbox" name="ma" value="${esc(m.id)}" ${(vorgabe.maIds || []).includes(m.id) ? 'checked' : ''}><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span><span class="zeile-sub">${n ? `${n} Termin${n === 1 ? '' : 'e'} in den nächsten 14 Tagen` : 'frei in den nächsten 14 Tagen'}</span></span></label>`;
       }).join('')}</div>` : '<p class="mute">In Werkora sind keine Mitarbeiter angelegt.</p>'}
       <label class="feld"><span>Notiz für das Team</span><textarea name="notizen" rows="2"></textarea></label>
       <button class="btn block" type="submit">In die Plantafel eintragen</button>
