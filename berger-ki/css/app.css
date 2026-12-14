@@ -318,3 +318,18 @@ a.chip { text-decoration: none; }
 .monat-balken { height: 10px; border-radius: 99px; background: var(--bg); overflow: hidden; }
 .monat-balken span { display: block; height: 100%; border-radius: 99px; background: var(--akzent); }
 .monat-wert { text-align: right; font-variant-numeric: tabular-nums; color: var(--mute); }
+
+/* Aufmaß */
+.aufmass-zeile { background: var(--bg); border-radius: 14px; padding: 10px; margin-bottom: 10px; }
+.aufmass-zeile.falsch { outline: 2px solid var(--rot); }
+.aufmass-kopf { display: flex; gap: 8px; align-items: center; }
+.aufmass-kopf input { flex: 1; min-width: 0; }
+.aufmass-masse { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.aufmass-masse label { display: flex; flex-direction: column; font-size: 12px; color: var(--mute); gap: 2px; }
+.aufmass-zeile .eingabe { font-size: 16px; min-height: 44px; padding: 9px 12px; }
+.aufmass-masse .eingabe { width: 100%; min-width: 0; text-align: right; padding: 9px 8px; }
+.aufmass-fuss { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; }
+.aufmass-fuss .check { margin: 0; }
+.aufmass-wert { font-variant-numeric: tabular-nums; text-align: right; }
+.aufmass-wert.rot { color: var(--rot); }
+.aufmass-summe { display: flex; justify-content: space-between; font-size: 18px; padding: 14px 2px; }

@@ -4,6 +4,7 @@ import {
   gruppiereNachArt, summen, formatEuro, formatDatum, formatMenge, positionsBetrag,
   kundenAnschrift, briefAnrede, anzeigeTitel,
   logoHoehe, belegBetraege, zeitBestaetigungGueltig,
+  aufmassPositionen, aufmassFormel, aufmassWert, aufmassMenge,
 } from './logik.js';
 
 function ladeSkript(src) {
@@ -507,4 +508,49 @@ export async function abnahmePdf({ projekt, betrieb, kunde }) {
   fusszeile(doc, betrieb, RAND, grau);
   seitenzahlen(doc, RAND, grau);
   return { blob: doc.output('blob'), dateiname: `Abnahmeprotokoll_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}_${ab.datum}.pdf` };
+}
+
+/** Aufmaßblatt: Rechenweg je Position als prüfbare Anlage zu Angebot oder Rechnung. */
+export async function aufmassPdf({ projekt, betrieb, kunde }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  const r = projekt.rechnung;
+  const info = [['Datum', formatDatum(new Date().toISOString().slice(0, 10))]];
+  if (r?.nummer) info.push(['zu Rechnung', r.nummer]);
+  else if (projekt.angebot?.nummer) info.push(['zu Angebot', projekt.angebot.nummer]);
+  if (projekt.ort) info.push(['Ort', projekt.ort]);
+  anschriftUndInfo(doc, { betrieb, kunde, RAND, grau, info });
+  let y = 95;
+  doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Aufmaß', RAND, y);
+  y += 6;
+  doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0).text(projekt.ergebnis?.betreff || anzeigeTitel(projekt), RAND, y);
+  const fmt3 = (n) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(n);
+  const body = [];
+  for (const { pos, nr } of aufmassPositionen(projekt)) {
+    body.push([{ content: `Pos. ${nr}  ${pos.bezeichnung}`, colSpan: 3, styles: { fontStyle: 'bold', fillColor: [243, 244, 246] } }]);
+    for (const z of pos.aufmass) {
+      const w = aufmassWert(z);
+      body.push([z.text || '', aufmassFormel(z), { content: `${fmt3(w)} ${pos.einheit || ''}`, styles: w < 0 ? { textColor: [185, 28, 28] } : {} }]);
+    }
+    body.push([{ content: 'Summe', colSpan: 2, styles: { halign: 'right', fontStyle: 'bold' } }, { content: `${formatMenge(aufmassMenge(pos.aufmass))} ${pos.einheit || ''}`, styles: { fontStyle: 'bold' } }]);
+  }
+  doc.autoTable({
+    startY: y + 6,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Bauteil / Ort', 'Rechenweg (Anzahl × L × B × H)', 'Ergebnis']],
+    body,
+    theme: 'plain',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 1.8, bottom: 1.8, left: 1.5, right: 1.5 }, overflow: 'linebreak' },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 60 }, 2: { cellWidth: 32, halign: 'right' } },
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+  y = doc.lastAutoTable.finalY + 12;
+  if (y > 245) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 30; }
+  doc.setFontSize(9).setTextColor(0).text('Aufmaß gemeinsam erstellt / geprüft:', RAND, y);
+  zeichneUnterschrift(doc, null, RAND, y + 3, { beschriftung: 'Ort, Datum, Unterschrift Auftragnehmer', grau });
+  zeichneUnterschrift(doc, null, 210 - RAND - 70, y + 3, { beschriftung: 'Ort, Datum, Unterschrift Auftraggeber', grau });
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `Aufmass_${dateiTeil(r?.nummer || anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
 }

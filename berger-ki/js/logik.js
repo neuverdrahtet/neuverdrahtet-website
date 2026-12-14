@@ -911,3 +911,70 @@ export function auswertung(projekte, { jahr = new Date().getFullYear(), heute = 
     topKunden: [...kunden.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([kundeId, netto]) => ({ kundeId, netto })),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Aufmaß: Mengen aus Maßen (Anzahl × Länge × Breite × Höhe, Abzüge negativ)
+// ---------------------------------------------------------------------------
+function aufmassZahl(wert, feld) {
+  const t = String(wert ?? '').trim().replace(/\s/g, '').replace(',', '.');
+  if (!t) return null;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${feld}: bitte eine Zahl ≥ 0 eingeben.`);
+  return n;
+}
+
+/** Prüft und normalisiert eine Aufmaßzeile. Leere Maße zählen als 1 (nicht genutzt). */
+export function aufmassZeile({ id, text, anzahl, laenge, breite, hoehe, abzug } = {}) {
+  const z = {
+    id: String(id || ''),
+    text: String(text || '').trim(),
+    anzahl: aufmassZahl(anzahl, 'Anzahl') ?? 1,
+    laenge: aufmassZahl(laenge, 'Länge'),
+    breite: aufmassZahl(breite, 'Breite'),
+    hoehe: aufmassZahl(hoehe, 'Höhe'),
+    abzug: abzug === true || abzug === 'on' || abzug === 'true',
+  };
+  return z;
+}
+
+/** Ergebnis einer Zeile (negativ bei Abzug), auf 3 Nachkommastellen. */
+export function aufmassWert(z) {
+  const faktoren = [z.anzahl ?? 1, z.laenge, z.breite, z.hoehe].filter((x) => x !== null && x !== undefined);
+  const w = faktoren.reduce((n, x) => n * Number(x), 1);
+  return Math.round((z.abzug ? -w : w) * 1000) / 1000;
+}
+
+/** Summe aller Zeilen, auf 2 Nachkommastellen, nie negativ. */
+export function aufmassMenge(zeilen) {
+  const s = (zeilen || []).reduce((n, z) => n + aufmassWert(z), 0);
+  return Math.max(0, Math.round(s * 100) / 100);
+}
+
+/** Lesbarer Rechenweg, z. B. "2 × 3,5 × 2,6". */
+export function aufmassFormel(z) {
+  const f = (n) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: 3 }).format(n);
+  const teile = [z.anzahl ?? 1, z.laenge, z.breite, z.hoehe].filter((x) => x !== null && x !== undefined);
+  const ohneEins = teile.length > 1 && teile[0] === 1 ? teile.slice(1) : teile;
+  return `${z.abzug ? 'abzgl. ' : ''}${ohneEins.map(f).join(' × ')}`;
+}
+
+/** Übernimmt das Aufmaß in die Kalkulation: Menge der Position = Summe. Leere Liste entfernt das Aufmaß. */
+export function mitAufmass(projekt, index, zeilen) {
+  const positionen = (projekt.ergebnis?.positionen || []).slice();
+  const pos = positionen[index];
+  if (!pos) throw new Error('Position nicht gefunden.');
+  const sauber = (zeilen || []).map((z) => aufmassZeile(z));
+  if (!sauber.length) {
+    const { aufmass, ...rest } = pos;
+    positionen[index] = rest;
+  } else {
+    positionen[index] = { ...pos, menge: aufmassMenge(sauber), aufmass: sauber };
+  }
+  return { ...projekt, ergebnis: { ...projekt.ergebnis, positionen } };
+}
+
+/** Positionen mit Aufmaß für das Aufmaßblatt (aus Rechnung, sonst Kalkulation). */
+export function aufmassPositionen(projekt) {
+  const quelle = projekt.rechnung?.positionen || projekt.ergebnis?.positionen || [];
+  return quelle.map((pos, i) => ({ pos, nr: i + 1 })).filter(({ pos }) => pos.aufmass?.length);
+}

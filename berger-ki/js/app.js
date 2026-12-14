@@ -12,7 +12,7 @@ import {
   akteEintrag, akteFuerProjekt, akteFuerKunde, kundenUebersicht,
   belegBetraege, aktiveAbschlaege, erstelleAbschlag, storniereAbschlag, offenePosten, MAHNSTUFEN, erstelleMahnung,
   vorschlagMahngebuehr, verzugszinssatz, unterschrift, zeitenKennung, zeitBestaetigungGueltig,
-  vorlageAusProjekt, projektAusVorlage, materialListe, materialText, termin, naechsteTermine, kalenderIcs, auswertung,
+  vorlageAusProjekt, projektAusVorlage, aufmassZeile, aufmassWert, aufmassMenge, aufmassFormel, mitAufmass, aufmassPositionen, materialListe, materialText, termin, naechsteTermine, kalenderIcs, auswertung,
 } from './logik.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -559,12 +559,13 @@ async function renderProjekt(id) {
           ${g.positionen.map(({ pos: ps, index }) => `
             <button type="button" class="pos" data-i="${index}">
               <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${esc(formatEuro(positionsBetrag(ps)))} <span class="pos-stift" aria-hidden="true">✎</span></span></span>
-              <span class="pos-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${esc(ps.quelle)}` : ''}</span>
+              <span class="pos-sub">${ps.aufmass?.length ? '📏 ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${esc(ps.quelle)}` : ''}</span>
               ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
               ${ps.annahme ? `<span class="pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${esc(ps.annahme)}</span>` : ''}
             </button>`).join('')}
         </div>`).join('') || '<p class="mute">Keine Positionen.</p>'}
       <button type="button" class="btn sekundaer block" id="pos-neu" style="margin-top:14px">＋ Position hinzufügen</button>
+      ${aufmassPositionen(p).length ? '<button type="button" class="btn sekundaer block" id="aufmass-pdf" style="margin-top:10px">📏 Aufmaßblatt (PDF)</button>' : ''}
       ${materialListe(p).length ? `<button type="button" class="btn sekundaer block" id="material" style="margin-top:10px">🛒 Materialliste${Object.values(p.materialAbgehakt || {}).filter(Boolean).length ? ` · ${Object.values(p.materialAbgehakt).filter(Boolean).length}/${materialListe(p).length} besorgt` : ''}</button>` : ''}
       <div class="summen">
         ${gruppen.map((g) => `<div class="summe"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></div>`).join('')}
@@ -612,6 +613,16 @@ async function renderProjekt(id) {
   bindeAkte(akteFuerProjekt(akte, id), { projektId: id, kundeId: p.kundeId || '' }, kiFotos);
   bindeTermine(p);
   view.querySelector('#material')?.addEventListener('click', () => materialSheet(p));
+  view.querySelector('#aufmass-pdf')?.addEventListener('click', async () => {
+    const kunde = await store.get('kunden', p.kundeId);
+    pdfSheet({
+      titel: 'Aufmaßblatt',
+      untertitel: `${aufmassPositionen(p).length} Position(en) mit Aufmaß${p.rechnung ? ' · Stand der Rechnung' : ''}`,
+      kunde,
+      erzeuge: async () => (await import('./pdf.js')).aufmassPdf({ projekt: p, betrieb, kunde }),
+      mail: { betreff: `Aufmaß ${anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei erhalten Sie das Aufmaß zu ${p.rechnung?.nummer ? `Rechnung ${p.rechnung.nummer}` : anzeigeTitel(p)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+    });
+  });
   view.querySelector('#kunde').addEventListener('click', () => waehleKunde(p, kunden));
   view.querySelector('#menue').addEventListener('click', () => projektMenue(p));
   view.querySelectorAll('.pos').forEach((el) => el.addEventListener('click', () => bearbeitePosition(p, Number(el.dataset.i))));
@@ -1631,6 +1642,7 @@ function bearbeitePosition(p, index) {
       <label class="feld"><span>Einzelpreis netto (€)</span><input name="einzelpreis" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.einzelpreis)}"></label>
       <div class="stack">
         <button class="btn block" type="submit">Speichern</button>
+        ${vorhanden ? `<button type="button" class="btn sekundaer block" id="aufmass">📏 Aufmaß${pos.aufmass?.length ? ` · ${pos.aufmass.length} Zeile${pos.aufmass.length === 1 ? '' : 'n'}` : ' – Menge aus Maßen berechnen'}</button>` : ''}
         <button type="button" class="btn sekundaer block" id="als-preis">★ Als eigenen Preis merken</button>
         ${vorhanden ? '<button type="button" class="btn gefahr block" id="del">Position löschen</button>' : ''}
       </div>
@@ -1661,10 +1673,91 @@ function bearbeitePosition(p, index) {
     await store.put('preise', { ...(gleich || {}), id: gleich?.id || uid(), bezeichnung, einheit: d.einheit || '', preis: Number(d.einzelpreis) || 0 });
     toast(gleich ? 'Eigener Preis aktualisiert' : 'Als eigener Preis gespeichert – gilt ab der nächsten Kalkulation', 'ok');
   });
+  s.querySelector('#aufmass')?.addEventListener('click', () => aufmassSheet(p, index));
   s.querySelector('#del')?.addEventListener('click', async () => {
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: p.ergebnis.positionen.filter((_, i) => i !== index) } });
     route();
   });
+}
+
+// ---------------------------------------------------------------------------
+// Aufmaß
+// ---------------------------------------------------------------------------
+function aufmassSheet(p, index) {
+  const pos = p.ergebnis.positionen[index];
+  const zahl = (n) => (n === null || n === undefined ? '' : String(n).replace('.', ','));
+  const zeileHtml = (z = {}) => `
+    <div class="aufmass-zeile">
+      <div class="aufmass-kopf">
+        <input class="eingabe" name="text" placeholder="Bauteil / Raum, z. B. Wand Küche" value="${esc(z.text || '')}">
+        <button type="button" class="rund klein-rund" data-weg aria-label="Zeile entfernen">✕</button>
+      </div>
+      <div class="aufmass-masse">
+        <label><span>Anz.</span><input class="eingabe" name="anzahl" inputmode="decimal" value="${esc(zahl(z.anzahl ?? 1))}"></label>
+        <label><span>Länge</span><input class="eingabe" name="laenge" inputmode="decimal" value="${esc(zahl(z.laenge))}"></label>
+        <label><span>Breite</span><input class="eingabe" name="breite" inputmode="decimal" value="${esc(zahl(z.breite))}"></label>
+        <label><span>Höhe</span><input class="eingabe" name="hoehe" inputmode="decimal" value="${esc(zahl(z.hoehe))}"></label>
+      </div>
+      <div class="aufmass-fuss"><label class="check"><input type="checkbox" name="abzug" ${z.abzug ? 'checked' : ''}> <span>Abzug</span></label><b class="aufmass-wert"></b></div>
+    </div>`;
+  const s = sheet(`
+    <h3>Aufmaß</h3>
+    <p class="mute" style="margin-top:-8px">${esc(pos.bezeichnung)} · in ${esc(pos.einheit || 'Einheit')}. Leere Maße werden ignoriert, Komma oder Punkt sind egal.</p>
+    <div id="zeilen">${(pos.aufmass?.length ? pos.aufmass : [{}]).map(zeileHtml).join('')}</div>
+    <button type="button" class="btn sekundaer block" id="plus">＋ Zeile</button>
+    <div class="aufmass-summe"><span>Menge</span><b id="summe"></b></div>
+    <div class="stack">
+      <button type="button" class="btn block" id="ok">Menge übernehmen</button>
+      ${pos.aufmass?.length ? '<button type="button" class="btn gefahr block" id="leeren">Aufmaß entfernen (Menge bleibt)</button>' : ''}
+    </div>`);
+  const host = s.querySelector('#zeilen');
+  const lies = () => [...host.querySelectorAll('.aufmass-zeile')].map((el) => {
+    const w = (n) => el.querySelector(`[name="${n}"]`);
+    return { text: w('text').value, anzahl: w('anzahl').value, laenge: w('laenge').value, breite: w('breite').value, hoehe: w('hoehe').value, abzug: w('abzug').checked };
+  });
+  // Eine Zeile ohne Text, ohne Maße und mit Anzahl 1 ist leer und zählt nicht.
+  const leer = (roh) => !roh.text.trim() && !roh.laenge.trim() && !roh.breite.trim() && !roh.hoehe.trim() && ['', '1'].includes(roh.anzahl.trim());
+  const rechne = () => {
+    let ok = true;
+    const zeilen = [];
+    const roh = lies();
+    host.querySelectorAll('.aufmass-zeile').forEach((el, i) => {
+      const anzeige = el.querySelector('.aufmass-wert');
+      if (leer(roh[i])) { anzeige.textContent = ''; el.classList.remove('falsch'); return; }
+      try {
+        const z = aufmassZeile(roh[i]);
+        zeilen.push(z);
+        anzeige.textContent = `${aufmassFormel(z)} = ${formatMenge(aufmassWert(z))}`;
+        anzeige.classList.toggle('rot', z.abzug);
+        el.classList.remove('falsch');
+      } catch (err) { ok = false; anzeige.textContent = err.message; anzeige.classList.add('rot'); el.classList.add('falsch'); }
+    });
+    s.querySelector('#summe').textContent = ok ? `${formatMenge(aufmassMenge(zeilen))} ${pos.einheit || ''}` : '–';
+    return ok ? zeilen : null;
+  };
+  const binde = (el) => {
+    el.querySelectorAll('input').forEach((i) => i.addEventListener('input', rechne));
+    el.querySelector('[data-weg]').addEventListener('click', () => { el.remove(); rechne(); });
+  };
+  host.querySelectorAll('.aufmass-zeile').forEach(binde);
+  s.querySelector('#plus').addEventListener('click', () => {
+    host.insertAdjacentHTML('beforeend', zeileHtml());
+    const neu = host.lastElementChild;
+    binde(neu); rechne(); neu.querySelector('input').focus();
+  });
+  s.querySelector('#ok').addEventListener('click', async () => {
+    const zeilen = rechne();
+    if (!zeilen) { toast('Bitte die rot markierten Maße prüfen.', 'fehler'); return; }
+    const genutzt = zeilen;
+    await speichereProjekt(mitAufmass(p, index, genutzt.map((z) => ({ ...z, id: z.id || uid() }))));
+    toast(`Menge ${formatMenge(aufmassMenge(genutzt))} ${pos.einheit || ''} übernommen`, 'ok');
+    schliesseSheet();
+  });
+  s.querySelector('#leeren')?.addEventListener('click', async () => {
+    await speichereProjekt(mitAufmass(p, index, []));
+    schliesseSheet();
+  });
+  rechne();
 }
 
 // ---------------------------------------------------------------------------
