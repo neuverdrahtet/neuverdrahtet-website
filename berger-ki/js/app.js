@@ -25,13 +25,13 @@ import { links } from './links.js';
 import { werkora, lexware } from './anbindung.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
-import { warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso } from './team.js';
+import { tafelTermin, mitarbeiterDatensatz, freieFarbe, MA_FARBEN, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso } from './team.js';
 import { INTERVALLE, ABRECHNUNG, vertrag, naechstePeriode, faelligePerioden, periodenText, vertragAbrechnen, vertragsWert, vertragsUebersicht } from './vertraege.js';
 import {
   SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
   schlusstextFuerBeleg, schlusstextIdFuerBeleg, rechtstexte, anhangVorschlag, anhangSeiten,
 } from './texte.js';
-import { OHNE, plantafelEintraege, plantafelWoche, verschiebeWerkoraTermin, verschiebeKiTermin, tageZwischen } from './plantafel.js';
+import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, verschiebeKiTermin, tageZwischen, ohneMitarbeiter } from './plantafel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail } from './versand.js';
 import { mail } from './mail.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
@@ -39,6 +39,31 @@ import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD
 
 const view = document.getElementById('view');
 const tabbar = document.getElementById('tabbar');
+
+/**
+ * Mitarbeiter und Plantafel-Termine: mit Werkora aus Werkora (wie bisher),
+ * sonst aus Berger KIs eigenen Sammlungen "mitarbeiter" und "termine"
+ * (gleiches Format, damit ein späterer Wechsel nichts umbaut).
+ */
+const tafel = {
+  get eigen() { return !werkora.verfuegbar; },
+  get name() { return werkora.verfuegbar ? 'Werkora-Plantafel' : 'Plantafel'; },
+  async mitarbeiter() {
+    if (werkora.verfuegbar) return werkora.mitarbeiter();
+    const heute = heuteIso();
+    return (await store.list('mitarbeiter')).filter((m) => !m._geloescht)
+      .map((m) => ({ ...m, ausgeschieden: !!(m.austrittsdatum && m.austrittsdatum < heute) }));
+  },
+  async termine() {
+    return werkora.verfuegbar ? werkora.liste('termine') : (await store.list('termine')).filter((t) => !t._geloescht);
+  },
+  lies: (id) => (werkora.verfuegbar ? werkora.lies('termine', id) : store.get('termine', id)),
+  schreibe: (t) => (werkora.verfuegbar ? werkora.schreibe('termine', t, nutzer.uid)
+    : store.put('termine', { ...t, geaendertVon: meinName(), geaendertAm: new Date().toISOString() })),
+  loesche: (id) => (werkora.verfuegbar ? Promise.reject(new Error('Werkora-Termine bitte in Werkora löschen.')) : store.remove('termine', id)),
+  neueId: () => (werkora.verfuegbar ? werkora.neueId() : uid()),
+};
+const tafelRef = (t) => t?.tafelTerminId || t?.werkoraTerminId || '';
 const ENTWURF_KEY = 'kk-entwurf';
 const ONBOARDING_KEY = 'kk-onboarding-aus';
 
@@ -138,6 +163,7 @@ function route({ scroll = 0 } = {}) {
     preise: [renderPreise, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
+    mitarbeiter: [renderMitarbeiter, ''],
     gobd: [renderGobd, ''],
     felder: [renderFelder, ''],
     texte: [renderTexte, ''],
@@ -176,7 +202,8 @@ function menue() {
     { titel: 'Arbeit', eintraege: [
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
-      werkora.verfuegbar && { route: 'team', icon: '👷', titel: 'Team', sub: 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' },
+      { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkora.verfuegbar ? 'Kommen aus Werkora' : 'Team anlegen: Name, Farbe auf der Plantafel, Kontakt, Wochenstunden' },
+      { route: 'team', icon: '👷', titel: 'Team', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge ohne Termin einplanen' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist' },
     ] },
     { titel: 'Kalkulation', eintraege: [
@@ -720,6 +747,7 @@ async function speichereProjekt(p) {
 // ---------------------------------------------------------------------------
 const teamZugangMoeglich = () => werkora.verfuegbar && gemeinsam();
 
+
 /** Schreibt das Baustellenblatt (ohne Preise) für zugeteilte Mitarbeiter bzw. entfernt es. */
 async function veroeffentlicheBaustelle(p) {
   if (!teamZugangMoeglich()) return p;
@@ -781,7 +809,7 @@ let liveGeaendert = new Set();
 function starteLive() {
   stoppeLive();
   if (!nutzer || mitarbeiterModus || !gemeinsam()) return;
-  liveBeenden = ['projekte', 'kunden', 'vertraege', 'akte'].map((samm) => store.beobachte(samm, (aenderungen) => {
+  liveBeenden = ['projekte', 'kunden', 'vertraege', 'akte', 'termine', 'mitarbeiter'].map((samm) => store.beobachte(samm, (aenderungen) => {
     const fremd = aenderungen.filter((a) => a.typ === 'removed' || !a.daten?.geaendertVon || a.daten.geaendertVon !== meinName());
     if (!fremd.length) return;
     for (const a of fremd) liveGeaendert.add(`${samm}:${a.daten?.id || ''}`);
@@ -831,7 +859,7 @@ function zeigeLiveHinweis() {
 }
 
 function teamAbschnitt(p) {
-  if (!teamZugangMoeglich()) return '';
+  if (!teamZugangMoeglich() && !tafel.eigen) return '';
   return `<h2 class="h2">Team auf der Baustelle</h2>
     <div class="chip-reihe" id="team-baustelle"><button type="button" class="chip ${(p.mitarbeiterIds || []).length ? '' : 'grau'}" id="team-zuteilen">👷 ${(p.mitarbeiterIds || []).length ? `${p.mitarbeiterIds.length} zugeteilt …` : 'Mitarbeiter zuteilen'}</button></div>`;
 }
@@ -840,16 +868,16 @@ async function bindeTeamAbschnitt(p) {
   const box = view.querySelector('#team-baustelle');
   if (!box) return;
   let alle = [];
-  try { alle = await werkora.mitarbeiter(); } catch { /* Namen optional */ }
+  try { alle = await tafel.mitarbeiter(); } catch { /* Namen optional */ }
   const name = (id) => alle.find((m) => m.id === id)?.name || 'Mitarbeiter';
   const ids = p.mitarbeiterIds || [];
   if (ids.length) box.querySelector('#team-zuteilen').textContent = `👷 ${ids.map(name).join(', ')}`;
   box.querySelector('#team-zuteilen').addEventListener('click', () => {
     const s = sheet(`<h3>Team auf der Baustelle</h3>
-      <p class="mute" style="margin-top:-8px">Zugeteilte Mitarbeiter sehen in der App nur dieses Baustellenblatt: Adresse, Termine, Leistungen ohne Preise, Checkliste, Bautagebuch und Mängel. Sie können Einträge, Mängel und Fotos melden. Angebote, Preise und Rechnungen sehen sie nicht.</p>
+      <p class="mute" style="margin-top:-8px">${teamZugangMoeglich() ? 'Zugeteilte Mitarbeiter sehen in der App nur dieses Baustellenblatt: Adresse, Termine, Leistungen ohne Preise, Checkliste, Bautagebuch und Mängel. Sie können Einträge, Mängel und Fotos melden. Angebote, Preise und Rechnungen sehen sie nicht.' : 'Die Projekttermine erscheinen auf der Plantafel in den Zeilen der zugeteilten Mitarbeiter.'}</p>
       <form id="tzf">
-        ${alle.filter((m) => !m.ausgeschieden || ids.includes(m.id)).map((m) => `<label class="check"><input type="checkbox" name="ma_${esc(m.id)}" ${ids.includes(m.id) ? 'checked' : ''}> <span><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span>${esc(m.name)}</span></label>`).join('') || '<p class="mute">In Werkora sind noch keine Mitarbeiter angelegt.</p>'}
-        <p class="mute klein">Anmelden können sich Mitarbeiter mit ihrem Werkora-Konto (Rolle „Mitarbeiter“ oder „Techniker“, mit Mitarbeiter verknüpft) unter derselben Adresse wie Berger KI.</p>
+        ${alle.filter((m) => !m.ausgeschieden || ids.includes(m.id)).map((m) => `<label class="check"><input type="checkbox" name="ma_${esc(m.id)}" ${ids.includes(m.id) ? 'checked' : ''}> <span><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span>${esc(m.name)}</span></label>`).join('') || (tafel.eigen ? '<p class="mute">Noch keine Mitarbeiter angelegt – unter <a href="#/mitarbeiter">Menü › Mitarbeiter</a>.</p>' : '<p class="mute">In Werkora sind noch keine Mitarbeiter angelegt.</p>')}
+        ${teamZugangMoeglich() ? '<p class="mute klein">Anmelden können sich Mitarbeiter mit ihrem Werkora-Konto (Rolle „Mitarbeiter“ oder „Techniker“, mit Mitarbeiter verknüpft) unter derselben Adresse wie Berger KI.</p>' : ''}
         <button class="btn block" type="submit">Speichern</button>
       </form>`);
     s.querySelector('#tzf').addEventListener('submit', async (e) => {
@@ -2857,6 +2885,12 @@ function bindeTermine(p) {
       e.preventDefault();
       try {
         const neu = termin({ ...formularDaten(e.target), id: t?.id || uid() });
+        if (t?.werkoraTerminId) neu.werkoraTerminId = t.werkoraTerminId;
+        if (t?.tafelTerminId) {
+          neu.tafelTerminId = t.tafelTerminId;
+          const tt = await tafel.lies(t.tafelTerminId).catch(() => null);
+          if (tt && tafel.eigen) await tafel.schreibe({ ...verschiebeTafelTermin(tt, { nachTag: neu.datum }), start: `${neu.datum}T${neu.von || String(tt.start).slice(11, 16) || '08:00'}`, titel: neu.titel });
+        }
         await speichereProjekt({ ...p, termine: [...(p.termine || []).filter((x) => x.id !== neu.id), neu] });
         route();
       } catch (err) { toast(err.message, 'fehler'); }
@@ -2864,6 +2898,7 @@ function bindeTermine(p) {
     s.querySelector('#ics')?.addEventListener('click', () => ladeKalender([{ ...t, projekt: p }], `Termin_${t.datum}.ics`));
     s.querySelector('#del')?.addEventListener('click', async () => {
       if (!(await bestaetigen('Termin löschen?', { ja: 'Löschen' }))) return;
+      if (t.tafelTerminId && tafel.eigen) await tafel.loesche(t.tafelTerminId).catch(() => {});
       await speichereProjekt({ ...p, termine: (p.termine || []).filter((x) => x.id !== t.id) });
       route();
     });
@@ -3595,7 +3630,7 @@ async function renderProfil() {
 
   view.querySelector('#export').addEventListener('click', async () => {
     const daten = { exportiertAm: new Date().toISOString(), betrieb: await store.getBetrieb() };
-    for (const s of ['kunden', 'preise', 'vorlagen', 'vertraege', 'freigaben']) daten[s] = await store.list(s);
+    for (const s of ['kunden', 'preise', 'vorlagen', 'vertraege', 'freigaben', 'mitarbeiter', 'termine']) daten[s] = await store.list(s);
     daten.projekte = await Promise.all((await store.list('projekte')).map((p) => store.get('projekte', p.id)));
     try {
       await plattform.speichere(new Blob([JSON.stringify(daten, null, 2)], { type: 'application/json' }), `berger-ki-export-${new Date().toISOString().slice(0, 10)}.json`);
@@ -3730,16 +3765,13 @@ const TEAM_REITER = [['planen', '📅 Einplanen'], ['zeiten', '⏱ Zeiten'], ['w
 
 async function renderTeam() {
   const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
-  const reiter = TEAM_REITER.some(([id]) => id === teile[1]) ? teile[1] : 'planen';
-  if (!werkora.verfuegbar) {
-    view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Team</h1>
-      <div class="leer"><div class="leer-icon">👷</div><p>Die Team-Funktionen (Einplanen, Zeiten freigeben, Wartungen abrechnen) nutzen die Daten aus Werkora. Sie stehen zur Verfügung, sobald Berger KI mit Werkora verbunden ist.</p></div>`;
-    return;
-  }
+  // Zeiten und Wartungen lesen Werkoras Zeiterfassung/Projekte; Einplanen geht auch ohne
+  const reiterListe = werkora.verfuegbar ? TEAM_REITER : TEAM_REITER.filter(([id]) => id === 'planen');
+  const reiter = reiterListe.some(([id]) => id === teile[1]) ? teile[1] : 'planen';
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Team</h1>
-    <nav class="reiter" aria-label="Team-Bereiche">${TEAM_REITER.map(([id, name]) => `<a href="#/team/${id}" class="${id === reiter ? 'aktiv' : ''}" ${id === reiter ? 'aria-current="page"' : ''}>${name}</a>`).join('')}</nav>
-    <div id="team-inhalt"><p class="mute">Lade Daten aus Werkora …</p></div>`;
+    ${reiterListe.length > 1 ? `<nav class="reiter" aria-label="Team-Bereiche">${reiterListe.map(([id, name]) => `<a href="#/team/${id}" class="${id === reiter ? 'aktiv' : ''}" ${id === reiter ? 'aria-current="page"' : ''}>${name}</a>`).join('')}</nav>` : ''}
+    <div id="team-inhalt"><p class="mute">Lade …</p></div>`;
   const el = view.querySelector('#team-inhalt');
   try {
     if (reiter === 'zeiten') await teamZeiten(el, teile[2]);
@@ -3747,7 +3779,7 @@ async function renderTeam() {
     else await teamPlanen(el);
   } catch (err) {
     console.error(err);
-    el.innerHTML = `<div class="leer"><p>Werkora-Daten konnten nicht geladen werden: ${esc(err.message || String(err))}</p></div>`;
+    el.innerHTML = `<div class="leer"><p>${werkora.verfuegbar ? 'Werkora-Daten' : 'Daten'} konnten nicht geladen werden: ${esc(err.message || String(err))}</p></div>`;
   }
 }
 
@@ -3761,37 +3793,37 @@ async function zeichnePlantafel(box) {
   const woche = ptWoche || wochenStart(heuteIso());
   const [kiP, kk, termine, ma] = await Promise.all([
     store.list('projekte'), store.list('kunden'),
-    werkora.verfuegbar ? werkora.liste('termine').catch(() => []) : [],
-    werkora.verfuegbar ? werkora.mitarbeiter().catch(() => []) : [],
+    tafel.termine().catch(() => []),
+    tafel.mitarbeiter().catch(() => []),
   ]);
   if (!box.isConnected) return;
   const eintraege = plantafelEintraege({ termine, kiProjekte: kiP, kiKunden: kk });
-  const tafel = plantafelWoche({ woche, eintraege, mitarbeiter: ma });
+  const raster = plantafelWoche({ woche, eintraege, mitarbeiter: ma });
   const { kw, jahr } = kalenderwoche(woche);
   const heute = heuteIso();
-  const nurTermine = tafel.zeilen.length === 1;
+  const nurTermine = raster.zeilen.length === 1;
   const liste = [];
   const eintragHtml = (e, tag) => {
     liste.push(e);
     const fortsetzung = e.von < tag;
-    const farbe = e.farbe || (e.quelle === 'ki' ? 'var(--akzent)' : '#94a3b8');
-    return `<button type="button" class="pt-eintrag ${e.quelle === 'ki' ? 'pt-ki' : ''} ${e.status === 'erledigt' || e.status === 'dokumentiert' ? 'pt-fertig' : ''}" data-e="${liste.length - 1}" data-tag="${tag}" style="--f:${esc(farbe)}" title="${esc([e.titel, e.kunde, e.ort].filter(Boolean).join(' · '))}">
+    const farbe = e.farbe || (e.kiProjektId ? 'var(--akzent)' : '#94a3b8');
+    return `<button type="button" class="pt-eintrag ${e.kiProjektId ? 'pt-ki' : ''} ${e.status === 'erledigt' || e.status === 'dokumentiert' ? 'pt-fertig' : ''}" data-e="${liste.length - 1}" data-tag="${tag}" style="--f:${esc(farbe)}" title="${esc([e.titel, e.kunde, e.ort].filter(Boolean).join(' · '))}">
       <span class="pt-zeit">${fortsetzung ? '↦' : esc(e.zeit || '')}</span><span class="pt-titel">${esc(e.titel)}</span></button>`;
   };
   box.innerHTML = `
     <div class="label pt-kopf"><span>🗓 Plantafel · KW ${kw}/${jahr}</span>
       <span class="pt-nav"><button type="button" class="rund klein-rund" data-pt="-7" aria-label="Vorige Woche">‹</button><button type="button" class="btn sekundaer klein" data-pt="0">Heute</button><button type="button" class="rund klein-rund" data-pt="7" aria-label="Nächste Woche">›</button></span></div>
-    <div class="karte pt-karte"><div class="pt-raster" style="--tage:${tafel.tage.length}" role="grid" aria-label="Plantafel KW ${kw}">
+    <div class="karte pt-karte"><div class="pt-raster" style="--tage:${raster.tage.length}" role="grid" aria-label="Plantafel KW ${kw}">
       <div class="pt-ecke" role="columnheader">${nurTermine ? '' : 'Team'}</div>
-      ${tafel.tage.map((t) => `<div class="pt-tag ${t === heute ? 'heute' : ''}" role="columnheader"><b>${WOCHENTAG_KURZ[new Date(`${t}T12:00:00`).getDay()]}</b> ${esc(formatDatum(t).slice(0, 6))}</div>`).join('')}
-      ${tafel.zeilen.map((z) => `
-        <div class="pt-name" role="rowheader">${z.id === OHNE ? '' : `<span class="ma-punkt" style="background:${esc(z.farbe || '#94a3b8')}"></span>`}<span>${esc(nurTermine ? 'Termine' : z.name)}${z.id !== OHNE ? `<small>${z.belegteTage ? `${z.belegteTage} von ${tafel.tage.length} Tagen` : 'frei'}</small>` : ''}</span></div>
-        ${z.zellen.map((zelle, i) => `<div class="pt-zelle ${tafel.tage[i] === heute ? 'heute' : ''} ${tafel.tage[i] < heute ? 'vergangen' : ''}" data-zeile="${esc(z.id)}" data-tag="${tafel.tage[i]}" role="gridcell">
-          ${zelle.map((e) => eintragHtml(e, tafel.tage[i])).join('')}
-          ${tafel.tage[i] >= heute ? `<button type="button" class="pt-plus" aria-label="Am ${esc(formatDatum(tafel.tage[i]))}${z.id === OHNE ? '' : ` für ${esc(z.name)}`} einplanen">＋</button>` : ''}
+      ${raster.tage.map((t) => `<div class="pt-tag ${t === heute ? 'heute' : ''}" role="columnheader"><b>${WOCHENTAG_KURZ[new Date(`${t}T12:00:00`).getDay()]}</b> ${esc(formatDatum(t).slice(0, 6))}</div>`).join('')}
+      ${raster.zeilen.map((z) => `
+        <div class="pt-name" role="rowheader">${z.id === OHNE ? '' : `<span class="ma-punkt" style="background:${esc(z.farbe || '#94a3b8')}"></span>`}<span>${esc(nurTermine ? 'Termine' : z.name)}${z.id !== OHNE ? `<small>${z.belegteTage ? `${z.belegteTage} von ${raster.tage.length} Tagen` : 'frei'}</small>` : ''}</span></div>
+        ${z.zellen.map((zelle, i) => `<div class="pt-zelle ${raster.tage[i] === heute ? 'heute' : ''} ${raster.tage[i] < heute ? 'vergangen' : ''}" data-zeile="${esc(z.id)}" data-tag="${raster.tage[i]}" role="gridcell">
+          ${zelle.map((e) => eintragHtml(e, raster.tage[i])).join('')}
+          ${raster.tage[i] >= heute ? `<button type="button" class="pt-plus" aria-label="Am ${esc(formatDatum(raster.tage[i]))}${z.id === OHNE ? '' : ` für ${esc(z.name)}`} einplanen">＋</button>` : ''}
         </div>`).join('')}`).join('')}
     </div></div>
-    <p class="mute klein pt-hilfe">${werkora.verfuegbar ? 'Termine kommen aus der Werkora-Plantafel und deinen Projekten.' : 'Termine aus deinen Projekten.'} ＋ plant einen Auftrag ein${werkora.verfuegbar ? '; am PC lassen sich Termine auf einen anderen Tag oder Mitarbeiter ziehen' : ''}.</p>`;
+    <p class="mute klein pt-hilfe">${werkora.verfuegbar ? 'Termine kommen aus der Werkora-Plantafel und deinen Projekten.' : ma.length ? 'Termine aus der Plantafel und deinen Projekten.' : 'Lege unter <a href="#/mitarbeiter">Menü › Mitarbeiter</a> dein Team an, dann bekommt jeder eine eigene Zeile.'} ＋ plant einen Auftrag ein; am PC lassen sich Termine auf einen anderen Tag oder Mitarbeiter ziehen.</p>`;
 
   // Schmaler Bildschirm: zum heutigen Tag scrollen
   const karte = box.querySelector('.pt-karte');
@@ -3817,7 +3849,7 @@ async function zeichnePlantafel(box) {
   let gezogen = null;
   box.querySelectorAll('.pt-eintrag').forEach((b) => {
     const e = liste[Number(b.dataset.e)];
-    if (!kannZiehen || (e.quelle === 'werkora' && !werkora.verfuegbar)) return;
+    if (!kannZiehen) return;
     b.draggable = true;
     b.addEventListener('dragstart', (ev) => {
       gezogen = { e, tag: b.dataset.tag, zeile: b.closest('.pt-zelle').dataset.zeile };
@@ -3847,12 +3879,12 @@ async function zeichnePlantafel(box) {
 
 /** Verschiebt einen Plantafel-Eintrag (Werkora-Termin und ggf. verknüpften Projekttermin bzw. Projekttermin). */
 async function verschiebeEintrag(e, { nachTag, vonZeile, nachZeile }) {
-  if (e.quelle === 'werkora') {
-    const aktuell = (await werkora.lies('termine', e.id)) || e.roh;
-    await werkora.schreibe('termine', verschiebeWerkoraTermin(aktuell, { nachTag, vonZeile, nachZeile }), nutzer.uid);
+  if (e.quelle === 'tafel') {
+    const aktuell = (await tafel.lies(e.id)) || e.roh;
+    await tafel.schreibe(verschiebeTafelTermin(aktuell, { nachTag, vonZeile, nachZeile }));
     if (e.kiProjektId) {
       const p = await store.get('projekte', e.kiProjektId);
-      if (p) await speichereProjekt({ ...p, termine: (p.termine || []).map((t) => (t.werkoraTerminId === e.id ? { ...t, datum: nachTag } : t)) });
+      if (p && (p.termine || []).some((t) => tafelRef(t) === e.id)) await speichereProjekt({ ...p, termine: (p.termine || []).map((t) => (tafelRef(t) === e.id ? { ...t, datum: nachTag } : t)) });
     }
     return;
   }
@@ -3865,6 +3897,7 @@ async function verschiebeEintrag(e, { nachTag, vonZeile, nachZeile }) {
 async function plantafelPlanen(tag, zeile, { ma, termine, kiP, kk }) {
   const heute = heuteIso();
   const [wp, wk] = werkora.verfuegbar ? await Promise.all([werkora.liste('projekte').catch(() => []), werkora.kunden().catch(() => [])]) : [[], []];
+  const tafelTermine = termine;
   const ohneTermin = new Set(warteschlange({ werkoraProjekte: wp, termine, kiProjekte: kiP, werkoraKunden: wk, kiKunden: kk, heute }).map((a) => `${a.quelle}:${a.id}`));
   const alle = warteschlange({ werkoraProjekte: wp, termine: [], kiProjekte: kiP.map((p) => ({ ...p, termine: [] })), werkoraKunden: wk, kiKunden: kk, heute })
     .map((a) => ({ ...a, ohne: ohneTermin.has(`${a.quelle}:${a.id}`) }))
@@ -3879,40 +3912,17 @@ async function plantafelPlanen(tag, zeile, { ma, termine, kiP, kk }) {
         <span class="zeile-main"><span class="zeile-titel">${esc(a.titel)}</span><span class="zeile-sub">${esc([a.kunde, a.ort].filter(Boolean).join(' · '))}</span></span>
         ${a.ohne ? '<span class="marke">ohne Termin</span>' : '<span class="pfeil">›</span>'}
       </button>`).join('')}</div>` : '<p class="mute">Keine angenommenen Aufträge.</p>'}
-    ${werkora.verfuegbar ? '<button type="button" class="btn sekundaer block" id="pt-frei" style="margin-top:12px">Freier Termin (ohne Auftrag)</button>' : ''}`);
-  const auslastung = (mid) => termine.filter((t) => t.status !== 'storniert' && (t.mitarbeiterIds || []).includes(mid) && String(t.start).slice(0, 10) >= heute && String(t.start).slice(0, 10) <= plusTageIso(heute, 13)).length;
+    <button type="button" class="btn sekundaer block" id="pt-frei" style="margin-top:12px">Freier Termin (ohne Auftrag)</button>`);
+  const auslastung = (mid) => tafelTermine.filter((t) => t.status !== 'storniert' && (t.mitarbeiterIds || []).includes(mid) && String(t.start).slice(0, 10) >= heute && String(t.start).slice(0, 10) <= plusTageIso(heute, 13)).length;
   const vorgabe = { datum: tag, maIds: person ? [person.id] : [] };
   s.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
     const a = alle[Number(b.dataset.a)];
-    if (werkora.verfuegbar) einplanenDialog(a, { ma, auslastung, kk, vorgabe });
-    else kiTerminDialog(a, tag);
+    einplanenDialog(a, { ma, auslastung, kk, vorgabe });
   }));
   s.querySelector('#pt-frei')?.addEventListener('click', () => einplanenDialog({ quelle: 'frei', titel: '', ort: '', kundeId: '', id: '' }, { ma, auslastung, kk, vorgabe }));
 }
 
-/** Ohne Werkora: Termin direkt im Berger-KI-Projekt. */
-function kiTerminDialog(a, tag) {
-  const s = sheet(`
-    <h3>Termin am ${esc(formatDatum(tag))}</h3>
-    <p class="mute" style="margin-top:-8px">${esc([a.titel, a.kunde].filter(Boolean).join(' · '))}</p>
-    <form id="ktf">
-      <label class="feld"><span>Was?</span><input name="titel" value="Ausführung" required></label>
-      <div class="reihe"><label class="feld"><span>Beginn</span><input name="von" type="time" value="07:30"></label><label class="feld"><span>Ende</span><input name="bis" type="time"></label></div>
-      <button class="btn block" type="submit">Eintragen</button>
-    </form>`);
-  s.querySelector('#ktf').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const d = formularDaten(e.target);
-    try {
-      const p = await store.get('projekte', a.id);
-      await speichereProjekt({ ...p, termine: [...(p.termine || []), termin({ id: uid(), datum: tag, von: d.von, bis: d.bis, titel: d.titel })] });
-      toast(`Eingeplant am ${formatDatum(tag)}`, 'ok');
-      route();
-    } catch (err) { toast(err.message, 'fehler'); }
-  });
-}
-
-/** Werkora-Termin ohne Berger-KI-Projekt: ansehen, Tag/Mitarbeiter ändern (auch am Handy). */
+/** Plantafel-Termin ohne Berger-KI-Projekt: ansehen, Tag/Mitarbeiter ändern (auch am Handy). */
 function plantafelTerminSheet(e, { ma }) {
   const t = e.roh;
   const s = sheet(`
@@ -3925,20 +3935,90 @@ function plantafelTerminSheet(e, { ma }) {
         <label class="feld"><span>Beginn</span><input name="uhrzeit" type="time" value="${esc(e.zeit || '')}"></label>
       </div>
       <div class="label">Mitarbeiter</div>
-      <div class="karte ma-wahl">${ma.filter((m) => !m.ausgeschieden).map((m) => `<label class="zeile check-zeile"><input type="checkbox" name="ma" value="${esc(m.id)}" ${e.mitarbeiterIds.includes(m.id) ? 'checked' : ''}><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span></span></label>`).join('') || '<p class="mute" style="padding:12px">Keine Mitarbeiter in Werkora.</p>'}</div>
+      <label class="feld"><span>Titel</span><input name="titel" value="${esc(e.titel)}" required></label>
+      <div class="karte ma-wahl">${ma.filter((m) => !m.ausgeschieden).map((m) => `<label class="zeile check-zeile"><input type="checkbox" name="ma" value="${esc(m.id)}" ${e.mitarbeiterIds.includes(m.id) ? 'checked' : ''}><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span></span></label>`).join('') || '<p class="mute" style="padding:12px">Keine Mitarbeiter angelegt.</p>'}</div>
       <button class="btn block" type="submit">Speichern</button>
+      ${tafel.eigen ? '<button type="button" class="btn gefahr block" id="pt-loeschen" style="margin-top:10px">Termin löschen</button>' : ''}
     </form>
-    <p class="mute klein">Weitere Angaben (Serie, Geräte, Teams) in der Werkora-Plantafel.</p>`);
+    ${tafel.eigen ? '' : '<p class="mute klein">Weitere Angaben (Serie, Geräte, Teams) in der Werkora-Plantafel.</p>'}`);
+  s.querySelector('#pt-loeschen')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`Termin „${e.titel}“ löschen?`, { ja: 'Löschen' }))) return;
+    try { await tafel.loesche(e.id); toast('Termin gelöscht', 'ok'); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
   s.querySelector('#ptf').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const d = formularDaten(ev.target);
     try {
       if (d.uhrzeit && !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.uhrzeit)) throw new Error('Uhrzeit bitte als HH:MM.');
-      const aktuell = (await werkora.lies('termine', e.id)) || t;
-      const verschoben = verschiebeWerkoraTermin(aktuell, { nachTag: d.datum });
-      const neu = { ...verschoben, start: `${d.datum}T${d.uhrzeit || String(aktuell.start).slice(11, 16) || '08:00'}`, mitarbeiterIds: [...ev.target.querySelectorAll('input[name="ma"]:checked')].map((c) => c.value) };
-      await werkora.schreibe('termine', neu, nutzer.uid);
+      const aktuell = (await tafel.lies(e.id)) || t;
+      const verschoben = verschiebeTafelTermin(aktuell, { nachTag: d.datum });
+      const neu = { ...verschoben, titel: String(d.titel || '').trim() || aktuell.titel, start: `${d.datum}T${d.uhrzeit || String(aktuell.start).slice(11, 16) || '08:00'}`, mitarbeiterIds: [...ev.target.querySelectorAll('input[name="ma"]:checked')].map((c) => c.value) };
+      await tafel.schreibe(neu);
       toast('Termin gespeichert', 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Mitarbeiter (eigene, ohne Werkora)
+// ---------------------------------------------------------------------------
+async function renderMitarbeiter() {
+  const alle = (await tafel.mitarbeiter()).sort((a, b) => Number(!!a.ausgeschieden) - Number(!!b.ausgeschieden) || String(a.name).localeCompare(String(b.name), 'de'));
+  const zeile = (m) => `<${tafel.eigen ? 'button type="button"' : 'div'} class="zeile ${m.ausgeschieden ? 'vergangen' : ''}" data-ma="${esc(m.id)}">
+      <span class="ma-punkt gross" style="background:${esc(m.farbe || '#94a3b8')}"></span>
+      <span class="zeile-main"><span class="zeile-titel">${esc(m.name)}${m.ausgeschieden ? ' <span class="marke grau">ausgeschieden</span>' : ''}</span>
+      <span class="zeile-sub">${esc([m.funktion, m.telefon, m.wochenstunden !== '' && m.wochenstunden != null ? `${String(m.wochenstunden).replace('.', ',')} Std./Woche` : ''].filter(Boolean).join(' · ') || ' ')}</span></span>
+      ${tafel.eigen ? '<span class="pfeil">›</span>' : ''}</${tafel.eigen ? 'button' : 'div'}>`;
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Mitarbeiter</h1>
+    ${tafel.eigen ? '<p class="mute">Jeder Mitarbeiter bekommt eine Zeile auf der Plantafel. Zuteilen kannst du sie beim Einplanen oder im Projekt unter „Team auf der Baustelle“.</p>' : '<p class="hinweis-band">Berger KI ist mit Werkora verbunden: Mitarbeiter werden in Werkora gepflegt und hier nur angezeigt.</p>'}
+    ${alle.length ? `<div class="karte">${alle.map(zeile).join('')}</div>` : '<div class="leer"><div class="leer-icon">🧑‍🔧</div><p>Noch keine Mitarbeiter.</p></div>'}
+    ${tafel.eigen ? '<button type="button" class="btn block" id="ma-neu" style="margin-top:14px">＋ Mitarbeiter anlegen</button>' : ''}`;
+  if (!tafel.eigen) return;
+  view.querySelector('#ma-neu').addEventListener('click', () => mitarbeiterSheet(null, alle));
+  view.querySelectorAll('[data-ma]').forEach((b) => b.addEventListener('click', () => mitarbeiterSheet(alle.find((m) => m.id === b.dataset.ma), alle)));
+}
+
+function mitarbeiterSheet(m, alle) {
+  const farbe = m?.farbe || freieFarbe(alle);
+  const s = sheet(`
+    <h3>${m ? 'Mitarbeiter bearbeiten' : 'Neuer Mitarbeiter'}</h3>
+    <form id="maf">
+      <label class="feld"><span>Name *</span><input name="name" value="${esc(m?.name || '')}" required autocomplete="off"></label>
+      <label class="feld"><span>Funktion</span><input name="funktion" value="${esc(m?.funktion || '')}" placeholder="z. B. Geselle, Monteur, Azubi" list="ma-funktionen"></label>
+      <datalist id="ma-funktionen">${['Meister', 'Geselle', 'Monteur', 'Helfer', 'Azubi', 'Büro'].map((x) => `<option value="${x}">`).join('')}</datalist>
+      <div class="reihe">
+        <label class="feld"><span>Telefon</span><input name="telefon" type="tel" value="${esc(m?.telefon || '')}"></label>
+        <label class="feld"><span>E-Mail</span><input name="email" type="email" value="${esc(m?.email || '')}"></label>
+      </div>
+      <div class="label">Farbe auf der Plantafel</div>
+      <div class="farb-wahl" role="radiogroup" aria-label="Farbe">${MA_FARBEN.map((f) => `<label><input type="radio" name="farbe" value="${f}" ${f === farbe ? 'checked' : ''}><span style="background:${f}"></span></label>`).join('')}</div>
+      <div class="reihe">
+        <label class="feld"><span>Wochenstunden</span><input name="wochenstunden" inputmode="decimal" value="${esc(m?.wochenstunden ?? '')}" placeholder="40"></label>
+        <label class="feld"><span>Ausgeschieden zum</span><input name="austrittsdatum" type="date" value="${esc(m?.austrittsdatum || '')}"></label>
+      </div>
+      <button class="btn block" type="submit">Speichern</button>
+      ${m ? '<button type="button" class="btn gefahr block" id="ma-weg" style="margin-top:10px">Mitarbeiter löschen</button>' : ''}
+    </form>`);
+  s.querySelector('#maf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const neu = mitarbeiterDatensatz(formularDaten(e.target), { id: uid(), alt: m || {} });
+      await store.put('mitarbeiter', neu);
+      toast(m ? 'Gespeichert' : `${neu.name} angelegt`, 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#ma-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`${m.name} löschen? Die Termine bleiben erhalten, nur die Zuteilung zu ${m.name} wird entfernt. Wer nur nicht mehr da ist, bekommt besser ein Austrittsdatum.`, { ja: 'Löschen' }))) return;
+    try {
+      for (const t of ohneMitarbeiter(await tafel.termine(), m.id)) await tafel.schreibe(t);
+      for (const p of (await store.list('projekte')).filter((x) => (x.mitarbeiterIds || []).includes(m.id))) {
+        await speichereProjekt({ ...p, mitarbeiterIds: p.mitarbeiterIds.filter((id) => id !== m.id) });
+      }
+      await store.remove('mitarbeiter', m.id);
+      toast(`${m.name} gelöscht`, 'ok');
       route();
     } catch (err) { toast(err.message, 'fehler'); }
   });
@@ -3947,13 +4027,13 @@ function plantafelTerminSheet(e, { ma }) {
 async function teamPlanen(el) {
   const heute = heuteIso();
   const [wp, termine, kiP, wk, kk, ma] = await Promise.all([
-    werkora.liste('projekte'), werkora.liste('termine'), store.list('projekte'), werkora.kunden(), store.list('kunden'), werkora.mitarbeiter(),
+    werkora.verfuegbar ? werkora.liste('projekte') : [], tafel.termine(), store.list('projekte'), werkora.verfuegbar ? werkora.kunden() : [], store.list('kunden'), tafel.mitarbeiter(),
   ]);
   const liste = warteschlange({ werkoraProjekte: wp, termine, kiProjekte: kiP, werkoraKunden: wk, kiKunden: kk, heute });
   const bis = plusTageIso(heute, 13);
   const auslastung = (mid) => termine.filter((t) => t.status !== 'storniert' && (t.mitarbeiterIds || []).includes(mid) && String(t.start).slice(0, 10) >= heute && String(t.start).slice(0, 10) <= bis).length;
   el.innerHTML = `
-    <p class="mute">Aufträge, die angenommen sind, aber noch keinen Termin ab heute haben – älteste zuerst. Ein Termin landet direkt auf der Werkora-Plantafel.</p>
+    <p class="mute">Aufträge, die angenommen sind, aber noch keinen Termin ab heute haben – älteste zuerst. Ein Termin landet direkt auf der ${tafel.name}${tafel.eigen ? ' (Übersicht)' : ''}.</p>
     ${liste.length ? `<div class="karte">${liste.map((a, i) => `
       <button type="button" class="zeile" data-planen="${i}">
         <span class="aufgabe-icon" aria-hidden="true">${a.quelle === 'ki' ? '🧮' : '🗂'}</span>
@@ -3985,7 +4065,7 @@ function einplanenDialog(a, { ma, auslastung, kk, vorgabe = {} }) {
       ${ma.length ? `<div class="karte ma-wahl">${ma.filter((m) => !m.ausgeschieden).sort((x, y) => x.name.localeCompare(y.name, 'de')).map((m) => {
         const n = auslastung(m.id);
         return `<label class="zeile check-zeile"><input type="checkbox" name="ma" value="${esc(m.id)}" ${(vorgabe.maIds || []).includes(m.id) ? 'checked' : ''}><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span><span class="zeile-sub">${n ? `${n} Termin${n === 1 ? '' : 'e'} in den nächsten 14 Tagen` : 'frei in den nächsten 14 Tagen'}</span></span></label>`;
-      }).join('')}</div>` : '<p class="mute">In Werkora sind keine Mitarbeiter angelegt.</p>'}
+      }).join('')}</div>` : (tafel.eigen ? '<p class="mute">Noch keine Mitarbeiter angelegt – unter <a href="#/mitarbeiter">Menü › Mitarbeiter</a>.</p>' : '<p class="mute">In Werkora sind keine Mitarbeiter angelegt.</p>')}
       <label class="feld"><span>Notiz für das Team</span><textarea name="notizen" rows="2"></textarea></label>
       <button class="btn block" type="submit">In die Plantafel eintragen</button>
     </form>`);
@@ -3997,18 +4077,18 @@ function einplanenDialog(a, { ma, auslastung, kk, vorgabe = {} }) {
     knopf.disabled = true;
     try {
       const kiKunde = a.quelle === 'ki' ? kk.find((k) => k.id === a.kundeId) : null;
-      const t = werkoraTermin({
-        id: werkora.neueId(), titel: d.titel, datum: d.datum, uhrzeit: d.uhrzeit, bisDatum: d.bisDatum, ort: d.ort,
-        kundeId: a.quelle === 'werkora' ? a.kundeId : kiKunde?.werkoraId || '', projektId: a.quelle === 'werkora' ? a.id : '',
-        mitarbeiterIds, notizen: [d.notizen, a.quelle === 'ki' ? `Auftrag aus Berger KI: ${a.titel}` : ''].filter(Boolean).join('\n'),
-      });
+      const daten = {
+        id: tafel.neueId(), titel: d.titel, datum: d.datum, uhrzeit: d.uhrzeit, bisDatum: d.bisDatum, ort: d.ort,
+        mitarbeiterIds, notizen: [d.notizen, a.quelle === 'ki' && !tafel.eigen ? `Auftrag aus Berger KI: ${a.titel}` : ''].filter(Boolean).join('\n'),
+      };
+      const t = tafel.eigen
+        ? tafelTermin({ ...daten, kundeId: kiKunde?.id || '', kiProjektId: a.quelle === 'ki' ? a.id : '' })
+        : werkoraTermin({ ...daten, kundeId: a.quelle === 'werkora' ? a.kundeId : kiKunde?.werkoraId || '', projektId: a.quelle === 'werkora' ? a.id : '' });
+      await tafel.schreibe(t);
       if (a.quelle === 'ki') {
         const p = await store.get('projekte', a.id);
         const neu = termin({ id: uid(), datum: d.datum, von: d.uhrzeit, titel: d.titel, notiz: d.notizen });
-        await werkora.schreibe('termine', t, nutzer.uid);
-        await speichereProjekt({ ...p, termine: [...(p.termine || []), { ...neu, werkoraTerminId: t.id }] });
-      } else {
-        await werkora.schreibe('termine', t, nutzer.uid);
+        await speichereProjekt({ ...p, termine: [...(p.termine || []), { ...neu, [tafel.eigen ? 'tafelTerminId' : 'werkoraTerminId']: t.id }] });
       }
       toast(`Eingeplant am ${formatDatum(d.datum)}`, 'ok');
       route();
