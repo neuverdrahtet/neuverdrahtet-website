@@ -87,6 +87,10 @@ export const STANDARD_BETRIEB = {
   rechnungZaehler: 0,
   zahlungszielTage: 14,
   rechnungSchlusstext: 'Vielen Dank für Ihren Auftrag und das entgegengebrachte Vertrauen.',
+  // Mahnwesen
+  mahngebuehr: 2.5,
+  mahnFristTage: 7,
+  basiszins: 1.27,
   eingerichtet: false,
 };
 
@@ -260,6 +264,8 @@ export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, z
   const uebernehmen = (stundenUebernehmen === true || stundenUebernehmen === 'on') && zeitStunden(zeiten) > 0;
   const positionen = uebernehmen ? stundenAusZeiterfassung(projekt.ergebnis?.positionen || [], zeiten, betrieb) : projekt.ergebnis?.positionen || [];
   if (!positionen.length) throw new Error('Ohne Positionen kann keine Rechnung erstellt werden.');
+  if (projekt.rechnung) throw new Error('Dieses Projekt hat schon eine Rechnung.');
+  const abschlaege = aktiveAbschlaege(projekt).map((a) => ({ nummer: a.nummer, datum: a.datum, ...belegBetraege(a) }));
   const { nummer, betriebUpdate } = naechsteRechnungsnummer(betrieb, jetzt);
   const tage = Number.isFinite(Number(zahlungszielTage)) && Number(zahlungszielTage) >= 0 ? Math.round(Number(zahlungszielTage)) : (Number(betrieb.zahlungszielTage) || 14);
   const faellig = new Date(jetzt);
@@ -285,6 +291,10 @@ export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, z
         kleinunternehmer: !!betrieb.kleinunternehmer,
         stundenAusZeiterfassung: uebernehmen,
         zeiten: JSON.parse(JSON.stringify(zeiten)),
+        // Schlussrechnung: bereits gestellte Abschlagsrechnungen werden abgezogen (§ 14 Abs. 5 UStG)
+        abschlaege: abschlaege.map(({ nummer: n, datum, netto, steuer, brutto }) => ({ nummer: n, datum, netto, steuer, brutto })),
+        zeitBestaetigung: uebernehmen && zeitBestaetigungGueltig(projekt) ? projekt.zeitBestaetigung : null,
+        mahnungen: [],
       },
     },
     betriebUpdate,
@@ -313,6 +323,7 @@ export function storniereRechnung(projekt, betrieb, { grund = '' } = {}, jetzt =
     positionen: JSON.parse(JSON.stringify(re.positionen || [])),
     steuersatz: re.steuersatz,
     kleinunternehmer: !!re.kleinunternehmer,
+    abschlaege: JSON.parse(JSON.stringify(re.abschlaege || [])),
   };
   return {
     projekt: {
@@ -496,28 +507,234 @@ export function akteFuerKunde(eintraege, kundeId, projekte = []) {
 }
 
 /** Projekte, Belege und Umsatz eines Kunden für die Kundenakte. */
-export function kundenUebersicht(kundeId, projekte, betrieb = {}) {
+export function kundenUebersicht(kundeId, projekte, betrieb = {}, heute = isoDatum(new Date())) {
   const eigene = (projekte || []).filter((p) => p.kundeId === kundeId)
     .sort((a, b) => String(b.erstelltAm || '').localeCompare(String(a.erstelltAm || '')));
   const belege = [];
   let umsatz = 0;
-  let offen = 0;
   for (const p of eigene) {
     if (p.angebot) {
-      belege.push({ projekt: p, typ: 'angebot', beleg: p.angebot, nummer: p.angebot.nummer, datum: p.angebot.datum, betrag: summen(p.ergebnis?.positionen, betrieb).brutto });
+      belege.push({ projekt: p, typ: 'angebot', beleg: p.angebot, nummer: p.angebot.nummer, datum: p.angebot.datum, betrag: summen(p.ergebnis?.positionen, betrieb).brutto, unterschrieben: !!p.angebot.unterschrift });
+    }
+    for (const a of p.abschlaege || []) {
+      const b = belegBetraege(a);
+      belege.push({ projekt: p, typ: 'abschlag', beleg: a, nummer: a.nummer, datum: a.datum, betrag: b.zahlbetrag, storniert: !!a.storno, bezahlt: !!a.bezahlt });
+      if (a.storno) belege.push({ projekt: p, typ: 'storno', beleg: a.storno, nummer: a.storno.nummer, datum: a.storno.datum, betrag: -b.zahlbetrag });
     }
     for (const a of p.archiv || []) {
-      const betrag = summen(a.rechnung.positionen, a.rechnung).brutto;
+      const betrag = belegBetraege(a.rechnung).zahlbetrag;
       belege.push({ projekt: p, typ: 'rechnung', beleg: a.rechnung, nummer: a.rechnung.nummer, datum: a.rechnung.datum, betrag, storniert: true });
       belege.push({ projekt: p, typ: 'storno', beleg: a.storno, nummer: a.storno.nummer, datum: a.storno.datum, betrag: -betrag });
     }
     if (p.rechnung) {
-      const betrag = summen(p.rechnung.positionen, p.rechnung).brutto;
-      belege.push({ projekt: p, typ: 'rechnung', beleg: p.rechnung, nummer: p.rechnung.nummer, datum: p.rechnung.datum, betrag, bezahlt: p.status === 'bezahlt' });
-      umsatz = rundeCent(umsatz + betrag);
-      if (p.status !== 'bezahlt') offen = rundeCent(offen + betrag);
+      const b = belegBetraege(p.rechnung);
+      belege.push({ projekt: p, typ: 'rechnung', beleg: p.rechnung, nummer: p.rechnung.nummer, datum: p.rechnung.datum, betrag: b.zahlbetrag, bezahlt: p.status === 'bezahlt' });
+      umsatz = rundeCent(umsatz + b.gesamt);
+    } else {
+      umsatz = rundeCent(umsatz + aktiveAbschlaege(p).reduce((n, a) => n + belegBetraege(a).gesamt, 0));
     }
+    if (p.abnahme) belege.push({ projekt: p, typ: 'abnahme', beleg: p.abnahme, nummer: 'Abnahmeprotokoll', datum: p.abnahme.datum, betrag: null });
+  }
+  for (const b of belege) {
+    if (['rechnung', 'abschlag'].includes(b.typ) && !b.storniert && !b.bezahlt && b.beleg.faelligAm < heute) b.ueberfaellig = true;
   }
   belege.sort((a, b) => String(b.datum || '').localeCompare(String(a.datum || '')) || String(b.nummer).localeCompare(String(a.nummer)));
+  const offen = rundeCent(offenePosten(eigene, heute).reduce((n, o) => n + o.betrag, 0));
   return { projekte: eigene, belege, umsatz, offen };
+}
+
+// ---------------------------------------------------------------------------
+// Beträge eines Belegs (Rechnung, Abschlag, Storno, Schlussrechnung)
+// ---------------------------------------------------------------------------
+/**
+ * netto/steuer/brutto der Positionen, gesamt (brutto bzw. netto bei
+ * Kleinunternehmern), abgezogene Abschläge und der Zahlbetrag. Bei
+ * Stornobelegen sind alle Werte negativ.
+ */
+export function belegBetraege(beleg = {}) {
+  const f = beleg.storno ? -1 : 1;
+  const steuer = { steuersatz: beleg.steuersatz, kleinunternehmer: !!beleg.kleinunternehmer };
+  const s = summen(beleg.positionen || [], steuer);
+  const ab = (beleg.abschlaege || []).reduce((n, a) => ({
+    netto: rundeCent(n.netto + (Number(a.netto) || 0)),
+    steuer: rundeCent(n.steuer + (Number(a.steuer) || 0)),
+    brutto: rundeCent(n.brutto + (Number(a.brutto) || 0)),
+  }), { netto: 0, steuer: 0, brutto: 0 });
+  const gesamt = steuer.kleinunternehmer ? s.netto : s.brutto;
+  const abzug = steuer.kleinunternehmer ? ab.netto : ab.brutto;
+  return {
+    netto: rundeCent(f * s.netto),
+    steuer: rundeCent(f * s.steuer),
+    brutto: rundeCent(f * s.brutto),
+    gesamt: rundeCent(f * gesamt),
+    abzuege: { netto: rundeCent(f * ab.netto), steuer: rundeCent(f * ab.steuer), brutto: rundeCent(f * ab.brutto), gesamt: rundeCent(f * abzug) },
+    zahlbetrag: rundeCent(f * (gesamt - abzug)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Abschlagsrechnungen
+// ---------------------------------------------------------------------------
+/** Abschläge, die weder storniert noch abgerechnet sind. */
+export function aktiveAbschlaege(projekt) {
+  return (projekt.abschlaege || []).filter((a) => !a.storno);
+}
+
+/**
+ * Stellt eine Abschlagsrechnung (Nummer aus dem Rechnungskreis). Betrag
+ * netto entweder als Prozent der Auftragssumme oder fest.
+ */
+export function erstelleAbschlag(projekt, betrieb, { prozent, betrag, text = '', zahlungszielTage } = {}, jetzt = new Date()) {
+  if (projekt.rechnung) throw new Error('Es gibt schon eine Schlussrechnung – Abschläge sind nicht mehr möglich.');
+  const auftrag = summen(projekt.ergebnis?.positionen || [], betrieb).netto;
+  let netto = Number(String(betrag ?? '').replace(',', '.'));
+  const pz = Number(String(prozent ?? '').replace(',', '.'));
+  if (!(netto > 0)) {
+    if (!(pz > 0) || pz > 100) throw new Error('Bitte einen Prozentsatz (1–100) oder einen Betrag eingeben.');
+    if (!(auftrag > 0)) throw new Error('Ohne Auftragssumme lässt sich kein prozentualer Abschlag berechnen.');
+    netto = auftrag * pz / 100;
+  }
+  netto = rundeCent(netto);
+  const bisher = aktiveAbschlaege(projekt).reduce((n, a) => n + belegBetraege(a).netto, 0);
+  if (auftrag > 0 && bisher + netto > auftrag + 0.005) {
+    throw new Error(`Die Abschläge (${formatEuro(rundeCent(bisher + netto))} netto) wären höher als die Auftragssumme (${formatEuro(auftrag)} netto).`);
+  }
+  const lfd = (projekt.abschlaege || []).length + 1;
+  const { nummer, betriebUpdate } = naechsteRechnungsnummer(betrieb, jetzt);
+  const tage = Number.isFinite(Number(zahlungszielTage)) && String(zahlungszielTage) !== '' && Number(zahlungszielTage) >= 0 ? Math.round(Number(zahlungszielTage)) : (Number(betrieb.zahlungszielTage) || 14);
+  const faellig = new Date(jetzt);
+  faellig.setDate(faellig.getDate() + tage);
+  const angebot = projekt.angebot ? ` gemäß Angebot ${projekt.angebot.nummer} vom ${formatDatum(projekt.angebot.datum)}` : '';
+  const anteil = auftrag > 0 ? ` (${formatMenge(Math.round((netto / auftrag) * 1000) / 10)} % der Auftragssumme von ${formatEuro(auftrag)} netto)` : '';
+  const abschlag = {
+    abschlag: true,
+    lfd,
+    nummer,
+    datum: isoDatum(jetzt),
+    zahlungszielTage: tage,
+    faelligAm: isoDatum(faellig),
+    betreff: projekt.ergebnis?.betreff || '',
+    text: String(text || '').trim(),
+    auftragNetto: auftrag,
+    positionen: [{ art: 'sonstiges', bezeichnung: `${lfd}. Abschlagszahlung${angebot}`, beschreibung: [String(text || '').trim(), anteil.trim()].filter(Boolean).join(' – '), menge: 1, einheit: 'pauschal', einzelpreis: netto }],
+    steuersatz: Number(betrieb.steuersatz) || 0,
+    kleinunternehmer: !!betrieb.kleinunternehmer,
+    bezahlt: false,
+    mahnungen: [],
+  };
+  return { projekt: { ...projekt, abschlaege: [...(projekt.abschlaege || []), abschlag] }, betriebUpdate, abschlag };
+}
+
+/** Storniert eine Abschlagsrechnung (nur solange keine Schlussrechnung sie abzieht). */
+export function storniereAbschlag(projekt, betrieb, index, { grund = '' } = {}, jetzt = new Date()) {
+  const a = (projekt.abschlaege || [])[index];
+  if (!a || a.storno) throw new Error('Diese Abschlagsrechnung kann nicht storniert werden.');
+  if (projekt.rechnung?.abschlaege?.some((x) => x.nummer === a.nummer)) throw new Error('Die Schlussrechnung zieht diesen Abschlag ab. Bitte zuerst die Schlussrechnung stornieren.');
+  const { nummer, betriebUpdate } = naechsteRechnungsnummer(betrieb, jetzt);
+  const storno = {
+    storno: true, abschlag: true, nummer, datum: isoDatum(jetzt), grund: String(grund || '').trim(),
+    bezug: { nummer: a.nummer, datum: a.datum }, betreff: a.betreff,
+    positionen: JSON.parse(JSON.stringify(a.positionen)), steuersatz: a.steuersatz, kleinunternehmer: !!a.kleinunternehmer,
+  };
+  const abschlaege = projekt.abschlaege.slice();
+  abschlaege[index] = { ...a, storno };
+  return { projekt: { ...projekt, abschlaege }, betriebUpdate, storno };
+}
+
+// ---------------------------------------------------------------------------
+// Offene Posten und Mahnwesen
+// ---------------------------------------------------------------------------
+export const MAHNSTUFEN = [
+  { stufe: 1, titel: 'Zahlungserinnerung' },
+  { stufe: 2, titel: '1. Mahnung' },
+  { stufe: 3, titel: 'Letzte Mahnung' },
+];
+
+const tageZwischen = (vonIso, bisIso) => Math.round((new Date(`${bisIso}T12:00:00`) - new Date(`${vonIso}T12:00:00`)) / 86400000);
+const plusTage = (iso, tage) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + tage); return isoDatum(d); };
+
+/** Alle unbezahlten Rechnungen und Abschläge aus den Projekten. */
+export function offenePosten(projekte, heute = isoDatum(new Date())) {
+  const liste = [];
+  for (const p of projekte || []) {
+    (p.abschlaege || []).forEach((a, index) => {
+      if (a.storno || a.bezahlt) return;
+      liste.push({ projekt: p, beleg: a, art: 'abschlag', index });
+    });
+    if (p.rechnung && p.status !== 'bezahlt') liste.push({ projekt: p, beleg: p.rechnung, art: 'rechnung', index: -1 });
+  }
+  return liste.map((o) => {
+    const ueberfaellig = o.beleg.faelligAm && o.beleg.faelligAm < heute ? tageZwischen(o.beleg.faelligAm, heute) : 0;
+    const letzte = (o.beleg.mahnungen || []).at(-1) || null;
+    return { ...o, betrag: belegBetraege(o.beleg).zahlbetrag, ueberfaellig, letzteMahnung: letzte, mahnstufe: letzte?.stufe || 0 };
+  }).sort((a, b) => b.ueberfaellig - a.ueberfaellig);
+}
+
+/** Zinssatz p. a. nach § 288 BGB: Basiszins + 5 (Verbraucher) bzw. + 9 Prozentpunkte (Unternehmen). */
+export function verzugszinssatz(betrieb, kunde) {
+  const basis = Number(String(betrieb?.basiszins ?? 0).replace(',', '.')) || 0;
+  return rundeCent(basis + (kunde?.firma ? 9 : 5));
+}
+
+/** Vorschlag Mahngebühr: Unternehmen einmalig 40 € Pauschale (§ 288 Abs. 5 BGB), sonst die eigene Gebühr ab der 1. Mahnung. */
+export function vorschlagMahngebuehr(stufe, { betrieb = {}, kunde = null, beleg = {} } = {}) {
+  if (stufe <= 1) return 0;
+  if (kunde?.firma) return (beleg.mahnungen || []).some((m) => m.gebuehr >= 40) ? 0 : 40;
+  return rundeCent(Number(String(betrieb.mahngebuehr ?? 2.5).replace(',', '.')) || 0);
+}
+
+/**
+ * Neue Mahnung zu einer Rechnung/einem Abschlag. Verzug beginnt am Tag nach
+ * der ersten Mahnung (bzw. Zahlungserinnerung) - Zinsen deshalb erst ab der
+ * zweiten Stufe, taggenau auf die Hauptforderung.
+ */
+export function erstelleMahnung(beleg, { betrieb = {}, kunde = null, stufe, gebuehr, zinsen = false, fristTage } = {}, jetzt = new Date()) {
+  const heute = isoDatum(jetzt);
+  const bisher = beleg.mahnungen || [];
+  const st = Number(stufe) || Math.min(3, (bisher.at(-1)?.stufe || 0) + 1);
+  const info = MAHNSTUFEN.find((m) => m.stufe === st);
+  if (!info) throw new Error('Unbekannte Mahnstufe.');
+  const hauptforderung = belegBetraege(beleg).zahlbetrag;
+  if (!(hauptforderung > 0)) throw new Error('Für diesen Beleg ist nichts offen.');
+  const geb = rundeCent(Number(String(gebuehr ?? vorschlagMahngebuehr(st, { betrieb, kunde, beleg })).replace(',', '.')) || 0);
+  if (geb < 0) throw new Error('Die Gebühr darf nicht negativ sein.');
+  const frist = Math.max(1, Math.round(Number(fristTage) || Number(betrieb.mahnFristTage) || 7));
+  const zinsAb = bisher.length ? plusTage(bisher[0].datum, 1) : '';
+  const zinsTage = zinsen && zinsAb && zinsAb <= heute ? tageZwischen(zinsAb, heute) + 1 : 0;
+  const satz = verzugszinssatz(betrieb, kunde);
+  const zinsBetrag = zinsTage ? rundeCent(hauptforderung * satz / 100 * zinsTage / 365) : 0;
+  const gebuehrenBisher = rundeCent(bisher.reduce((n, m) => n + (Number(m.gebuehr) || 0), 0));
+  return {
+    stufe: st,
+    titel: info.titel,
+    datum: heute,
+    frist: plusTage(heute, frist),
+    hauptforderung,
+    gebuehr: geb,
+    gebuehrenBisher,
+    zinsen: zinsBetrag,
+    zinsAb: zinsTage ? zinsAb : '',
+    zinsTage,
+    zinssatz: zinsTage ? satz : 0,
+    gesamt: rundeCent(hauptforderung + gebuehrenBisher + geb + zinsBetrag),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Unterschriften
+// ---------------------------------------------------------------------------
+export function unterschrift({ bild, name, ort = '' }, jetzt = new Date()) {
+  if (!/^data:image\/png;base64,/.test(bild || '')) throw new Error('Bitte unterschreiben.');
+  if (!String(name || '').trim()) throw new Error('Bitte den Namen in Druckbuchstaben eingeben.');
+  return { bild, name: String(name).trim(), ort: String(ort || '').trim(), zeitpunkt: jetzt.toISOString(), datum: isoDatum(jetzt) };
+}
+
+/** Kennung der erfassten Zeiten: ändert sie sich, gilt die Bestätigung nicht mehr. */
+export function zeitenKennung(zeiten = []) {
+  const z = [...zeiten].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  return `${z.length}:${z.reduce((n, e) => n + dauerMinuten(e), 0)}:${z.map((e) => `${e.datum}${e.von}${e.bis}${e.pause || 0}`).join('|')}`;
+}
+
+export function zeitBestaetigungGueltig(projekt) {
+  return !!projekt.zeitBestaetigung && projekt.zeitBestaetigung.kennung === zeitenKennung(projekt.zeiten || []);
 }

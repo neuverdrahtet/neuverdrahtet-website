@@ -10,8 +10,10 @@ import {
   LOGO_MIN, LOGO_MAX, logoHoehe, erstelleRechnung, heuteIso, storniereRechnung,
   dauerMinuten, zeitStunden, zeiteintrag, starteTimer, stoppeTimer,
   akteEintrag, akteFuerProjekt, akteFuerKunde, kundenUebersicht,
+  belegBetraege, aktiveAbschlaege, erstelleAbschlag, storniereAbschlag, offenePosten, MAHNSTUFEN, erstelleMahnung,
+  vorschlagMahngebuehr, verzugszinssatz, unterschrift, zeitenKennung, zeitBestaetigungGueltig,
 } from './logik.js';
-import { esc, toast, sheet, schliesseSheet, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
+import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
 
 const view = document.getElementById('view');
@@ -52,7 +54,8 @@ async function speichereBetrieb(update) {
   await store.setBetrieb(update);
 }
 
-function route() {
+function route({ scroll = 0 } = {}) {
+  ansichtVeraltet = false;
   schliesseSheet();
   const teile = (plattform.pfad().replace(/^#\/?/, '') || '').split('/').filter(Boolean);
   if (!nutzer) {
@@ -85,7 +88,7 @@ function route() {
   document.body.classList.toggle('ohne-tabs', !tab);
   tabbar.querySelectorAll('a').forEach((a) => a.classList.toggle('aktiv', a.dataset.tab === tab));
   window.scrollTo(0, 0);
-  Promise.resolve(render()).catch((err) => {
+  Promise.resolve(render()).then(() => { if (scroll) window.scrollTo(0, scroll); }).catch((err) => {
     console.error(err);
     view.innerHTML = `<div class="leer"><p>${esc(err.message || String(err))}</p><a class="btn" href="#/">Zur Übersicht</a></div>`;
   });
@@ -224,10 +227,23 @@ async function renderProjekte() {
   ];
   const erledigt = schritte.filter((s) => s.erledigt).length;
   const zeigeOnboarding = erledigt < schritte.length && localStorage.getItem(ONBOARDING_KEY) !== '1';
+  const posten = offenePosten(projekte);
+  const ueberfaellig = posten.filter((o) => o.ueberfaellig > 0);
+  const ueberfaelligIds = new Set(ueberfaellig.map((o) => o.projekt.id));
 
   view.innerHTML = `
     <h1 class="h1">Projekte</h1>
     ${DEMO_MODUS ? '<p class="hinweis-band">Demo-Modus: Daten werden nur in diesem Browser gespeichert.</p>' : ''}
+    ${ueberfaellig.length ? `
+      <div class="label"><span>⚠ Überfällig</span><span>${esc(formatEuro(ueberfaellig.reduce((n, o) => n + o.betrag, 0)))}</span></div>
+      <div class="karte warn-karte" style="margin-bottom:22px">
+        ${ueberfaellig.map((o) => `
+          <a class="zeile" href="#/p/${encodeURIComponent(o.projekt.id)}">
+            <span class="zeile-main"><span class="zeile-titel">${esc(o.art === 'abschlag' ? 'Abschlag' : 'Rechnung')} ${esc(o.beleg.nummer)} · ${esc(formatEuro(o.betrag))}</span>
+            <span class="zeile-sub">${esc(kundenName(kundenById[o.projekt.kundeId]) || anzeigeTitel(o.projekt))} · seit ${o.ueberfaellig} Tag${o.ueberfaellig === 1 ? '' : 'en'} fällig${o.letzteMahnung ? ` · ${esc(o.letzteMahnung.titel)} vom ${esc(formatDatum(o.letzteMahnung.datum))}` : ''}</span></span>
+            <span class="pfeil">›</span>
+          </a>`).join('')}
+      </div>` : ''}
     ${zeigeOnboarding ? `
       <div class="label"><span>Erste Schritte</span><span>${erledigt}/${schritte.length}<button type="button" class="rund klein-rund" id="onb-zu" aria-label="Ausblenden">✕</button></span></div>
       <div class="karte" style="margin-bottom:26px">
@@ -251,7 +267,7 @@ async function renderProjekte() {
           <span class="thumb" style="${p.bilder?.[0] ? `background-image:url('${esc(p.bilder[0])}')` : ''}">${p.bilder?.[0] ? '' : '📝'}</span>
           <span class="zeile-main">
             <span class="zeile-titel ellipsis">${esc(anzeigeTitel(p))}</span>
-            <span class="zeile-sub ellipsis">${p.laeuft ? '⏱ läuft · ' : ''}${kunde ? `${esc(kundenName(kunde))} · ` : ''}${esc(STATUS[p.status] || p.status)} · ${esc(relativesDatum(p.geaendertAm))}</span>
+            <span class="zeile-sub ellipsis">${ueberfaelligIds.has(p.id) ? '⚠ überfällig · ' : ''}${p.laeuft ? '⏱ läuft · ' : ''}${kunde ? `${esc(kundenName(kunde))} · ` : ''}${esc(STATUS[p.status] || p.status)} · ${esc(relativesDatum(p.geaendertAm))}</span>
             ${sum ? `<span class="betrag">${esc(formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto))}</span>` : ''}
           </span>
           <span class="pfeil">›</span>
@@ -389,8 +405,20 @@ async function ladeProjekt(id) {
 async function speichereProjekt(p) {
   const neu = { ...p, geaendertAm: new Date().toISOString() };
   await store.put('projekte', neu);
+  ansichtVeraltet = true;
   return neu;
 }
+
+// Wurde in einem Sheet gespeichert, zeigt die Ansicht dahinter noch den alten
+// Stand - beim Schließen neu aufbauen, damit nichts mit alten Daten
+// überschrieben wird.
+let ansichtVeraltet = false;
+beiSheetZu(() => {
+  if (!ansichtVeraltet) return;
+  ansichtVeraltet = false;
+  const y = window.scrollY;
+  route({ scroll: y });
+});
 
 // ---------------------------------------------------------------------------
 // Rückfragen + Kalkulation
@@ -531,8 +559,12 @@ async function renderProjekt(id) {
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       ${zeitAbschnitt(p, gruppen)}
       <div class="stack" style="margin-top:18px">
-        <button type="button" class="btn ${p.rechnung ? 'sekundaer' : ''} block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}</button>
-        ${p.angebot ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `Rechnung ${esc(p.rechnung.nummer)} öffnen / senden` : 'Rechnung erstellen'}</button>` : ''}
+        <button type="button" class="btn ${p.rechnung ? 'sekundaer' : ''} block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}${p.angebot?.unterschrift ? ' ✍' : ''}</button>
+        ${p.angebot && !p.angebot.unterschrift ? '<button type="button" class="btn sekundaer block" id="auftrag-unterschrift">✍ Auftrag unterschreiben lassen</button>' : ''}
+        ${p.angebot?.unterschrift ? `<p class="mute klein" style="margin:0">✍ Auftrag unterschrieben von ${esc(p.angebot.unterschrift.name)} am ${esc(formatDatum(p.angebot.unterschrift.datum))}${JSON.stringify(p.angebot.positionen || []) !== JSON.stringify(pos) ? ' · Achtung: Kalkulation danach geändert, das unterschriebene Angebot bleibt unverändert.' : ''}</p>` : ''}
+        ${abschlagAbschnitt(p)}
+        ${p.angebot ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
+        ${p.rechnung && p.status !== 'bezahlt' && p.rechnung.faelligAm < heuteIso() ? `<button type="button" class="btn warn block" id="mahnen">⚠ Überfällig seit ${esc(formatDatum(p.rechnung.faelligAm))} – mahnen</button>` : ''}
         ${p.rechnung ? (p.status === 'bezahlt' ? '' : `
           <button type="button" class="btn sekundaer block" data-status="bezahlt">✓ Als bezahlt markieren</button>`) : p.angebot ? `
           <div class="reihe">
@@ -546,7 +578,10 @@ async function renderProjekt(id) {
               <button type="button" class="btn sekundaer klein-btn" data-archiv="${i}" data-art="rechnung">Rechnung</button>
               <button type="button" class="btn sekundaer klein-btn" data-archiv="${i}" data-art="storno">Storno</button></div>`).join('')}
           </div>` : ''}
-        ${p.rechnung ? `<p class="mute klein">Rechnung vom ${esc(formatDatum(p.rechnung.datum))}, fällig am ${esc(formatDatum(p.rechnung.faelligAm))}. Die Positionen der Rechnung sind festgeschrieben – Änderungen oben ändern sie nicht mehr.</p>` : ''}
+        ${p.rechnung ? `<p class="mute klein">Rechnung vom ${esc(formatDatum(p.rechnung.datum))}, fällig am ${esc(formatDatum(p.rechnung.faelligAm))}${(p.rechnung.abschlaege || []).length ? `, noch zu zahlen ${esc(formatEuro(belegBetraege(p.rechnung).zahlbetrag))}` : ''}. Die Positionen der Rechnung sind festgeschrieben – Änderungen oben ändern sie nicht mehr.</p>` : ''}
+        ${p.angebot ? (p.abnahme
+          ? `<button type="button" class="btn sekundaer block" id="abnahme">📋 Abnahmeprotokoll vom ${esc(formatDatum(p.abnahme.datum))} ✍</button>`
+          : '<button type="button" class="btn sekundaer block" id="abnahme">✍ Abnahme mit Unterschrift</button>') : ''}
         <button type="button" class="btn sekundaer block" id="neu-kalk">Neu kalkulieren</button>
       </div>` : `
       <div class="hinweis">
@@ -576,6 +611,14 @@ async function renderProjekt(id) {
     const a = p.archiv[Number(b.dataset.archiv)];
     dokumentSheet(p, b.dataset.art, b.dataset.art === 'storno' ? a.storno : a.rechnung);
   }));
+  view.querySelector('#auftrag-unterschrift')?.addEventListener('click', () => auftragUnterschreiben(p));
+  view.querySelector('#mahnen')?.addEventListener('click', async () => mahnDialog(p, p.rechnung, await store.get('kunden', p.kundeId)));
+  view.querySelector('#abnahme')?.addEventListener('click', () => (p.abnahme ? abnahmeSheet(p) : abnahmeDialog(p)));
+  view.querySelector('#abschlag-neu')?.addEventListener('click', () => {
+    if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => abschlagDialog(neu) }); return; }
+    abschlagDialog(p);
+  });
+  view.querySelectorAll('[data-abschlag]').forEach((b) => b.addEventListener('click', () => dokumentSheet(p, 'abschlag', p.abschlaege[Number(b.dataset.abschlag)])));
   view.querySelector('#rechnung')?.addEventListener('click', () => {
     if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => rechnungDialog(neu) }); return; }
     rechnungDialog(p);
@@ -613,6 +656,10 @@ function zeitAbschnitt(p, gruppen) {
         <button type="button" class="btn sekundaer" id="zeit-neu">＋ Nachtragen</button>
         ${zeiten.length ? '<button type="button" class="btn sekundaer" id="zeit-pdf">Stundennachweis</button>' : ''}
       </div>
+      ${zeiten.length ? (zeitBestaetigungGueltig(p)
+        ? `<p class="mute klein" style="margin:8px 0 0">✍ Zeiten bestätigt von ${esc(p.zeitBestaetigung.name)} am ${esc(formatDatum(p.zeitBestaetigung.datum))}</p>`
+        : `<button type="button" class="btn sekundaer block" id="zeit-bestaetigen" style="margin-top:10px">✍ Stunden vom Kunden bestätigen lassen</button>
+           ${p.zeitBestaetigung ? '<p class="mute klein" style="margin:6px 0 0">Die Zeiten wurden nach der letzten Bestätigung geändert.</p>' : ''}`) : ''}
       ${zeiten.map((z) => `
         <button type="button" class="zeile" data-zeit="${esc(z.id)}">
           <span class="zeile-main"><span class="zeile-titel">${esc(kurzDatum(z.datum))} · ${esc(z.von)}–${esc(z.bis)}</span>
@@ -714,6 +761,19 @@ function bindeZeiterfassung(p, kunden) {
     });
   };
   view.querySelector('#zeit-neu')?.addEventListener('click', () => bearbeite(null));
+  view.querySelector('#zeit-bestaetigen')?.addEventListener('click', async () => {
+    const kunde = kunden.find((k) => k.id === p.kundeId);
+    const zeiten = p.zeiten || [];
+    const u = await unterschreibenLassen({
+      titel: 'Arbeitszeiten bestätigen',
+      text: `Ich bestätige die erfassten Arbeitszeiten: ${formatMenge(zeitStunden(zeiten))} Std. an ${new Set(zeiten.map((z) => z.datum)).size} Tag(en) für „${anzeigeTitel(p)}“.`,
+      name: personName(kunde), ort: p.ort || kunde?.ort || '',
+    });
+    if (!u) return;
+    await speichereProjekt({ ...p, zeitBestaetigung: { ...u, kennung: zeitenKennung(zeiten) } });
+    toast('Arbeitszeiten bestätigt', 'ok');
+    route();
+  });
   view.querySelectorAll('[data-zeit]').forEach((b) => b.addEventListener('click', () => bearbeite((p.zeiten || []).find((z) => z.id === b.dataset.zeit))));
   view.querySelector('#zeit-pdf')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
@@ -749,7 +809,7 @@ async function rechnungDialog(projekt) {
   const sollStunden = gruppiereNachArt(projekt.ergebnis?.positionen || []).find((g) => g.id === 'arbeit')?.stunden || 0;
   const tage = [...new Set(zeiten.map((z) => z.datum))].sort();
   const s = sheet(`
-    <h3>Rechnung erstellen</h3>
+    <h3>${aktiveAbschlaege(projekt).length ? 'Schlussrechnung' : 'Rechnung'} erstellen</h3>
     <p class="mute" style="margin-top:-8px">Aus Angebot ${esc(projekt.angebot?.nummer || '')} · ${esc(formatEuro(summen(projekt.ergebnis?.positionen || [], betrieb)[betrieb.kleinunternehmer ? 'netto' : 'brutto']))}</p>
     <form id="rf">
       <div class="reihe">
@@ -757,6 +817,7 @@ async function rechnungDialog(projekt) {
         <label class="feld"><span>bis</span><input name="leistungBis" type="date" value="${esc(tage[tage.length - 1] || heute)}"></label>
       </div>
       <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+      ${aktiveAbschlaege(projekt).length ? `<p class="zahl-status"><span>Schlussrechnung: abgezogen werden ${aktiveAbschlaege(projekt).map((a) => esc(a.nummer)).join(', ')}</span><b>− ${esc(formatEuro(aktiveAbschlaege(projekt).reduce((n, a) => n + belegBetraege(a).gesamt, 0)))}</b></p>` : ''}
       ${istStunden ? `<label class="check"><input type="checkbox" name="stundenUebernehmen" checked> <span>Arbeitszeit aus der Zeiterfassung abrechnen: <b>${esc(formatMenge(istStunden))} Std.</b>${sollStunden ? ` (kalkuliert ${esc(formatMenge(sollStunden))} Std.)` : ''}</span></label>` : ''}
       <label class="feld"><span>Arbeitsbericht (steht auf der Rechnung, optional)</span><textarea name="bericht" rows="6" placeholder="Was wurde gemacht? Oder Stichworte eingeben und von der KI schreiben lassen."></textarea></label>
       <label class="feld"><span>Stichworte für die KI (optional)</span><input name="stichworte" placeholder="z. B. Mehraufwand Altputz, Kunde stellt Armaturen"></label>
@@ -822,15 +883,34 @@ function stornoDialog(p) {
 }
 
 async function dokumentSheet(p, typ, beleg = null) {
-  const istRechnung = typ === 'rechnung' || typ === 'storno';
+  const istRechnung = typ === 'rechnung' || typ === 'storno' || typ === 'abschlag';
   const dok = beleg || (istRechnung ? p.rechnung : p.angebot);
   const istStorno = !!dok.storno;
-  const aktuelleRechnung = istRechnung && !istStorno && p.rechnung && p.rechnung.nummer === dok.nummer;
-  const name = istStorno ? 'Stornorechnung' : istRechnung ? 'Rechnung' : 'Angebot';
+  const istAbschlag = !!dok.abschlag;
+  const abschlagIndex = istAbschlag && !istStorno ? (p.abschlaege || []).findIndex((a) => a.nummer === dok.nummer) : -1;
+  const aktuelleRechnung = istRechnung && !istStorno && (istAbschlag ? abschlagIndex >= 0 && !p.abschlaege[abschlagIndex].storno : p.rechnung && p.rechnung.nummer === dok.nummer);
+  const name = istStorno ? 'Stornorechnung' : istAbschlag ? 'Abschlagsrechnung' : istRechnung ? ((dok.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung') : 'Angebot';
   const kunde = await store.get('kunden', p.kundeId);
+  const bezahlt = aktuelleRechnung && (istAbschlag ? !!dok.bezahlt : p.status === 'bezahlt');
+  const offen = aktuelleRechnung && !bezahlt;
+  const ueberfaelligTage = offen && dok.faelligAm < heuteIso() ? Math.round((new Date(`${heuteIso()}T12:00:00`) - new Date(`${dok.faelligAm}T12:00:00`)) / 86400000) : 0;
   const s = sheet(`
     <h3>${name} ${esc(dok.nummer)}</h3>
-    <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(dok.datum))}, ${istStorno ? `zu Rechnung ${esc(dok.bezug?.nummer)}` : istRechnung ? (aktuelleRechnung ? `fällig am ${esc(formatDatum(dok.faelligAm))}` : 'storniert') : `gültig bis ${esc(formatDatum(dok.gueltigBis))}`} · an ${esc(kundenName(kunde))}</p>
+    <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(dok.datum))}, ${istStorno ? `zu ${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} ${esc(dok.bezug?.nummer)}` : istRechnung ? (aktuelleRechnung ? `fällig am ${esc(formatDatum(dok.faelligAm))}` : 'storniert') : `gültig bis ${esc(formatDatum(dok.gueltigBis))}`} · an ${esc(kundenName(kunde))}</p>
+    ${istRechnung && !istStorno && aktuelleRechnung ? `
+      <div class="zahl-status ${bezahlt ? 'ok' : ueberfaelligTage ? 'warn' : ''}">
+        <span>${bezahlt ? '✓ Bezahlt' : ueberfaelligTage ? `⚠ Überfällig seit ${ueberfaelligTage} Tag${ueberfaelligTage === 1 ? '' : 'en'}` : 'Offen'}</span>
+        <b>${esc(formatEuro(belegBetraege(dok).zahlbetrag))}</b>
+      </div>
+      ${offen ? `<div class="reihe" style="margin-bottom:12px">
+        <button type="button" class="btn sekundaer" id="bezahlt">✓ Bezahlt</button>
+        <button type="button" class="btn ${ueberfaelligTage ? 'warn' : 'sekundaer'}" id="mahnen" ${ueberfaelligTage ? '' : 'disabled title="Erst nach Fälligkeit"'}>⚠ Mahnen</button>
+      </div>` : ''}
+      ${(dok.mahnungen || []).length ? `<div class="karte" style="margin-bottom:12px">${dok.mahnungen.map((m, i) => `
+        <button type="button" class="zeile" data-mahnung="${i}"><span class="zeile-main"><span class="zeile-titel">${esc(m.titel)} vom ${esc(formatDatum(m.datum))}</span><span class="zeile-sub">${esc(formatEuro(m.gesamt))} · Frist ${esc(formatDatum(m.frist))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}` : ''}
+    ${!istRechnung ? (dok.unterschrift
+      ? `<p class="zahl-status ok"><span>✍ Auftrag unterschrieben</span><b>${esc(dok.unterschrift.name)}, ${esc(formatDatum(dok.unterschrift.datum))}</b></p>`
+      : '<button type="button" class="btn sekundaer block" id="unterschreiben" style="margin-bottom:12px">✍ Auftrag jetzt unterschreiben lassen</button>') : ''}
     <div class="segment" role="radiogroup" aria-label="Detailgrad">
       <label><input type="radio" name="detail" value="einzelpreise" checked><span>Alle Positionen</span></label>
       <label><input type="radio" name="detail" value="abschnitte"><span>Nur Summen je Bereich</span></label>
@@ -849,7 +929,17 @@ async function dokumentSheet(p, typ, beleg = null) {
       </div>
       <p class="mute klein">Für Firmenkunden ist die E-Rechnung (XML nach EN 16931) die maßgebliche Rechnung, das PDF ist die Ansicht. Privatkunden bekommen einfach das PDF.</p>` : ''}
     ${istRechnung && !istStorno && dok.zeiten?.length ? '<button type="button" class="btn sekundaer block" id="stunden-pdf" style="margin-top:10px">Stundennachweis zur Rechnung (PDF)</button>' : ''}
-    ${aktuelleRechnung ? '<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">Rechnung stornieren …</button>' : ''}`);
+    ${aktuelleRechnung ? `<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} stornieren …</button>` : ''}`);
+  s.querySelector('#unterschreiben')?.addEventListener('click', () => auftragUnterschreiben(p, { danach: (neu) => dokumentSheet(neu, 'angebot') }));
+  s.querySelector('#bezahlt')?.addEventListener('click', async () => {
+    const neu = istAbschlag
+      ? await speichereProjekt(mitBeleg(p, dok, (b) => ({ ...b, bezahlt: true, bezahltAm: heuteIso() })))
+      : await speichereProjekt({ ...p, status: 'bezahlt', rechnung: { ...p.rechnung, bezahltAm: heuteIso() } });
+    toast('Als bezahlt markiert', 'ok');
+    dokumentSheet(neu, typ, istAbschlag ? neu.abschlaege[abschlagIndex] : neu.rechnung);
+  });
+  s.querySelector('#mahnen')?.addEventListener('click', () => mahnDialog(p, dok, kunde));
+  s.querySelectorAll('[data-mahnung]').forEach((b) => b.addEventListener('click', () => mahnungSheet(p, dok, dok.mahnungen[Number(b.dataset.mahnung)], kunde)));
   const pdf = async () => {
     const detailgrad = s.querySelector('input[name="detail"]:checked').value;
     const modul = await import('./pdf.js');
@@ -869,7 +959,7 @@ async function dokumentSheet(p, typ, beleg = null) {
       btn.disabled = false;
     }
   }));
-  s.querySelector('#stornieren')?.addEventListener('click', () => stornoDialog(p));
+  s.querySelector('#stornieren')?.addEventListener('click', () => (istAbschlag ? abschlagStornoDialog(p, abschlagIndex) : stornoDialog(p)));
   s.querySelector('#stunden-pdf')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -893,7 +983,7 @@ async function dokumentSheet(p, typ, beleg = null) {
       } else if (btn.dataset.a === 'mail') {
         await plattform.speichere(blob, dateiname);
         const betreff = `${name} ${dok.nummer}: ${(istRechnung ? dok.betreff : '') || p.ergebnis.betreff || anzeigeTitel(p)}`;
-        const text = `Guten Tag,\n\nanbei erhalten Sie ${istRechnung ? 'unsere Rechnung' : 'unser Angebot'} ${dok.nummer}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}\n${betrieb.telefon || ''}`;
+        const text = `Guten Tag,\n\nanbei erhalten Sie ${istRechnung ? `unsere ${name}` : 'unser Angebot'} ${dok.nummer}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}\n${betrieb.telefon || ''}`;
         location.href = `mailto:${encodeURIComponent(kunde.email)}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text)}`;
         await alsVersendet();
       } else {
@@ -907,6 +997,339 @@ async function dokumentSheet(p, typ, beleg = null) {
   }));
   const zu = s.closest('.sheet-bg');
   zu.addEventListener('click', (e) => { if (e.target === zu) route(); });
+}
+
+// ---------------------------------------------------------------------------
+// Unterschrift auf dem Bildschirm
+// ---------------------------------------------------------------------------
+function personName(k) {
+  if (!k) return '';
+  return [k.vorname, k.nachname].filter(Boolean).join(' ') || (k.firma ? '' : kundenName(k));
+}
+
+/** Unterschrift-Sheet. Liefert das Unterschrift-Objekt oder null (abgebrochen). */
+function unterschreibenLassen({ titel, text, name = '', ort = '' }) {
+  return new Promise((resolve) => {
+    const s = sheet(`
+      <h3>${esc(titel)}</h3>
+      <p style="margin-top:-4px">${esc(text)}</p>
+      <div class="unterschrift-feld">
+        <canvas aria-label="Unterschriftsfeld"></canvas>
+        <span class="unterschrift-linie"></span>
+        <span class="unterschrift-hinweis">Hier mit dem Finger unterschreiben</span>
+        <button type="button" class="btn sekundaer klein-btn" data-leeren>Löschen</button>
+      </div>
+      <form id="uf">
+        <div class="reihe">
+          <label class="feld"><span>Name (Druckbuchstaben)</span><input name="name" value="${esc(name)}" autocomplete="off"></label>
+          <label class="feld"><span>Ort</span><input name="ort" value="${esc(ort)}" autocomplete="off"></label>
+        </div>
+        <button class="btn block" type="submit">Unterschrift übernehmen</button>
+      </form>`);
+    const bg = s.closest('.sheet-bg');
+    const canvas = s.querySelector('canvas');
+    const hinweis = s.querySelector('.unterschrift-hinweis');
+    const ctx = canvas.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    const groesse = () => {
+      const r = canvas.getBoundingClientRect();
+      canvas.width = Math.round(r.width * dpr);
+      canvas.height = Math.round(r.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111827';
+    };
+    groesse();
+    let striche = [];
+    let aktiv = null;
+    const punkt = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const zeichne = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const st of striche) {
+        ctx.beginPath();
+        st.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        if (st.length === 1) ctx.lineTo(st[0][0] + 0.1, st[0][1] + 0.1);
+        ctx.stroke();
+      }
+      hinweis.hidden = striche.length > 0;
+    };
+    canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); canvas.setPointerCapture(e.pointerId); aktiv = [punkt(e)]; striche.push(aktiv); zeichne(); });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!aktiv) return;
+      for (const ev of e.getCoalescedEvents ? e.getCoalescedEvents() : [e]) aktiv.push(punkt(ev));
+      zeichne();
+    });
+    const ende = () => { aktiv = null; };
+    canvas.addEventListener('pointerup', ende);
+    canvas.addEventListener('pointercancel', ende);
+    s.querySelector('[data-leeren]').addEventListener('click', () => { striche = []; zeichne(); });
+    let fertig = false;
+    const beende = (wert) => { if (fertig) return; fertig = true; beobachter.disconnect(); resolve(wert); };
+    const beobachter = new MutationObserver(() => { if (!bg.isConnected) beende(null); });
+    beobachter.observe(document.body, { childList: true });
+    s.querySelector('#uf').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const pkte = striche.flat();
+      if (pkte.length < 8) { toast('Bitte im Feld unterschreiben.'); return; }
+      // Zuschneiden und auf max. 600 × 200 px als PNG
+      const xs = pkte.map((q) => q[0]); const ys = pkte.map((q) => q[1]);
+      const rand = 6;
+      const x0 = Math.min(...xs) - rand; const y0 = Math.min(...ys) - rand;
+      const w = Math.max(...xs) - x0 + rand; const h = Math.max(...ys) - y0 + rand;
+      const aus = document.createElement('canvas');
+      aus.width = 600; aus.height = 200;
+      const f = Math.min(600 / w, 200 / h);
+      const c2 = aus.getContext('2d');
+      c2.lineWidth = Math.max(2, 2.4 * f * 0.8); c2.lineCap = 'round'; c2.lineJoin = 'round'; c2.strokeStyle = '#111827';
+      const ox = (600 - w * f) / 2; const oy = (200 - h * f) / 2;
+      for (const st of striche) {
+        c2.beginPath();
+        st.forEach(([x, y], i) => { const px = ox + (x - x0) * f; const py = oy + (y - y0) * f; if (i) c2.lineTo(px, py); else c2.moveTo(px, py); });
+        if (st.length === 1) c2.lineTo(ox + (st[0][0] - x0) * f + 0.5, oy + (st[0][1] - y0) * f + 0.5);
+        c2.stroke();
+      }
+      try {
+        const u = unterschrift({ bild: aus.toDataURL('image/png'), ...formularDaten(e.target) });
+        beende(u);
+        schliesseSheet();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+  });
+}
+
+async function auftragUnterschreiben(p, { danach } = {}) {
+  if (!p.angebot) return;
+  const kunde = await store.get('kunden', p.kundeId);
+  const sum = summen(p.ergebnis?.positionen || [], betrieb);
+  const u = await unterschreibenLassen({
+    titel: 'Auftrag erteilen',
+    text: `Hiermit erteile ich den Auftrag gemäß Angebot ${p.angebot.nummer} vom ${formatDatum(p.angebot.datum)} über ${formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto)}${betrieb.kleinunternehmer ? '' : ' (brutto)'}.`,
+    name: personName(kunde), ort: p.ort || kunde?.ort || '',
+  });
+  if (!u) return;
+  const neu = await speichereProjekt({
+    ...p,
+    angebot: { ...p.angebot, unterschrift: u, positionen: JSON.parse(JSON.stringify(p.ergebnis?.positionen || [])) },
+    status: ['berechnet', 'bezahlt'].includes(p.status) ? p.status : 'angenommen',
+  });
+  toast('Auftrag unterschrieben – Glückwunsch!', 'ok');
+  if (danach) danach(neu); else route();
+}
+
+// ---------------------------------------------------------------------------
+// Abschlagsrechnungen
+// ---------------------------------------------------------------------------
+function abschlagAbschnitt(p) {
+  if (!p.angebot) return '';
+  const liste = p.abschlaege || [];
+  const heute = heuteIso();
+  return `
+    ${liste.length ? `
+      <div class="label">Abschlagsrechnungen</div>
+      <div class="karte">${liste.map((a, i) => {
+        const b = belegBetraege(a);
+        const marke = a.storno ? ['grau', 'storniert'] : a.bezahlt ? ['ok', 'bezahlt'] : a.faelligAm < heute ? ['rot', 'überfällig'] : ['warn', 'offen'];
+        return `
+          <button type="button" class="zeile" data-abschlag="${i}">
+            <span class="zeile-main"><span class="zeile-titel">${a.lfd}. Abschlag ${esc(a.nummer)}</span><span class="zeile-sub">vom ${esc(formatDatum(a.datum))}${a.storno ? ` · Storno ${esc(a.storno.nummer)}` : ` · fällig ${esc(formatDatum(a.faelligAm))}`}${(a.mahnungen || []).length ? ` · ${esc(a.mahnungen.at(-1).titel)}` : ''}</span></span>
+            <span class="beleg-rechts"><span>${esc(formatEuro(b.zahlbetrag))}</span><span class="marke ${marke[0]}">${marke[1]}</span></span>
+          </button>`;
+      }).join('')}</div>` : ''}
+    ${p.rechnung ? '' : '<button type="button" class="btn sekundaer block" id="abschlag-neu">💶 Abschlagsrechnung erstellen</button>'}`;
+}
+
+function abschlagDialog(p) {
+  if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
+  const auftrag = summen(p.ergebnis?.positionen || [], betrieb);
+  const bisher = aktiveAbschlaege(p).reduce((n, a) => n + belegBetraege(a).netto, 0);
+  const s = sheet(`
+    <h3>${aktiveAbschlaege(p).length + 1}. Abschlagsrechnung</h3>
+    <p class="mute" style="margin-top:-8px">Auftrag ${esc(formatEuro(auftrag.netto))} netto${bisher ? ` · bisher abgerechnet ${esc(formatEuro(bisher))} netto` : ''}</p>
+    <form id="af">
+      <div class="segment" role="radiogroup" aria-label="Berechnung">
+        <label><input type="radio" name="art" value="prozent" checked><span>Prozent</span></label>
+        <label><input type="radio" name="art" value="betrag"><span>Fester Betrag</span></label>
+      </div>
+      <label class="feld" data-feld="prozent"><span>Prozent der Auftragssumme</span><input name="prozent" type="number" min="1" max="100" step="any" inputmode="decimal" value="30"></label>
+      <label class="feld" data-feld="betrag" hidden><span>Betrag netto (€)</span><input name="betrag" type="number" min="0" step="0.01" inputmode="decimal"></label>
+      <p class="zahl-status" id="vorschau"></p>
+      <label class="feld"><span>Text (optional, steht auf der Rechnung)</span><input name="text" placeholder="z. B. nach Materiallieferung / Rohinstallation fertig"></label>
+      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+      <button class="btn block" type="submit">Abschlagsrechnung erstellen</button>
+    </form>`);
+  const form = s.querySelector('#af');
+  const vorschau = () => {
+    const art = form.querySelector('input[name="art"]:checked').value;
+    s.querySelector('[data-feld="prozent"]').hidden = art !== 'prozent';
+    s.querySelector('[data-feld="betrag"]').hidden = art !== 'betrag';
+    const netto = art === 'prozent' ? auftrag.netto * (Number(form.prozent.value.replace(',', '.')) || 0) / 100 : Number(form.betrag.value.replace(',', '.')) || 0;
+    const r = Math.round(netto * 100) / 100;
+    s.querySelector('#vorschau').innerHTML = betrieb.kleinunternehmer
+      ? `<span>Betrag</span><b>${esc(formatEuro(r))}</b>`
+      : `<span>${esc(formatEuro(r))} netto + ${esc(formatMenge(betrieb.steuersatz))} %</span><b>${esc(formatEuro(Math.round(r * (1 + (Number(betrieb.steuersatz) || 0) / 100) * 100) / 100))}</b>`;
+  };
+  form.addEventListener('input', vorschau);
+  vorschau();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = { ...formularDaten(form), art: form.querySelector('input[name="art"]:checked').value };
+    try {
+      const { projekt: neu, betriebUpdate, abschlag } = erstelleAbschlag(p, betrieb, {
+        prozent: d.art === 'prozent' ? d.prozent : '', betrag: d.art === 'betrag' ? d.betrag : '', text: d.text, zahlungszielTage: d.zahlungszielTage,
+      });
+      await speichereBetrieb(betriebUpdate);
+      const gespeichert = await speichereProjekt(neu);
+      toast(`Abschlagsrechnung ${abschlag.nummer} erstellt`, 'ok');
+      dokumentSheet(gespeichert, 'abschlag', gespeichert.abschlaege.at(-1));
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+function abschlagStornoDialog(p, index) {
+  const a = p.abschlaege[index];
+  const s = sheet(`
+    <h3>Abschlagsrechnung ${esc(a.nummer)} stornieren</h3>
+    <p class="mute" style="margin-top:-8px">Es wird eine Stornorechnung mit eigener Nummer erstellt. Beide bleiben im Projekt gespeichert.</p>
+    <form id="sf">
+      <label class="feld"><span>Grund (optional)</span><input name="grund"></label>
+      <button class="btn gefahr block" type="submit">Stornorechnung erstellen</button>
+    </form>`);
+  s.querySelector('#sf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const { projekt: neu, betriebUpdate, storno } = storniereAbschlag(p, betrieb, index, formularDaten(e.target));
+      await speichereBetrieb(betriebUpdate);
+      const gespeichert = await speichereProjekt(neu);
+      toast(`Stornorechnung ${storno.nummer} erstellt`, 'ok');
+      dokumentSheet(gespeichert, 'storno', gespeichert.abschlaege[index].storno);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/** Projekt mit geändertem Beleg (Rechnung oder Abschlag, über die Nummer gefunden). */
+function mitBeleg(p, dok, aendern) {
+  if (p.rechnung?.nummer === dok.nummer) return { ...p, rechnung: aendern(p.rechnung) };
+  return { ...p, abschlaege: (p.abschlaege || []).map((a) => (a.nummer === dok.nummer ? aendern(a) : a)) };
+}
+const belegAus = (p, nummer) => (p.rechnung?.nummer === nummer ? p.rechnung : (p.abschlaege || []).find((a) => a.nummer === nummer));
+
+// ---------------------------------------------------------------------------
+// Mahnwesen
+// ---------------------------------------------------------------------------
+function mahnDialog(p, dok, kunde) {
+  const bisher = dok.mahnungen || [];
+  const naechste = Math.min(3, (bisher.at(-1)?.stufe || 0) + 1);
+  const offen = belegBetraege(dok).zahlbetrag;
+  const satz = verzugszinssatz(betrieb, kunde);
+  const s = sheet(`
+    <h3>Mahnen: ${esc(dok.nummer)}</h3>
+    <p class="mute" style="margin-top:-8px">Offen ${esc(formatEuro(offen))} · fällig seit ${esc(formatDatum(dok.faelligAm))}${bisher.length ? ` · zuletzt ${esc(bisher.at(-1).titel)} vom ${esc(formatDatum(bisher.at(-1).datum))}` : ''}</p>
+    <form id="mf">
+      <label class="feld"><span>Stufe</span><select name="stufe">${MAHNSTUFEN.map((m) => `<option value="${m.stufe}" ${m.stufe === naechste ? 'selected' : ''}>${esc(m.titel)}</option>`).join('')}</select></label>
+      <div class="reihe">
+        <label class="feld"><span>${kunde?.firma ? 'Gebühr / Pauschale (€)' : 'Mahngebühr (€)'}</span><input name="gebuehr" type="number" min="0" step="0.01" inputmode="decimal" value="${vorschlagMahngebuehr(naechste, { betrieb, kunde, beleg: dok })}"></label>
+        <label class="feld"><span>Neue Frist (Tage)</span><input name="fristTage" type="number" min="1" step="1" inputmode="numeric" value="${esc(betrieb.mahnFristTage ?? 7)}"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="zinsen" ${bisher.length ? '' : 'disabled'}> <span>Verzugszinsen berechnen (${esc(formatMenge(satz))} % p. a.)${bisher.length ? ` ab ${esc(formatDatum(new Date(new Date(`${bisher[0].datum}T12:00:00`).getTime() + 86400000).toISOString()))}` : ' – erst ab der 2. Stufe, Verzug beginnt mit der ersten Mahnung'}</span></label>
+      <p class="mute klein">${kunde?.firma ? 'Firmenkunde: einmalig 40 € Verzugspauschale (§ 288 Abs. 5 BGB) möglich, Zinsen 9 Prozentpunkte über dem Basiszins.' : 'Privatkunde: nur die tatsächlichen Kosten als Mahngebühr (meist 1–3 €), Zinsen 5 Prozentpunkte über dem Basiszins.'}</p>
+      <button class="btn block" type="submit">Mahnung erstellen</button>
+    </form>`);
+  const form = s.querySelector('#mf');
+  form.stufe.addEventListener('change', () => { form.gebuehr.value = vorschlagMahngebuehr(Number(form.stufe.value), { betrieb, kunde, beleg: dok }); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const d = formularDaten(form);
+      const m = erstelleMahnung(dok, { betrieb, kunde, stufe: Number(d.stufe), gebuehr: d.gebuehr, zinsen: d.zinsen, fristTage: d.fristTage });
+      const neu = await speichereProjekt(mitBeleg(p, dok, (b) => ({ ...b, mahnungen: [...(b.mahnungen || []), m] })));
+      toast(`${m.titel} erstellt`, 'ok');
+      mahnungSheet(neu, belegAus(neu, dok.nummer), m, kunde);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+function mahnungSheet(p, dok, m, kunde) {
+  pdfSheet({
+    titel: `${m.titel} vom ${formatDatum(m.datum)}`,
+    untertitel: `${dok.nummer} · ${formatEuro(m.gesamt)} · Frist ${formatDatum(m.frist)}`,
+    kunde,
+    erzeuge: async () => (await import('./pdf.js')).mahnungPdf({ projekt: p, betrieb, kunde, beleg: dok, mahnung: m }),
+    mail: { betreff: `${m.titel} zur Rechnung ${dok.nummer}`, text: `Guten Tag,\n\nanbei erhalten Sie unsere ${m.titel} zur Rechnung ${dok.nummer}. Bitte überweisen Sie den offenen Betrag von ${formatEuro(m.gesamt)} bis zum ${formatDatum(m.frist)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+  });
+}
+
+/** Einfaches Sheet: PDF senden, herunterladen oder per Mail vorbereiten. */
+function pdfSheet({ titel, untertitel = '', kunde, erzeuge, mail, extra = '' }) {
+  const s = sheet(`
+    <h3>${esc(titel)}</h3>
+    ${untertitel ? `<p class="mute" style="margin-top:-8px">${esc(untertitel)}</p>` : ''}
+    <div class="stack">
+      ${plattform.kannTeilen ? '<button type="button" class="btn block" data-a="teilen">Senden / Teilen …</button>' : ''}
+      <button type="button" class="btn ${plattform.kannTeilen ? 'sekundaer' : ''} block" data-a="laden">PDF herunterladen</button>
+      ${kunde?.email && plattform.kannMail && mail ? `<button type="button" class="btn sekundaer block" data-a="mail">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
+    </div>
+    ${extra}`);
+  s.querySelectorAll('[data-a]').forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const { blob, dateiname } = await erzeuge();
+      if (btn.dataset.a === 'teilen') await plattform.teile(new File([blob], dateiname, { type: 'application/pdf' }), titel);
+      else {
+        await plattform.speichere(blob, dateiname);
+        if (btn.dataset.a === 'mail') location.href = `mailto:${encodeURIComponent(kunde.email)}?subject=${encodeURIComponent(mail.betreff)}&body=${encodeURIComponent(mail.text)}`;
+      }
+    } catch (err) {
+      if (err.code !== 'declined') toast(err.message || 'PDF fehlgeschlagen', 'fehler');
+    } finally { btn.disabled = false; }
+  }));
+  const zu = s.closest('.sheet-bg');
+  zu.addEventListener('click', (e) => { if (e.target === zu) route(); });
+  return s;
+}
+
+// ---------------------------------------------------------------------------
+// Abnahme
+// ---------------------------------------------------------------------------
+async function abnahmeDialog(p) {
+  const kunde = await store.get('kunden', p.kundeId);
+  const s = sheet(`
+    <h3>Abnahme</h3>
+    <p class="mute" style="margin-top:-8px">Gemeinsam mit dem Kunden die Arbeiten ansehen, offene Mängel notieren und unterschreiben lassen.</p>
+    <form id="abf">
+      <label class="feld"><span>Datum der Abnahme</span><input name="datum" type="date" value="${esc(heuteIso())}" required></label>
+      <label class="feld"><span>Mängel / Restarbeiten (leer = keine)</span><textarea name="maengel" rows="4" placeholder="z. B. Abdeckung Steckdose Flur fehlt noch"></textarea></label>
+      <label class="feld"><span>Mängel beseitigt bis (optional)</span><input name="frist" type="date"></label>
+      <button class="btn block" type="submit">Weiter zur Unterschrift</button>
+    </form>`);
+  s.querySelector('#abf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const u = await unterschreibenLassen({
+      titel: 'Abnahme bestätigen',
+      text: `Ich nehme die Leistungen „${anzeigeTitel(p)}“ ${d.maengel ? 'unter dem Vorbehalt der notierten Mängel' : 'ohne Vorbehalt'} ab.`,
+      name: personName(kunde), ort: p.ort || kunde?.ort || '',
+    });
+    if (!u) return;
+    const neu = await speichereProjekt({ ...p, abnahme: { datum: d.datum || heuteIso(), maengel: d.maengel, frist: d.maengel ? d.frist : '', unterschrift: u } });
+    toast('Abnahme gespeichert', 'ok');
+    abnahmeSheet(neu);
+  });
+}
+
+async function abnahmeSheet(p) {
+  const kunde = await store.get('kunden', p.kundeId);
+  const s = pdfSheet({
+    titel: 'Abnahmeprotokoll',
+    untertitel: `vom ${formatDatum(p.abnahme.datum)} · unterschrieben von ${p.abnahme.unterschrift?.name || ''}${p.abnahme.maengel ? ' · mit Mängeln' : ' · ohne Mängel'}`,
+    kunde,
+    erzeuge: async () => (await import('./pdf.js')).abnahmePdf({ projekt: p, betrieb, kunde }),
+    mail: { betreff: `Abnahmeprotokoll ${anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei erhalten Sie das Abnahmeprotokoll vom ${formatDatum(p.abnahme.datum)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+    extra: '<button type="button" class="btn gefahr block" id="abnahme-weg" style="margin-top:14px">Abnahme löschen</button>',
+  });
+  s.querySelector('#abnahme-weg').addEventListener('click', async () => {
+    if (!(await bestaetigen('Abnahme mit Unterschrift löschen?', { ja: 'Löschen' }))) return;
+    await speichereProjekt({ ...p, abnahme: null });
+    route();
+  });
 }
 
 function projektMenue(p) {
@@ -1097,7 +1520,7 @@ async function renderKunden() {
 // ---------------------------------------------------------------------------
 // Kundenakte
 // ---------------------------------------------------------------------------
-const BELEG_NAME = { angebot: 'Angebot', rechnung: 'Rechnung', storno: 'Stornorechnung' };
+const BELEG_NAME = { angebot: 'Angebot', rechnung: 'Rechnung', storno: 'Stornorechnung', abschlag: 'Abschlagsrechnung', abnahme: '' };
 
 async function renderKunde(id) {
   const [kunde, projekte, akte] = await Promise.all([store.get('kunden', id), store.list('projekte'), store.list('akte')]);
@@ -1139,10 +1562,10 @@ async function renderKunde(id) {
       <div class="karte">${ueb.belege.map((b, i) => `
         <button type="button" class="zeile" data-beleg="${i}">
           <span class="zeile-main">
-            <span class="zeile-titel">${esc(BELEG_NAME[b.typ])} ${esc(b.nummer)}</span>
+            <span class="zeile-titel">${esc(b.typ === 'rechnung' && (b.beleg.abschlaege || []).length ? 'Schlussrechnung' : BELEG_NAME[b.typ])} ${esc(b.nummer)}${b.unterschrieben || b.typ === 'abnahme' ? ' ✍' : ''}</span>
             <span class="zeile-sub">${esc(formatDatum(b.datum))} · ${esc(anzeigeTitel(b.projekt))}</span>
           </span>
-          <span class="beleg-rechts"><span>${esc(formatEuro(b.betrag))}</span>${b.typ === 'rechnung' ? `<span class="marke ${b.storniert ? 'grau' : b.bezahlt ? 'ok' : 'warn'}">${b.storniert ? 'storniert' : b.bezahlt ? 'bezahlt' : 'offen'}</span>` : ''}</span>
+          <span class="beleg-rechts"><span>${b.betrag === null ? '' : esc(formatEuro(b.betrag))}</span>${['rechnung', 'abschlag'].includes(b.typ) ? `<span class="marke ${b.storniert ? 'grau' : b.bezahlt ? 'ok' : b.ueberfaellig ? 'rot' : 'warn'}">${b.storniert ? 'storniert' : b.bezahlt ? 'bezahlt' : b.ueberfaellig ? 'überfällig' : 'offen'}</span>` : ''}</span>
         </button>`).join('')}</div>` : ''}
 
     ${akteAbschnitt(eintraege, { kiFotos, projektNamen })}`;
@@ -1151,7 +1574,7 @@ async function renderKunde(id) {
   view.querySelectorAll('[data-beleg]').forEach((el) => el.addEventListener('click', async () => {
     const b = ueb.belege[Number(el.dataset.beleg)];
     const voll = (await store.get('projekte', b.projekt.id)) || b.projekt;
-    dokumentSheet(voll, b.typ, b.beleg);
+    if (b.typ === 'abnahme') abnahmeSheet(voll); else dokumentSheet(voll, b.typ, b.beleg);
   }));
   view.querySelector('#neues-projekt').addEventListener('click', () => {
     sichereEntwurf({ ...ladeEntwurf(), kundeId: id });
@@ -1478,6 +1901,13 @@ function renderFirma() {
         <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" step="1" min="0" inputmode="numeric" value="${esc(b.zahlungszielTage ?? 14)}"></label>
       </div>
       <label class="feld"><span>Schlusstext</span><textarea name="rechnungSchlusstext" rows="3">${esc(b.rechnungSchlusstext ?? '')}</textarea></label>
+      <div class="label">Mahnwesen</div>
+      <div class="reihe">
+        <label class="feld"><span>Mahngebühr Privatkunden (€)</span><input name="mahngebuehr" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(b.mahngebuehr ?? 2.5)}"></label>
+        <label class="feld"><span>Zahlungsfrist in Mahnungen (Tage)</span><input name="mahnFristTage" type="number" step="1" min="1" inputmode="numeric" value="${esc(b.mahnFristTage ?? 7)}"></label>
+      </div>
+      <label class="feld"><span>Basiszinssatz in % (für Verzugszinsen)</span><input name="basiszins" type="number" step="0.01" inputmode="decimal" value="${esc(b.basiszins ?? 1.27)}"></label>
+      <p class="mute klein" style="margin-top:-4px">Der Basiszinssatz ändert sich zum 1. Januar und 1. Juli (Deutsche Bundesbank). Verzugszinsen: Privatkunden +5, Firmenkunden +9 Prozentpunkte. Mahngebühren bei Privatkunden nur in Höhe der echten Kosten (meist 1–3 €); Firmenkunden: einmalig 40 € Pauschale.</p>
       <button class="btn block" type="submit">Speichern</button>
     </form>`;
   let logo = b.logoDataUrl;

@@ -37,9 +37,16 @@ export function sheet(html) {
   return bg.querySelector('.sheet');
 }
 
+let nachSchliessen = null;
+/** Wird aufgerufen, wenn ein offenes Sheet geschlossen wird (z. B. Ansicht auffrischen). */
+export function beiSheetZu(fn) { nachSchliessen = fn; }
+
 export function schliesseSheet() {
-  document.getElementById('sheet-bg')?.remove();
+  const bg = document.getElementById('sheet-bg');
+  if (!bg) return;
+  bg.remove();
   document.body.classList.remove('sheet-offen');
+  nachSchliessen?.();
 }
 
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') schliesseSheet(); });
