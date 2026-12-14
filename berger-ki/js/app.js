@@ -1,6 +1,6 @@
 // Berger KI Software - App-Start, Routing und alle Ansichten.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { initStore, store, uid } from './store.js';
+import { initStore, store, uid, dateien } from './store.js';
 import * as auth from './auth.js';
 import { ki } from './ki.js';
 import {
@@ -9,8 +9,9 @@ import {
   erstelleAngebot, MAX_BILD_ZEICHEN, formatEuro, formatMenge, formatDatum, relativesDatum, kundenName, positionsBetrag,
   LOGO_MIN, LOGO_MAX, logoHoehe, erstelleRechnung, heuteIso, storniereRechnung,
   dauerMinuten, zeitStunden, zeiteintrag, starteTimer, stoppeTimer,
+  akteEintrag, akteFuerProjekt, akteFuerKunde, kundenUebersicht,
 } from './logik.js';
-import { esc, toast, sheet, schliesseSheet, bestaetigen, bildAlsDataUrl, formularDaten, ICON } from './ui.js';
+import { esc, toast, sheet, schliesseSheet, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
 
 const view = document.getElementById('view');
@@ -73,7 +74,9 @@ function route() {
   };
   let render;
   let tab = '';
-  if (teile[0] === 'p' && teile[1]) {
+  if (teile[0] === 'k' && teile[1]) {
+    render = () => renderKunde(teile[1]);
+  } else if (teile[0] === 'p' && teile[1]) {
     render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : () => renderProjekt(teile[1]);
   } else {
     [render, tab] = routen[teile[0] || ''] || routen[''];
@@ -370,6 +373,7 @@ function renderNeu() {
     const beschreibung = text.value.trim();
     if (beschreibung.length < 10) { toast('Bitte beschreibe den Auftrag etwas genauer.'); text.focus(); return; }
     const p = neuesProjekt({ id: uid(), beschreibung, ort: entwurf.ort, bilder: entwurf.bilder });
+    if (entwurf.kundeId) p.kundeId = entwurf.kundeId;
     await speichereProjekt(p);
     sessionStorage.removeItem(ENTWURF_KEY);
     geheZu(`#/p/${p.id}/fragen`);
@@ -479,8 +483,9 @@ async function kalkuliere(id) {
 // ---------------------------------------------------------------------------
 async function renderProjekt(id) {
   const p = await ladeProjekt(id);
-  const kunden = await store.list('kunden');
+  const [kunden, akte] = await Promise.all([store.list('kunden'), store.list('akte')]);
   const kunde = kunden.find((k) => k.id === p.kundeId);
+  const kiFotos = (p.bilder || []).map((url) => ({ url }));
   const pos = p.ergebnis?.positionen || [];
   const gruppen = gruppiereNachArt(pos);
   const sum = summen(pos, betrieb);
@@ -493,11 +498,14 @@ async function renderProjekt(id) {
     <h2 class="h2">Beschreibung</h2>
     <p class="text gekuerzt" id="beschreibung">${esc(p.beschreibung)}</p>
 
-    ${p.bilder?.length ? `<h2 class="h2">Fotos <small>${p.bilder.length}</small></h2><div class="fotos">${p.bilder.map((b, i) => `<button type="button" class="thumb gross" data-i="${i}" style="background-image:url('${esc(b)}')" aria-label="Foto ${i + 1} anzeigen"></button>`).join('')}</div>` : ''}
+    ${akteAbschnitt(akteFuerProjekt(akte, id), { kiFotos })}
     ${p.ort ? `<h2 class="h2">Standort</h2><p class="text">📍 ${esc(p.ort)}</p>` : ''}
 
     <h2 class="h2">Kunde</h2>
-    <button type="button" class="chip ${kunde ? '' : 'grau'}" id="kunde">👤 ${esc(kunde ? kundenName(kunde) : 'Kunde auswählen')}</button>
+    <div class="chip-reihe">
+      <button type="button" class="chip ${kunde ? '' : 'grau'}" id="kunde">👤 ${esc(kunde ? kundenName(kunde) : 'Kunde auswählen')}</button>
+      ${kunde ? `<a class="chip" href="#/k/${encodeURIComponent(kunde.id)}">🗂 Kundenakte</a>` : ''}
+    </div>
 
     ${p.ergebnis ? `
       ${pos.length ? '<p class="hinweis-bearbeiten">✎ Tippe auf eine Position, um Bezeichnung, Menge, Einheit oder Preis zu ändern oder sie zu löschen.</p>' : ''}
@@ -549,7 +557,7 @@ async function renderProjekt(id) {
 
   const beschr = view.querySelector('#beschreibung');
   beschr.addEventListener('click', () => beschr.classList.toggle('gekuerzt'));
-  view.querySelectorAll('.fotos .thumb').forEach((t) => t.addEventListener('click', () => sheet(`<img src="${esc(p.bilder[Number(t.dataset.i)])}" alt="Foto" style="width:100%;border-radius:16px">`)));
+  bindeAkte(akteFuerProjekt(akte, id), { projektId: id, kundeId: p.kundeId || '' }, kiFotos);
   view.querySelector('#kunde').addEventListener('click', () => waehleKunde(p, kunden));
   view.querySelector('#menue').addEventListener('click', () => projektMenue(p));
   view.querySelectorAll('.pos').forEach((el) => el.addEventListener('click', () => bearbeitePosition(p, Number(el.dataset.i))));
@@ -938,7 +946,8 @@ function projektMenue(p) {
     geheZu(`#/p/${kopie.id}`);
   });
   s.querySelector('[data-a="loeschen"]').addEventListener('click', async () => {
-    if (!(await bestaetigen('Dieses Projekt wirklich löschen?', { ja: 'Löschen' }))) return;
+    if (!(await bestaetigen('Dieses Projekt mit allen Fotos, Dokumenten und Notizen wirklich löschen?', { ja: 'Löschen' }))) return;
+    for (const e of akteFuerProjekt(await store.list('akte'), p.id)) await loescheEintrag(e);
     await store.remove('projekte', p.id);
     toast('Projekt gelöscht', 'ok');
     geheZu('#/');
@@ -1075,20 +1084,234 @@ async function renderKunden() {
         <span class="zeile-main"><span class="zeile-titel">${esc(kundenName(k))}</span><span class="zeile-sub">${esc([k.strasse, k.ort, k.telefon].filter(Boolean).join(' · '))}</span></span>
         <span class="pfeil">›</span>
       </button>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine Kunden. Kunden werden auch direkt im Projekt angelegt.</p>'}</div>`;
-  const oeffne = (k) => {
-    const s = sheet(`<h3>${k ? esc(kundenName(k)) : 'Neuer Kunde'}</h3>${kundenFormular(k || {})}${k ? '<button type="button" class="btn gefahr block" id="del" style="margin-top:10px">Kunde löschen</button>' : ''}`);
+  view.querySelector('#neu').addEventListener('click', () => {
+    const s = sheet(`<h3>Neuer Kunde</h3>${kundenFormular()}`);
     s.querySelector('#kf').addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { await store.put('kunden', kundeAusFormular(e.target, k || {})); route(); } catch (err) { toast(err.message, 'fehler'); }
+      try { const k = kundeAusFormular(e.target); await store.put('kunden', k); geheZu(`#/k/${k.id}`); } catch (err) { toast(err.message, 'fehler'); }
     });
-    s.querySelector('#del')?.addEventListener('click', async () => {
-      if (!(await bestaetigen('Kunde löschen? Projekte bleiben erhalten.', { ja: 'Löschen' }))) return;
-      await store.remove('kunden', k.id);
+  });
+  view.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => geheZu(`#/k/${b.dataset.id}`)));
+}
+
+// ---------------------------------------------------------------------------
+// Kundenakte
+// ---------------------------------------------------------------------------
+const BELEG_NAME = { angebot: 'Angebot', rechnung: 'Rechnung', storno: 'Stornorechnung' };
+
+async function renderKunde(id) {
+  const [kunde, projekte, akte] = await Promise.all([store.get('kunden', id), store.list('projekte'), store.list('akte')]);
+  if (!kunde) throw new Error('Diesen Kunden gibt es nicht mehr.');
+  const ueb = kundenUebersicht(id, projekte, betrieb);
+  const eintraege = akteFuerKunde(akte, id, projekte);
+  const projektNamen = new Map(ueb.projekte.map((p) => [p.id, anzeigeTitel(p)]));
+  const kiFotos = ueb.projekte.flatMap((p) => (p.bilder || []).map((url) => ({ url, projektId: p.id })));
+  const adresse = [kunde.strasse, [kunde.plz, kunde.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const person = kunde.firma ? [kunde.anrede, kunde.vorname, kunde.nachname].filter(Boolean).join(' ') : '';
+  const kontakt = [
+    adresse && `<a class="zeile" href="https://maps.apple.com/?q=${encodeURIComponent(adresse)}" target="_blank" rel="noopener"><span class="zeile-main"><span class="zeile-sub">Adresse</span><span class="zeile-titel">${esc(adresse)}</span></span><span class="pfeil">›</span></a>`,
+    kunde.telefon && `<a class="zeile" href="tel:${esc(kunde.telefon.replace(/[^\d+]/g, ''))}"><span class="zeile-main"><span class="zeile-sub">Telefon</span><span class="zeile-titel">${esc(kunde.telefon)}</span></span><span class="pfeil">›</span></a>`,
+    kunde.email && `<a class="zeile" href="mailto:${esc(kunde.email)}"><span class="zeile-main"><span class="zeile-sub">E-Mail</span><span class="zeile-titel">${esc(kunde.email)}</span></span><span class="pfeil">›</span></a>`,
+  ].filter(Boolean);
+
+  view.innerHTML = `
+    ${kopf({ zurueck: '#/kunden', rechts: '<button type="button" class="rund" id="bearbeiten" aria-label="Kunde bearbeiten">✎</button>' })}
+    <h1 class="h1 h1-detail">${esc(kundenName(kunde))}</h1>
+    ${person ? `<p class="mute" style="margin-top:-6px">${esc(person)}</p>` : ''}
+    ${kontakt.length ? `<div class="karte">${kontakt.join('')}</div>` : '<p class="mute">Noch keine Kontaktdaten. Tippe oben auf ✎.</p>'}
+
+    <div class="kennzahlen">
+      <div><span class="zahl">${ueb.projekte.length}</span><span>Projekte</span></div>
+      <div><span class="zahl">${esc(formatEuro(ueb.umsatz))}</span><span>Umsatz</span></div>
+      <div><span class="zahl ${ueb.offen ? 'warn' : ''}">${esc(formatEuro(ueb.offen))}</span><span>Offen</span></div>
+    </div>
+
+    <h2 class="h2">Projekte <small>${ueb.projekte.length || ''}</small></h2>
+    ${ueb.projekte.length ? `<div class="karte">${ueb.projekte.map((p) => `
+      <a class="zeile" href="#/p/${encodeURIComponent(p.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc(formatDatum(p.erstelltAm))} · <span class="status status-${esc(p.status)}">${esc(STATUS[p.status] || p.status)}</span></span></span>
+        <span class="pfeil">›</span>
+      </a>`).join('')}</div>` : '<p class="mute">Noch keine Projekte für diesen Kunden.</p>'}
+    <button type="button" class="btn sekundaer block" id="neues-projekt" style="margin-top:12px">＋ Neue Kalkulation für diesen Kunden</button>
+
+    ${ueb.belege.length ? `
+      <h2 class="h2">Angebote & Rechnungen <small>${ueb.belege.length}</small></h2>
+      <div class="karte">${ueb.belege.map((b, i) => `
+        <button type="button" class="zeile" data-beleg="${i}">
+          <span class="zeile-main">
+            <span class="zeile-titel">${esc(BELEG_NAME[b.typ])} ${esc(b.nummer)}</span>
+            <span class="zeile-sub">${esc(formatDatum(b.datum))} · ${esc(anzeigeTitel(b.projekt))}</span>
+          </span>
+          <span class="beleg-rechts"><span>${esc(formatEuro(b.betrag))}</span>${b.typ === 'rechnung' ? `<span class="marke ${b.storniert ? 'grau' : b.bezahlt ? 'ok' : 'warn'}">${b.storniert ? 'storniert' : b.bezahlt ? 'bezahlt' : 'offen'}</span>` : ''}</span>
+        </button>`).join('')}</div>` : ''}
+
+    ${akteAbschnitt(eintraege, { kiFotos, projektNamen })}`;
+
+  bindeAkte(eintraege, { kundeId: id }, kiFotos, projektNamen);
+  view.querySelectorAll('[data-beleg]').forEach((el) => el.addEventListener('click', async () => {
+    const b = ueb.belege[Number(el.dataset.beleg)];
+    const voll = (await store.get('projekte', b.projekt.id)) || b.projekt;
+    dokumentSheet(voll, b.typ, b.beleg);
+  }));
+  view.querySelector('#neues-projekt').addEventListener('click', () => {
+    sichereEntwurf({ ...ladeEntwurf(), kundeId: id });
+    geheZu('#/neu');
+  });
+  view.querySelector('#bearbeiten').addEventListener('click', () => {
+    const s = sheet(`<h3>Kunde bearbeiten</h3>${kundenFormular(kunde)}<button type="button" class="btn gefahr block" id="del" style="margin-top:10px">Kunde löschen</button>`);
+    s.querySelector('#kf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await store.put('kunden', kundeAusFormular(e.target, kunde)); route(); } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#del').addEventListener('click', async () => {
+      const direkt = eintraege.filter((e) => !e.projektId);
+      if (!(await bestaetigen(`Kunde löschen? Projekte bleiben erhalten.${direkt.length ? ` ${direkt.length} Foto(s), Dokument(e) und Notiz(en) direkt beim Kunden werden mitgelöscht.` : ''}`, { ja: 'Löschen' }))) return;
+      for (const e of direkt) await loescheEintrag(e);
+      await store.remove('kunden', id);
+      toast('Kunde gelöscht', 'ok');
+      geheZu('#/kunden');
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Akte: Fotos, Dokumente und Notizen (im Projekt und in der Kundenakte)
+// ---------------------------------------------------------------------------
+const dateiGroesse = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+
+function akteAbschnitt(eintraege, { kiFotos = [], projektNamen = null } = {}) {
+  const fotos = eintraege.filter((e) => e.art === 'foto');
+  const doks = eintraege.filter((e) => e.art === 'dokument');
+  const notizen = eintraege.filter((e) => e.art === 'notiz');
+  const anzahl = kiFotos.length + eintraege.length;
+  const projekt = (e) => (projektNamen && e.projektId && projektNamen.has(e.projektId) ? ` · ${esc(projektNamen.get(e.projektId))}` : '');
+  return `
+    <section class="akte">
+      <h2 class="h2">Fotos, Dokumente & Notizen <small>${anzahl || ''}</small></h2>
+      ${fotos.length || kiFotos.length ? `<div class="fotos">
+        ${fotos.map((e) => `<button type="button" class="thumb gross" data-akte="${esc(e.id)}" style="background-image:url('${esc(e.url)}')" aria-label="Foto anzeigen"></button>`).join('')}
+        ${kiFotos.map((f, i) => `<button type="button" class="thumb gross" data-ki="${i}" style="background-image:url('${esc(f.url)}')" aria-label="Foto anzeigen"></button>`).join('')}
+      </div>` : ''}
+      ${doks.length ? `<div class="karte" style="margin-top:10px">${doks.map((e) => `
+        <button type="button" class="zeile" data-akte="${esc(e.id)}">
+          <span class="zeile-main"><span class="zeile-titel">${e.mime === 'application/pdf' ? '📄' : '📎'} ${esc(e.name || 'Dokument')}</span><span class="zeile-sub">${esc(formatDatum(e.erstelltAm))} · ${esc(dateiGroesse(e.groesse))}${projekt(e)}</span></span>
+          <span class="pfeil">›</span>
+        </button>`).join('')}</div>` : ''}
+      ${notizen.length ? `<div class="karte" style="margin-top:10px">${notizen.map((e) => `
+        <button type="button" class="zeile notiz" data-akte="${esc(e.id)}">
+          <span class="zeile-main"><span class="zeile-sub">✎ ${esc(formatDatum(e.erstelltAm))}${projekt(e)}</span><span class="notiz-text">${esc(e.text)}</span></span>
+        </button>`).join('')}</div>` : ''}
+      ${anzahl ? '' : '<p class="mute klein">Noch nichts abgelegt – z. B. Baustellenfotos, Pläne, Aufmaße, Lieferscheine oder Notizen.</p>'}
+      <div class="chip-reihe" style="margin-top:12px">
+        <label class="chip">📷 Fotos<input type="file" accept="image/*" multiple hidden data-upload></label>
+        <label class="chip">📎 PDF/Datei<input type="file" accept="application/pdf,image/*" multiple hidden data-upload></label>
+        <button type="button" class="chip" data-notiz>✎ Notiz</button>
+      </div>
+    </section>`;
+}
+
+function bindeAkte(eintraege, kontext, kiFotos = [], projektNamen = null) {
+  const nachId = new Map(eintraege.map((e) => [e.id, e]));
+  view.querySelectorAll('.akte [data-akte]').forEach((el) => el.addEventListener('click', () => zeigeEintrag(nachId.get(el.dataset.akte), projektNamen)));
+  view.querySelectorAll('.akte [data-ki]').forEach((el) => el.addEventListener('click', () => {
+    const f = kiFotos[Number(el.dataset.ki)];
+    const s = sheet(`<img src="${esc(f.url)}" alt="Foto" class="akte-bild">
+      <p class="mute klein">Foto aus der Auftragsbeschreibung${f.projektId && projektNamen?.has(f.projektId) ? ` · ${esc(projektNamen.get(f.projektId))}` : ''}</p>
+      ${f.projektId ? `<a class="btn sekundaer block" href="#/p/${encodeURIComponent(f.projektId)}">Zum Projekt</a>` : ''}`);
+    s.querySelector('a')?.addEventListener('click', () => schliesseSheet());
+  }));
+  view.querySelectorAll('.akte [data-upload]').forEach((input) => input.addEventListener('change', async (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (await ladeDateienHoch(files, kontext)) route();
+  }));
+  view.querySelector('.akte [data-notiz]')?.addEventListener('click', () => notizSheet(null, kontext));
+}
+
+async function ladeDateienHoch(files, kontext) {
+  let ok = 0;
+  const chips = view.querySelectorAll('.akte .chip');
+  chips.forEach((c) => c.classList.add('beschaeftigt'));
+  try {
+    for (const [i, f] of files.entries()) {
+      toast(files.length > 1 ? `Wird gespeichert … ${i + 1} von ${files.length}` : 'Wird gespeichert …');
+      try {
+        const istBild = (f.type || '').startsWith('image/');
+        if (!istBild && f.type !== 'application/pdf') throw new Error('Nur Fotos und PDF-Dateien möglich.');
+        let blob = f;
+        let mime = f.type;
+        let name = f.name || (istBild ? 'foto.jpg' : 'dokument.pdf');
+        if (istBild) {
+          blob = await bildAlsBlob(f, dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.82 });
+          if (blob.size > dateien.maxBytes) blob = await bildAlsBlob(f, { maxSeite: 720, qualitaet: 0.5 });
+          mime = 'image/jpeg';
+          name = `${name.replace(/\.[^.]+$/, '') || 'foto'}.jpg`;
+        }
+        const id = uid();
+        const { pfad, url } = await dateien.hochladen(id, name, blob, mime);
+        const eintrag = akteEintrag({ id, art: istBild ? 'foto' : 'dokument', ...kontext, name, mime, groesse: blob.size, pfad, url });
+        try { await store.put('akte', eintrag); } catch (err) { await dateien.loeschen(pfad).catch(() => {}); throw err; }
+        ok++;
+      } catch (err) {
+        console.error(err);
+        toast(`${f.name || 'Datei'}: ${err.message || 'Speichern fehlgeschlagen.'}`, 'fehler');
+      }
+    }
+  } finally {
+    chips.forEach((c) => c.classList.remove('beschaeftigt'));
+  }
+  if (ok) toast(ok === 1 ? 'Gespeichert' : `${ok} Dateien gespeichert`, 'ok');
+  return ok > 0;
+}
+
+function zeigeEintrag(e, projektNamen = null) {
+  if (!e) return;
+  if (e.art === 'notiz') { notizSheet(e); return; }
+  const info = `${esc(formatDatum(e.erstelltAm))} · ${esc(dateiGroesse(e.groesse))}${e.projektId && projektNamen?.has(e.projektId) ? ` · ${esc(projektNamen.get(e.projektId))}` : ''}`;
+  const s = sheet(`
+    ${e.art === 'foto' ? `<img src="${esc(e.url)}" alt="Foto" class="akte-bild">` : `<h3>📄 ${esc(e.name || 'Dokument')}</h3>`}
+    <p class="mute klein">${info}</p>
+    <div class="stack">
+      <button type="button" class="btn ${e.art === 'foto' ? 'sekundaer' : ''} block" data-oeffnen>${e.art === 'foto' ? 'In voller Größe öffnen' : 'Öffnen'}</button>
+      ${e.projektId && projektNamen ? `<a class="btn sekundaer block" href="#/p/${encodeURIComponent(e.projektId)}">Zum Projekt</a>` : ''}
+      <button type="button" class="btn gefahr block" data-loeschen>Löschen</button>
+    </div>`);
+  s.querySelector('[data-oeffnen]').addEventListener('click', () => oeffneDatei(e.url));
+  s.querySelector('a')?.addEventListener('click', () => schliesseSheet());
+  s.querySelector('[data-loeschen]').addEventListener('click', async () => {
+    if (!(await bestaetigen(`${e.art === 'foto' ? 'Foto' : 'Dokument'} endgültig löschen?`, { ja: 'Löschen' }))) return;
+    try { await loescheEintrag(e); toast('Gelöscht', 'ok'); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+function notizSheet(e, kontext = {}) {
+  const s = sheet(`
+    <h3>${e ? 'Notiz' : 'Neue Notiz'}</h3>
+    ${e ? `<p class="mute klein" style="margin-top:-8px">vom ${esc(formatDatum(e.erstelltAm))}</p>` : ''}
+    <form id="nf">
+      <label class="feld"><span>Text</span><textarea name="text" rows="6" placeholder="z. B. Absprache mit dem Kunden, Zugang, Besonderheiten">${esc(e?.text)}</textarea></label>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>
+    ${e ? '<button type="button" class="btn gefahr block" id="del" style="margin-top:10px">Notiz löschen</button>' : ''}`);
+  s.querySelector('#nf').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const text = formularDaten(ev.target).text;
+      const neu = e ? { ...e, ...akteEintrag({ ...e, text, jetzt: e.erstelltAm }) } : akteEintrag({ id: uid(), art: 'notiz', ...kontext, text });
+      await store.put('akte', neu);
       route();
-    });
-  };
-  view.querySelector('#neu').addEventListener('click', () => oeffne(null));
-  view.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => oeffne(kunden.find((k) => k.id === b.dataset.id))));
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#del')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Notiz löschen?', { ja: 'Löschen' }))) return;
+    await loescheEintrag(e);
+    route();
+  });
+}
+
+async function loescheEintrag(e) {
+  await dateien.loeschen(e.pfad);
+  await store.remove('akte', e.id);
 }
 
 // ---------------------------------------------------------------------------
@@ -1146,7 +1369,7 @@ async function renderProfil() {
     <div class="label">Betrieb</div>
     <div class="karte" style="margin-bottom:26px">
       <a class="zeile" href="#/firma"><span class="zeile-main"><span class="zeile-titel">Firmendaten & Kalkulation</span><span class="zeile-sub">Logo, Adresse, Bank, Stundensatz, MwSt., Angebotstexte</span></span><span class="pfeil">›</span></a>
-      <a class="zeile" href="#/kunden"><span class="zeile-main"><span class="zeile-titel">Kunden</span><span class="zeile-sub">Empfänger deiner Angebote</span></span><span class="pfeil">›</span></a>
+      <a class="zeile" href="#/kunden"><span class="zeile-main"><span class="zeile-titel">Kunden</span><span class="zeile-sub">Kundenakte mit Projekten, Belegen, Fotos und Dokumenten</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/preise"><span class="zeile-main"><span class="zeile-titel">Eigene Preise</span><span class="zeile-sub">Haben bei der Kalkulation Vorrang</span></span><span class="pfeil">›</span></a>
     </div>
     <div class="label">Konto</div>

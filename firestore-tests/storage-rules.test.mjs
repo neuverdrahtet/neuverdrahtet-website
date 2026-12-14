@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { ref, uploadBytes, getBytes } from 'firebase/storage';
+import { ref, uploadBytes, getBytes, deleteObject } from 'firebase/storage';
 
 const hierDir = path.dirname(fileURLToPath(import.meta.url));
 const rules = fs.readFileSync(path.join(hierDir, '..', 'storage.rules'), 'utf8');
@@ -82,5 +82,26 @@ await pruefe('S11: eingeloggt -> Lesen eines bekannten, bereits hochgeladenen Pf
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
+// Berger KI: nur im eigenen Ordner bergerKi/{uid}/
+const fremdStorage = testEnv.authenticatedContext('anderer-uid').storage();
+await pruefe('S12: Berger KI -> Foto im eigenen Ordner hochladen, lesen und löschen erlaubt', async () => {
+  const r = ref(nutzerStorage, 'bergerKi/irgendein-uid/e1/foto.jpg');
+  await assertSucceeds(uploadBytes(r, bild, { contentType: 'image/jpeg' }));
+  await assertSucceeds(getBytes(r));
+  await assertSucceeds(deleteObject(r));
+});
+await pruefe('S13: Berger KI -> PDF im eigenen Ordner erlaubt, Text-Datei abgelehnt', async () => {
+  await assertSucceeds(uploadBytes(ref(nutzerStorage, 'bergerKi/irgendein-uid/e2/plan.pdf'), bild, { contentType: 'application/pdf' }));
+  await assertFails(uploadBytes(ref(nutzerStorage, 'bergerKi/irgendein-uid/e3/a.txt'), bild, { contentType: 'text/plain' }));
+});
+await pruefe('S14: Berger KI -> fremder Ordner: weder lesen, schreiben noch löschen', async () => {
+  await assertFails(getBytes(ref(fremdStorage, 'bergerKi/irgendein-uid/e2/plan.pdf')));
+  await assertFails(uploadBytes(ref(fremdStorage, 'bergerKi/irgendein-uid/e9/x.jpg'), bild, { contentType: 'image/jpeg' }));
+  await assertFails(deleteObject(ref(fremdStorage, 'bergerKi/irgendein-uid/e2/plan.pdf')));
+});
+await pruefe('S15: Berger KI -> nicht eingeloggt abgelehnt', async () => {
+  await assertFails(getBytes(ref(gastStorage, 'bergerKi/irgendein-uid/e2/plan.pdf')));
+});
+
 await testEnv.cleanup();
 if (fehlgeschlagen > 0) process.exit(1);

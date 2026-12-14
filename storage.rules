@@ -44,6 +44,16 @@ service firebase.storage {
       return request.resource.contentType.matches('image/.*');
     }
 
+    // Berger KI Software (/berger-ki/): Fotos und Dokumente der Kunden- und
+    // Projektakte. Jeder Nutzer nur in seinem eigenen Ordner bergerKi/{uid}/.
+    // Die Rollenprüfung (Admin/Büro) steckt in firestore.rules: nur wer die
+    // zugehörigen Akte-Einträge lesen darf, kennt Pfad und Download-Link.
+    match /bergerKi/{uid}/{eintragId}/{dateiname} {
+      allow read, delete: if istEingeloggt() && request.auth.uid == uid;
+      allow create, update: if istEingeloggt() && request.auth.uid == uid
+        && istBildOderPdf() && request.resource.size < 25 * 1024 * 1024;
+    }
+
     // Ausgaben/Belege (Finanzbelege) - Fotos oder gescannte PDFs, siehe
     // ausgaben.js/belegimport.js/postfach.js.
     match /ausgaben/{belegId} {

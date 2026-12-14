@@ -463,3 +463,61 @@ export function briefAnrede(k) {
   if (k?.anrede === 'Frau' && k.nachname) return `Sehr geehrte Frau ${k.nachname},`;
   return 'Sehr geehrte Damen und Herren,';
 }
+
+// ---------------------------------------------------------------------------
+// Akte: Fotos, Dokumente und Notizen zu Kunden und Projekten
+// ---------------------------------------------------------------------------
+export const AKTE_ARTEN = { foto: 'Foto', dokument: 'Dokument', notiz: 'Notiz' };
+
+/** Neuen Akte-Eintrag anlegen (Datei-Angaben oder Notiztext). */
+export function akteEintrag({ id, art, kundeId = '', projektId = '', name = '', mime = '', groesse = 0, pfad = '', url = '', text = '', jetzt = new Date().toISOString() }) {
+  if (!AKTE_ARTEN[art]) throw new Error('Unbekannte Art.');
+  if (art === 'notiz' && !String(text).trim()) throw new Error('Bitte einen Text eingeben.');
+  if (art !== 'notiz' && !url) throw new Error('Datei fehlt.');
+  if (!kundeId && !projektId) throw new Error('Kein Kunde oder Projekt angegeben.');
+  return {
+    id, art, kundeId: kundeId || '', projektId: projektId || '',
+    name: String(name).slice(0, 120), mime, groesse: Number(groesse) || 0, pfad, url,
+    text: String(text).trim(), erstelltAm: jetzt,
+  };
+}
+
+const neuesteZuerst = (a, b) => String(b.erstelltAm || '').localeCompare(String(a.erstelltAm || ''));
+
+export function akteFuerProjekt(eintraege, projektId) {
+  return (eintraege || []).filter((e) => e.projektId === projektId).sort(neuesteZuerst);
+}
+
+/** Alles zum Kunden: direkt beim Kunden abgelegt oder in einem seiner
+ *  Projekte (maßgeblich ist der aktuelle Kunde des Projekts). */
+export function akteFuerKunde(eintraege, kundeId, projekte = []) {
+  const ids = new Set(projekte.filter((p) => p.kundeId === kundeId).map((p) => p.id));
+  return (eintraege || []).filter((e) => (e.projektId ? ids.has(e.projektId) : e.kundeId === kundeId)).sort(neuesteZuerst);
+}
+
+/** Projekte, Belege und Umsatz eines Kunden für die Kundenakte. */
+export function kundenUebersicht(kundeId, projekte, betrieb = {}) {
+  const eigene = (projekte || []).filter((p) => p.kundeId === kundeId)
+    .sort((a, b) => String(b.erstelltAm || '').localeCompare(String(a.erstelltAm || '')));
+  const belege = [];
+  let umsatz = 0;
+  let offen = 0;
+  for (const p of eigene) {
+    if (p.angebot) {
+      belege.push({ projekt: p, typ: 'angebot', beleg: p.angebot, nummer: p.angebot.nummer, datum: p.angebot.datum, betrag: summen(p.ergebnis?.positionen, betrieb).brutto });
+    }
+    for (const a of p.archiv || []) {
+      const betrag = summen(a.rechnung.positionen, a.rechnung).brutto;
+      belege.push({ projekt: p, typ: 'rechnung', beleg: a.rechnung, nummer: a.rechnung.nummer, datum: a.rechnung.datum, betrag, storniert: true });
+      belege.push({ projekt: p, typ: 'storno', beleg: a.storno, nummer: a.storno.nummer, datum: a.storno.datum, betrag: -betrag });
+    }
+    if (p.rechnung) {
+      const betrag = summen(p.rechnung.positionen, p.rechnung).brutto;
+      belege.push({ projekt: p, typ: 'rechnung', beleg: p.rechnung, nummer: p.rechnung.nummer, datum: p.rechnung.datum, betrag, bezahlt: p.status === 'bezahlt' });
+      umsatz = rundeCent(umsatz + betrag);
+      if (p.status !== 'bezahlt') offen = rundeCent(offen + betrag);
+    }
+  }
+  belege.sort((a, b) => String(b.datum || '').localeCompare(String(a.datum || '')) || String(b.nummer).localeCompare(String(a.nummer)));
+  return { projekte: eigene, belege, umsatz, offen };
+}

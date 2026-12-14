@@ -650,6 +650,13 @@ await pruefe('R59: nur erlaubte Unter-Sammlungen, Dokument-ID muss zum Feld id p
   await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'kunden', 'k1'), { id: 'k1' }));
 });
 
+await pruefe('R60: Berger KI Akte (Fotos/Dokumente/Notizen): Eigentümer darf, fremder Admin nicht', async () => {
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'akte', 'a1'), { id: 'a1', art: 'notiz', text: 'x' }));
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'akte', 'a1')));
+  await assertFails(getDoc(doc(bergerDb('admin-2'), 'bergerKi', 'admin-1', 'akte', 'a1')));
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'akte', 'a1')));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);
