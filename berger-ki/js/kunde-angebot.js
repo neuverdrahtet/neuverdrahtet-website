@@ -8,6 +8,7 @@ import { unterschreibenLassen } from './unterschrift.js';
 import {
   summen, gruppiereNachArt, positionsBetrag, formatEuro, formatMenge, formatDatum, kundenName, auftragsText, heuteIso,
 } from './logik.js';
+import { anhangSeiten } from './texte.js';
 
 const view = document.getElementById('view');
 const token = decodeURIComponent(location.hash.replace(/^#/, ''));
@@ -42,6 +43,9 @@ async function zeige() {
   const sum = summen(pos, b);
   const fristAbgelaufen = a.gueltigBis && a.gueltigBis < heuteIso();
   const verbraucher = !k?.firma;
+  // Ältere Links ohne Angabe: Widerruf für Privatkunden wie bisher, keine AGB
+  const zeigeWiderruf = link.anhaenge ? !!link.anhaenge.widerruf : verbraucher;
+  const zeigeAgb = !!link.anhaenge?.agb;
   document.title = `Angebot ${a.nummer} – ${b.firmenname || ''}`;
   const logo = /^data:image\/(png|jpe?g|webp|svg\+xml);base64,/.test(b.logoDataUrl || '') ? `<img class="kunde-logo" src="${b.logoDataUrl}" alt="${esc(b.firmenname)}">` : `<div class="kunde-firma">${esc(b.firmenname)}</div>`;
   const positionenHtml = detailgrad === 'abschnitte'
@@ -68,7 +72,8 @@ async function zeige() {
              <button type="button" class="btn sekundaer block" id="ablehnen">Ablehnen</button>
            </div>
            <p class="mute klein">Mit „Angebot annehmen“ unterschreiben Sie auf dem Bildschirm und erteilen den Auftrag verbindlich zu den Bedingungen dieses Angebots.</p>
-           ${verbraucher && b.widerrufText ? `<details class="mehr-felder"><summary>Widerrufsbelehrung</summary><p class="text klein" style="white-space:pre-line">${esc(b.widerrufText)}</p></details>` : ''}`;
+           ${zeigeWiderruf && b.widerrufText ? `<details class="mehr-felder"><summary>Widerrufsbelehrung</summary><p class="text klein" style="white-space:pre-line">${esc(b.widerrufText)}</p></details>` : ''}
+           ${zeigeAgb && b.agbText ? `<details class="mehr-felder"><summary>Allgemeine Geschäftsbedingungen</summary><p class="text klein" style="white-space:pre-line">${esc(b.agbText)}</p></details>` : ''}`;
   view.innerHTML = `
     <header class="kunde-kopf">${logo}</header>
     <p class="mute" style="margin-bottom:2px">Angebot für ${esc(kundenName(k))}</p>
@@ -99,7 +104,10 @@ async function zeige() {
     try {
       const { angebotPdf } = await import('./pdf.js');
       const projekt = link.status === 'angenommen' ? { ...p, angebot: { ...a, unterschrift: link.antwort, positionen: pos } } : p;
-      const { blob, dateiname } = await angebotPdf({ projekt, betrieb: b, kunde: k, detailgrad });
+      const { blob, dateiname } = await angebotPdf({
+        projekt, betrieb: b, kunde: k, detailgrad, schlusstext: b.angebotSchlusstext || '',
+        anhaenge: anhangSeiten({ agb: zeigeAgb, widerruf: zeigeWiderruf }, { agb: { text: b.agbText }, widerruf: { text: b.widerrufText } }),
+      });
       const url = URL.createObjectURL(blob);
       const el = Object.assign(document.createElement('a'), { href: url, download: dateiname });
       document.body.appendChild(el); el.click(); el.remove();

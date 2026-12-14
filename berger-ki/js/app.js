@@ -27,6 +27,10 @@ import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsData
 import { plattform } from './plattform.js';
 import { warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso } from './team.js';
 import { INTERVALLE, ABRECHNUNG, vertrag, naechstePeriode, faelligePerioden, periodenText, vertragAbrechnen, vertragsWert, vertragsUebersicht } from './vertraege.js';
+import {
+  SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
+  schlusstextFuerBeleg, schlusstextIdFuerBeleg, rechtstexte, anhangVorschlag, anhangSeiten,
+} from './texte.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -106,6 +110,7 @@ function route({ scroll = 0 } = {}) {
     team: [renderTeam, ''],
     gobd: [renderGobd, ''],
     felder: [renderFelder, ''],
+    texte: [renderTexte, ''],
     vertraege: [renderVertraege, ''],
   };
   let render;
@@ -1156,8 +1161,9 @@ function stornoDialog(p) {
 
 async function dokumentSheet(p, typ, beleg = null) {
   const istRechnung = typ === 'rechnung' || typ === 'storno' || typ === 'abschlag';
-  const dok = beleg || (istRechnung ? p.rechnung : p.angebot);
+  let dok = beleg || (istRechnung ? p.rechnung : p.angebot);
   const istStorno = !!dok.storno;
+  const textFuer = istStorno ? null : istRechnung ? 'rechnung' : 'angebot';
   const istAbschlag = !!dok.abschlag;
   const abschlagIndex = istAbschlag && !istStorno ? (p.abschlaege || []).findIndex((a) => a.nummer === dok.nummer) : -1;
   const aktuelleRechnung = istRechnung && !istStorno && (istAbschlag ? abschlagIndex >= 0 && !p.abschlaege[abschlagIndex].storno : p.rechnung && p.rechnung.nummer === dok.nummer);
@@ -1188,6 +1194,7 @@ async function dokumentSheet(p, typ, beleg = null) {
       <label><input type="radio" name="detail" value="einzelpreise" checked><span>Alle Positionen</span></label>
       <label><input type="radio" name="detail" value="abschnitte"><span>Nur Summen je Bereich</span></label>
     </div>
+    ${textFuer ? texteBlock({ fuer: textFuer, typ: istRechnung ? 'rechnung' : 'angebot', beleg: dok, kunde }) : ''}
     <div class="stack">
       ${plattform.kannTeilen ? '<button type="button" class="btn block" data-a="teilen">Senden / Teilen …</button>' : ''}
       <button type="button" class="btn ${plattform.kannTeilen ? 'sekundaer' : ''} block" data-a="laden">PDF herunterladen</button>
@@ -1208,7 +1215,32 @@ async function dokumentSheet(p, typ, beleg = null) {
     ${aktuelleRechnung ? `<button type="button" class="btn gefahr block" id="stornieren" style="margin-top:14px">${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} stornieren …</button>` : ''}`);
   s.querySelector('#unterschreiben')?.addEventListener('click', () => auftragUnterschreiben(p, { danach: (neu) => dokumentSheet(neu, 'angebot') }));
   s.querySelector('#ab-pdf')?.addEventListener('click', () => auftragsbestaetigungSheet(p, kunde));
-  if (!istRechnung) bindeLinkBlock(s, p, kunde, () => s.querySelector('input[name="detail"]:checked').value);
+  bindeTexteBlock(s, textFuer, dok);
+  // Gewählten Schlusstext und Anhänge am Beleg merken (Rechnung: Text wird fest)
+  const merkeTexte = async (t) => {
+    if (!t?.wahl) return;
+    const gleicheAnhaenge = !!dok.anhaenge && dok.anhaenge.agb === t.wahl.anhaenge.agb && dok.anhaenge.widerruf === t.wahl.anhaenge.widerruf;
+    if (!istRechnung) {
+      if (gleicheAnhaenge && (p.angebot.schlusstextId || '') === t.wahl.schlusstextId) return;
+      p = await speichereProjekt({ ...p, angebot: { ...p.angebot, schlusstextId: t.wahl.schlusstextId, anhaenge: t.wahl.anhaenge } });
+      dok = p.angebot;
+      return;
+    }
+    const fest = typeof dok.schlusstext === 'string';
+    if (fest && gleicheAnhaenge) return;
+    p = await speichereProjekt(mitBelegFeldern(p, dok.nummer, { ...(fest ? {} : { schlusstext: t.schlusstext || '' }), anhaenge: t.wahl.anhaenge }));
+    dok = belegAus(p, dok.nummer) || dok;
+    const box = s.querySelector('[data-texte]');
+    box?.setAttribute('data-fest', '');
+    const sel = box?.querySelector('select[name="schlusstext"]');
+    if (sel) sel.disabled = true;
+  };
+  const texteVorbereiten = async () => {
+    const t = await texteFuerPdf(s, textFuer, dok);
+    await merkeTexte(t);
+    return t;
+  };
+  if (!istRechnung) bindeLinkBlock(s, () => p, kunde, () => s.querySelector('input[name="detail"]:checked').value, texteVorbereiten);
   s.querySelector('#bezahlt')?.addEventListener('click', async () => {
     if (!istAbschlag) { bezahltDialog(p, { danach: (neu) => dokumentSheet(neu, typ, neu.rechnung) }); return; }
     const neu = istAbschlag
@@ -1221,10 +1253,11 @@ async function dokumentSheet(p, typ, beleg = null) {
   s.querySelectorAll('[data-mahnung]').forEach((b) => b.addEventListener('click', () => mahnungSheet(p, dok, dok.mahnungen[Number(b.dataset.mahnung)], kunde)));
   const pdf = async () => {
     const detailgrad = s.querySelector('input[name="detail"]:checked').value;
+    const t = await texteVorbereiten();
     const modul = await import('./pdf.js');
-    return (istRechnung ? modul.rechnungPdf : modul.angebotPdf)({ projekt: p, betrieb, kunde, detailgrad, beleg: istRechnung ? dok : null });
+    return (istRechnung ? modul.rechnungPdf : modul.angebotPdf)({ projekt: p, betrieb, kunde, detailgrad, beleg: istRechnung ? dok : null, schlusstext: t.schlusstext, anhaenge: t.anhaenge });
   };
-  bindeAnbindung(s, p, dok, istRechnung ? (istStorno ? 'storno' : 'rechnung') : 'angebot', kunde, pdf);
+  bindeAnbindung(s, () => p, () => dok, istRechnung ? (istStorno ? 'storno' : 'rechnung') : 'angebot', kunde, pdf);
   s.querySelectorAll('[data-x]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
     try {
@@ -1245,7 +1278,8 @@ async function dokumentSheet(p, typ, beleg = null) {
     btn.textContent = 'Wird erstellt …';
     try {
       const { zugferdPdf } = await import('./pdf.js');
-      const { blob, dateiname } = await zugferdPdf({ projekt: p, betrieb, kunde, detailgrad: s.querySelector('input[name="detail"]:checked').value, beleg: dok });
+      const t = await texteVorbereiten();
+      const { blob, dateiname } = await zugferdPdf({ projekt: p, betrieb, kunde, detailgrad: s.querySelector('input[name="detail"]:checked').value, beleg: dok, anhaenge: t.anhaenge });
       if (btn.dataset.z === 'teilen') await plattform.teile(new File([blob], dateiname, { type: 'application/pdf' }), `${name} ${dok.nummer}`);
       else await plattform.speichere(blob, dateiname);
     } catch (err) {
@@ -1340,9 +1374,11 @@ async function lexwareKontaktFuer(kunde) {
   return id;
 }
 
-function bindeAnbindung(s, p, dok, art, kunde, pdf) {
+function bindeAnbindung(s, holeP, holeDok, art, kunde, pdf) {
   s.querySelectorAll('[data-an]').forEach((btn) => btn.addEventListener('click', async () => {
     if (!kunde) { toast('Bitte zuerst einen Kunden auswählen.', 'fehler'); return; }
+    let p = holeP();
+    const dok = holeDok();
     const was = btn.dataset.an;
     const text = btn.textContent;
     btn.disabled = true;
@@ -1368,6 +1404,7 @@ function bindeAnbindung(s, p, dok, art, kunde, pdf) {
         const contactId = await lexwareKontaktFuer(k);
         const voucher = lexwareBeleg(dok, contactId);
         const datei = await pdf().catch(() => null);
+        p = holeP(); // pdf() kann Schlusstext/Anhänge am Beleg gespeichert haben
         const { voucherId, dateiFehler } = await lexware.bucheRechnung(voucher, datei);
         const neu = await speichereProjekt(mitBelegFeldern(p, dok.nummer, { lexwareId: voucherId, lexwareAm: heuteIso() }));
         toast(dateiFehler ? `In Lexware gebucht, aber ohne PDF: ${dateiFehler}` : 'Rechnung in Lexware gebucht', dateiFehler ? 'fehler' : 'ok');
@@ -1430,16 +1467,24 @@ async function sendeLink(p, art) {
   }
 }
 
-function bindeLinkBlock(s, p, kunde, detailgrad) {
+function bindeLinkBlock(s, holeP, kunde, detailgrad, texteVorbereiten) {
   s.querySelectorAll('[data-link]').forEach((btn) => btn.addEventListener('click', async () => {
     const art = btn.dataset.link;
     btn.disabled = true;
     try {
+      let p = holeP();
       if (art === 'neu') {
         if (!kunde) throw new Error('Bitte zuerst einen Kunden auswählen.');
+        const t = await texteVorbereiten();
+        p = holeP();
         if (p.angebotLink?.status === 'offen') await links.loesche(p.angebotLink.token);
         const token = links.neuerToken();
-        const inhalt = linkInhalt(p, betrieb, kunde, { detailgrad: detailgrad() });
+        // Kunde sieht denselben Schlusstext und dieselben Anhänge wie im PDF
+        const texte = await aktuelleRechtstexte();
+        const linkBetrieb = { ...betrieb, angebotSchlusstext: t.schlusstext ?? schlusstextFuerBeleg(betrieb, 'angebot', p.angebot), agbText: texte.agb.text, widerrufText: texte.widerruf.text };
+        const inhalt = { ...linkInhalt(p, linkBetrieb, kunde, { detailgrad: detailgrad() }), anhaenge: t.wahl?.anhaenge || anhangVorschlag({ betrieb, kunde, typ: 'angebot', beleg: p.angebot }) };
+        if (!inhalt.anhaenge.agb) delete inhalt.betrieb.agbText;
+        if (!inhalt.anhaenge.widerruf) delete inhalt.betrieb.widerrufText;
         await links.erstelle(token, nutzer.uid, inhalt);
         const neu = await speichereProjekt({
           ...p,
@@ -1740,8 +1785,11 @@ function auftragsbestaetigungSheet(p, kunde) {
     titel: 'Auftragsbestätigung',
     untertitel: `zu Angebot ${p.angebot.nummer}${p.angebot.unterschrift ? ` · beauftragt am ${formatDatum(p.angebot.unterschrift.datum)}` : ''}`,
     kunde,
-    extra: `<label class="feld" style="margin-top:14px"><span>Geplante Ausführung (optional, steht im PDF)</span><input id="ab-ausfuehrung" value="${esc(vorschlag)}" placeholder="z. B. KW 3 / ab 12.01.2027"></label>`,
-    erzeuge: async () => (await import('./pdf.js')).auftragsbestaetigungPdf({ projekt: p, betrieb, kunde, ausfuehrung: document.querySelector('#ab-ausfuehrung')?.value.trim() || '' }),
+    extra: `<label class="feld" style="margin-top:14px"><span>Geplante Ausführung (optional, steht im PDF)</span><input id="ab-ausfuehrung" value="${esc(vorschlag)}" placeholder="z. B. KW 3 / ab 12.01.2027"></label>
+      ${texteBlock({ fuer: null, typ: 'auftragsbestaetigung', beleg: null, kunde })}`,
+    erzeuge: async (s) => (await import('./pdf.js')).auftragsbestaetigungPdf({
+      projekt: p, betrieb, kunde, ausfuehrung: document.querySelector('#ab-ausfuehrung')?.value.trim() || '', anhaenge: (await texteFuerPdf(s, null)).anhaenge,
+    }),
     mail: { betreff: `Auftragsbestätigung zu Angebot ${p.angebot.nummer}`, text: `${briefAnredeText(kunde)}\n\nvielen Dank für Ihren Auftrag. Anbei erhalten Sie unsere Auftragsbestätigung.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
   });
 }
@@ -1930,7 +1978,8 @@ async function nachtragSheet(p, id) {
     titel: `Nachtrag ${n.nummer}`,
     untertitel: n.titel,
     kunde,
-    erzeuge: async () => (await import('./pdf.js')).nachtragPdf({ projekt: p, betrieb, kunde, beleg: n }),
+    extra: texteBlock({ fuer: null, typ: 'nachtrag', beleg: null, kunde }),
+    erzeuge: async (s) => (await import('./pdf.js')).nachtragPdf({ projekt: p, betrieb, kunde, beleg: n, anhaenge: (await texteFuerPdf(s, null)).anhaenge }),
     mail: { betreff: `Nachtrag ${n.nummer}: ${n.titel}`, text: `${briefAnredeText(kunde)}\n\nanbei erhalten Sie unser Nachtragsangebot ${n.nummer} zu Ihrem Auftrag ${p.angebot.nummer}. Bitte senden Sie es uns unterschrieben zurück, damit wir die Leistungen ausführen können.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
   }));
   const zu = s.closest('.sheet-bg');
@@ -2025,6 +2074,77 @@ function abschlagStornoDialog(p, index) {
 }
 
 /** Projekt mit geändertem Beleg (Rechnung oder Abschlag, über die Nummer gefunden). */
+// ---------------------------------------------------------------------------
+// Schlusstext und Anhänge (AGB, Widerrufsbelehrung) je Beleg
+// ---------------------------------------------------------------------------
+let werkoraEinstellungen; // undefined = noch nicht geladen
+async function aktuelleRechtstexte() {
+  if (werkora.verfuegbar && werkoraEinstellungen === undefined) werkoraEinstellungen = await werkora.einstellungen();
+  return rechtstexte(betrieb, werkoraEinstellungen || null);
+}
+
+/** Auswahlblock im Beleg-Sheet. fuer = 'angebot' | 'rechnung' | null (nur Anhänge). */
+function texteBlock({ fuer, typ, beleg, kunde }) {
+  const fest = fuer === 'rechnung' && typeof beleg?.schlusstext === 'string';
+  const gewaehlt = fuer ? schlusstextIdFuerBeleg(betrieb, fuer, beleg) : '';
+  const liste = fuer ? schlusstexteFuer(betrieb, fuer) : [];
+  const wahl = anhangVorschlag({ betrieb, kunde, typ, beleg });
+  const verbraucher = kunde && !kunde.firma;
+  return `<details class="mehr-felder texte-wahl" data-texte ${fest ? 'data-fest' : ''}>
+    <summary>Schlusstext & Anhänge <span class="mute klein" data-texte-info></span></summary>
+    ${fuer ? `<label class="feld"><span>Schlusstext</span>
+      <select name="schlusstext" ${fest ? 'disabled' : ''}>
+        ${fest && gewaehlt === '' ? '<option value="" selected>Wie beim ersten Erstellen</option>' : ''}
+        ${liste.map((t) => `<option value="${esc(t.id)}" ${t.id === gewaehlt ? 'selected' : ''}>${esc(t.titel)}${t.standard ? ' (Standard)' : ''}</option>`).join('')}
+        <option value="${KEIN_SCHLUSSTEXT}" ${gewaehlt === KEIN_SCHLUSSTEXT ? 'selected' : ''}>Ohne Schlusstext</option>
+      </select></label>
+      <p class="mute klein schluss-vorschau" data-schluss-vorschau></p>
+      ${fest ? '<p class="mute klein">Bei Rechnungen bleibt der Schlusstext nach dem ersten Erstellen fest, damit jede Kopie gleich aussieht.</p>' : ''}` : ''}
+    <label class="check"><input type="checkbox" name="anhang-agb" ${wahl.agb ? 'checked' : ''}> <span>AGB als Anlage anhängen</span></label>
+    <label class="check"><input type="checkbox" name="anhang-widerruf" ${wahl.widerruf ? 'checked' : ''}> <span>Widerrufsbelehrung mit Muster-Formular anhängen${verbraucher ? ' <span class="mute klein">(Privatkunde)</span>' : ''}</span></label>
+    <p class="mute klein"><a href="#/texte">Texte bearbeiten</a></p>
+  </details>`;
+}
+
+function bindeTexteBlock(s, fuer, beleg) {
+  const box = s.querySelector('[data-texte]');
+  if (!box) return;
+  const info = () => {
+    const w = leseTexteWahl(s);
+    const teile = [];
+    if (fuer) {
+      const t = schlusstextFuerBeleg(betrieb, fuer, box.hasAttribute('data-fest') ? beleg : { schlusstextId: w.schlusstextId });
+      const v = box.querySelector('[data-schluss-vorschau]');
+      if (v) v.textContent = t ? `„${t}“` : 'Kein eigener Schlusstext.';
+      if (!t) teile.push('ohne Schlusstext');
+    }
+    if (w.anhaenge.agb) teile.push('+ AGB');
+    if (w.anhaenge.widerruf) teile.push('+ Widerruf');
+    box.querySelector('[data-texte-info]').textContent = teile.length ? `· ${teile.join(' ')}` : '';
+  };
+  box.addEventListener('change', info);
+  info();
+}
+
+function leseTexteWahl(s) {
+  const box = s.querySelector('[data-texte]');
+  return {
+    schlusstextId: box?.querySelector('select[name="schlusstext"]')?.value || '',
+    anhaenge: { agb: !!box?.querySelector('[name="anhang-agb"]')?.checked, widerruf: !!box?.querySelector('[name="anhang-widerruf"]')?.checked },
+  };
+}
+
+/** Was ins PDF kommt: Schlusstext (undefined = Standardlogik) und Anhangseiten. */
+async function texteFuerPdf(s, fuer, beleg) {
+  const box = s.querySelector('[data-texte]');
+  if (!box) return { anhaenge: [] };
+  const w = leseTexteWahl(s);
+  const anhaenge = anhangSeiten(w.anhaenge, await aktuelleRechtstexte());
+  if (!fuer) return { anhaenge, wahl: w };
+  const fest = box.hasAttribute('data-fest');
+  return { anhaenge, wahl: w, schlusstext: schlusstextFuerBeleg(betrieb, fuer, fest ? beleg : { schlusstextId: w.schlusstextId }) };
+}
+
 function mitBeleg(p, dok, aendern) {
   if (p.rechnung?.nummer === dok.nummer) return { ...p, rechnung: aendern(p.rechnung) };
   return { ...p, abschlaege: (p.abschlaege || []).map((a) => (a.nummer === dok.nummer ? aendern(a) : a)) };
@@ -2087,10 +2207,11 @@ function pdfSheet({ titel, untertitel = '', kunde, erzeuge, mail, extra = '' }) 
       ${kunde?.email && plattform.kannMail && mail ? `<button type="button" class="btn sekundaer block" data-a="mail">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
     </div>
     ${extra}`);
+  bindeTexteBlock(s, null, null);
   s.querySelectorAll('[data-a]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
     try {
-      const { blob, dateiname } = await erzeuge();
+      const { blob, dateiname } = await erzeuge(s);
       if (btn.dataset.a === 'teilen') await plattform.teile(new File([blob], dateiname, { type: 'application/pdf' }), titel);
       else {
         await plattform.speichere(blob, dateiname);
@@ -3006,6 +3127,7 @@ async function renderProfil() {
       <a class="zeile" href="#/auswertung"><span class="zeile-main"><span class="zeile-titel">Auswertung</span><span class="zeile-sub">Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist</span></span><span class="pfeil">›</span></a>
       ${werkora.verfuegbar ? '<a class="zeile" href="#/team"><span class="zeile-main"><span class="zeile-titel">Team</span><span class="zeile-sub">Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen (Werkora)</span></span><span class="pfeil">›</span></a>' : ''}
       <a class="zeile" href="#/vertraege"><span class="zeile-main"><span class="zeile-titel">Verträge</span><span class="zeile-sub">Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung</span></span><span class="pfeil">›</span></a>
+      <a class="zeile" href="#/texte"><span class="zeile-main"><span class="zeile-titel">Schlusstexte, AGB & Widerruf</span><span class="zeile-sub">Texte zur Auswahl und Anlagen für Angebote und Rechnungen</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/felder"><span class="zeile-main"><span class="zeile-titel">Eigene Datenfelder</span><span class="zeile-sub">Zusätzliche Angaben bei Projekten und Kunden</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/gobd"><span class="zeile-main"><span class="zeile-titel">GoBD-Verfahrensdokumentation</span><span class="zeile-sub">Für Finanzamt und Steuerbüro als PDF</span></span><span class="pfeil">›</span></a>
     </div>
@@ -3109,14 +3231,12 @@ function renderFirma() {
       <label class="check"><input type="checkbox" name="kleinunternehmer" ${b.kleinunternehmer ? 'checked' : ''}> <span>Kleinunternehmer (§ 19 UStG)</span></label>
       <div class="label">Angebot</div>
       ${feld('angebotPrefix', 'Präfix der Angebotsnummer')}
-      <label class="feld"><span>Schlusstext</span><textarea name="angebotSchlusstext" rows="3">${esc(b.angebotSchlusstext)}</textarea></label>
-      ${links.verfuegbar ? `<label class="feld"><span>Widerrufsbelehrung für Online-Annahme durch Privatkunden</span><textarea name="widerrufText" rows="4" placeholder="Wird Privatkunden beim Angebot per Link angezeigt (Muster-Widerrufsbelehrung, Anlage 1 zu Art. 246a EGBGB)">${esc(b.widerrufText)}</textarea></label>` : ''}
+      <p class="mute klein">Schlusstexte, AGB und Widerrufsbelehrung: <a href="#/texte">Profil → Schlusstexte, AGB & Widerruf</a></p>
       <div class="label">Rechnung</div>
       <div class="reihe">
         ${feld('rechnungPrefix', 'Präfix der Rechnungsnummer')}
         <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" step="1" min="0" inputmode="numeric" value="${esc(b.zahlungszielTage ?? 14)}"></label>
       </div>
-      <label class="feld"><span>Schlusstext</span><textarea name="rechnungSchlusstext" rows="3">${esc(b.rechnungSchlusstext ?? '')}</textarea></label>
       <div class="label">Mahnwesen</div>
       <div class="reihe">
         <label class="feld"><span>Mahngebühr Privatkunden (€)</span><input name="mahngebuehr" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(b.mahngebuehr ?? 2.5)}"></label>
@@ -3387,6 +3507,115 @@ function renderGobd() {
     await speichereBetrieb({ gobd: formularDaten(e.target), gobdStand: stand });
     const abschnitte = gobdAbschnitte(betrieb, { appName: CONFIG.appName || 'Berger KI Software', heute: stand, mitWerkora: werkora.verfuegbar, mitLexware: lexware.verfuegbar });
     pdfSheet({ titel: 'GoBD-Verfahrensdokumentation', untertitel: `Stand ${formatDatum(stand)}`, erzeuge: async () => (await import('./pdf.js')).gobdPdf({ abschnitte, betrieb, stand }) });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Schlusstexte, AGB und Widerrufsbelehrung
+// ---------------------------------------------------------------------------
+async function renderTexte() {
+  const liste = schlusstexte(betrieb);
+  const texte = await aktuelleRechtstexte().catch(() => rechtstexte(betrieb, null));
+  const quelle = (q) => (q === 'eigen' ? 'Eigener Text' : q === 'werkora' ? 'Aus Werkora übernommen (Werkora → Einstellungen)' : 'Mustertext von Berger KI');
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Schlusstexte, AGB & Widerruf</h1>
+    <p class="mute">Lege mehrere Schlusstexte an und wähle beim Angebot oder bei der Rechnung, welcher darunter steht. AGB und Widerrufsbelehrung hängst du dort mit einem Haken als eigene Seiten an.</p>
+    ${Object.entries(SCHLUSS_FUER).map(([fuer, name]) => {
+      const eigene = liste.filter((t) => t.fuer === fuer);
+      const vorschlaege = SCHLUSS_VORSCHLAEGE.filter((v) => v.fuer === fuer && !eigene.some((t) => t.text === v.text));
+      return `<h2 class="h2">Schlusstexte für ${name} <small>${eigene.length || ''}</small></h2>
+        ${eigene.length ? `<div class="karte">${eigene.map((t) => `
+          <div class="zeile schluss-zeile">
+            <button type="button" class="zeile-main" data-bearbeiten="${esc(t.id)}"><span class="zeile-titel">${esc(t.titel)}${t.standard ? ' <span class="badge">Standard</span>' : ''}</span><span class="zeile-sub">${esc(t.text)}</span></button>
+            ${t.standard ? '' : `<button type="button" class="btn klein sekundaer" data-standard="${esc(t.id)}">Als Standard</button>`}
+            <button type="button" class="rund" data-weg="${esc(t.id)}" aria-label="Schlusstext ${esc(t.titel)} löschen">✕</button>
+          </div>`).join('')}</div>` : '<p class="mute">Noch keine Schlusstexte – dann steht nur der Pflichttext (z. B. Zahlungshinweis) im Beleg.</p>'}
+        <div class="chip-reihe" style="margin-top:8px">
+          <button type="button" class="chip" data-neu="${fuer}">＋ Eigener Text</button>
+          ${vorschlaege.map((v) => `<button type="button" class="chip" data-vorschlag="${esc(SCHLUSS_VORSCHLAEGE.indexOf(v))}">＋ ${esc(v.titel)}</button>`).join('')}
+        </div>`;
+    }).join('')}
+
+    <h2 class="h2">Anhänge</h2>
+    <form id="af" class="karte" style="padding:14px">
+      <label class="check"><input type="checkbox" name="agbBeiAngebot" ${betrieb.agbBeiAngebot !== false ? 'checked' : ''}> <span>AGB bei Angeboten, Nachträgen und Auftragsbestätigungen vorausgewählt</span></label>
+      <label class="check"><input type="checkbox" name="agbBeiRechnung" ${betrieb.agbBeiRechnung ? 'checked' : ''}> <span>AGB bei Rechnungen vorausgewählt</span></label>
+      <label class="check"><input type="checkbox" name="widerrufBeiPrivat" ${betrieb.widerrufBeiPrivat !== false ? 'checked' : ''}> <span>Widerrufsbelehrung bei Angeboten an Privatkunden vorausgewählt</span></label>
+      <p class="mute klein">Die Vorauswahl lässt sich bei jedem Beleg ändern. Eine Widerrufsbelehrung brauchen Privatkunden, wenn der Vertrag außerhalb deiner Geschäftsräume (z. B. beim Kunden vor Ort) oder per E-Mail, Telefon oder Link geschlossen wird.</p>
+
+      <label class="feld"><span>Allgemeine Geschäftsbedingungen <small class="mute">· ${esc(quelle(texte.agb.quelle))}</small></span>
+        <textarea name="agbText" rows="8" placeholder="Leer lassen = ${esc(quelle(texte.agb.quelle === 'eigen' ? 'standard' : texte.agb.quelle))}">${esc(betrieb.agbText || '')}</textarea></label>
+      <div class="reihe">
+        <button type="button" class="btn klein sekundaer" data-einfuegen="agb">Aktuellen Text zum Bearbeiten einfügen</button>
+        <button type="button" class="btn klein sekundaer" data-ansehen="agb">PDF-Vorschau</button>
+      </div>
+
+      <label class="feld" style="margin-top:14px"><span>Widerrufsbelehrung mit Muster-Formular <small class="mute">· ${esc(quelle(texte.widerruf.quelle))}</small></span>
+        <textarea name="widerrufText" rows="8" placeholder="Leer lassen = ${esc(quelle(texte.widerruf.quelle === 'eigen' ? 'standard' : texte.widerruf.quelle))}">${esc(betrieb.widerrufText || '')}</textarea></label>
+      <div class="reihe">
+        <button type="button" class="btn klein sekundaer" data-einfuegen="widerruf">Aktuellen Text zum Bearbeiten einfügen</button>
+        <button type="button" class="btn klein sekundaer" data-ansehen="widerruf">PDF-Vorschau</button>
+      </div>
+      <p class="mute klein">Zeilen, die mit „## “ beginnen, werden im PDF als Zwischenüberschrift gesetzt. Platzhalter im Mustertext ({firma}, {anschrift}, {telefon}, {email}) füllt die App mit deinen Firmendaten. Die Mustertexte sind keine Rechtsberatung – bitte vor dem ersten Einsatz von Kammer, Innung oder Anwalt prüfen lassen.</p>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>`;
+
+  const speichereListe = async (neu) => {
+    await speichereBetrieb(schlusstexteUpdate(neu));
+    route();
+  };
+  const textDialog = (vorlage) => {
+    const s = sheet(`<h3>${vorlage.id ? 'Schlusstext bearbeiten' : `Neuer Schlusstext für ${SCHLUSS_FUER[vorlage.fuer]}`}</h3>
+      <form id="stf">
+        <label class="feld"><span>Name (nur für dich)</span><input name="titel" maxlength="80" required value="${esc(vorlage.titel || '')}" placeholder="z. B. Mit Termin"></label>
+        <label class="feld"><span>Text</span><textarea name="text" rows="5" maxlength="2000" required>${esc(vorlage.text || '')}</textarea></label>
+        <label class="check"><input type="checkbox" name="standard" ${vorlage.standard || !liste.some((t) => t.fuer === vorlage.fuer) ? 'checked' : ''}> <span>Standard für neue ${SCHLUSS_FUER[vorlage.fuer]}</span></label>
+        <button class="btn block" type="submit">Speichern</button>
+      </form>`);
+    s.querySelector('#stf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = formularDaten(e.target);
+      const eintrag = { id: vorlage.id || uid(), fuer: vorlage.fuer, titel: d.titel, text: d.text, standard: !!d.standard };
+      let neu = vorlage.id ? liste.map((t) => (t.id === vorlage.id ? eintrag : t)) : [...liste, eintrag];
+      if (eintrag.standard) neu = neu.map((t) => (t.fuer === eintrag.fuer && t.id !== eintrag.id ? { ...t, standard: false } : t));
+      await speichereListe(neu);
+    });
+  };
+  view.querySelectorAll('[data-neu]').forEach((b) => b.addEventListener('click', () => textDialog({ fuer: b.dataset.neu })));
+  view.querySelectorAll('[data-vorschlag]').forEach((b) => b.addEventListener('click', () => textDialog({ ...SCHLUSS_VORSCHLAEGE[Number(b.dataset.vorschlag)], standard: false })));
+  view.querySelectorAll('[data-bearbeiten]').forEach((b) => b.addEventListener('click', () => textDialog(liste.find((t) => t.id === b.dataset.bearbeiten))));
+  view.querySelectorAll('[data-standard]').forEach((b) => b.addEventListener('click', async () => {
+    const t = liste.find((x) => x.id === b.dataset.standard);
+    await speichereListe(liste.map((x) => (x.fuer === t.fuer ? { ...x, standard: x.id === t.id } : x)));
+  }));
+  view.querySelectorAll('[data-weg]').forEach((b) => b.addEventListener('click', async () => {
+    const t = liste.find((x) => x.id === b.dataset.weg);
+    if (!(await bestaetigen(`Schlusstext „${t.titel}“ löschen? Bereits erstellte Rechnungen behalten ihren Text.`, { ja: 'Löschen' }))) return;
+    await speichereListe(liste.filter((x) => x.id !== t.id));
+  }));
+  const form = view.querySelector('#af');
+  view.querySelectorAll('[data-einfuegen]').forEach((b) => b.addEventListener('click', () => {
+    const feld = form[b.dataset.einfuegen === 'agb' ? 'agbText' : 'widerrufText'];
+    if (feld.value.trim()) { toast('Das Feld enthält schon einen eigenen Text.'); return; }
+    feld.value = texte[b.dataset.einfuegen].text;
+    feld.focus();
+  }));
+  view.querySelectorAll('[data-ansehen]').forEach((b) => b.addEventListener('click', () => {
+    const art = b.dataset.ansehen;
+    const feld = form[art === 'agb' ? 'agbText' : 'widerrufText'];
+    const text = feld.value.trim() || texte[art].text;
+    const titel = art === 'agb' ? 'Allgemeine Geschäftsbedingungen' : 'Widerrufsbelehrung';
+    pdfSheet({ titel, erzeuge: async () => (await import('./pdf.js')).anhangPdf({ betrieb, anhaenge: [{ titel, text }] }) });
+  }));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(form);
+    await speichereBetrieb({
+      agbBeiAngebot: !!d.agbBeiAngebot, agbBeiRechnung: !!d.agbBeiRechnung, widerrufBeiPrivat: !!d.widerrufBeiPrivat,
+      agbText: String(d.agbText || '').trim(), widerrufText: String(d.widerrufText || '').trim(),
+    });
+    toast('Gespeichert', 'ok');
+    route();
   });
 }
 

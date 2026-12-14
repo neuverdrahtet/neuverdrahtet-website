@@ -501,3 +501,12 @@ a.chip { text-decoration: none; }
 /* Gemeinsamer Datenbestand */
 .hinweis-band.uebernahme { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .geaendert-von { margin: 6px 0 0; }
+
+/* Schlusstexte, AGB & Widerruf */
+.texte-wahl { border: 1px solid var(--linie); border-radius: 12px; padding: 4px 12px 6px; margin: 4px 0 14px; }
+.texte-wahl summary { padding: 8px 0; }
+.schluss-vorschau { margin: -4px 0 10px; font-style: italic; }
+.schluss-zeile { align-items: center; gap: 8px; }
+.schluss-zeile button.zeile-main { background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.schluss-zeile .zeile-sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; background: var(--akzent); color: #fff; vertical-align: middle; }

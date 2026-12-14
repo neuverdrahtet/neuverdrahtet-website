@@ -1,5 +1,6 @@
 // Berger KI Software - reine Geschäftslogik ohne DOM/Datenbank - in Node testbar (tests/logik.test.mjs).
 
+import { schlusstextFuerBeleg } from './texte.js';
 export const STATUS = {
   entwurf: 'Entwurf',
   fragen: 'Rückfragen offen',
@@ -991,7 +992,7 @@ export const LINK_TAGE = 30;
 // Nur was auch auf dem Angebots-PDF steht (keine KI-Annahmen, Fotos, Zeiten).
 const LINK_BETRIEB = ['firmenname', 'inhaber', 'strasse', 'plz', 'ort', 'telefon', 'email', 'website', 'steuernummer', 'ustId',
   'iban', 'bic', 'bank', 'kontoinhaber', 'kleinunternehmer', 'steuersatz', 'logoDataUrl', 'logoPosition', 'logoGroesse',
-  'angebotSchlusstext', 'widerrufText'];
+  'angebotSchlusstext', 'widerrufText', 'agbText'];
 const LINK_KUNDE = ['firma', 'anrede', 'vorname', 'nachname', 'strasse', 'plz', 'ort', 'kundennummer'];
 const LINK_POSITION = ['id', 'art', 'gewerk', 'bezeichnung', 'beschreibung', 'einheit', 'menge', 'einzelpreis', 'aufmass'];
 
@@ -1196,7 +1197,7 @@ export function lexwareAngebot(p, betrieb, contactId) {
     taxConditions: { taxType: betrieb.kleinunternehmer ? 'vatfree' : 'net' },
     title: 'Angebot',
     introduction: kuerze([p.ergebnis?.betreff, p.ergebnis?.einleitung].filter(Boolean).join('\n\n'), 2000),
-    remark: kuerze([`Unsere Angebotsnummer: ${p.angebot.nummer}`, betrieb.angebotSchlusstext].filter(Boolean).join('\n\n'), 2000),
+    remark: kuerze([`Unsere Angebotsnummer: ${p.angebot.nummer}`, schlusstextFuerBeleg(betrieb, 'angebot', p.angebot)].filter(Boolean).join('\n\n'), 2000),
   };
   if (betrieb.kleinunternehmer) q.taxConditions.taxTypeNote = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.';
   return q;

@@ -79,6 +79,10 @@ export const werkora = {
       return { id, name: o.name || v.name || '', farbe: o.farbe || v.farbe || '', wochenstunden: v.wochenstunden, ausgeschieden: !!(v.austrittsdatum && v.austrittsdatum < new Date().toISOString().slice(0, 10)) };
     }).filter((m) => m.name);
   },
+  /** Werkora-Einstellungen (einstellungen/global), z. B. agbText und widerrufText; null, wenn nicht lesbar. */
+  async einstellungen() {
+    try { return await werkoraImpl.lies('einstellungen', 'global'); } catch (err) { console.warn('Werkora einstellungen:', err?.message || err); return null; }
+  },
   lies: (s, id) => werkoraImpl.lies(s, id),
   schreibe: (s, obj, uid) => werkoraImpl.schreibe(s, obj, uid),
 };
