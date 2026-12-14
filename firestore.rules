@@ -608,13 +608,20 @@ service cloud.firestore {
     //   (freigaben: Wochenfreigaben der Werkora-Zeiten, Team → Zeiten)
     //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
     //   bergerKiLinks/{token}          Angebot per Link (siehe unten)
+    //   bergerKi/gemeinsam             gemeinsamer Bestand aller Admin-/Büro-
+    //                                  Konten (CONFIG.gemeinsamerBestand); der
+    //                                  eigene Bestand bergerKi/{uid} bleibt als
+    //                                  Sicherung lesbar (Übernahme).
     match /bergerKi/{uid} {
-      allow read, write: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero();
+      function bergerKiZugriff() {
+        return isSignedIn() && isAdminOrBuero() && (request.auth.uid == uid || uid == 'gemeinsam');
+      }
+      allow read, write: if bergerKiZugriff();
 
       match /{sammlung}/{id} {
-        allow read, delete: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero()
+        allow read, delete: if bergerKiZugriff()
           && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege'];
-        allow create, update: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero()
+        allow create, update: if bergerKiZugriff()
           && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege']
           && request.resource.data.id == id;
       }
@@ -640,7 +647,8 @@ service cloud.firestore {
             && d.antwort.get('bild', '').size() < 300000
             && d.antwort.get('bild', '').matches('data:image/png;base64,[A-Za-z0-9+/=]+')));
       }
-      allow get: if isSignedIn() && request.auth.uid == resource.data.uid && isAdminOrBuero() || resource.data.ablaufAm > request.time;
+      // Lesen/Löschen: jedes Admin-/Büro-Konto (gemeinsamer Bestand), Kunden nur bis zum Ablauf
+      allow get: if isSignedIn() && isAdminOrBuero() || resource.data.ablaufAm > request.time;
       allow list: if false;
       allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && isAdminOrBuero()
         && token.size() >= 32
@@ -649,7 +657,7 @@ service cloud.firestore {
         && request.resource.data.ablaufAm is timestamp
         && request.resource.data.ablaufAm < request.time + duration.value(91, 'd')
         && !('antwort' in request.resource.data);
-      allow delete: if isSignedIn() && request.auth.uid == resource.data.uid && isAdminOrBuero();
+      allow delete: if isSignedIn() && isAdminOrBuero();
       allow update: if resource.data.status == 'offen'
         && resource.data.ablaufAm > request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'antwort', 'antwortAm'])

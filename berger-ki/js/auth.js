@@ -22,7 +22,11 @@ async function init() {
 
 /** Liefert den angemeldeten Nutzer ({ uid, email }) oder null. */
 export async function aktuellerNutzer() {
-  if (DEMO_MODUS) return { uid: 'demo', email: 'demo@beispiel.de', demo: true };
+  if (DEMO_MODUS) {
+    // Zum Testen mehrerer Konten im Demo-Modus: ?nutzer=buero
+    const n = (new URLSearchParams(globalThis.location?.search || '').get('nutzer') || '').replace(/[^\w-]/g, '').slice(0, 20);
+    return n ? { uid: n, email: `${n}@beispiel.de`, demo: true } : { uid: 'demo', email: 'demo@beispiel.de', demo: true };
+  }
   await init();
   await auth.authStateReady();
   const u = auth.currentUser;

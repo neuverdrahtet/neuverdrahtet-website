@@ -13,6 +13,8 @@ export function toast(text, art = 'info') {
     host.setAttribute('aria-live', 'polite');
     document.body.appendChild(host);
   }
+  // dieselbe Meldung nicht doppelt zeigen (z. B. Hinweis + abgefangener Fehler)
+  if ([...host.children].some((c) => c.textContent === text)) return;
   while (host.children.length >= 2) host.firstElementChild.remove();
   const el = document.createElement('div');
   el.className = `toast toast-${art}`;

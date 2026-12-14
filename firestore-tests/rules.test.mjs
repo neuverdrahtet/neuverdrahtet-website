@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, Timestamp, serverTimestamp, runTransaction } from 'firebase/firestore';
 
 const hierDir = path.dirname(fileURLToPath(import.meta.url));
 const rules = fs.readFileSync(path.join(hierDir, '..', 'firestore.rules'), 'utf8');
@@ -698,7 +698,7 @@ await pruefe('R64: Angebot per Link: Kunde antwortet genau einmal und nur mit St
   await assertFails(updateDoc(ref, { status: 'abgelehnt', antwort: { grund: 'doch nicht' }, antwortAm: serverTimestamp() }));
 });
 
-await pruefe('R65: Angebot per Link: abgelaufen = für Kunden unsichtbar, Inhaber liest und löscht', async () => {
+await pruefe('R65: Angebot per Link: abgelaufen = für Kunden unsichtbar, Admin/Büro liest und löscht', async () => {
   const tok = 'C'.repeat(32);
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'bergerKiLinks', tok), { token: tok, uid: 'admin-1', status: 'offen', ablaufAm: Timestamp.fromMillis(Date.now() - 1000) });
@@ -707,7 +707,9 @@ await pruefe('R65: Angebot per Link: abgelaufen = für Kunden unsichtbar, Inhabe
   await assertFails(getDoc(doc(kunde, 'bergerKiLinks', tok)));
   await assertFails(updateDoc(doc(kunde, 'bergerKiLinks', tok), { status: 'abgelehnt', antwort: {}, antwortAm: serverTimestamp() }));
   await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', tok)));
-  await assertFails(deleteDoc(doc(bergerDb('admin-2'), 'bergerKiLinks', tok)));
+  // gemeinsamer Bestand: jedes Admin-/Büro-Konto darf Links verwalten, Mitarbeiter nicht
+  await assertSucceeds(getDoc(doc(bergerDb('buero-1'), 'bergerKiLinks', tok)));
+  await assertFails(deleteDoc(doc(bergerDb('mitarbeiter-1'), 'bergerKiLinks', tok)));
   await assertFails(deleteDoc(doc(kunde, 'bergerKiLinks', tok)));
   await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', tok)));
 });
@@ -718,6 +720,46 @@ await pruefe('R66: Angebot per Link: Ablehnen mit Grund geht ohne Unterschrift',
   const ref = doc(testEnv.unauthenticatedContext().firestore(), 'bergerKiLinks', tok);
   await assertFails(updateDoc(ref, { status: 'abgelehnt', antwort: { grund: 'x'.repeat(1001) }, antwortAm: serverTimestamp() }));
   await assertSucceeds(updateDoc(ref, { status: 'abgelehnt', antwort: { grund: 'Zu teuer' }, antwortAm: serverTimestamp() }));
+});
+
+await pruefe('R67: Gemeinsamer Berger-KI-Bestand: alle Admin- und Büro-Konten lesen und schreiben dieselben Daten', async () => {
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam'), { firmenname: 'Betrieb', rechnungZaehler: 1 }));
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'projekte', 'p1'), { id: 'p1', titel: 'Bad' }));
+  for (const uid of ['admin-2', 'buero-1']) {
+    await assertSucceeds(getDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam')));
+    await assertSucceeds(getDocs(collection(bergerDb(uid), 'bergerKi', 'gemeinsam', 'projekte')));
+    await assertSucceeds(setDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam', 'projekte', 'p1'), { id: 'p1', titel: `Bad (${uid})` }));
+  }
+  for (const s of ['vertraege', 'freigaben']) await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', s, 'x1'), { id: 'x1' }));
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'rechnungen', 'r1'), { id: 'r1' }));
+});
+
+await pruefe('R68: Gemeinsamer Berger-KI-Bestand: Mitarbeiter, Kunden und Gäste bleiben draußen', async () => {
+  for (const uid of ['mitarbeiter-1', 'kunde-1', 'techniker-1', 'ohne-rolle']) {
+    await assertFails(getDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam')));
+    await assertFails(getDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam', 'projekte', 'p1')));
+    await assertFails(setDoc(doc(bergerDb(uid), 'bergerKi', 'gemeinsam', 'projekte', 'p2'), { id: 'p2' }));
+  }
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'bergerKi', 'gemeinsam')));
+});
+
+await pruefe('R69: Neben dem gemeinsamen bleibt jeder eigene Bestand privat (nur zur Übernahme)', async () => {
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1')));
+  await assertFails(getDoc(doc(bergerDb('buero-1'), 'bergerKi', 'admin-1')));
+  await assertFails(getDocs(collection(bergerDb('buero-1'), 'bergerKi', 'admin-1', 'projekte')));
+});
+
+await pruefe('R70: Rechnungsnummer im gemeinsamen Bestand per Transaktion: zwei Konten gleichzeitig, keine doppelte Nummer', async () => {
+  const ziehe = (uid) => { const db = bergerDb(uid); return runTransaction(db, async (tx) => {
+    const ref = doc(db, 'bergerKi', 'gemeinsam');
+    const n = ((await tx.get(ref)).data().rechnungZaehler || 0) + 1;
+    tx.set(ref, { rechnungZaehler: n }, { merge: true });
+    return n;
+  }); };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'bergerKi', 'gemeinsam'), { rechnungZaehler: 0 }); });
+  const nummern = await Promise.all(['admin-1', 'buero-1', 'admin-2', 'buero-1', 'admin-1'].map(ziehe));
+  if (new Set(nummern).size !== nummern.length) throw new Error(`doppelte Nummern: ${nummern}`);
+  if (Math.max(...nummern) !== 5) throw new Error(`Lücke: ${nummern}`);
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

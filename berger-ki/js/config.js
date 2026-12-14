@@ -18,6 +18,9 @@ export const CONFIG = {
   kiApiUrlAusFirestore: { pfad: 'einstellungen/global', feld: 'aiWorkerUrl', anhang: '/berger-ki' },
   // Firestore-Sammlung für die Betriebe (betriebe/{uid}/...)
   firestoreSammlung: 'bergerKi',
+  // Alle Admin-/Büro-Konten arbeiten im selben Bestand (bergerKi/gemeinsam),
+  // siehe firestore.rules; eigene Altdaten werden beim ersten Start übernommen.
+  gemeinsamerBestand: 'gemeinsam',
   // Öffentliche Angebots-Links (bergerKiLinks/{token}), siehe firestore.rules
   linkSammlung: 'bergerKiLinks',
   // false: keine Registrierung in der App (nur vorhandene Konten)

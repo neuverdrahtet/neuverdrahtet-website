@@ -1,7 +1,7 @@
 // Datenzugriff: Firestore (betriebe/{uid} + Unter-Collections) oder im
 // Demo-Modus localStorage. Beide mit derselben Schnittstelle.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch } from '../vendor/firebase/firebase-firestore.js';
+import { getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch, runTransaction } from '../vendor/firebase/firebase-firestore.js';
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from '../vendor/firebase/firebase-storage.js';
 import { app } from './auth.js';
 
@@ -10,6 +10,11 @@ import { app } from './auth.js';
 export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege'];
 
 let impl = null;
+// Gemeinsamer Datenbestand: alle berechtigten Konten arbeiten in
+// <sammlung>/<CONFIG.gemeinsamerBestand>; persoenlich = der frühere eigene
+// Bestand <sammlung>/<uid> (nur zum einmaligen Übernehmen).
+let persoenlich = null;
+let bestandId = null;
 
 // ---------------------------------------------------------------------------
 // Demo: localStorage
@@ -30,6 +35,13 @@ function demoStore(uid) {
       return obj;
     },
     async remove(samm, id) { const alle = lies(samm) || {}; delete alle[id]; schreib(samm, alle); },
+    async transaktion(lesen, fn) {
+      const docs = lesen.map(([samm, id]) => (lies(samm) || {})[id] || null);
+      const { betrieb, schreiben = [], wert } = fn(lies('betrieb') || {}, docs);
+      if (betrieb) schreib('betrieb', { ...(lies('betrieb') || {}), ...betrieb });
+      for (const [samm, obj] of schreiben) { const alle = lies(samm) || {}; alle[obj.id] = obj; schreib(samm, alle); }
+      return wert;
+    },
     async loescheAlles() { ['betrieb', ...SAMMLUNGEN].forEach((n) => localStorage.removeItem(key(n))); },
     // Dateien liegen im Demo-Modus direkt im Eintrag (Data-URL).
     dateien: inlineDateien(400 * 1024),
@@ -76,7 +88,12 @@ async function firestoreStore(uid) {
     },
     async loeschen(pfad) {
       if (!pfad) return;
-      await deleteObject(ref(getStorage(app()), pfad)).catch((e) => { if (e?.code !== 'storage/object-not-found') throw e; });
+      await deleteObject(ref(getStorage(app()), pfad)).catch((e) => {
+        if (e?.code === 'storage/object-not-found') return;
+        // Datei aus dem früheren eigenen Ordner eines anderen Kontos: Eintrag trotzdem entfernen
+        if (e?.code === 'storage/unauthorized') { console.warn('Datei nicht löschbar (fremder Ordner):', pfad); return; }
+        throw e;
+      });
     },
   };
   // Firestore kennt kein undefined - vor dem Speichern entfernen.
@@ -88,6 +105,22 @@ async function firestoreStore(uid) {
     async get(samm, id) { const s = await getDoc(doc(betriebRef, samm, id)); return s.exists() ? s.data() : null; },
     async put(samm, obj) { await setDoc(doc(betriebRef, samm, obj.id), sauber(obj)); return obj; },
     async remove(samm, id) { await deleteDoc(doc(betriebRef, samm, id)); },
+    /**
+     * Atomar: liest Firmendaten + die angegebenen Dokumente, fn berechnet
+     * { betrieb: Änderung, schreiben: [[sammlung, obj]], wert } (fn muss ohne
+     * Nebenwirkungen sein, Firestore wiederholt sie bei Konflikten).
+     */
+    async transaktion(lesen, fn) {
+      return runTransaction(db, async (tx) => {
+        const b = await tx.get(betriebRef);
+        const docs = [];
+        for (const [samm, id] of lesen) { const d = await tx.get(doc(betriebRef, samm, id)); docs.push(d.exists() ? d.data() : null); }
+        const { betrieb, schreiben = [], wert } = fn(b.exists() ? b.data() : {}, docs);
+        if (betrieb) tx.set(betriebRef, sauber(betrieb), { merge: true });
+        for (const [samm, obj] of schreiben) tx.set(doc(betriebRef, samm, obj.id), sauber(obj));
+        return wert;
+      });
+    },
     dateien,
     async loescheAlles() {
       const akte = await getDocs(collection(betriebRef, 'akte'));
@@ -105,8 +138,56 @@ async function firestoreStore(uid) {
   };
 }
 
+function gemeinsameId() {
+  if (CONFIG.gemeinsamerBestand) return CONFIG.gemeinsamerBestand;
+  // Zum Testen im Demo-Modus: ?gemeinsam=1
+  if (DEMO_MODUS && new URLSearchParams(globalThis.location?.search || '').get('gemeinsam')) return 'gemeinsam';
+  return null;
+}
+
 export async function initStore(uid) {
-  impl = DEMO_MODUS ? demoStore(uid) : await firestoreStore(uid);
+  const mache = (id) => (DEMO_MODUS ? demoStore(id) : firestoreStore(id));
+  bestandId = gemeinsameId();
+  impl = await mache(bestandId || uid);
+  persoenlich = bestandId && bestandId !== uid ? await mache(uid) : null;
+}
+
+/** Ob mehrere Konten denselben Bestand nutzen. */
+export function gemeinsam() { return !!bestandId; }
+
+/** Eigene Daten aus der Zeit vor dem gemeinsamen Bestand, die noch nicht übernommen sind (sonst null). */
+export async function persoenlicheDaten() {
+  if (!persoenlich) return null;
+  const b = await persoenlich.getBetrieb().catch(() => null);
+  if (!b || b.uebernommenIn) return null;
+  const [projekte, kunden] = await Promise.all([persoenlich.list('projekte'), persoenlich.list('kunden')]);
+  return { betrieb: b, projekte: projekte.length, kunden: kunden.length };
+}
+
+/**
+ * Kopiert die eigenen Daten in den gemeinsamen Bestand (vorhandene IDs
+ * bleiben unberührt). Firmendaten: ist der gemeinsame Bestand noch nicht
+ * eingerichtet, werden sie übernommen, sonst nur die Nummernzähler
+ * angeglichen (zusammenfuehren). Der eigene Bestand bleibt als Sicherung
+ * erhalten und wird als übernommen markiert.
+ */
+export async function uebernimmPersoenlicheDaten(zusammenfuehren) {
+  if (!persoenlich) return 0;
+  const quelle = await persoenlich.getBetrieb();
+  if (!quelle || quelle.uebernommenIn) return 0;
+  let anzahl = 0;
+  for (const samm of SAMMLUNGEN) {
+    const vorhanden = new Set((await impl.list(samm)).map((o) => o.id));
+    for (const obj of await persoenlich.list(samm)) {
+      if (!obj?.id || vorhanden.has(obj.id)) continue;
+      await impl.put(samm, obj);
+      anzahl += 1;
+    }
+  }
+  const { uebernommenIn, uebernommenAm, ...firma } = quelle;
+  await impl.transaktion([], (ziel) => ({ betrieb: ziel.eingerichtet ? zusammenfuehren(ziel, firma) : firma }));
+  await persoenlich.setBetrieb({ uebernommenIn: bestandId, uebernommenAm: new Date().toISOString() });
+  return anzahl;
 }
 
 export const store = {
@@ -116,6 +197,7 @@ export const store = {
   get: (s, id) => impl.get(s, id),
   put: (s, o) => impl.put(s, o),
   remove: (s, id) => impl.remove(s, id),
+  transaktion: (lesen, fn) => impl.transaktion(lesen, fn),
   loescheAlles: () => impl.loescheAlles(),
 };
 

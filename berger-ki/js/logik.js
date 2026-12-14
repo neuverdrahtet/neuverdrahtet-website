@@ -1672,3 +1672,41 @@ export function stundenzettelCsv(sz) {
   const summe = sz.jeMitarbeiter.map((m) => ['', `Summe ${m.name || 'ohne Namen'}`, '', '', '', String(m.stunden).replace('.', ','), '', '', '']);
   return `﻿${[kopf, ...zeilen, [], ...summe].map((r) => r.map(csvFeld).join(';')).join('\r\n')}\r\n`;
 }
+
+// ---------------------------------------------------------------------------
+// Gemeinsamer Datenbestand: Nummernzähler
+// ---------------------------------------------------------------------------
+const ZAEHLER = [['angebotJahr', 'angebotZaehler'], ['rechnungJahr', 'rechnungZaehler']];
+
+/** Nur die Nummernzähler aus (frisch gelesenen) Firmendaten. */
+export function zaehlerAus(b = {}) {
+  const z = {};
+  for (const [j, n] of ZAEHLER) { if (b[j] !== undefined) z[j] = b[j]; if (b[n] !== undefined) z[n] = b[n]; }
+  return z;
+}
+
+/**
+ * Zähler zweier Bestände zusammenführen: je Kreis der spätere Jahrgang,
+ * im selben Jahr der höhere Stand - damit keine Nummer doppelt vergeben wird.
+ */
+export function zaehlerZusammen(a = {}, b = {}) {
+  const z = {};
+  for (const [j, n] of ZAEHLER) {
+    const ja = Number(a[j]) || 0;
+    const jb = Number(b[j]) || 0;
+    if (!ja && !jb) continue;
+    if (ja === jb) { z[j] = ja; z[n] = Math.max(Number(a[n]) || 0, Number(b[n]) || 0); } else if (ja > jb) { z[j] = ja; z[n] = Number(a[n]) || 0; } else { z[j] = jb; z[n] = Number(b[n]) || 0; }
+  }
+  return z;
+}
+
+/**
+ * Verhindert, dass eine ältere Fassung eines Projekts die Änderung eines
+ * anderen Kontos überschreibt: true, wenn gespeichert neuer ist als die
+ * Fassung, auf der `neu` beruht, und von jemand anderem stammt.
+ */
+export function aenderungskonflikt(gespeichert, basis, ich) {
+  if (!gespeichert || !basis) return false;
+  if (!gespeichert.geaendertVon || gespeichert.geaendertVon === ich) return false;
+  return (gespeichert.geaendertAm || '') > (basis.geaendertAm || '');
+}

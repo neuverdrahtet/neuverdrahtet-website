@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { ref, uploadBytes, getBytes, deleteObject } from 'firebase/storage';
+import { ref, uploadBytes, getBytes, deleteObject, listAll } from 'firebase/storage';
 
 const hierDir = path.dirname(fileURLToPath(import.meta.url));
 const rules = fs.readFileSync(path.join(hierDir, '..', 'storage.rules'), 'utf8');
@@ -101,6 +101,17 @@ await pruefe('S14: Berger KI -> fremder Ordner: weder lesen, schreiben noch lös
 });
 await pruefe('S15: Berger KI -> nicht eingeloggt abgelehnt', async () => {
   await assertFails(getBytes(ref(gastStorage, 'bergerKi/irgendein-uid/e2/plan.pdf')));
+});
+
+await pruefe('S16: Berger KI gemeinsamer Ordner -> eingeloggt hochladen, über genauen Pfad lesen und löschen; Auflisten verboten', async () => {
+  const r = ref(fremdStorage, 'bergerKi/gemeinsam/e1/foto.jpg');
+  await assertSucceeds(uploadBytes(ref(nutzerStorage, 'bergerKi/gemeinsam/e1/foto.jpg'), bild, { contentType: 'image/jpeg' }));
+  await assertSucceeds(getBytes(r));
+  await assertFails(uploadBytes(ref(nutzerStorage, 'bergerKi/gemeinsam/e2/a.txt'), bild, { contentType: 'text/plain' }));
+  await assertFails(listAll(ref(nutzerStorage, 'bergerKi/gemeinsam')));
+  await assertFails(listAll(ref(nutzerStorage, 'bergerKi/gemeinsam/e1')));
+  await assertFails(getBytes(ref(gastStorage, 'bergerKi/gemeinsam/e1/foto.jpg')));
+  await assertSucceeds(deleteObject(r));
 });
 
 await testEnv.cleanup();
