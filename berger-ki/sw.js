@@ -1,5 +1,5 @@
 // Service Worker: Netz zuerst, bei Offline der zuletzt geladene Stand.
-const CACHE = 'kk-v9';
+const CACHE = 'kk-v10';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {

@@ -1491,6 +1491,9 @@ export function statusFuerSpalte(p, spalte) {
 // ---------------------------------------------------------------------------
 const normal = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
 
+// Eigene Datenfelder (betrieb.felder) sind mit durchsuchbar.
+const eigeneFeldwerte = (o) => Object.values(o?.felder || {}).filter((v) => typeof v === 'string' || typeof v === 'number').map((v) => [String(v), 2]);
+
 export function suche(text, { projekte = [], kunden = [] } = {}) {
   const woerter = normal(text).split(/\s+/).filter(Boolean);
   if (!woerter.length) return { projekte: [], kunden: [] };
@@ -1511,12 +1514,12 @@ export function suche(text, { projekte = [], kunden = [] } = {}) {
     }
     return punkte;
   };
-  const kundeFelder = (k) => [[kundenName(k), 5], [k.firma, 4], [k.nachname, 4], [k.vorname, 3], [k.ort, 2], [k.strasse, 2], [k.email, 2], [k.telefon, 2], [k.kundennummer, 5], [k.notizen, 1]];
+  const kundeFelder = (k) => [[kundenName(k), 5], [k.firma, 4], [k.nachname, 4], [k.vorname, 3], [k.ort, 2], [k.strasse, 2], [k.email, 2], [k.telefon, 2], [k.kundennummer, 5], [k.notizen, 1], ...eigeneFeldwerte(k)];
   const pr = projekte.map((p) => {
     const k = kundenById[p.kundeId];
     const nummern = [p.angebot?.nummer, p.rechnung?.nummer, ...(p.abschlaege || []).map((a) => a.nummer), ...(p.nachtraege || []).map((n) => n.nummer), ...(p.archiv || []).map((a) => a.rechnung?.nummer)];
     const felder = [[anzeigeTitel(p), 5], [p.beschreibung, 1], [p.ort, 2], ...nummern.map((n) => [n, 5]),
-      ...(p.ergebnis?.positionen || []).map((x) => [x.bezeichnung, 1]), ...(k ? kundeFelder(k).map(([w, g]) => [w, Math.min(g, 3)]) : [])];
+      ...(p.ergebnis?.positionen || []).map((x) => [x.bezeichnung, 1]), ...eigeneFeldwerte(p), ...(k ? kundeFelder(k).map(([w, g]) => [w, Math.min(g, 3)]) : [])];
     return { projekt: p, punkte: bewerte(felder) };
   }).filter((x) => x.punkte > 0).sort((a, b) => b.punkte - a.punkte || (b.projekt.geaendertAm || '').localeCompare(a.projekt.geaendertAm || ''));
   const kr = kunden.map((k) => ({ kunde: k, punkte: bewerte(kundeFelder(k)) })).filter((x) => x.punkte > 0).sort((a, b) => b.punkte - a.punkte);

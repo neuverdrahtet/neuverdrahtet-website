@@ -24,6 +24,8 @@ import { links } from './links.js';
 import { werkora, lexware } from './anbindung.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
+import { warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso } from './team.js';
+import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
 const tabbar = document.getElementById('tabbar');
@@ -86,6 +88,9 @@ function route({ scroll = 0 } = {}) {
     auswertung: [renderAuswertung, ''],
     preise: [renderPreise, ''],
     einrichten: [renderEinrichten, ''],
+    team: [renderTeam, ''],
+    gobd: [renderGobd, ''],
+    felder: [renderFelder, ''],
   };
   let render;
   let tab = '';
@@ -720,6 +725,7 @@ async function renderProjekt(id) {
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       ${zeitAbschnitt(p, gruppen)}
       ${baustelleAbschnitt(p)}
+      ${projektFelderAbschnitt(p)}
       <div class="stack" style="margin-top:18px">
         <button type="button" class="btn ${p.rechnung ? 'sekundaer' : ''} block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}${p.angebot?.unterschrift ? ' ✍' : ''}</button>
         ${p.angebot && !p.angebot.unterschrift ? '<button type="button" class="btn sekundaer block" id="auftrag-unterschrift">✍ Auftrag unterschreiben lassen</button>' : ''}
@@ -734,7 +740,7 @@ async function renderProjekt(id) {
           </div>` : ''}
         ${abschlagAbschnitt(p)}
         ${nachtragAbschnitt(p)}
-        ${p.angebot ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
+        ${p.angebot || p.werkora?.wartungId ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
         ${p.rechnung && p.status !== 'bezahlt' && p.rechnung.faelligAm < heuteIso() ? `<button type="button" class="btn warn block" id="mahnen">⚠ Überfällig seit ${esc(formatDatum(p.rechnung.faelligAm))} – mahnen</button>` : ''}
         ${p.rechnung ? (p.status === 'bezahlt' ? einbehaltAnzeige(p) : `
           <button type="button" class="btn sekundaer block" id="bezahlt-dialog">✓ Als bezahlt markieren</button>`) : p.angebot ? `
@@ -813,6 +819,7 @@ async function renderProjekt(id) {
   view.querySelector('#tagebuch')?.addEventListener('click', () => tagebuchSheet(p));
   view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
   view.querySelector('#checkliste')?.addEventListener('click', () => checklisteSheet(p));
+  view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
   view.querySelector('#mahnen')?.addEventListener('click', async () => mahnDialog(p, p.rechnung, await store.get('kunden', p.kundeId)));
   view.querySelector('#abnahme')?.addEventListener('click', () => (p.abnahme ? abnahmeSheet(p) : abnahmeDialog(p)));
@@ -2380,6 +2387,7 @@ function projektMenue(p) {
     geheZu(`#/p/${kopie.id}`);
   });
   s.querySelector('[data-a="loeschen"]').addEventListener('click', async () => {
+    if (!loeschbar(p)) { toast('Projekte mit Rechnung müssen 8 Jahre aufbewahrt werden (GoBD) und lassen sich nicht löschen. Eine falsche Rechnung bitte stornieren.', 'fehler'); return; }
     if (!(await bestaetigen('Dieses Projekt mit allen Fotos, Dokumenten und Notizen wirklich löschen?', { ja: 'Löschen' }))) return;
     for (const e of akteFuerProjekt(await store.list('akte'), p.id)) await loescheEintrag(e);
     await store.remove('projekte', p.id);
@@ -2545,14 +2553,15 @@ function kundenFormular(k = {}) {
         <label class="feld"><span>USt-IdNr. des Kunden</span><input name="ustId" value="${esc(k.ustId)}" placeholder="DE123456789"></label>
         <label class="feld"><span>Leitweg-ID / Käuferreferenz</span><input name="leitwegId" value="${esc(k.leitwegId)}" placeholder="z. B. Bestellnummer oder Leitweg-ID (Behörden)"></label>
       </details>
+      ${felderFuer(betrieb, 'kunde').length ? `<div class="label">Weitere Angaben</div>${feldEingaben(felderFuer(betrieb, 'kunde'), k.felder)}` : ''}
       <button class="btn block" type="submit">Speichern</button>
     </form>`;
 }
 
 function kundeAusFormular(form, alt = {}) {
-  const d = formularDaten(form);
+  const { rest: d, roh } = ohneFeldEingaben(formularDaten(form));
   if (!d.firma && !d.nachname && !d.vorname) throw new Error('Bitte Firma oder Namen eingeben.');
-  return { ...alt, ...d, id: alt.id || uid(), erstelltAm: alt.erstelltAm || new Date().toISOString() };
+  return mitFeldwerten({ ...alt, ...d, id: alt.id || uid(), erstelltAm: alt.erstelltAm || new Date().toISOString() }, felderFuer(betrieb, 'kunde'), roh);
 }
 
 function waehleKunde(p, kunden, { danach } = {}) {
@@ -2672,6 +2681,7 @@ async function renderKunde(id) {
     <h1 class="h1 h1-detail">${esc(kundenName(kunde))}</h1>
     ${person ? `<p class="mute" style="margin-top:-6px">${esc(person)}</p>` : ''}
     ${kontakt.length ? `<div class="karte">${kontakt.join('')}</div>` : '<p class="mute">Noch keine Kontaktdaten. Tippe oben auf ✎.</p>'}
+    ${felderAnzeige(felderFuer(betrieb, 'kunde'), kunde) ? `<div class="karte" style="margin-top:10px">${felderAnzeige(felderFuer(betrieb, 'kunde'), kunde)}</div>` : ''}
 
     <div class="kennzahlen">
       <div><span class="zahl">${ueb.projekte.length}</span><span>Projekte</span></div>
@@ -2926,6 +2936,9 @@ async function renderProfil() {
       <a class="zeile" href="#/preise"><span class="zeile-main"><span class="zeile-titel">Eigene Preise</span><span class="zeile-sub">Haben bei der Kalkulation Vorrang</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/vorlagen"><span class="zeile-main"><span class="zeile-titel">Vorlagen</span><span class="zeile-sub">Häufige Aufträge in Sekunden als Angebot</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/auswertung"><span class="zeile-main"><span class="zeile-titel">Auswertung</span><span class="zeile-sub">Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist</span></span><span class="pfeil">›</span></a>
+      ${werkora.verfuegbar ? '<a class="zeile" href="#/team"><span class="zeile-main"><span class="zeile-titel">Team</span><span class="zeile-sub">Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen (Werkora)</span></span><span class="pfeil">›</span></a>' : ''}
+      <a class="zeile" href="#/felder"><span class="zeile-main"><span class="zeile-titel">Eigene Datenfelder</span><span class="zeile-sub">Zusätzliche Angaben bei Projekten und Kunden</span></span><span class="pfeil">›</span></a>
+      <a class="zeile" href="#/gobd"><span class="zeile-main"><span class="zeile-titel">GoBD-Verfahrensdokumentation</span><span class="zeile-sub">Für Finanzamt und Steuerbüro als PDF</span></span><span class="pfeil">›</span></a>
     </div>
     <div class="label">Konto</div>
     <div class="karte">
@@ -3085,3 +3098,315 @@ function renderFirma() {
 }
 
 start();
+
+// ---------------------------------------------------------------------------
+// Team (über Werkora): Plantafel-Warteschlange, Zeiten freigeben, Wartungen
+// ---------------------------------------------------------------------------
+const TEAM_REITER = [['planen', '📅 Einplanen'], ['zeiten', '⏱ Zeiten'], ['wartungen', '🔧 Wartungen']];
+
+async function renderTeam() {
+  const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
+  const reiter = TEAM_REITER.some(([id]) => id === teile[1]) ? teile[1] : 'planen';
+  if (!werkora.verfuegbar) {
+    view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Team</h1>
+      <div class="leer"><div class="leer-icon">👷</div><p>Die Team-Funktionen (Einplanen, Zeiten freigeben, Wartungen abrechnen) nutzen die Daten aus Werkora. Sie stehen zur Verfügung, sobald Berger KI mit Werkora verbunden ist.</p></div>`;
+    return;
+  }
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Team</h1>
+    <nav class="reiter" aria-label="Team-Bereiche">${TEAM_REITER.map(([id, name]) => `<a href="#/team/${id}" class="${id === reiter ? 'aktiv' : ''}" ${id === reiter ? 'aria-current="page"' : ''}>${name}</a>`).join('')}</nav>
+    <div id="team-inhalt"><p class="mute">Lade Daten aus Werkora …</p></div>`;
+  const el = view.querySelector('#team-inhalt');
+  try {
+    if (reiter === 'zeiten') await teamZeiten(el, teile[2]);
+    else if (reiter === 'wartungen') await teamWartungen(el);
+    else await teamPlanen(el);
+  } catch (err) {
+    console.error(err);
+    el.innerHTML = `<div class="leer"><p>Werkora-Daten konnten nicht geladen werden: ${esc(err.message || String(err))}</p></div>`;
+  }
+}
+
+async function teamPlanen(el) {
+  const heute = heuteIso();
+  const [wp, termine, kiP, wk, kk, ma] = await Promise.all([
+    werkora.liste('projekte'), werkora.liste('termine'), store.list('projekte'), werkora.kunden(), store.list('kunden'), werkora.mitarbeiter(),
+  ]);
+  const liste = warteschlange({ werkoraProjekte: wp, termine, kiProjekte: kiP, werkoraKunden: wk, kiKunden: kk, heute });
+  const bis = plusTageIso(heute, 13);
+  const auslastung = (mid) => termine.filter((t) => t.status !== 'storniert' && (t.mitarbeiterIds || []).includes(mid) && String(t.start).slice(0, 10) >= heute && String(t.start).slice(0, 10) <= bis).length;
+  el.innerHTML = `
+    <p class="mute">Aufträge, die angenommen sind, aber noch keinen Termin ab heute haben – älteste zuerst. Ein Termin landet direkt auf der Werkora-Plantafel.</p>
+    ${liste.length ? `<div class="karte">${liste.map((a, i) => `
+      <button type="button" class="zeile" data-planen="${i}">
+        <span class="aufgabe-icon" aria-hidden="true">${a.quelle === 'ki' ? '🧮' : '🗂'}</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(a.titel)}</span><span class="zeile-sub">${esc([a.kunde, a.status, a.seit ? `seit ${formatDatum(a.seit)}` : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="marke ${a.quelle === 'ki' ? '' : 'grau'}">${a.quelle === 'ki' ? 'Berger KI' : 'Werkora'}</span>
+      </button>`).join('')}</div>` : '<div class="leer"><div class="leer-icon">✅</div><p>Alle angenommenen Aufträge haben einen Termin.</p></div>'}`;
+  el.querySelectorAll('[data-planen]').forEach((b) => b.addEventListener('click', () => einplanenDialog(liste[Number(b.dataset.planen)], { ma, auslastung, kk })));
+}
+
+function naechsterWerktag(iso) {
+  let t = plusTageIso(iso, 1);
+  while ([0, 6].includes(new Date(`${t}T12:00:00`).getDay())) t = plusTageIso(t, 1);
+  return t;
+}
+
+function einplanenDialog(a, { ma, auslastung, kk }) {
+  const s = sheet(`
+    <h3>Einplanen</h3>
+    <p class="mute" style="margin-top:-8px">${esc([a.titel, a.kunde].filter(Boolean).join(' · '))}</p>
+    <form id="ef">
+      <label class="feld"><span>Titel auf der Plantafel</span><input name="titel" value="${esc(a.titel)}" required></label>
+      <div class="reihe">
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(naechsterWerktag(heuteIso()))}" required></label>
+        <label class="feld"><span>Beginn</span><input name="uhrzeit" type="time" value="07:30"></label>
+      </div>
+      <label class="feld"><span>Bis (bei mehreren Tagen)</span><input name="bisDatum" type="date"></label>
+      <label class="feld"><span>Ort</span><input name="ort" value="${esc(a.ort)}"></label>
+      <div class="label">Mitarbeiter</div>
+      ${ma.length ? `<div class="karte ma-wahl">${ma.filter((m) => !m.ausgeschieden).sort((x, y) => x.name.localeCompare(y.name, 'de')).map((m) => {
+        const n = auslastung(m.id);
+        return `<label class="zeile check-zeile"><input type="checkbox" name="ma" value="${esc(m.id)}"><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span><span class="zeile-sub">${n ? `${n} Termin${n === 1 ? '' : 'e'} in den nächsten 14 Tagen` : 'frei in den nächsten 14 Tagen'}</span></span></label>`;
+      }).join('')}</div>` : '<p class="mute">In Werkora sind keine Mitarbeiter angelegt.</p>'}
+      <label class="feld"><span>Notiz für das Team</span><textarea name="notizen" rows="2"></textarea></label>
+      <button class="btn block" type="submit">In die Plantafel eintragen</button>
+    </form>`);
+  s.querySelector('#ef').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const mitarbeiterIds = [...e.target.querySelectorAll('input[name="ma"]:checked')].map((c) => c.value);
+    const knopf = e.target.querySelector('button[type="submit"]');
+    knopf.disabled = true;
+    try {
+      const kiKunde = a.quelle === 'ki' ? kk.find((k) => k.id === a.kundeId) : null;
+      const t = werkoraTermin({
+        id: werkora.neueId(), titel: d.titel, datum: d.datum, uhrzeit: d.uhrzeit, bisDatum: d.bisDatum, ort: d.ort,
+        kundeId: a.quelle === 'werkora' ? a.kundeId : kiKunde?.werkoraId || '', projektId: a.quelle === 'werkora' ? a.id : '',
+        mitarbeiterIds, notizen: [d.notizen, a.quelle === 'ki' ? `Auftrag aus Berger KI: ${a.titel}` : ''].filter(Boolean).join('\n'),
+      });
+      if (a.quelle === 'ki') {
+        const p = await store.get('projekte', a.id);
+        const neu = termin({ id: uid(), datum: d.datum, von: d.uhrzeit, titel: d.titel, notiz: d.notizen });
+        await werkora.schreibe('termine', t, nutzer.uid);
+        await speichereProjekt({ ...p, termine: [...(p.termine || []), { ...neu, werkoraTerminId: t.id }] });
+      } else {
+        await werkora.schreibe('termine', t, nutzer.uid);
+      }
+      toast(`Eingeplant am ${formatDatum(d.datum)}`, 'ok');
+      route();
+    } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
+  });
+  sheetZuRoute(s);
+}
+
+async function teamZeiten(el, wocheRoh) {
+  const woche = /^\d{4}-\d{2}-\d{2}$/.test(wocheRoh || '') ? wochenStart(wocheRoh) : wochenStart(heuteIso());
+  const [eintraege, ma, freigaben, wp] = await Promise.all([werkora.liste('zeiterfassung'), werkora.mitarbeiter(), store.list('freigaben'), werkora.liste('projekte')]);
+  const zeilen = wochenZeiten({ eintraege, mitarbeiter: ma, freigaben, woche });
+  const projektName = Object.fromEntries(wp.map((p) => [p.id, p.titel || 'Projekt']));
+  const { kw, jahr } = kalenderwoche(woche);
+  const WT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const STAND = { offen: ['warn', 'offen'], freigegeben: ['ok', 'freigegeben'], geaendert: ['rot', 'nach Freigabe geändert'] };
+  const offen = zeilen.filter((z) => z.stand !== 'freigegeben' && z.eintraege.length);
+  el.innerHTML = `
+    <div class="woche-nav">
+      <a class="rund" href="#/team/zeiten/${plusTageIso(woche, -7)}" aria-label="Vorige Woche">‹</a>
+      <div><strong>KW ${kw}/${jahr}</strong><span class="mute">${esc(formatDatum(woche))} – ${esc(formatDatum(plusTageIso(woche, 6)))}</span></div>
+      <a class="rund" href="#/team/zeiten/${plusTageIso(woche, 7)}" aria-label="Nächste Woche">›</a>
+    </div>
+    ${offen.length > 1 ? `<button type="button" class="btn block" id="alle-frei" style="margin-bottom:14px">Alle ${offen.length} offenen Wochen freigeben</button>` : ''}
+    ${zeilen.length ? zeilen.map((z) => {
+      const konto = zeitkonto(freigaben, z.mitarbeiterId, { bisWoche: woche });
+      const [cls, text] = STAND[z.stand];
+      return `
+      <div class="karte zeit-karte">
+        <div class="zk-kopf"><span class="ma-punkt" style="background:${esc(z.farbe || '#94a3b8')}"></span><strong>${esc(z.name)}</strong><span class="marke ${cls}">${text}</span></div>
+        <div class="zk-tage">${z.tage.map((t, i) => `<div class="${t.minuten ? '' : 'leer-tag'}"><span>${WT[i]}</span><b>${t.minuten ? esc(formatMenge(Math.round((t.minuten / 60) * 100) / 100)) : '–'}</b></div>`).join('')}</div>
+        <div class="zk-summen">
+          <span>Ist <b>${esc(stundenText(z.ist))}</b></span><span>Soll <b>${esc(stundenText(z.soll))}</b></span>
+          <span>Woche <b class="${z.saldo < 0 ? 'rot' : ''}">${esc(stundenText(z.saldo, { vorzeichen: true }))}</b></span>
+          <span>Zeitkonto <b class="${konto.saldo < 0 ? 'rot' : ''}">${esc(stundenText(konto.saldo, { vorzeichen: true }))}</b> <small class="mute">(${konto.wochen} Wo. freigegeben)</small></span>
+        </div>
+        ${z.eintraege.length ? `<details class="zk-details"><summary>${z.eintraege.length} Eintr${z.eintraege.length === 1 ? 'ag' : 'äge'}</summary>
+          ${z.eintraege.map((e) => `<div class="zk-eintrag"><span>${esc(formatDatum(e.datum))}${e.startzeit ? ` ${esc(e.startzeit)}–${esc(e.endzeit || '')}` : ''}</span><span>${esc([projektName[e.projektId], e.taetigkeit, e.beschreibung].filter(Boolean).join(' · ') || '—')}</span><b>${esc(formatMenge(Math.round((Number(e.dauerMinuten) || 0) / 60 * 100) / 100))} h</b></div>`).join('')}
+        </details>` : '<p class="mute klein">Keine Zeiten in dieser Woche.</p>'}
+        ${z.freigabe ? `<p class="mute klein">Freigegeben am ${esc(formatDatum(z.freigabe.freigegebenAm))}${z.stand === 'geaendert' ? ' – danach wurden Einträge in Werkora geändert.' : ''}</p>` : ''}
+        <div class="zk-knoepfe">
+          ${z.stand !== 'freigegeben' && z.eintraege.length ? `<button type="button" class="btn" data-frei="${esc(z.mitarbeiterId)}">${z.stand === 'geaendert' ? 'Erneut freigeben' : 'Woche freigeben'}</button>` : ''}
+          ${z.freigabe ? `<button type="button" class="btn sekundaer" data-zurueck="${esc(z.freigabe.id)}">Freigabe zurücknehmen</button>` : ''}
+        </div>
+      </div>`;
+    }).join('') : '<div class="leer"><p>Keine Mitarbeiter und keine Zeiten in dieser Woche.</p></div>'}
+    <p class="mute klein">Soll = Wochenstunden aus Werkora (ohne Angabe 40 Std.). Feiertage, Urlaub und Krankheit bitte in Werkora als Zeit erfassen. Die Werkora-Einträge selbst werden nicht verändert.</p>`;
+  const gib = async (z) => store.put('freigaben', freigabe(z, { woche, uid: nutzer.uid }));
+  el.querySelectorAll('[data-frei]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await gib(zeilen.find((z) => z.mitarbeiterId === b.dataset.frei)); toast('Woche freigegeben', 'ok'); route(); } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
+  }));
+  el.querySelector('#alle-frei')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`${offen.length} Wochen freigeben (${offen.map((z) => z.name).join(', ')})?`, { ja: 'Freigeben', gefahr: false }))) return;
+    try { for (const z of offen) await gib(z); toast('Wochen freigegeben', 'ok'); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  el.querySelectorAll('[data-zurueck]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await bestaetigen('Freigabe dieser Woche zurücknehmen? Das Zeitkonto wird neu berechnet.', { ja: 'Zurücknehmen' }))) return;
+    await store.remove('freigaben', b.dataset.zurueck);
+    route();
+  }));
+}
+
+async function teamWartungen(el) {
+  const [wp, rechnungen, termine, zeiten, wk, kiP] = await Promise.all([
+    werkora.liste('projekte'), werkora.listeOderLeer('rechnungen'), werkora.liste('termine'), werkora.liste('zeiterfassung'), werkora.kunden(), store.list('projekte'),
+  ]);
+  const liste = wartungenZuBerechnen({ werkoraProjekte: wp, rechnungen, termine, zeiten, werkoraKunden: wk, kiProjekte: kiP });
+  el.innerHTML = `
+    <p class="mute">Wartungen und Prüfungen aus Werkora, die erledigt, aber noch nicht abgerechnet sind. „Abrechnen“ legt ein Projekt mit Kunde und Positionen an – Arbeitszeit aus der Werkora-Zeiterfassung, zum Stundensatz aus deinen Firmendaten.</p>
+    ${liste.length ? `<div class="karte">${liste.map((w, i) => `
+      <div class="zeile wartung-zeile">
+        <span class="aufgabe-icon" aria-hidden="true">🔧</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(w.titel)}</span><span class="zeile-sub">${esc([w.kunde, w.grund, w.minuten ? stundenText(w.minuten) : ''].filter(Boolean).join(' · '))}</span></span>
+        <button type="button" class="btn klein" data-abrechnen="${i}">Abrechnen</button>
+      </div>`).join('')}</div>` : '<div class="leer"><div class="leer-icon">✅</div><p>Keine offenen Wartungen – alles abgerechnet.</p></div>'}`;
+  el.querySelectorAll('[data-abrechnen]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const w = liste[Number(b.dataset.abrechnen)];
+      let kundeId = '';
+      if (w.kundeId) {
+        const kunden = await store.list('kunden');
+        kundeId = kunden.find((k) => k.werkoraId === w.kundeId)?.id || '';
+        const wkunde = !kundeId && wk.find((k) => k.id === w.kundeId);
+        if (wkunde) { kundeId = uid(); await store.put('kunden', kundeAusWerkora(wkunde, { id: kundeId })); }
+      }
+      const id = uid();
+      const jetzt = new Date().toISOString();
+      const p = {
+        ...neuesProjekt({ id, beschreibung: `${w.titel} (aus Werkora)`, jetzt }),
+        titel: w.titel, kundeId, status: 'angenommen',
+        ergebnis: { betreff: w.titel, einleitung: '', positionen: wartungPositionen(w, { stundensatz: betrieb.stundensatz, id }) },
+        werkora: { wartungId: w.id },
+      };
+      await speichereProjekt(p);
+      toast('Projekt angelegt – Positionen prüfen, dann Rechnung erstellen.', 'ok');
+      geheZu(`#/p/${id}`);
+    } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// GoBD-Verfahrensdokumentation
+// ---------------------------------------------------------------------------
+function renderGobd() {
+  const a = { ...GOBD_STANDARD, ...(betrieb.gobd || {}) };
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">GoBD-Verfahrensdokumentation</h1>
+    <p class="mute">Das Finanzamt verlangt eine Beschreibung, wie Belege entstehen, nummeriert, festgeschrieben und aufbewahrt werden. Den Teil zu dieser Software erzeugen wir automatisch; trage hier deine betrieblichen Angaben ein und gib das PDF deinem Steuerbüro.</p>
+    <form id="gf">
+      ${GOBD_FELDER.map(([name, label, ph]) => (String(a[name] || '').length > 70 || ['datensicherung', 'zugriff', 'kasse', 'scan'].includes(name)
+        ? `<label class="feld"><span>${esc(label)}</span><textarea name="${name}" rows="3" placeholder="${esc(ph)}">${esc(a[name])}</textarea></label>`
+        : `<label class="feld"><span>${esc(label)}</span><input name="${name}" value="${esc(a[name])}" placeholder="${esc(ph)}"></label>`)).join('')}
+      <div class="stack">
+        <button class="btn block" type="submit">Speichern und PDF erstellen</button>
+      </div>
+    </form>
+    <p class="mute klein">Stand ${esc(formatDatum(betrieb.gobdStand || heuteIso()))}. Bei Änderungen (neues Programm, neue Abläufe) neu erzeugen und die alte Fassung 10 Jahre aufbewahren. Die Vorlage ersetzt keine steuerliche Beratung.</p>`;
+  view.querySelector('#gf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const stand = heuteIso();
+    await speichereBetrieb({ gobd: formularDaten(e.target), gobdStand: stand });
+    const abschnitte = gobdAbschnitte(betrieb, { appName: CONFIG.appName || 'Berger KI Software', heute: stand, mitWerkora: werkora.verfuegbar, mitLexware: lexware.verfuegbar });
+    pdfSheet({ titel: 'GoBD-Verfahrensdokumentation', untertitel: `Stand ${formatDatum(stand)}`, erzeuge: async () => (await import('./pdf.js')).gobdPdf({ abschnitte, betrieb, stand }) });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Eigene Datenfelder
+// ---------------------------------------------------------------------------
+function renderFelder() {
+  const felder = betrieb.felder || [];
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Eigene Datenfelder</h1>
+    <p class="mute">Zusätzliche Angaben, die du bei Projekten oder Kunden festhalten willst – z. B. Zählernummer, Netzbetreiber, Baujahr, Schlüssel hinterlegt. Die Werte sind durchsuchbar.</p>
+    ${Object.entries(FELD_FUER).map(([fuer, name]) => {
+      const liste = felder.filter((f) => f.fuer === fuer);
+      return `<h2 class="h2">${name} <small>${liste.length || ''}</small></h2>
+        ${liste.length ? `<div class="karte">${liste.map((f) => `
+          <div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(f.label)}</span><span class="zeile-sub">${esc(FELD_TYPEN[f.typ])}${f.optionen ? `: ${esc(f.optionen.join(', '))}` : ''}</span></span>
+          <button type="button" class="rund" data-weg="${esc(f.id)}" aria-label="Feld ${esc(f.label)} entfernen">✕</button></div>`).join('')}</div>` : '<p class="mute">Noch keine eigenen Felder.</p>'}`;
+    }).join('')}
+    <h2 class="h2">Neues Feld</h2>
+    <form id="ff" class="karte" style="padding:14px">
+      <label class="feld"><span>Name</span><input name="label" placeholder="z. B. Zählernummer" required maxlength="60"></label>
+      <div class="reihe">
+        <label class="feld"><span>Für</span><select name="fuer">${Object.entries(FELD_FUER).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+        <label class="feld"><span>Typ</span><select name="typ">${Object.entries(FELD_TYPEN).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+      </div>
+      <label class="feld" id="opt-feld" hidden><span>Möglichkeiten (durch Komma getrennt)</span><input name="optionen" placeholder="z. B. Drehstrom, Wechselstrom"></label>
+      <button class="btn block" type="submit">Feld hinzufügen</button>
+    </form>`;
+  const form = view.querySelector('#ff');
+  form.typ.addEventListener('change', () => { view.querySelector('#opt-feld').hidden = form.typ.value !== 'auswahl'; });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const f = feldDefinition({ id: uid(), ...formularDaten(form) });
+      await speichereBetrieb({ felder: [...felder, f] });
+      toast(`Feld „${f.label}“ angelegt`, 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelectorAll('[data-weg]').forEach((b) => b.addEventListener('click', async () => {
+    const f = felder.find((x) => x.id === b.dataset.weg);
+    if (!(await bestaetigen(`Feld „${f.label}“ entfernen? Bereits eingetragene Werte bleiben gespeichert, werden aber nicht mehr angezeigt.`, { ja: 'Entfernen' }))) return;
+    await speichereBetrieb({ felder: felder.filter((x) => x.id !== f.id) });
+    route();
+  }));
+}
+
+/** Eingabefelder für eigene Datenfelder (Name feld_<id>). */
+function feldEingaben(felder, werte = {}) {
+  return felder.map((f) => {
+    const n = `feld_${esc(f.id)}`;
+    const w = werte[f.id];
+    if (f.typ === 'janein') return `<label class="feld"><span>${esc(f.label)}</span><select name="${n}"><option value=""></option><option value="ja" ${w === true ? 'selected' : ''}>Ja</option><option value="nein" ${w === false ? 'selected' : ''}>Nein</option></select></label>`;
+    if (f.typ === 'auswahl') return `<label class="feld"><span>${esc(f.label)}</span><select name="${n}"><option value=""></option>${(f.optionen || []).map((o) => `<option ${o === w ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+    if (f.typ === 'datum') return `<label class="feld"><span>${esc(f.label)}</span><input type="date" name="${n}" value="${esc(w || '')}"></label>`;
+    if (f.typ === 'zahl') return `<label class="feld"><span>${esc(f.label)}</span><input inputmode="decimal" name="${n}" value="${esc(w === undefined ? '' : String(w).replace('.', ','))}"></label>`;
+    return `<label class="feld"><span>${esc(f.label)}</span><input name="${n}" value="${esc(w || '')}" maxlength="500"></label>`;
+  }).join('');
+}
+
+/** Trennt feld_*-Werte aus Formulardaten ab. */
+function ohneFeldEingaben(d) {
+  const rest = {};
+  const roh = {};
+  for (const [k, v] of Object.entries(d)) {
+    if (k.startsWith('feld_')) roh[k.slice(5)] = v; else rest[k] = v;
+  }
+  return { rest, roh };
+}
+
+function felderAnzeige(felder, obj) {
+  const gefuellt = felder.map((f) => [f, feldAnzeige(f, obj.felder?.[f.id])]).filter(([, t]) => t);
+  return gefuellt.map(([f, t]) => `<div class="zeile"><span class="zeile-main"><span class="zeile-sub">${esc(f.label)}</span><span class="zeile-titel">${esc(t)}</span></span></div>`).join('');
+}
+
+function projektFelderAbschnitt(p) {
+  const felder = felderFuer(betrieb, 'projekt');
+  if (!felder.length) return '';
+  const inhalt = felderAnzeige(felder, p);
+  return `
+    <h2 class="h2">Weitere Angaben</h2>
+    <div class="karte">${inhalt}<button type="button" class="zeile" id="felder-bearbeiten"><span class="zeile-main"><span class="zeile-titel">${inhalt ? 'Angaben bearbeiten' : `${felder.length} eigene${felder.length === 1 ? 's Feld' : ' Felder'} ausfüllen`}</span></span><span class="pfeil">›</span></button></div>`;
+}
+
+function projektFelderDialog(p) {
+  const felder = felderFuer(betrieb, 'projekt');
+  const s = sheet(`<h3>Weitere Angaben</h3><form id="pff">${feldEingaben(felder, p.felder)}<button class="btn block" type="submit">Speichern</button></form>`);
+  s.querySelector('#pff').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await speichereProjekt(mitFeldwerten(p, felder, ohneFeldEingaben(formularDaten(e.target)).roh)); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  sheetZuRoute(s);
+}

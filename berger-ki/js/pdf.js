@@ -775,3 +775,53 @@ export async function stundenzettelPdf({ sz, betrieb }) {
   seitenzahlen(doc, RAND, grau);
   return { blob: doc.output('blob'), dateiname: `Stundenzettel_${sz.von}_${sz.bis}${sz.mitarbeiter ? `_${dateiTeil(sz.mitarbeiter)}` : ''}.pdf` };
 }
+
+/** GoBD-Verfahrensdokumentation (abschnitte aus gobd.js → gobdAbschnitte). */
+export async function gobdPdf({ abschnitte, betrieb, stand }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  fusszeile(doc, betrieb, RAND, grau);
+  let y = 50;
+  doc.setFontSize(16).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Verfahrensdokumentation nach GoBD', RAND, y);
+  y += 6;
+  doc.setFontSize(9.5).setFont('helvetica', 'normal').setTextColor(...grau).text(`Belegerstellung mit der Berger KI Software · Stand ${formatDatum(stand)}`, RAND, y);
+  y += 10;
+  const neueSeite = (bedarf) => {
+    if (y + bedarf <= 268) return;
+    doc.addPage();
+    fusszeile(doc, betrieb, RAND, grau);
+    y = 22;
+  };
+  for (const a of abschnitte) {
+    neueSeite(18);
+    doc.setFontSize(12).setFont('helvetica', 'bold').setTextColor(...dunkel).text(a.titel, RAND, y);
+    y += 6;
+    doc.setTextColor(0);
+    if (a.tabelle?.length) {
+      doc.autoTable({
+        startY: y,
+        margin: { left: RAND, right: RAND, bottom: 28, top: 22 },
+        body: a.tabelle.map(([k, v]) => [k, String(v ?? '')]),
+        theme: 'plain',
+        styles: { font: 'helvetica', fontSize: 9.5, cellPadding: { top: 1.2, bottom: 1.2, left: 0, right: 2 }, valign: 'top', overflow: 'linebreak' },
+        columnStyles: { 0: { cellWidth: 48, textColor: grau }, 1: { cellWidth: 'auto' } },
+        didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+      });
+      y = doc.lastAutoTable.finalY + 4;
+    }
+    doc.setFontSize(9.5).setFont('helvetica', 'normal');
+    for (const text of a.absaetze || []) {
+      const zeilen = doc.splitTextToSize(text, BREITE);
+      for (const z of zeilen) {
+        neueSeite(5);
+        doc.text(z, RAND, y);
+        y += 4.6;
+      }
+      y += 2.4;
+    }
+    y += 4;
+  }
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `GoBD-Verfahrensdokumentation_${stand}.pdf` };
+}
