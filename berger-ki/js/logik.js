@@ -738,3 +738,176 @@ export function zeitenKennung(zeiten = []) {
 export function zeitBestaetigungGueltig(projekt) {
   return !!projekt.zeitBestaetigung && projekt.zeitBestaetigung.kennung === zeitenKennung(projekt.zeiten || []);
 }
+
+// ---------------------------------------------------------------------------
+// Vorlagen: häufige Aufträge ohne KI-Kalkulation wiederverwenden
+// ---------------------------------------------------------------------------
+export function vorlageAusProjekt(projekt, { id, name, jetzt = new Date().toISOString() }) {
+  const positionen = projekt.ergebnis?.positionen || [];
+  if (!positionen.length) throw new Error('Das Projekt hat noch keine Positionen.');
+  const titel = String(name || '').trim() || anzeigeTitel(projekt);
+  return {
+    id,
+    name: titel.slice(0, 80),
+    beschreibung: projekt.beschreibung || '',
+    betreff: projekt.ergebnis?.betreff || titel,
+    einleitung: projekt.ergebnis?.einleitung || '',
+    positionen: JSON.parse(JSON.stringify(positionen)).map(({ annahme, quelle, ...pos }) => ({ ...pos, quelle: 'Vorlage' })),
+    erstelltAm: jetzt,
+  };
+}
+
+/** Neues, fertig kalkuliertes Projekt aus einer Vorlage. */
+export function projektAusVorlage(vorlage, { id, kundeId = '', ort = '', jetzt = new Date().toISOString() }) {
+  const p = neuesProjekt({ id, beschreibung: vorlage.beschreibung || vorlage.name, ort, jetzt });
+  return {
+    ...p,
+    titel: vorlage.name,
+    kundeId,
+    status: 'kalkuliert',
+    ergebnis: {
+      betreff: vorlage.betreff || vorlage.name,
+      einleitung: vorlage.einleitung || '',
+      positionen: JSON.parse(JSON.stringify(vorlage.positionen || [])).map((pos, i) => ({ ...pos, id: `${id}-${i}` })),
+    },
+    ausVorlage: vorlage.id,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Materialliste (Einkauf beim Großhändler)
+// ---------------------------------------------------------------------------
+export function materialListe(projekt) {
+  return (projekt.ergebnis?.positionen || [])
+    .map((pos, index) => ({ pos, index }))
+    .filter(({ pos }) => artVon(pos) === 'material')
+    .map(({ pos, index }) => ({ schluessel: pos.id || `i${index}`, menge: Number(pos.menge) || 0, einheit: pos.einheit || '', bezeichnung: pos.bezeichnung || '', beschreibung: pos.beschreibung || '' }));
+}
+
+export function materialText(projekt, { nurOffen = false } = {}) {
+  const abgehakt = projekt.materialAbgehakt || {};
+  const zeilen = materialListe(projekt).filter((m) => !nurOffen || !abgehakt[m.schluessel])
+    .map((m) => `- ${formatMenge(m.menge)} ${m.einheit} ${m.bezeichnung}`.replace(/\s+/g, ' ').trim());
+  return [`Materialliste: ${projekt.ergebnis?.betreff || anzeigeTitel(projekt)}`, projekt.ort ? `Baustelle: ${projekt.ort}` : '', '', ...zeilen].filter((z, i) => z !== '' || i === 2).join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Termine je Projekt + Kalender-Datei (iCalendar)
+// ---------------------------------------------------------------------------
+export function termin({ id, datum, von = '', bis = '', titel = '', notiz = '' }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datum || '')) throw new Error('Bitte ein Datum wählen.');
+  const uhr = /^([01]?\d|2[0-3]):[0-5]\d$/;
+  if (von && !uhr.test(von)) throw new Error('Beginn bitte als Uhrzeit.');
+  if (bis && !uhr.test(bis)) throw new Error('Ende bitte als Uhrzeit.');
+  if (von && bis && bis <= von) throw new Error('Das Ende muss nach dem Beginn liegen.');
+  return { id, datum, von: von || '', bis: von ? bis || '' : '', titel: String(titel || '').trim() || 'Termin', notiz: String(notiz || '').trim() };
+}
+
+/** Kommende Termine aller Projekte (ab heute), sortiert. */
+export function naechsteTermine(projekte, { heute = isoDatum(new Date()), tage = 14 } = {}) {
+  const ende = plusTage(heute, tage);
+  return (projekte || []).flatMap((p) => (p.termine || []).map((t) => ({ ...t, projekt: p })))
+    .filter((t) => t.datum >= heute && t.datum <= ende)
+    .sort((a, b) => `${a.datum}${a.von || '00:00'}`.localeCompare(`${b.datum}${b.von || '00:00'}`));
+}
+
+const icsText = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+function icsFalten(zeile) {
+  const teile = [];
+  let rest = zeile;
+  while (rest.length > 74) { teile.push(rest.slice(0, 74)); rest = ` ${rest.slice(74)}`; }
+  teile.push(rest);
+  return teile.join('\r\n');
+}
+
+/** iCalendar-Datei (RFC 5545) für Termine; Zeiten als lokale Zeit Europe/Berlin. */
+// Zeitzone für Geräte, die Europe/Berlin nicht selbst kennen (RFC 5545 verlangt sie bei TZID)
+const VTIMEZONE_BERLIN = [
+  'BEGIN:VTIMEZONE', 'TZID:Europe/Berlin',
+  'BEGIN:DAYLIGHT', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'TZNAME:CEST', 'DTSTART:19700329T020000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT',
+  'BEGIN:STANDARD', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'TZNAME:CET', 'DTSTART:19701025T030000', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD',
+  'END:VTIMEZONE',
+];
+
+export function kalenderIcs(termine, { projekt = null, firma = '', jetzt = new Date() } = {}) {
+  const stempel = jetzt.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const d = (iso) => iso.replace(/-/g, '');
+  const ereignisse = termine.map((t) => {
+    const p = t.projekt || projekt || {};
+    const ort = p.ort || '';
+    const beschreibung = [anzeigeTitel(p), t.notiz].filter(Boolean).join('\n');
+    const zeit = t.von
+      ? [`DTSTART;TZID=Europe/Berlin:${d(t.datum)}T${t.von.replace(':', '').padStart(4, '0')}00`,
+         `DTEND;TZID=Europe/Berlin:${d(t.datum)}T${(t.bis || plusStunde(t.von)).replace(':', '').padStart(4, '0')}00`]
+      : [`DTSTART;VALUE=DATE:${d(t.datum)}`, `DTEND;VALUE=DATE:${d(plusTage(t.datum, 1))}`];
+    return ['BEGIN:VEVENT', `UID:${t.id}@berger-ki`, `DTSTAMP:${stempel}`, ...zeit,
+      `SUMMARY:${icsText(`${t.titel}${p.id ? ` – ${anzeigeTitel(p)}` : ''}`)}`,
+      ...(ort ? [`LOCATION:${icsText(ort)}`] : []),
+      ...(beschreibung ? [`DESCRIPTION:${icsText(beschreibung)}`] : []),
+      'END:VEVENT'];
+  });
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${icsText(firma || 'Berger KI')}//Termine//DE`, 'CALSCALE:GREGORIAN', ...VTIMEZONE_BERLIN, ...ereignisse.flat(), 'END:VCALENDAR']
+    .map(icsFalten).join('\r\n') + '\r\n';
+}
+
+function plusStunde(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return `${String(Math.min(23, h + 1)).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+// ---------------------------------------------------------------------------
+// Auswertung
+// ---------------------------------------------------------------------------
+/** Alle gestellten Rechnungsbelege (inkl. Abschläge und Stornos) mit Betrag. */
+export function alleRechnungsbelege(projekte) {
+  const liste = [];
+  for (const p of projekte || []) {
+    const add = (beleg, art) => { const b = belegBetraege(beleg); liste.push({ projekt: p, beleg, art, datum: beleg.datum, netto: rundeCent(b.netto - b.abzuege.netto), gesamt: b.zahlbetrag }); };
+    for (const a of p.abschlaege || []) { add(a, 'abschlag'); if (a.storno) add(a.storno, 'storno'); }
+    for (const a of p.archiv || []) { add(a.rechnung, 'rechnung'); add(a.storno, 'storno'); }
+    if (p.rechnung) add(p.rechnung, 'rechnung');
+  }
+  return liste;
+}
+
+export function auswertung(projekte, { jahr = new Date().getFullYear(), heute = isoDatum(new Date()) } = {}) {
+  const belege = alleRechnungsbelege(projekte).filter((b) => String(b.datum).startsWith(`${jahr}-`));
+  const monate = Array.from({ length: 12 }, (_, i) => ({ monat: i + 1, netto: 0, gesamt: 0 }));
+  for (const b of belege) {
+    const m = monate[Number(b.datum.slice(5, 7)) - 1];
+    m.netto = rundeCent(m.netto + b.netto);
+    m.gesamt = rundeCent(m.gesamt + b.gesamt);
+  }
+  const umsatzNetto = rundeCent(monate.reduce((n, m) => n + m.netto, 0));
+  const posten = offenePosten(projekte, heute);
+  const angebote = (projekte || []).filter((p) => p.angebot && String(p.angebot.datum).startsWith(`${jahr}-`));
+  const angenommen = angebote.filter((p) => p.angebot.unterschrift || ['angenommen', 'berechnet', 'bezahlt'].includes(p.status) || p.rechnung || (p.abschlaege || []).length);
+  const abgelehnt = angebote.filter((p) => p.status === 'abgelehnt');
+  // Kalkulation vs. Ist: Projekte mit erfasster Zeit und kalkulierten Stunden
+  const genauigkeit = (projekte || []).map((p) => {
+    const soll = gruppiereNachArt(p.ergebnis?.positionen || []).find((g) => g.id === 'arbeit')?.stunden || 0;
+    const ist = zeitStunden(p.zeiten || []);
+    return soll > 0 && ist > 0 ? { projekt: p, soll, ist, abweichung: Math.round(((ist - soll) / soll) * 1000) / 10 } : null;
+  }).filter(Boolean);
+  const kunden = new Map();
+  for (const b of belege) {
+    const id = b.projekt.kundeId || '';
+    if (!id) continue;
+    kunden.set(id, rundeCent((kunden.get(id) || 0) + b.netto));
+  }
+  return {
+    jahr,
+    monate,
+    umsatzNetto,
+    offen: rundeCent(posten.reduce((n, o) => n + o.betrag, 0)),
+    ueberfaellig: rundeCent(posten.filter((o) => o.ueberfaellig > 0).reduce((n, o) => n + o.betrag, 0)),
+    angebote: angebote.length,
+    angenommen: angenommen.length,
+    abgelehnt: abgelehnt.length,
+    quote: angebote.length ? Math.round((angenommen.length / angebote.length) * 100) : null,
+    angebotsvolumen: rundeCent(angebote.reduce((n, p) => n + summen(p.angebot.positionen || p.ergebnis?.positionen || []).netto, 0)),
+    genauigkeit,
+    mittlereAbweichung: genauigkeit.length ? Math.round((genauigkeit.reduce((n, g) => n + g.abweichung, 0) / genauigkeit.length) * 10) / 10 : null,
+    topKunden: [...kunden.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([kundeId, netto]) => ({ kundeId, netto })),
+  };
+}

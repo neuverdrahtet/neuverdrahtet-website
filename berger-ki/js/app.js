@@ -12,6 +12,7 @@ import {
   akteEintrag, akteFuerProjekt, akteFuerKunde, kundenUebersicht,
   belegBetraege, aktiveAbschlaege, erstelleAbschlag, storniereAbschlag, offenePosten, MAHNSTUFEN, erstelleMahnung,
   vorschlagMahngebuehr, verzugszinssatz, unterschrift, zeitenKennung, zeitBestaetigungGueltig,
+  vorlageAusProjekt, projektAusVorlage, materialListe, materialText, termin, naechsteTermine, kalenderIcs, auswertung,
 } from './logik.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -72,6 +73,8 @@ function route({ scroll = 0 } = {}) {
     profil: [renderProfil, 'profil'],
     firma: [renderFirma, ''],
     kunden: [renderKunden, ''],
+    vorlagen: [renderVorlagen, ''],
+    auswertung: [renderAuswertung, ''],
     preise: [renderPreise, ''],
     einrichten: [renderEinrichten, ''],
   };
@@ -230,6 +233,7 @@ async function renderProjekte() {
   const posten = offenePosten(projekte);
   const ueberfaellig = posten.filter((o) => o.ueberfaellig > 0);
   const ueberfaelligIds = new Set(ueberfaellig.map((o) => o.projekt.id));
+  const termineBald = naechsteTermine(projekte);
 
   view.innerHTML = `
     <h1 class="h1">Projekte</h1>
@@ -244,6 +248,14 @@ async function renderProjekte() {
             <span class="pfeil">›</span>
           </a>`).join('')}
       </div>` : ''}
+    ${termineBald.length ? `
+      <div class="label"><span>📅 Nächste Termine</span><span><button type="button" class="rund klein-rund" id="alle-ics" aria-label="Alle in den Kalender">⤓</button></span></div>
+      <div class="karte" style="margin-bottom:22px">${termineBald.slice(0, 6).map((t) => `
+        <a class="zeile" href="#/p/${encodeURIComponent(t.projekt.id)}">
+          <span class="termin-datum"><b>${esc(formatDatum(t.datum).slice(0, 2))}</b><span>${esc(MONAT_KURZ[Number(t.datum.slice(5, 7)) - 1])}</span></span>
+          <span class="zeile-main"><span class="zeile-titel">${esc(t.titel)}${t.von ? ` · ${esc(t.von)}${t.bis ? `–${esc(t.bis)}` : ''}` : ''}</span><span class="zeile-sub">${esc(anzeigeTitel(t.projekt))}${t.projekt.ort ? ` · ${esc(t.projekt.ort)}` : ''}</span></span>
+          <span class="pfeil">›</span>
+        </a>`).join('')}</div>` : ''}
     ${zeigeOnboarding ? `
       <div class="label"><span>Erste Schritte</span><span>${erledigt}/${schritte.length}<button type="button" class="rund klein-rund" id="onb-zu" aria-label="Ausblenden">✕</button></span></div>
       <div class="karte" style="margin-bottom:26px">
@@ -273,6 +285,7 @@ async function renderProjekte() {
           <span class="pfeil">›</span>
         </a>`;
     }).join('')}`;
+  view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
   view.querySelector('#onb-zu')?.addEventListener('click', (e) => {
     e.preventDefault();
     localStorage.setItem(ONBOARDING_KEY, '1');
@@ -305,10 +318,12 @@ function renderNeu() {
         <label class="chip">＋ Fotos<input type="file" id="foto" accept="image/*" multiple hidden></label>
         <button type="button" class="chip" id="ort-btn">📍 <span id="ort-label" class="ellipsis">${esc(entwurf.ort || 'Standort')}</span></button>
         <button type="button" class="chip grau" id="mic" hidden>🎙️ Diktieren</button>
+        <button type="button" class="chip" id="vorlage-btn">📋 Aus Vorlage</button>
       </div>
     </div>`;
   const text = view.querySelector('#text');
   const bilderHost = view.querySelector('#bilder');
+  view.querySelector('#vorlage-btn').addEventListener('click', () => waehleVorlage(entwurf));
   const sichern = () => sichereEntwurf(entwurf);
   text.addEventListener('input', () => { entwurf.beschreibung = text.value; sichern(); });
   if (!entwurf.beschreibung) setTimeout(() => text.focus(), 50);
@@ -534,6 +549,7 @@ async function renderProjekt(id) {
       <button type="button" class="chip ${kunde ? '' : 'grau'}" id="kunde">👤 ${esc(kunde ? kundenName(kunde) : 'Kunde auswählen')}</button>
       ${kunde ? `<a class="chip" href="#/k/${encodeURIComponent(kunde.id)}">🗂 Kundenakte</a>` : ''}
     </div>
+    ${terminAbschnitt(p)}
 
     ${p.ergebnis ? `
       ${pos.length ? '<p class="hinweis-bearbeiten">✎ Tippe auf eine Position, um Bezeichnung, Menge, Einheit oder Preis zu ändern oder sie zu löschen.</p>' : ''}
@@ -549,6 +565,7 @@ async function renderProjekt(id) {
             </button>`).join('')}
         </div>`).join('') || '<p class="mute">Keine Positionen.</p>'}
       <button type="button" class="btn sekundaer block" id="pos-neu" style="margin-top:14px">＋ Position hinzufügen</button>
+      ${materialListe(p).length ? `<button type="button" class="btn sekundaer block" id="material" style="margin-top:10px">🛒 Materialliste${Object.values(p.materialAbgehakt || {}).filter(Boolean).length ? ` · ${Object.values(p.materialAbgehakt).filter(Boolean).length}/${materialListe(p).length} besorgt` : ''}</button>` : ''}
       <div class="summen">
         ${gruppen.map((g) => `<div class="summe"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></div>`).join('')}
         ${betrieb.kleinunternehmer ? '' : `
@@ -593,6 +610,8 @@ async function renderProjekt(id) {
   const beschr = view.querySelector('#beschreibung');
   beschr.addEventListener('click', () => beschr.classList.toggle('gekuerzt'));
   bindeAkte(akteFuerProjekt(akte, id), { projektId: id, kundeId: p.kundeId || '' }, kiFotos);
+  bindeTermine(p);
+  view.querySelector('#material')?.addEventListener('click', () => materialSheet(p));
   view.querySelector('#kunde').addEventListener('click', () => waehleKunde(p, kunden));
   view.querySelector('#menue').addEventListener('click', () => projektMenue(p));
   view.querySelectorAll('.pos').forEach((el) => el.addEventListener('click', () => bearbeitePosition(p, Number(el.dataset.i))));
@@ -1332,13 +1351,217 @@ async function abnahmeSheet(p) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Vorlagen
+// ---------------------------------------------------------------------------
+async function waehleVorlage(entwurf) {
+  const vorlagen = (await store.list('vorlagen')).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  if (!vorlagen.length) { toast('Noch keine Vorlagen. Im Projekt über „…“ → „Als Vorlage speichern“ anlegen.'); return; }
+  const s = sheet(`
+    <h3>Aus Vorlage erstellen</h3>
+    <p class="mute" style="margin-top:-8px">Sofort fertig kalkuliert, ohne KI. Mengen und Preise danach im Projekt anpassen.</p>
+    <div class="karte">${vorlagen.map((v) => `
+      <button type="button" class="zeile" data-v="${esc(v.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(v.name)}</span><span class="zeile-sub">${v.positionen.length} Positionen · ${esc(formatEuro(summen(v.positionen, betrieb).netto))} netto</span></span>
+        <span class="pfeil">›</span>
+      </button>`).join('')}</div>`);
+  s.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', async () => {
+    const v = vorlagen.find((x) => x.id === b.dataset.v);
+    const p = projektAusVorlage(v, { id: uid(), kundeId: entwurf.kundeId || '', ort: entwurf.ort || '' });
+    if (entwurf.beschreibung?.trim()) p.beschreibung = entwurf.beschreibung.trim();
+    await speichereProjekt(p);
+    sessionStorage.removeItem(ENTWURF_KEY);
+    toast('Projekt aus Vorlage erstellt', 'ok');
+    geheZu(`#/p/${p.id}`);
+  }));
+}
+
+async function renderVorlagen() {
+  const vorlagen = (await store.list('vorlagen')).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  view.innerHTML = `
+    ${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Vorlagen</h1>
+    <p class="mute">Im Projekt über „…“ → „★ Als Vorlage speichern“ anlegen. Neue Projekte dann unter „Neu“ → „📋 Aus Vorlage“.</p>
+    <div class="karte">${vorlagen.map((v) => `
+      <button type="button" class="zeile" data-v="${esc(v.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(v.name)}</span><span class="zeile-sub">${v.positionen.length} Positionen · ${esc(formatEuro(summen(v.positionen, betrieb).netto))} netto</span></span>
+        <span class="pfeil">›</span>
+      </button>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine Vorlagen.</p>'}</div>`;
+  view.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => {
+    const v = vorlagen.find((x) => x.id === b.dataset.v);
+    const s = sheet(`
+      <h3>${esc(v.name)}</h3>
+      <div class="karte" style="margin-bottom:12px">${v.positionen.map((ps) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(ps.bezeichnung)}</span><span class="zeile-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}</span></span></div>`).join('')}</div>
+      <form id="vf"><label class="feld"><span>Name</span><input name="name" value="${esc(v.name)}" required></label>
+      <button class="btn block" type="submit">Umbenennen</button></form>
+      <button type="button" class="btn gefahr block" id="del" style="margin-top:10px">Vorlage löschen</button>`);
+    s.querySelector('#vf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await store.put('vorlagen', { ...v, name: formularDaten(e.target).name || v.name });
+      route();
+    });
+    s.querySelector('#del').addEventListener('click', async () => {
+      if (!(await bestaetigen('Vorlage löschen?', { ja: 'Löschen' }))) return;
+      await store.remove('vorlagen', v.id);
+      route();
+    });
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Materialliste
+// ---------------------------------------------------------------------------
+function materialSheet(p) {
+  let projekt = p;
+  const liste = materialListe(p);
+  const zeichne = () => {
+    const ab = projekt.materialAbgehakt || {};
+    const fertig = liste.filter((m) => ab[m.schluessel]).length;
+    const s = sheet(`
+      <h3>Materialliste</h3>
+      <p class="mute" style="margin-top:-8px">${fertig} von ${liste.length} besorgt · Abhaken beim Einkauf oder auf der Baustelle</p>
+      <div class="karte" style="margin-bottom:12px">${liste.map((m) => `
+        <label class="zeile check-zeile ${ab[m.schluessel] ? 'erledigt' : ''}">
+          <input type="checkbox" data-m="${esc(m.schluessel)}" ${ab[m.schluessel] ? 'checked' : ''}>
+          <span class="zeile-main"><span class="zeile-titel">${esc(formatMenge(m.menge))} ${esc(m.einheit)} ${esc(m.bezeichnung)}</span>${m.beschreibung ? `<span class="zeile-sub">${esc(m.beschreibung)}</span>` : ''}</span>
+        </label>`).join('')}</div>
+      <label class="check"><input type="checkbox" id="nur-offen" ${fertig ? 'checked' : ''}> <span>Nur noch nicht besorgtes Material senden</span></label>
+      <div class="stack">
+        ${navigator.share ? '<button type="button" class="btn block" data-t="teilen">Liste senden (WhatsApp, Mail …)</button>' : ''}
+        <button type="button" class="btn ${navigator.share ? 'sekundaer' : ''} block" data-t="kopieren">Liste kopieren</button>
+      </div>`);
+    s.querySelectorAll('[data-m]').forEach((c) => c.addEventListener('change', async () => {
+      projekt = await speichereProjekt({ ...projekt, materialAbgehakt: { ...(projekt.materialAbgehakt || {}), [c.dataset.m]: c.checked } });
+      c.closest('.zeile').classList.toggle('erledigt', c.checked);
+      s.querySelector('p.mute').textContent = `${liste.filter((m) => projekt.materialAbgehakt[m.schluessel]).length} von ${liste.length} besorgt · Abhaken beim Einkauf oder auf der Baustelle`;
+    }));
+    s.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', async () => {
+      const text = materialText(projekt, { nurOffen: s.querySelector('#nur-offen').checked });
+      try {
+        if (b.dataset.t === 'teilen') await navigator.share({ title: 'Materialliste', text });
+        else { await navigator.clipboard.writeText(text); toast('Liste kopiert', 'ok'); }
+      } catch (err) { if (err.name !== 'AbortError') toast('Teilen nicht möglich – bitte „Liste kopieren“ nutzen.', 'fehler'); }
+    }));
+  };
+  zeichne();
+}
+
+// ---------------------------------------------------------------------------
+// Termine
+// ---------------------------------------------------------------------------
+const MONAT_KURZ = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+
+function terminAbschnitt(p) {
+  const liste = [...(p.termine || [])].sort((a, b) => `${a.datum}${a.von}`.localeCompare(`${b.datum}${b.von}`));
+  const heute = heuteIso();
+  return `
+    <h2 class="h2">Termine <small>${liste.length || ''}</small></h2>
+    ${liste.length ? `<div class="karte">${liste.map((t) => `
+      <button type="button" class="zeile ${t.datum < heute ? 'vergangen' : ''}" data-termin="${esc(t.id)}">
+        <span class="termin-datum"><b>${esc(formatDatum(t.datum).slice(0, 2))}</b><span>${esc(MONAT_KURZ[Number(t.datum.slice(5, 7)) - 1])}</span></span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(t.titel)}</span><span class="zeile-sub">${esc(kurzDatum(t.datum))}${t.von ? ` · ${esc(t.von)}${t.bis ? `–${esc(t.bis)}` : ''} Uhr` : ' · ganztägig'}${t.notiz ? ` · ${esc(t.notiz)}` : ''}</span></span>
+        <span class="pfeil">›</span>
+      </button>`).join('')}</div>` : ''}
+    <div class="chip-reihe" style="margin-top:10px">
+      <button type="button" class="chip" id="termin-neu">＋ Termin</button>
+      ${liste.some((t) => t.datum >= heute) ? '<button type="button" class="chip" id="termine-ics">📅 In den Kalender</button>' : ''}
+    </div>`;
+}
+
+function ladeKalender(termine, dateiname) {
+  const ics = kalenderIcs(termine, { firma: betrieb.firmenname });
+  plattform.speichere(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), dateiname)
+    .then(() => toast('Kalenderdatei erstellt – antippen zum Eintragen', 'ok'))
+    .catch((err) => { if (err?.code !== 'declined') toast('Kalenderdatei fehlgeschlagen', 'fehler'); });
+}
+
+function bindeTermine(p) {
+  const bearbeite = (t) => {
+    const s = sheet(`
+      <h3>${t ? 'Termin bearbeiten' : 'Neuer Termin'}</h3>
+      <form id="tf">
+        <label class="feld"><span>Was?</span><input name="titel" value="${esc(t?.titel || '')}" placeholder="z. B. Montage, Besichtigung, Abnahme" list="termin-arten"></label>
+        <datalist id="termin-arten">${['Besichtigung', 'Aufmaß', 'Montage', 'Material liefern', 'Abnahme', 'Wartung'].map((x) => `<option value="${x}">`).join('')}</datalist>
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(t?.datum || heuteIso())}" required></label>
+        <div class="reihe">
+          <label class="feld"><span>Beginn (leer = ganztägig)</span><input name="von" type="time" value="${esc(t?.von || '')}"></label>
+          <label class="feld"><span>Ende</span><input name="bis" type="time" value="${esc(t?.bis || '')}"></label>
+        </div>
+        <label class="feld"><span>Notiz</span><input name="notiz" value="${esc(t?.notiz || '')}"></label>
+        <button class="btn block" type="submit">Speichern</button>
+        ${t ? `<button type="button" class="btn sekundaer block" id="ics" style="margin-top:10px">📅 In den Kalender</button>
+        <button type="button" class="btn gefahr block" id="del" style="margin-top:10px">Termin löschen</button>` : ''}
+      </form>`);
+    s.querySelector('#tf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const neu = termin({ ...formularDaten(e.target), id: t?.id || uid() });
+        await speichereProjekt({ ...p, termine: [...(p.termine || []).filter((x) => x.id !== neu.id), neu] });
+        route();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#ics')?.addEventListener('click', () => ladeKalender([{ ...t, projekt: p }], `Termin_${t.datum}.ics`));
+    s.querySelector('#del')?.addEventListener('click', async () => {
+      if (!(await bestaetigen('Termin löschen?', { ja: 'Löschen' }))) return;
+      await speichereProjekt({ ...p, termine: (p.termine || []).filter((x) => x.id !== t.id) });
+      route();
+    });
+  };
+  view.querySelector('#termin-neu')?.addEventListener('click', () => bearbeite(null));
+  view.querySelectorAll('[data-termin]').forEach((b) => b.addEventListener('click', () => bearbeite((p.termine || []).find((t) => t.id === b.dataset.termin))));
+  view.querySelector('#termine-ics')?.addEventListener('click', () => ladeKalender((p.termine || []).filter((t) => t.datum >= heuteIso()).map((t) => ({ ...t, projekt: p })), 'Termine.ics'));
+}
+
+// ---------------------------------------------------------------------------
+// Auswertung
+// ---------------------------------------------------------------------------
+let auswertungJahr = new Date().getFullYear();
+
+async function renderAuswertung() {
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const a = auswertung(projekte, { jahr: auswertungJahr });
+  const max = Math.max(...a.monate.map((m) => m.netto), 1);
+  const kundeName = (id) => kundenName(kunden.find((k) => k.id === id)) || '(gelöscht)';
+  view.innerHTML = `
+    ${kopf({ zurueck: '#/profil' })}
+    <div class="topbar"><h1 class="h1" style="margin:0">Auswertung</h1>
+      <div class="jahr-wahl"><button type="button" class="rund" data-jahr="-1" aria-label="Vorjahr">‹</button><b>${a.jahr}</b><button type="button" class="rund" data-jahr="1" aria-label="Nächstes Jahr">›</button></div></div>
+    <div class="kennzahlen">
+      <div><span class="zahl">${esc(formatEuro(a.umsatzNetto))}</span><span>Umsatz netto</span></div>
+      <div><span class="zahl">${esc(formatEuro(a.offen))}</span><span>Offen</span></div>
+      <div><span class="zahl ${a.ueberfaellig ? 'warn' : ''}">${esc(formatEuro(a.ueberfaellig))}</span><span>Überfällig</span></div>
+    </div>
+    <h2 class="h2">Umsatz je Monat <small>netto, nach Rechnungsdatum</small></h2>
+    <div class="karte monate">${a.monate.map((m) => `
+      <div class="monat"><span>${MONAT_KURZ[m.monat - 1]}</span><span class="monat-balken"><span style="width:${Math.max(0, Math.round((m.netto / max) * 100))}%"></span></span><span class="monat-wert">${m.netto ? esc(formatEuro(m.netto)) : '–'}</span></div>`).join('')}</div>
+    <h2 class="h2">Angebote ${a.jahr}</h2>
+    <div class="kennzahlen">
+      <div><span class="zahl">${a.angebote}</span><span>geschrieben</span></div>
+      <div><span class="zahl">${a.quote === null ? '–' : `${a.quote} %`}</span><span>beauftragt (${a.angenommen})</span></div>
+      <div><span class="zahl">${esc(formatEuro(a.angebotsvolumen))}</span><span>Volumen netto</span></div>
+    </div>
+    <h2 class="h2">Kalkulation vs. Ist <small>Arbeitsstunden</small></h2>
+    ${a.genauigkeit.length ? `
+      <p class="mute klein" style="margin-top:-6px">Im Schnitt ${a.mittlereAbweichung > 0 ? `${esc(formatMenge(a.mittlereAbweichung))} % mehr` : a.mittlereAbweichung < 0 ? `${esc(formatMenge(-a.mittlereAbweichung))} % weniger` : 'genau so viel'} Zeit als kalkuliert${Math.abs(a.mittlereAbweichung) >= 15 ? ' – Stundensatz oder Zeitansätze prüfen.' : '.'}</p>
+      <div class="karte">${a.genauigkeit.slice(0, 10).map((g) => `
+        <a class="zeile" href="#/p/${encodeURIComponent(g.projekt.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(g.projekt))}</span><span class="zeile-sub">${esc(formatMenge(g.ist))} von ${esc(formatMenge(g.soll))} Std.</span></span>
+        <span class="marke ${g.abweichung > 10 ? 'rot' : g.abweichung < -10 ? 'ok' : 'grau'}">${g.abweichung > 0 ? '+' : ''}${esc(formatMenge(g.abweichung))} %</span></a>`).join('')}</div>`
+      : '<p class="mute">Noch keine Projekte mit Zeiterfassung.</p>'}
+    ${a.topKunden.length ? `
+      <h2 class="h2">Beste Kunden ${a.jahr}</h2>
+      <div class="karte">${a.topKunden.map((k) => `
+        <a class="zeile" href="#/k/${encodeURIComponent(k.kundeId)}"><span class="zeile-main"><span class="zeile-titel">${esc(kundeName(k.kundeId))}</span></span><span class="betrag">${esc(formatEuro(k.netto))}</span></a>`).join('')}</div>` : ''}`;
+  view.querySelectorAll('[data-jahr]').forEach((b) => b.addEventListener('click', () => { auswertungJahr += Number(b.dataset.jahr); renderAuswertung(); }));
+}
+
 function projektMenue(p) {
   const s = sheet(`
     <h3>${esc(anzeigeTitel(p))}</h3>
     <div class="stack">
       <button type="button" class="btn sekundaer block" data-a="bearbeiten">Titel, Beschreibung, Standort ändern</button>
       ${p.fragen.length ? '<button type="button" class="btn sekundaer block" data-a="fragen">Rückfragen neu beantworten</button>' : ''}
-      <button type="button" class="btn sekundaer block" data-a="kopie">Als Vorlage kopieren</button>
+      ${p.ergebnis?.positionen?.length ? '<button type="button" class="btn sekundaer block" data-a="vorlage">★ Als Vorlage speichern</button>' : ''}
+      <button type="button" class="btn sekundaer block" data-a="kopie">Projekt kopieren</button>
       <button type="button" class="btn gefahr block" data-a="loeschen">Projekt löschen</button>
     </div>`);
   s.querySelector('[data-a="bearbeiten"]').addEventListener('click', () => {
@@ -1360,6 +1583,21 @@ function projektMenue(p) {
   s.querySelector('[data-a="fragen"]')?.addEventListener('click', async () => {
     await speichereProjekt({ ...p, frageIndex: 0 });
     geheZu(`#/p/${p.id}/fragen`);
+  });
+  s.querySelector('[data-a="vorlage"]')?.addEventListener('click', () => {
+    const s2 = sheet(`
+      <h3>Als Vorlage speichern</h3>
+      <p class="mute" style="margin-top:-8px">Positionen, Mengen und Preise werden übernommen – für den nächsten gleichen Auftrag ohne neue KI-Kalkulation.</p>
+      <form id="vf"><label class="feld"><span>Name der Vorlage</span><input name="name" value="${esc(anzeigeTitel(p))}" required></label>
+      <button class="btn block" type="submit">Speichern</button></form>`);
+    s2.querySelector('#vf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await store.put('vorlagen', vorlageAusProjekt(p, { id: uid(), name: formularDaten(e.target).name }));
+        toast('Vorlage gespeichert', 'ok');
+        schliesseSheet();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
   });
   s.querySelector('[data-a="kopie"]').addEventListener('click', async () => {
     const jetzt = new Date().toISOString();
@@ -1794,6 +2032,8 @@ async function renderProfil() {
       <a class="zeile" href="#/firma"><span class="zeile-main"><span class="zeile-titel">Firmendaten & Kalkulation</span><span class="zeile-sub">Logo, Adresse, Bank, Stundensatz, MwSt., Angebotstexte</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/kunden"><span class="zeile-main"><span class="zeile-titel">Kunden</span><span class="zeile-sub">Kundenakte mit Projekten, Belegen, Fotos und Dokumenten</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/preise"><span class="zeile-main"><span class="zeile-titel">Eigene Preise</span><span class="zeile-sub">Haben bei der Kalkulation Vorrang</span></span><span class="pfeil">›</span></a>
+      <a class="zeile" href="#/vorlagen"><span class="zeile-main"><span class="zeile-titel">Vorlagen</span><span class="zeile-sub">Häufige Aufträge in Sekunden als Angebot</span></span><span class="pfeil">›</span></a>
+      <a class="zeile" href="#/auswertung"><span class="zeile-main"><span class="zeile-titel">Auswertung</span><span class="zeile-sub">Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist</span></span><span class="pfeil">›</span></a>
     </div>
     <div class="label">Konto</div>
     <div class="karte">

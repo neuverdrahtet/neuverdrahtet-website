@@ -657,6 +657,13 @@ await pruefe('R60: Berger KI Akte (Fotos/Dokumente/Notizen): Eigentümer darf, f
   await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'akte', 'a1')));
 });
 
+await pruefe('R61: Berger KI Vorlagen: Eigentümer darf, fremder Admin nicht', async () => {
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'vorlagen', 'v1'), { id: 'v1', name: 'Bad', positionen: [] }));
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'vorlagen', 'v1')));
+  await assertFails(getDoc(doc(bergerDb('admin-2'), 'bergerKi', 'admin-1', 'vorlagen', 'v1')));
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'admin-1', 'vorlagen', 'v2'), { id: 'falsch', name: 'x' }));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

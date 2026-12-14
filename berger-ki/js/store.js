@@ -7,7 +7,7 @@ import { app } from './auth.js';
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
 // Angaben; die Dateien selbst liegen im Datei-Speicher, siehe dateien).
-export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte'];
+export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen'];
 
 let impl = null;
 
