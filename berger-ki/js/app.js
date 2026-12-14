@@ -36,7 +36,7 @@ import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail } 
 import { mail } from './mail.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
 import {
-  leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel,
+  leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog,
   einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv,
 } from './datanorm.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
@@ -1066,8 +1066,18 @@ async function kalkuliere(id) {
     const p = await ladeProjekt(id);
     const preise = await store.list('preise');
     const ergebnis = await ki.kalkulation({ beschreibung: p.beschreibung, antworten: p.antworten, ort: p.ort, bilder: p.bilder, betrieb, preise });
-    await speichereProjekt(mitErgebnis(await ladeProjekt(id), ergebnis, uid));
-    toast('Kalkulation fertig', 'ok');
+    const neu = mitErgebnis(await ladeProjekt(id), ergebnis, uid);
+    let ausKatalog = 0;
+    try {
+      const { lieferanten, index } = await katalogDaten();
+      if (lieferanten.length) {
+        const r = katalogAufKalkulation(neu.ergebnis.positionen, index, { aufschlag: betrieb.materialaufschlag });
+        neu.ergebnis.positionen = r.positionen;
+        ausKatalog = r.anzahl;
+      }
+    } catch (err) { console.warn('Großhandelskatalog', err); }
+    await speichereProjekt(neu);
+    toast(ausKatalog ? `Kalkulation fertig · ${ausKatalog} Materialpreis${ausKatalog === 1 ? '' : 'e'} aus deinem Großhandel` : 'Kalkulation fertig', 'ok');
     geheZu(`#/p/${id}`);
   } catch (err) {
     if (!plattform.pfad().startsWith(`#/p/${id}`)) { toast(err.message, 'fehler'); return; }
@@ -1116,6 +1126,7 @@ async function renderProjekt(id) {
     </div><div class="spalte-haupt">
 
     ${p.ergebnis ? `
+      ${pos.some((x) => x.katalogAuto) ? `<div class="karte katalog-hinweis"><p>🏬 <b>${pos.filter((x) => x.katalogAuto).length} Materialpreis${pos.filter((x) => x.katalogAuto).length === 1 ? '' : 'e'}</b> hat die App aus deinem Großhandelskatalog eingesetzt (EK + ${esc(formatMenge(betrieb.materialaufschlag || 0))} %). Bitte kurz prüfen.</p><button type="button" class="btn sekundaer block" id="katalog-pruefen">Zuordnung prüfen</button></div>` : ''}
       ${pos.length ? '<p class="hinweis-bearbeiten">✎ Tippe auf eine Position, um Bezeichnung, Menge, Einheit oder Preis zu ändern oder sie zu löschen.</p>' : ''}
       ${gruppen.map((g) => `
         <h2 class="h2">${esc(g.kurz)} <small>${g.id === 'arbeit' ? `${esc(formatMenge(g.stunden))} Std. · ` : ''}${esc(formatEuro(g.netto))}</small></h2>
@@ -1123,7 +1134,7 @@ async function renderProjekt(id) {
           ${g.positionen.map(({ pos: ps, index }) => `
             <button type="button" class="pos" data-i="${index}">
               <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${esc(formatEuro(positionsBetrag(ps)))} <span class="pos-stift" aria-hidden="true">✎</span></span></span>
-              <span class="pos-sub">${ps.aufmass?.length ? '📏 ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${esc(ps.quelle)}` : ''}</span>
+              <span class="pos-sub">${ps.aufmass?.length ? '📏 ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${ps.katalogAuto ? '🏬 ' : ''}${esc(ps.quelle)}` : ''}</span>
               ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
               ${ps.annahme ? `<span class="pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${esc(ps.annahme)}</span>` : ''}
             </button>`).join('')}
@@ -1191,6 +1202,7 @@ async function renderProjekt(id) {
   bindeTermine(p);
   view.querySelector('#material')?.addEventListener('click', () => materialSheet(p));
   view.querySelector('#abgleich')?.addEventListener('click', () => abgleichSheet(p));
+  view.querySelector('#katalog-pruefen')?.addEventListener('click', () => katalogPruefSheet(p));
   view.querySelector('#aufmass-pdf')?.addEventListener('click', async () => {
     const kunde = await store.get('kunden', p.kundeId);
     pdfSheet({
@@ -3196,7 +3208,8 @@ function bearbeitePosition(p, index, vorbelegt = null) {
   s.querySelector('#f').addEventListener('submit', async (e) => {
     e.preventDefault();
     const d = formularDaten(e.target);
-    const neu = { ...pos, ...d, id: pos.id || uid(), menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
+    const { katalogAuto, ...bisher } = pos; // bearbeitet = geprüft
+    const neu = { ...bisher, ...d, id: pos.id || uid(), menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
     const positionen = p.ergebnis.positionen.slice();
     if (vorhanden) positionen[index] = neu; else positionen.push(neu);
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
@@ -3286,6 +3299,8 @@ async function katalogSucheSheet({ vorschlag = '', onWahl }) {
   feld.focus();
 }
 
+const einheitGleich = (pos, a) => dnEinheit(pos.einheit) === dnEinheit(a.einheit);
+
 /** Materialpositionen des Projekts mit dem Katalog abgleichen (Vorschläge zum Übernehmen). */
 async function abgleichSheet(p) {
   const s = sheet('<h3>Preise mit Großhandel abgleichen</h3><p class="mute">Suche passende Artikel …</p>');
@@ -3301,7 +3316,7 @@ async function abgleichSheet(p) {
     <form id="ab">${vorschlaege.map(({ pos, i, a }) => `
       <div class="abgleich ${a ? '' : 'ohne'}">
         <div class="abgleich-pos"><b>${esc(pos.bezeichnung)}</b><span class="mute klein">${esc(formatMenge(pos.menge))} ${esc(pos.einheit)} × ${esc(formatEuro(pos.einzelpreis))}${pos.artikelnummer ? ` · schon zugeordnet (Art.-Nr. ${esc(pos.artikelnummer)})` : ''}</span></div>
-        ${a ? `<label class="check"><input type="checkbox" name="i${i}" ${a.sicherheit >= 75 ? 'checked' : ''}> <span>${esc(a.text)}<br><span class="mute klein">${esc(a.lieferant)} · Art.-Nr. ${esc(a.nr)} · ${esc(formatEuro(verkaufspreis(a.ek, betrieb.materialaufschlag)))}/${esc(a.einheit)} · Übereinstimmung ${a.sicherheit} %</span></span></label>` : ''}
+        ${a ? `<label class="check"><input type="checkbox" name="i${i}" ${a.sicherheit >= 75 && einheitGleich(pos, a) ? 'checked' : ''}> <span>${esc(a.text)}<br><span class="mute klein">${esc(a.lieferant)} · Art.-Nr. ${esc(a.nr)} · ${esc(formatEuro(verkaufspreis(a.ek, betrieb.materialaufschlag)))}/${esc(a.einheit)} · Übereinstimmung ${a.sicherheit} %</span>${einheitGleich(pos, a) ? '' : `<br><span class="einheit-warn klein">Andere Einheit (${esc(a.einheit)} statt ${esc(pos.einheit)}) – Menge danach anpassen.</span>`}</span></label>` : ''}
       </div>`).join('')}
       ${mit.length ? '<button class="btn block" type="submit" style="margin-top:12px">Ausgewählte übernehmen</button>' : ''}
     </form>`;
@@ -3319,6 +3334,37 @@ async function abgleichSheet(p) {
     try {
       await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
       toast(`${n} Position${n === 1 ? '' : 'en'} mit Großhandelspreis`, 'ok');
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+  });
+}
+
+/** Automatisch aus dem Katalog gesetzte Preise prüfen: behalten oder zum KI-Preis zurück. */
+function katalogPruefSheet(p) {
+  const liste = (p.ergebnis.positionen || []).map((pos, i) => ({ pos, i })).filter(({ pos }) => pos.katalogAuto);
+  const s = sheet(`<h3>Preise aus dem Großhandel prüfen</h3>
+    <p class="mute" style="margin-top:-8px">Abgehakt bleibt der Großhandelspreis. Ohne Haken gilt wieder der Preis der KI.</p>
+    <form id="kp">${liste.map(({ pos, i }) => `
+      <div class="abgleich">
+        <div class="abgleich-pos"><b>${esc(pos.bezeichnung)}</b><span class="mute klein">${esc(formatMenge(pos.menge))} ${esc(pos.einheit)} · KI: ${esc(formatEuro(pos.kiPreis))}${pos.kiQuelle ? ` (${esc(pos.kiQuelle)})` : ''}</span></div>
+        <label class="check"><input type="checkbox" name="i${i}" checked> <span>${esc(pos.katalogText || pos.bezeichnung)}<br><span class="mute klein">${esc(pos.lieferant || '')} · Art.-Nr. ${esc(pos.artikelnummer || '')} · ${esc(formatEuro(pos.einzelpreis))}/${esc(pos.einheit)} (EK ${esc(formatEuro(pos.ek))})</span></span></label>
+      </div>`).join('')}
+      <button class="btn block" type="submit" style="margin-top:12px">Fertig geprüft</button>
+    </form>`);
+  s.querySelector('#kp').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const positionen = p.ergebnis.positionen.map((pos, i) => {
+      if (!pos.katalogAuto) return pos;
+      if (!d[`i${i}`]) return ohneKatalog(pos);
+      const { katalogAuto, ...rest } = pos;
+      return rest;
+    });
+    const zurueck = liste.filter(({ i }) => !d[`i${i}`]).length;
+    try {
+      await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
+      toast(zurueck ? `${zurueck} Position${zurueck === 1 ? '' : 'en'} wieder mit KI-Preis` : 'Großhandelspreise übernommen', 'ok');
       schliesseSheet();
       route({ scroll: window.scrollY });
     } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }

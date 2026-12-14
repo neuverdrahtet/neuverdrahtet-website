@@ -596,3 +596,6 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .abgleich-pos { display: flex; flex-direction: column; margin-bottom: 6px; }
 .abgleich.ohne { opacity: .65; }
 .rabatt-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 12px; }
+.einheit-warn { color: #b45309; }
+.katalog-hinweis { padding: 12px 14px; margin-bottom: 12px; }
+.katalog-hinweis p { margin: 0 0 10px; }
