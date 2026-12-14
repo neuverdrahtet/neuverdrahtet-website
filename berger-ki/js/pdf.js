@@ -446,7 +446,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   return { blob: doc.output('blob'), dateiname };
 }
 
-/** Nur die Anhänge als eigenes PDF (Vorschau unter Profil → Schlusstexte, AGB & Widerruf). */
+/** Nur die Anhänge als eigenes PDF (Vorschau unter Menü → Schlusstexte, AGB & Widerruf). */
 export async function anhangPdf({ betrieb, anhaenge }) {
   const JsPDF = await jsPdf();
   const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);

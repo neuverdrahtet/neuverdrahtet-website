@@ -14,7 +14,7 @@ export const GOBD_STANDARD = {
   steuerberater: '',
   buchhaltung: 'Lexware Office',
   speicher: 'Google Firebase (Cloud Firestore und Cloud Storage), Zugriff nur nach Anmeldung',
-  datensicherung: 'Die Daten liegen redundant im Rechenzentrum des Anbieters. Zusätzlich wird monatlich ein vollständiger Export (Profil → Alle Daten exportieren) erstellt und getrennt aufbewahrt.',
+  datensicherung: 'Die Daten liegen redundant im Rechenzentrum des Anbieters. Zusätzlich wird monatlich ein vollständiger Export (Menü → Alle Daten exportieren) erstellt und getrennt aufbewahrt.',
   zugriff: 'Zugriff haben nur angemeldete Personen mit der Rolle Admin oder Büro. Jede Person nutzt ein eigenes Konto; Passwörter werden nicht weitergegeben.',
   aufbewahrungsort: '',
   kasse: 'Es wird keine Barkasse geführt; Zahlungen gehen per Überweisung ein.',
