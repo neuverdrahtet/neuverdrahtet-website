@@ -401,3 +401,56 @@ a.chip { text-decoration: none; }
 @media (min-width: 1500px) {
   .projekt-liste { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Übersicht: Kennzahlen-Kacheln, „Braucht dich“, Suche, Board */
+.kacheln { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 4px 0 18px; }
+.kachel { background: var(--karte); border-radius: var(--radius); box-shadow: var(--schatten); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kachel-titel { color: var(--mute); font-size: 12.5px; font-weight: 600; }
+.kachel b { font-size: 19px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kachel-sub { color: var(--mute); font-size: 12.5px; }
+.kachel.warn b { color: #b91c1c; }
+.aufgabe { gap: 8px; }
+.aufgabe .zeile-link { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.aufgabe-icon { width: 30px; height: 30px; border-radius: 10px; background: var(--akzent-hell); display: grid; place-items: center; flex: none; font-size: 15px; }
+.aufgabe-mahnen .aufgabe-icon { background: #fee2e2; }
+.aufgabe-einbehalt .aufgabe-icon, .aufgabe-nachfassen .aufgabe-icon { background: #fef3c7; }
+.liste-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 12px; }
+.liste-kopf .h2 { margin: 0; flex: 1 1 auto; }
+.liste-kopf .ansicht-wahl { margin: 0; flex: none; width: 190px; }
+.suche { order: 3; flex: 1 1 100%; display: flex; align-items: center; gap: 8px; background: var(--karte); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--linie); padding: 0 12px; }
+.suche input { flex: 1; min-width: 0; border: 0; background: none; padding: 12px 0; font: inherit; color: inherit; outline: none; }
+.suche:focus-within { box-shadow: inset 0 0 0 2px var(--akzent); }
+.suche kbd { font: 600 11px/1 system-ui, sans-serif; color: var(--mute); border: 1px solid var(--linie); border-radius: 6px; padding: 4px 6px; }
+.suche .nur-breit, .nur-breit-block { display: none; }
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: 82%; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 10px; margin: 0 -16px; padding-inline: 16px; }
+.board-spalte { scroll-snap-align: start; background: rgba(0, 0, 0, .035); border-radius: var(--radius); padding: 10px; min-height: 160px; transition: background .15s; }
+.board-spalte.ziel { background: var(--akzent-hell); outline: 2px dashed var(--akzent); }
+.board-spalte header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-weight: 700; margin: 2px 4px 10px; }
+.board-spalte header small { color: var(--mute); font-weight: 600; }
+.board-karten { display: flex; flex-direction: column; gap: 8px; }
+.board-karte { display: flex; flex-direction: column; gap: 3px; background: var(--karte); border-radius: 12px; box-shadow: var(--schatten); padding: 10px 12px; color: inherit; text-decoration: none; cursor: grab; }
+.board-karte.zieht { opacity: .45; }
+.board-karte.warn { box-shadow: inset 3px 0 0 #dc2626, var(--schatten); }
+.board-fuss { display: flex; justify-content: space-between; gap: 8px; color: var(--mute); font-size: 13px; margin-top: 4px; }
+.board-fuss b { color: var(--text); font-variant-numeric: tabular-nums; }
+.board-leer { color: var(--mute); text-align: center; margin: 18px 0; }
+.nachfassen-karte { padding: 12px 14px; }
+.nt-status { font-weight: 600; }
+.nt-angenommen { color: #166534; }
+.nt-abgelehnt { color: #991b1b; }
+.nt-neu { margin: 6px 0 4px; }
+.nt-neu summary { cursor: pointer; font-weight: 600; color: var(--akzent); padding: 8px 0; }
+
+@media (min-width: 760px) {
+  .kacheln { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .suche { order: 0; flex: 1 1 280px; }
+  .board { grid-auto-columns: minmax(230px, 1fr); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .suche .nur-breit { display: inline-block; }
+  .nur-breit-block { display: block; }
+  .board-karte:hover { box-shadow: 0 0 0 1.5px var(--akzent), var(--schatten); }
+}
+@media (min-width: 1100px) {
+  .board { margin: 0; padding-inline: 0; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); overflow: visible; }
+}

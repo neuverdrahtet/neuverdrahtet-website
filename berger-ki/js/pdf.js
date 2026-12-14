@@ -3,7 +3,7 @@ import {
   dauerMinuten, zeitStunden,
   gruppiereNachArt, summen, formatEuro, formatDatum, formatMenge, positionsBetrag,
   kundenAnschrift, briefAnrede, anzeigeTitel,
-  logoHoehe, belegBetraege, zeitBestaetigungGueltig,
+  logoHoehe, belegBetraege, zeitBestaetigungGueltig, heuteIso,
   aufmassPositionen, aufmassFormel, aufmassWert, aufmassMenge,
 } from './logik.js';
 
@@ -43,6 +43,16 @@ function bildMasse(dataUrl) {
  */
 export async function angebotPdf(args) {
   return dokumentPdf({ ...args, typ: 'angebot' });
+}
+
+/** Nachtragsangebot (beleg = der Nachtrag). */
+export async function nachtragPdf(args) {
+  return dokumentPdf({ ...args, typ: 'nachtrag' });
+}
+
+/** Auftragsbestätigung zum angenommenen Angebot (Positionen wie unterschrieben). */
+export async function auftragsbestaetigungPdf(args) {
+  return dokumentPdf({ ...args, typ: 'auftragsbestaetigung' });
 }
 
 /** Rechnungs-PDF aus projekt.rechnung (festgeschriebene Positionen). */
@@ -129,13 +139,16 @@ function zeitraum(von, bis) {
   return !bis || bis === von ? formatDatum(von) : `${formatDatum(von)} – ${formatDatum(bis)}`;
 }
 
-async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', typ = 'angebot', beleg = null }) {
+async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise', typ = 'angebot', beleg = null, ...opts }) {
   const istStorno = typ === 'storno';
   const istRechnung = typ === 'rechnung' || typ === 'abschlag' || istStorno;
   const re = beleg || projekt.rechnung || {};
   const istAbschlag = !!re.abschlag && istRechnung;
   const istSchluss = istRechnung && !istStorno && !istAbschlag && (re.abschlaege || []).length > 0;
-  const titelWort = istStorno ? (istAbschlag ? 'Stornorechnung zur Abschlagsrechnung' : 'Stornorechnung') : istAbschlag ? 'Abschlagsrechnung' : istSchluss ? 'Schlussrechnung' : istRechnung ? 'Rechnung' : 'Angebot';
+  const istNachtrag = typ === 'nachtrag';
+  const istAB = typ === 'auftragsbestaetigung';
+  const nt = istNachtrag ? beleg || {} : null;
+  const titelWort = istNachtrag ? 'Nachtragsangebot' : istAB ? 'Auftragsbestätigung' : istStorno ? (istAbschlag ? 'Stornorechnung zur Abschlagsrechnung' : 'Stornorechnung') : istAbschlag ? 'Abschlagsrechnung' : istSchluss ? 'Schlussrechnung' : istRechnung ? 'Rechnung' : 'Angebot';
   const JsPDF = await jsPdf();
   const doc = new JsPDF({ unit: 'mm', format: 'a4' });
   const RAND = 20;
@@ -164,6 +177,10 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
       : istAbschlag
       ? [['Rechnung Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['Abschlag', `${re.lfd || 1}. Abschlag`], ...(a.nummer ? [['Angebot Nr.', a.nummer]] : [])]
       : [['Rechnung Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['Leistung', zeitraum(re.leistungVon, re.leistungBis)], ...(a.nummer ? [['Angebot Nr.', a.nummer]] : [])]
+    : istNachtrag
+    ? [['Nachtrag Nr.', nt.nummer || ''], ['Datum', formatDatum(nt.datum)], ['zu Angebot', a.nummer || '']]
+    : istAB
+    ? [['Angebot Nr.', a.nummer || ''], ['Datum', formatDatum(heuteIso())], ...(a.unterschrift ? [['Auftrag vom', formatDatum(a.unterschrift.datum)]] : [])]
     : [['Angebot Nr.', a.nummer || ''], ['Datum', formatDatum(a.datum)], ['Gültig bis', formatDatum(a.gueltigBis)]];
   if (kunde?.kundennummer) info.push(['Kunden-Nr.', kunde.kundennummer]);
   doc.setFontSize(9.5);
@@ -176,10 +193,14 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   y = 95;
   const e = projekt.ergebnis || { positionen: [] };
   doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(...dunkel);
-  doc.text(doc.splitTextToSize(`${titelWort}: ${(istRechnung ? re.betreff : '') || e.betreff || anzeigeTitel(projekt)}`, BREITE), RAND, y);
+  doc.text(doc.splitTextToSize(`${titelWort}: ${istNachtrag ? `${nt.titel} – ` : ''}${(istRechnung ? re.betreff : '') || e.betreff || anzeigeTitel(projekt)}`, BREITE), RAND, y);
   y += 9;
   doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
-  const anschreiben = [briefAnrede(kunde), '', istStorno
+  const anschreiben = [briefAnrede(kunde), '', istNachtrag
+    ? `während der Ausführung des Auftrags gemäß Angebot ${a.nummer || ''}${a.datum ? ` vom ${formatDatum(a.datum)}` : ''} sind zusätzliche Leistungen notwendig geworden${nt.grund ? ` (${nt.grund})` : ''}. Für diese Leistungen bieten wir Ihnen an:`
+    : istAB
+    ? `vielen Dank für Ihren Auftrag${a.unterschrift ? ` vom ${formatDatum(a.unterschrift.datum)}` : ''}. Hiermit bestätigen wir Ihnen die Ausführung der folgenden Leistungen gemäß unserem Angebot ${a.nummer || ''}${a.datum ? ` vom ${formatDatum(a.datum)}` : ''}:`
+    : istStorno
     ? `hiermit stornieren wir unsere ${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} ${re.bezug?.nummer || ''} vom ${formatDatum(re.bezug?.datum)} vollständig.${re.grund ? ` Grund: ${re.grund}` : ''}`
     : istAbschlag
     ? 'wie vereinbart berechnen wir Ihnen für den laufenden Auftrag folgende Abschlagszahlung:'
@@ -207,7 +228,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     y += 4;
   }
   // Unterschriebenes Angebot: die Positionen zum Zeitpunkt der Unterschrift
-  const positionen = istRechnung ? (re.positionen || []).map((pos) => (istStorno ? { ...pos, menge: -(Number(pos.menge) || 0) } : pos)) : (a.unterschrift && a.positionen) || e.positionen;
+  const positionen = istNachtrag ? nt.positionen || [] : istRechnung ? (re.positionen || []).map((pos) => (istStorno ? { ...pos, menge: -(Number(pos.menge) || 0) } : pos)) : (a.unterschrift && a.positionen) || e.positionen;
   const steuer = istRechnung
     ? { steuersatz: re.steuersatz, kleinunternehmer: !!re.kleinunternehmer }
     : { steuersatz: betrieb.steuersatz, kleinunternehmer: !!betrieb.kleinunternehmer };
@@ -304,6 +325,11 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     // § 14 Abs. 4 Nr. 9 UStG: Hinweis auf die Aufbewahrungspflicht bei Privatkunden
     if (!steuer.kleinunternehmer && kunde && !kunde.firma) schluss.push('Als Privatperson sind Sie verpflichtet, diese Rechnung zwei Jahre aufzubewahren (§ 14b Abs. 1 Satz 5 UStG).');
     if (betrieb.rechnungSchlusstext) schluss.push(betrieb.rechnungSchlusstext);
+  } else if (istNachtrag) {
+    schluss.push('Die Preise dieses Nachtrags gelten zusätzlich zum ursprünglichen Auftrag. Die Leistungen führen wir nach Ihrer Beauftragung aus; sie werden mit der Schlussrechnung abgerechnet.');
+  } else if (istAB) {
+    if (opts.ausfuehrung) schluss.push(`Geplante Ausführung: ${opts.ausfuehrung}.`);
+    schluss.push('Abgerechnet wird nach tatsächlichem Aufwand und Verbrauch. Wir freuen uns auf die Zusammenarbeit.');
   } else {
     schluss.push('Die Mengen beruhen auf einer Schätzung; abgerechnet wird nach tatsächlichem Aufwand und Verbrauch. Abweichungen teilen wir Ihnen vor Ausführung mit.');
     if (betrieb.angebotSchlusstext) schluss.push(betrieb.angebotSchlusstext);
@@ -315,7 +341,14 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   y += schlussZeilen.length * 4.4 + 8;
 
   // Angebot: Auftragserteilung (mit Unterschrift, falls schon unterschrieben)
-  if (!istRechnung) {
+  if (istNachtrag) {
+    const u = nt.unterschrift || null;
+    if (y > 225) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
+    doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...dunkel).text('Beauftragung des Nachtrags', RAND, y);
+    doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(0);
+    doc.text(doc.splitTextToSize(`Hiermit beauftrage ich die Leistungen gemäß Nachtrag ${nt.nummer || ''}.`, BREITE), RAND, y + 5);
+    zeichneUnterschrift(doc, u, RAND, y + 9, { beschriftung: u ? 'Auftraggeber (digital unterschrieben)' : 'Ort, Datum, Unterschrift Auftraggeber', grau });
+  } else if (!istRechnung && !istAB) {
     const u = a.unterschrift || null;
     if (y > 225) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
     doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...dunkel).text('Auftragserteilung', RAND, y);
@@ -331,7 +364,11 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     doc.setFontSize(8).setTextColor(...grau).text(`Seite ${i} von ${seiten}`, 210 - RAND, 294, { align: 'right' });
   }
 
-  const dateiname = istAbschlag && !istStorno
+  const dateiname = istNachtrag
+    ? `Nachtrag_${(nt.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
+    : istAB
+    ? `Auftragsbestaetigung_${(a.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
+    : istAbschlag && !istStorno
     ? `Abschlagsrechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
     : istSchluss
     ? `Schlussrechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`

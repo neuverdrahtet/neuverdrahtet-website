@@ -262,7 +262,8 @@ export function naechsteRechnungsnummer(betrieb, jetzt = new Date()) {
 export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, zahlungszielTage, bericht = '', stundenUebernehmen = false } = {}, jetzt = new Date()) {
   const zeiten = projekt.zeiten || [];
   const uebernehmen = (stundenUebernehmen === true || stundenUebernehmen === 'on') && zeitStunden(zeiten) > 0;
-  const positionen = uebernehmen ? stundenAusZeiterfassung(projekt.ergebnis?.positionen || [], zeiten, betrieb) : projekt.ergebnis?.positionen || [];
+  // Beauftragte Nachträge werden mit abgerechnet
+  const positionen = [...(uebernehmen ? stundenAusZeiterfassung(projekt.ergebnis?.positionen || [], zeiten, betrieb) : projekt.ergebnis?.positionen || []), ...nachtragsPositionen(projekt)];
   if (!positionen.length) throw new Error('Ohne Positionen kann keine Rechnung erstellt werden.');
   if (projekt.rechnung) throw new Error('Dieses Projekt hat schon eine Rechnung.');
   const abschlaege = aktiveAbschlaege(projekt).map((a) => ({ nummer: a.nummer, datum: a.datum, ...belegBetraege(a) }));
@@ -586,7 +587,7 @@ export function aktiveAbschlaege(projekt) {
  */
 export function erstelleAbschlag(projekt, betrieb, { prozent, betrag, text = '', zahlungszielTage } = {}, jetzt = new Date()) {
   if (projekt.rechnung) throw new Error('Es gibt schon eine Schlussrechnung – Abschläge sind nicht mehr möglich.');
-  const auftrag = summen(projekt.ergebnis?.positionen || [], betrieb).netto;
+  const auftrag = summen(auftragsPositionen(projekt), betrieb).netto;
   let netto = Number(String(betrag ?? '').replace(',', '.'));
   const pz = Number(String(prozent ?? '').replace(',', '.'));
   if (!(netto > 0)) {
@@ -1241,4 +1242,276 @@ export function mitBelegFeldern(p, nummer, felder) {
     abschlaege: (p.abschlaege || []).map((a) => ({ ...setze(a), ...(a.storno ? { storno: setze(a.storno) } : {}) })),
     archiv: (p.archiv || []).map((e) => ({ ...e, rechnung: setze(e.rechnung), storno: setze(e.storno) })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Nachträge: Zusatzleistungen zu einem laufenden Auftrag. Jeder Nachtrag ist
+// ein kleines eigenes Angebot (Nummer = Angebotsnummer + "-N1"). Vom Kunden
+// beauftragte Nachträge fließen in Abschläge und Schlussrechnung ein.
+// ---------------------------------------------------------------------------
+export const NACHTRAG_STATUS = { offen: 'Offen', angenommen: 'Beauftragt', abgelehnt: 'Abgelehnt' };
+
+function nachtragsPosition(pos = {}) {
+  const zahl = (w) => Number(String(w ?? '').replace(/\s/g, '').replace(',', '.'));
+  const bezeichnung = String(pos.bezeichnung || '').trim();
+  const menge = zahl(pos.menge);
+  const einzelpreis = zahl(pos.einzelpreis);
+  if (!bezeichnung) throw new Error('Bitte eine Bezeichnung eingeben.');
+  if (!Number.isFinite(menge) || menge <= 0) throw new Error('Bitte eine Menge größer 0 eingeben.');
+  if (!Number.isFinite(einzelpreis) || einzelpreis < 0) throw new Error('Bitte einen Einzelpreis ≥ 0 eingeben.');
+  const art = POSITIONS_ARTEN.some((a) => a.id === pos.art) ? pos.art : 'sonstiges';
+  return {
+    art,
+    bezeichnung,
+    beschreibung: String(pos.beschreibung || '').trim(),
+    menge: Math.round(menge * 1000) / 1000,
+    einheit: String(pos.einheit || '').trim() || (art === 'arbeit' ? 'Std.' : 'Stk.'),
+    einzelpreis: rundeCent(einzelpreis),
+  };
+}
+
+/** Legt einen neuen Nachtrag an (nur bei vorhandenem Angebot, solange keine Schlussrechnung gestellt ist). */
+export function neuerNachtrag(projekt, { id, titel = '', grund = '', positionen = [] } = {}, jetzt = new Date()) {
+  if (!projekt.angebot) throw new Error('Nachträge gibt es erst, wenn ein Angebot erstellt wurde.');
+  if (projekt.rechnung) throw new Error('Die Schlussrechnung ist schon gestellt – bitte zuerst stornieren.');
+  const liste = projekt.nachtraege || [];
+  const lfd = liste.length + 1;
+  const n = {
+    id: String(id || `n${lfd}`),
+    lfd,
+    nummer: `${projekt.angebot.nummer}-N${lfd}`,
+    datum: isoDatum(jetzt),
+    titel: String(titel || '').trim() || `Nachtrag ${lfd}`,
+    grund: String(grund || '').trim(),
+    positionen: positionen.map(nachtragsPosition),
+    status: 'offen',
+    unterschrift: null,
+  };
+  return { ...projekt, nachtraege: [...liste, n] };
+}
+
+/** Ändert einen Nachtrag (nur solange er offen ist). aendern(n) liefert den neuen Nachtrag. */
+export function aendereNachtrag(projekt, nachtragId, aendern) {
+  const liste = projekt.nachtraege || [];
+  const i = liste.findIndex((n) => n.id === nachtragId);
+  if (i < 0) throw new Error('Nachtrag nicht gefunden.');
+  if (liste[i].status !== 'offen') throw new Error('Ein beauftragter oder abgelehnter Nachtrag kann nicht mehr geändert werden.');
+  const neu = aendern(liste[i]);
+  const nachtraege = liste.slice();
+  nachtraege[i] = { ...neu, positionen: (neu.positionen || []).map(nachtragsPosition) };
+  return { ...projekt, nachtraege };
+}
+
+/** Kunde beauftragt den Nachtrag (mit Unterschrift) oder lehnt ihn ab. */
+export function entscheideNachtrag(projekt, nachtragId, { angenommen, unterschrift: u = null } = {}, jetzt = new Date()) {
+  if (projekt.rechnung) throw new Error('Die Schlussrechnung ist schon gestellt – bitte zuerst stornieren.');
+  const liste = projekt.nachtraege || [];
+  const i = liste.findIndex((n) => n.id === nachtragId);
+  if (i < 0) throw new Error('Nachtrag nicht gefunden.');
+  if (angenommen && !(liste[i].positionen || []).length) throw new Error('Der Nachtrag hat noch keine Positionen.');
+  const nachtraege = liste.slice();
+  nachtraege[i] = { ...liste[i], status: angenommen ? 'angenommen' : 'abgelehnt', entschiedenAm: isoDatum(jetzt), unterschrift: angenommen ? u : null };
+  return { ...projekt, nachtraege };
+}
+
+/** Beauftragte Nachträge. */
+export function beauftragteNachtraege(projekt) {
+  return (projekt.nachtraege || []).filter((n) => n.status === 'angenommen');
+}
+
+/** Positionen der beauftragten Nachträge, gekennzeichnet mit der Nachtragsnummer. */
+export function nachtragsPositionen(projekt) {
+  return beauftragteNachtraege(projekt).flatMap((n) => (n.positionen || []).map((pos) => ({
+    ...pos, bezeichnung: `Nachtrag ${n.lfd}: ${pos.bezeichnung}`, nachtrag: n.nummer,
+  })));
+}
+
+/** Alles, was beauftragt ist: Hauptauftrag + beauftragte Nachträge. */
+export function auftragsPositionen(projekt) {
+  return [...(projekt.ergebnis?.positionen || []), ...nachtragsPositionen(projekt)];
+}
+
+// ---------------------------------------------------------------------------
+// Einbehalte: Der Kunde behält einen Teil der Rechnung als Sicherheit ein
+// (Sicherheitseinbehalt bis zur Abnahme/Mängelbeseitigung, Gewährleistungs-
+// einbehalt bis zum Ende der Gewährleistung). Die Rechnung gilt als bezahlt,
+// der Einbehalt bleibt bis zur Freigabe offen.
+// ---------------------------------------------------------------------------
+export const EINBEHALT_ARTEN = {
+  sicherheit: { titel: 'Sicherheitseinbehalt', monate: 3 },
+  gewaehrleistung: { titel: 'Gewährleistungseinbehalt', monate: 60 },
+};
+
+/** Prüft die Angaben zu einem Einbehalt. Betrag fest oder in Prozent vom Zahlbetrag. */
+export function einbehalt({ art = 'gewaehrleistung', prozent, betrag, freigabeAm, notiz = '' } = {}, zahlbetrag, heute = isoDatum(new Date())) {
+  const typ = EINBEHALT_ARTEN[art] ? art : 'gewaehrleistung';
+  let wert = Number(String(betrag ?? '').replace(',', '.'));
+  const pz = Number(String(prozent ?? '').replace(',', '.'));
+  let anteil = null;
+  if (!(wert > 0)) {
+    if (!(pz > 0) || pz >= 100) throw new Error('Bitte den einbehaltenen Betrag oder Prozentsatz (unter 100) eingeben.');
+    wert = (Number(zahlbetrag) || 0) * pz / 100;
+    anteil = pz;
+  }
+  wert = rundeCent(wert);
+  if (!(wert > 0)) throw new Error('Der Einbehalt muss größer als 0 sein.');
+  if (wert >= (Number(zahlbetrag) || 0)) throw new Error('Der Einbehalt muss kleiner als der Rechnungsbetrag sein.');
+  let frei = String(freigabeAm || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(frei)) {
+    const d = new Date(`${heute}T12:00:00`);
+    d.setMonth(d.getMonth() + EINBEHALT_ARTEN[typ].monate);
+    frei = isoDatum(d);
+  }
+  return { art: typ, titel: EINBEHALT_ARTEN[typ].titel, betrag: wert, prozent: anteil, freigabeAm: frei, notiz: String(notiz || '').trim(), erhalten: false, erhaltenAm: '' };
+}
+
+/** Alle noch nicht ausgezahlten Einbehalte, fällige zuerst. */
+export function offeneEinbehalte(projekte, heute = isoDatum(new Date())) {
+  return (projekte || [])
+    .filter((p) => p.rechnung?.einbehalt && !p.rechnung.einbehalt.erhalten)
+    .map((p) => ({ projekt: p, einbehalt: p.rechnung.einbehalt, faellig: p.rechnung.einbehalt.freigabeAm <= heute }))
+    .sort((a, b) => a.einbehalt.freigabeAm.localeCompare(b.einbehalt.freigabeAm));
+}
+
+// ---------------------------------------------------------------------------
+// Startseite: Kennzahlen und „Braucht dich“-Liste
+// ---------------------------------------------------------------------------
+export const NACHFASSEN_TAGE = 7;
+const BEAUFTRAGT = ['angenommen', 'berechnet', 'bezahlt'];
+
+export function startUebersicht(projekte, { heute = isoDatum(new Date()) } = {}) {
+  const liste = projekte || [];
+  const posten = offenePosten(liste, heute);
+  const einbehalte = offeneEinbehalte(liste, heute);
+  const netto = (pos) => summen(pos).netto;
+  const auftraege = liste.filter((p) => p.status === 'angenommen' && !p.rechnung);
+  const angeboteOffen = liste.filter((p) => p.status === 'versendet' && p.angebot);
+  const entschieden = liste.filter((p) => p.angebot && (BEAUFTRAGT.includes(p.status) || p.status === 'abgelehnt'));
+  const kennzahlen = {
+    offen: rundeCent(posten.reduce((n, o) => n + o.betrag, 0)),
+    offenAnzahl: posten.length,
+    ueberfaellig: rundeCent(posten.filter((o) => o.ueberfaellig > 0).reduce((n, o) => n + o.betrag, 0)),
+    auftragsbestand: rundeCent(auftraege.reduce((n, p) => n + netto(auftragsPositionen(p)), 0)),
+    auftraege: auftraege.length,
+    angeboteOffen: rundeCent(angeboteOffen.reduce((n, p) => n + netto(p.angebot.positionen || p.ergebnis?.positionen || []), 0)),
+    angeboteOffenAnzahl: angeboteOffen.length,
+    quote: entschieden.length ? Math.round((entschieden.filter((p) => p.status !== 'abgelehnt').length / entschieden.length) * 100) : null,
+    einbehalte: rundeCent(einbehalte.reduce((n, e) => n + e.einbehalt.betrag, 0)),
+  };
+
+  const aufgaben = [];
+  const add = (a) => aufgaben.push(a);
+  for (const o of posten.filter((x) => x.ueberfaellig > 0)) {
+    add({ art: 'mahnen', prio: 1, projekt: o.projekt, betrag: o.betrag, titel: `${o.art === 'abschlag' ? 'Abschlag' : 'Rechnung'} ${o.beleg.nummer} überfällig`, sub: `seit ${o.ueberfaellig} Tag${o.ueberfaellig === 1 ? '' : 'en'}${o.letzteMahnung ? ` · ${o.letzteMahnung.titel} vom ${formatDatum(o.letzteMahnung.datum)}` : ''}` });
+  }
+  for (const p of liste) {
+    for (const t of p.termine || []) {
+      if (t.datum === heute) add({ art: 'termin', prio: 2, projekt: p, titel: `Heute: ${t.titel}${t.von ? ` um ${t.von}` : ''}`, sub: p.ort || '' });
+    }
+    if (p.status === 'versendet' && p.angebot) {
+      const seit = p.nachgefasstAm && p.nachgefasstAm > p.angebot.datum ? p.nachgefasstAm : p.angebot.datum;
+      const tage = tageZwischen(seit, heute);
+      if (tage >= NACHFASSEN_TAGE) {
+        const abgelaufen = p.angebot.gueltigBis && p.angebot.gueltigBis < heute;
+        add({ art: 'nachfassen', prio: 3, projekt: p, titel: 'Angebot nachfassen', sub: `${p.angebot.nummer} · ${p.nachgefasstAm ? `zuletzt nachgefasst vor ${tage} Tagen` : `seit ${tage} Tagen ohne Antwort`}${abgelaufen ? ' · Gültigkeit abgelaufen' : ''}` });
+      }
+    }
+    for (const n of p.nachtraege || []) {
+      if (n.status === 'offen' && (n.positionen || []).length && tageZwischen(n.datum, heute) >= 3) {
+        add({ art: 'nachtrag', prio: 4, projekt: p, titel: `${n.titel} noch nicht beauftragt`, sub: `${n.nummer} vom ${formatDatum(n.datum)}` });
+      }
+    }
+    if (p.status === 'angenommen' && !p.rechnung && p.abnahme) {
+      add({ art: 'rechnung', prio: 4, projekt: p, titel: 'Abgenommen – Rechnung stellen', sub: `Abnahme vom ${formatDatum(p.abnahme.datum)}` });
+    }
+    if (['entwurf', 'fragen'].includes(p.status) && p.erstelltAm && tageZwischen(p.erstelltAm.slice(0, 10), heute) >= 2) {
+      add({ art: 'kalkulieren', prio: 6, projekt: p, titel: 'Kalkulation abschließen', sub: p.fragen?.length ? 'Rückfragen offen' : 'noch nicht kalkuliert' });
+    }
+  }
+  for (const e of einbehalte.filter((x) => x.faellig)) {
+    add({ art: 'einbehalt', prio: 5, projekt: e.projekt, betrag: e.einbehalt.betrag, titel: `${e.einbehalt.titel} zurückfordern`, sub: `freigegeben seit ${formatDatum(e.einbehalt.freigabeAm)} · Rechnung ${e.projekt.rechnung.nummer}` });
+  }
+  aufgaben.sort((a, b) => a.prio - b.prio);
+  return { kennzahlen, aufgaben, einbehalte };
+}
+
+// ---------------------------------------------------------------------------
+// Projekt-Board (Spalten nach Status)
+// ---------------------------------------------------------------------------
+export const BOARD_SPALTEN = [
+  { id: 'anfrage', titel: 'Anfrage', status: ['entwurf', 'fragen', 'kalkuliert'] },
+  { id: 'angebot', titel: 'Angebot raus', status: ['versendet'] },
+  { id: 'auftrag', titel: 'Auftrag', status: ['angenommen'] },
+  { id: 'rechnung', titel: 'Abgerechnet', status: ['berechnet'] },
+  { id: 'bezahlt', titel: 'Bezahlt', status: ['bezahlt'] },
+  { id: 'abgelehnt', titel: 'Abgelehnt', status: ['abgelehnt'] },
+];
+
+export function boardSpalte(p) {
+  return (BOARD_SPALTEN.find((s) => s.status.includes(p.status)) || BOARD_SPALTEN[0]).id;
+}
+
+/**
+ * Neuer Status, wenn eine Karte in eine Spalte gezogen wird. Wirft einen
+ * Fehler mit Erklärung, wenn der Schritt so nicht geht (z. B. Rechnung
+ * muss über den Rechnungsdialog gestellt werden).
+ */
+export function statusFuerSpalte(p, spalte) {
+  if (boardSpalte(p) === spalte) return p.status;
+  if (spalte === 'anfrage') {
+    if (p.rechnung) throw new Error('Das Projekt hat schon eine Rechnung.');
+    if (!p.ergebnis) return p.status;
+    return 'kalkuliert';
+  }
+  if (spalte === 'angebot' || spalte === 'auftrag' || spalte === 'abgelehnt') {
+    if (p.rechnung) throw new Error('Das Projekt hat schon eine Rechnung – bitte zuerst stornieren.');
+    if (!p.angebot) throw new Error('Bitte zuerst ein Angebot erstellen.');
+    return { angebot: 'versendet', auftrag: 'angenommen', abgelehnt: 'abgelehnt' }[spalte];
+  }
+  if (spalte === 'rechnung') {
+    if (!p.rechnung) throw new Error('Die Rechnung bitte im Projekt erstellen.');
+    return 'berechnet';
+  }
+  if (spalte === 'bezahlt') {
+    if (!p.rechnung) throw new Error('Ohne Rechnung kann nichts bezahlt sein.');
+    return 'bezahlt';
+  }
+  throw new Error('Unbekannte Spalte.');
+}
+
+// ---------------------------------------------------------------------------
+// Suche über Projekte und Kunden
+// ---------------------------------------------------------------------------
+const normal = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
+
+export function suche(text, { projekte = [], kunden = [] } = {}) {
+  const woerter = normal(text).split(/\s+/).filter(Boolean);
+  if (!woerter.length) return { projekte: [], kunden: [] };
+  const kundenById = Object.fromEntries(kunden.map((k) => [k.id, k]));
+  const bewerte = (felder) => {
+    let punkte = 0;
+    for (const w of woerter) {
+      let best = 0;
+      for (const [wert, gewicht] of felder) {
+        const t = normal(wert);
+        if (!t) continue;
+        if (t === w) best = Math.max(best, gewicht * 3);
+        else if (t.startsWith(w) || t.includes(` ${w}`)) best = Math.max(best, gewicht * 2);
+        else if (t.includes(w)) best = Math.max(best, gewicht);
+      }
+      if (!best) return 0;
+      punkte += best;
+    }
+    return punkte;
+  };
+  const kundeFelder = (k) => [[kundenName(k), 5], [k.firma, 4], [k.nachname, 4], [k.vorname, 3], [k.ort, 2], [k.strasse, 2], [k.email, 2], [k.telefon, 2], [k.kundennummer, 5], [k.notizen, 1]];
+  const pr = projekte.map((p) => {
+    const k = kundenById[p.kundeId];
+    const nummern = [p.angebot?.nummer, p.rechnung?.nummer, ...(p.abschlaege || []).map((a) => a.nummer), ...(p.nachtraege || []).map((n) => n.nummer), ...(p.archiv || []).map((a) => a.rechnung?.nummer)];
+    const felder = [[anzeigeTitel(p), 5], [p.beschreibung, 1], [p.ort, 2], ...nummern.map((n) => [n, 5]),
+      ...(p.ergebnis?.positionen || []).map((x) => [x.bezeichnung, 1]), ...(k ? kundeFelder(k).map(([w, g]) => [w, Math.min(g, 3)]) : [])];
+    return { projekt: p, punkte: bewerte(felder) };
+  }).filter((x) => x.punkte > 0).sort((a, b) => b.punkte - a.punkte || (b.projekt.geaendertAm || '').localeCompare(a.projekt.geaendertAm || ''));
+  const kr = kunden.map((k) => ({ kunde: k, punkte: bewerte(kundeFelder(k)) })).filter((x) => x.punkte > 0).sort((a, b) => b.punkte - a.punkte);
+  return { projekte: pr.map((x) => x.projekt), kunden: kr.map((x) => x.kunde) };
 }
