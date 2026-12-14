@@ -31,6 +31,8 @@ import {
   SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
   schlusstextFuerBeleg, schlusstextIdFuerBeleg, rechtstexte, anhangVorschlag, anhangSeiten,
 } from './texte.js';
+import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail } from './versand.js';
+import { mail } from './mail.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
@@ -131,6 +133,7 @@ function route({ scroll = 0 } = {}) {
     gobd: [renderGobd, ''],
     felder: [renderFelder, ''],
     texte: [renderTexte, ''],
+    automatik: [renderAutomatik, ''],
     vertraege: [renderVertraege, ''],
   };
   let render;
@@ -303,6 +306,7 @@ async function renderProjekte() {
   const { kennzahlen: kz, aufgaben } = startUebersicht(projekte, { heute: heuteIso() });
   const ueberfaelligIds = new Set(aufgaben.filter((a) => a.art === 'mahnen').map((a) => a.projekt.id));
   const termineBald = naechsteTermine(projekte);
+  const versandOffen = offeneVersaende(projekte);
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
@@ -320,9 +324,10 @@ async function renderProjekte() {
       ${kz.einbehalte ? kachel('Einbehalte', formatEuro(kz.einbehalte), 'noch auszuzahlen') : kachel('Annahmequote', kz.quote === null ? '–' : `${kz.quote} %`, 'angenommene Angebote')}
     </div>` : ''}
     <div class="uebersicht-kopf">
-    ${aufgaben.length || vHinweis ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0)}</span></div>
+    ${aufgaben.length || vHinweis || versandOffen.length ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0)}</span></div>
       <div class="karte" style="margin-bottom:22px">
+        ${versandOffen.length ? `<div class="zeile aufgabe aufgabe-versand"><button type="button" class="zeile-link" id="versand-offen"><span class="aufgabe-icon" aria-hidden="true">✉️</span><span class="zeile-main"><span class="zeile-titel">${versandOffen.length} Rechnung${versandOffen.length === 1 ? '' : 'en'} per E-Mail senden</span><span class="zeile-sub">${esc(versandOffen.map((x) => x.beleg.nummer).slice(0, 4).join(', '))} · Google-Verbindung fehlte</span></span></button><span class="pfeil">›</span></div>` : ''}
         ${vHinweis ? `<div class="zeile aufgabe aufgabe-vertrag"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${vHinweis.anzahlFaellig} Vertragsrechnung${vHinweis.anzahlFaellig === 1 ? '' : 'en'} fällig</span><span class="zeile-sub">${esc(vHinweis.faellig.map((x) => x.v.titel).slice(0, 3).join(', '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${aufgaben.slice(0, 8).map((a) => `
           <div class="zeile aufgabe aufgabe-${esc(a.art)}">
@@ -442,6 +447,7 @@ async function renderProjekte() {
     renderProjekte();
   }));
   view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
+  view.querySelector('#versand-offen')?.addEventListener('click', () => versandSheet());
   view.querySelector('#uebernehmen')?.addEventListener('click', async (e) => {
     if (!(await bestaetigen(`Deine eigenen ${eigeneDaten.projekte} Projekte und ${eigeneDaten.kunden} Kunden in den gemeinsamen Bestand übernehmen? Danach sehen alle Admin- und Büro-Konten sie. Die Firmendaten des gemeinsamen Bestands bleiben, die Rechnungsnummern laufen mit der höheren Nummer weiter.`, { ja: 'Übernehmen', gefahr: false }))) return;
     e.target.disabled = true;
@@ -1304,7 +1310,8 @@ async function rechnungDialog(projekt) {
     try {
       const { projekt: p } = await mitNummer(projekt, (b, aktuell) => erstelleRechnung(aktuell, b, d));
       toast(`Rechnung ${p.rechnung.nummer} erstellt`, 'ok');
-      dokumentSheet(p, 'rechnung');
+      const nachher = await automatikNachRechnung(p, p.rechnung);
+      dokumentSheet(nachher, 'rechnung', nachher.rechnung);
     } catch (err) {
       toast(err.message, 'fehler');
     }
@@ -1326,7 +1333,8 @@ function stornoDialog(p) {
       const { projekt: gespeichert } = await mitNummer(p, (b, aktuell) => storniereRechnung(aktuell, b, daten));
       const storno = gespeichert.archiv[gespeichert.archiv.length - 1].storno;
       toast(`Stornorechnung ${storno.nummer} erstellt`, 'ok');
-      dokumentSheet(gespeichert, 'storno', storno);
+      const nachher = await automatikNachRechnung(gespeichert, storno);
+      dokumentSheet(nachher, 'storno', findeBeleg(nachher, storno.nummer) || storno);
     } catch (err) {
       toast(err.message, 'fehler');
     }
@@ -1372,6 +1380,8 @@ async function dokumentSheet(p, typ, beleg = null) {
     <div class="stack">
       ${plattform.kannTeilen ? '<button type="button" class="btn block" data-a="teilen">Senden / Teilen …</button>' : ''}
       <button type="button" class="btn ${plattform.kannTeilen ? 'sekundaer' : ''} block" data-a="laden">PDF herunterladen</button>
+      ${istRechnung && mail.verfuegbar && (kunde?.rechnungEmail || kunde?.email) ? `<button type="button" class="btn sekundaer block" id="gmail-senden">✉️ ${dok.versendetAm ? 'Erneut per' : 'Per'} E-Mail an ${esc(kunde.rechnungEmail || kunde.email)} senden</button>` : ''}
+      ${dok.versendetAm ? `<p class="mute klein">✓ Per E-Mail gesendet am ${esc(formatDatum(dok.versendetAm.slice(0, 10)))} an ${esc(dok.versendetAn || '')}</p>` : ''}
       ${kunde?.email && plattform.kannMail ? `<button type="button" class="btn sekundaer block" data-a="mail">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
     </div>
     <p class="mute klein">${plattform.kannMail ? 'Bei „E-Mail vorbereiten" wird das PDF heruntergeladen – bitte im Mailprogramm anhängen.' : 'Das PDF landet in deinen Downloads bzw. Dateien und kann von dort per WhatsApp oder E-Mail verschickt werden.'}</p>
@@ -1432,6 +1442,21 @@ async function dokumentSheet(p, typ, beleg = null) {
     return (istRechnung ? modul.rechnungPdf : modul.angebotPdf)({ projekt: p, betrieb, kunde, detailgrad, beleg: istRechnung ? dok : null, schlusstext: t.schlusstext, anhaenge: t.anhaenge });
   };
   bindeAnbindung(s, () => p, () => dok, istRechnung ? (istStorno ? 'storno' : 'rechnung') : 'angebot', kunde, pdf);
+  s.querySelector('#gmail-senden')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const an = kunde.rechnungEmail || kunde.email;
+    if (dok.versendetAm && !(await bestaetigen(`${dok.nummer} wurde schon am ${formatDatum(dok.versendetAm.slice(0, 10))} gesendet. Nochmal an ${an} senden?`))) return;
+    btn.disabled = true;
+    try {
+      await mail.verbinden();
+      const datei = await pdf();
+      p = await sendeRechnungPerMail(p, dok, kunde, an, datei);
+      dok = belegAus(p, dok.nummer) || dok;
+      toast(`${dok.nummer} an ${an} gesendet`, 'ok');
+      dokumentSheet(p, typ, dok);
+    } catch (err) { btn.disabled = false; toast(err.message || 'Senden fehlgeschlagen', 'fehler'); }
+  });
+  if (istRechnung) mail.vorbereiten().catch(() => {});
   s.querySelectorAll('[data-x]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
     try {
@@ -2222,7 +2247,8 @@ function abschlagDialog(p) {
         prozent: d.art === 'prozent' ? d.prozent : '', betrag: d.art === 'betrag' ? d.betrag : '', text: d.text, zahlungszielTage: d.zahlungszielTage,
       }));
       toast(`Abschlagsrechnung ${abschlag.nummer} erstellt`, 'ok');
-      dokumentSheet(gespeichert, 'abschlag', gespeichert.abschlaege.at(-1));
+      const nachher = await automatikNachRechnung(gespeichert, gespeichert.abschlaege.at(-1));
+      dokumentSheet(nachher, 'abschlag', nachher.abschlaege.at(-1));
     } catch (err) { toast(err.message, 'fehler'); }
   });
 }
@@ -2242,12 +2268,175 @@ function abschlagStornoDialog(p, index) {
       const daten = formularDaten(e.target);
       const { projekt: gespeichert, storno } = await mitNummer(p, (b, aktuell) => storniereAbschlag(aktuell, b, index, daten));
       toast(`Stornorechnung ${storno.nummer} erstellt`, 'ok');
-      dokumentSheet(gespeichert, 'storno', gespeichert.abschlaege[index].storno);
+      const nachher = await automatikNachRechnung(gespeichert, gespeichert.abschlaege[index].storno);
+      dokumentSheet(nachher, 'storno', nachher.abschlaege[index].storno);
     } catch (err) { toast(err.message, 'fehler'); }
   });
 }
 
 /** Projekt mit geändertem Beleg (Rechnung oder Abschlag, über die Nummer gefunden). */
+// ---------------------------------------------------------------------------
+// Automatik: Rechnungen per E-Mail versenden und in Lexware buchen
+// ---------------------------------------------------------------------------
+const findeBeleg = (p, nummer) => alleRechnungsbelege([p]).find((x) => x.beleg.nummer === nummer)?.beleg || null;
+
+/** Rechnungs-PDF ohne Dialog: Schlusstext und Anhänge wie voreingestellt (und am Beleg festgehalten). */
+async function automatikPdf(p, beleg, kunde, { zugferd = false } = {}) {
+  const typ = beleg.storno ? 'storno' : 'rechnung';
+  const wahl = anhangVorschlag({ betrieb, kunde, typ, beleg });
+  const fest = {};
+  if (!beleg.storno && typeof beleg.schlusstext !== 'string') fest.schlusstext = schlusstextFuerBeleg(betrieb, 'rechnung', beleg);
+  if (!beleg.anhaenge) fest.anhaenge = wahl;
+  let projekt = p;
+  let dok = beleg;
+  if (Object.keys(fest).length) {
+    projekt = await speichereProjekt(mitBelegFeldern(p, beleg.nummer, fest));
+    dok = findeBeleg(projekt, beleg.nummer) || { ...beleg, ...fest };
+  }
+  const anhaenge = anhangSeiten(wahl, await aktuelleRechtstexte());
+  const modul = await import('./pdf.js');
+  let pdf = null;
+  if (zugferd) {
+    try { pdf = await modul.zugferdPdf({ projekt, betrieb, kunde, detailgrad: 'einzelpreise', beleg: dok, anhaenge }); } catch (err) { console.warn('ZUGFeRD für Versand nicht möglich:', err.message); }
+  }
+  pdf ||= await modul.rechnungPdf({ projekt, betrieb, kunde, detailgrad: 'einzelpreise', beleg: dok, anhaenge });
+  return { projekt, dok, pdf };
+}
+
+/** Schickt die Rechnung an den Kunden und vermerkt den Versand am Beleg. */
+async function sendeRechnungPerMail(p, dok, kunde, an, pdf) {
+  const { betreff, text } = rechnungsMail({ betrieb, kunde, beleg: dok, projekt: p });
+  await mail.sende({ an, betreff, text, antwortAn: betrieb.email || '', anhaenge: [{ name: pdf.dateiname, mime: 'application/pdf', blob: pdf.blob }] });
+  return speichereProjekt(mitBelegFeldern(p, dok.nummer, { versendetAm: new Date().toISOString(), versendetAn: an, versandOffen: false }));
+}
+
+/**
+ * Nach dem Erstellen einer Rechnung/Abschlags-/Stornorechnung: je nach
+ * Einstellung in Lexware buchen und per E-Mail senden. Fehler brechen nichts
+ * ab; ohne Google-Verbindung wartet die E-Mail unter „Braucht dich“.
+ */
+async function automatikNachRechnung(p, beleg, { bericht = null } = {}) {
+  if (!beleg) return p;
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
+  const buchen = lexware.verfuegbar && sollBuchen(betrieb, { beleg });
+  const m = sollMailen(betrieb, { beleg, projekt: p, kunde });
+  if (!buchen && !m.ja) return p;
+  const teile = [];
+  let projekt = p;
+  try {
+    const erg = await automatikPdf(p, beleg, kunde, { zugferd: m.ja && !!kunde?.firma && betrieb.autoMailZugferd !== false });
+    projekt = erg.projekt;
+    const { dok, pdf } = erg;
+    if (buchen) {
+      try {
+        if (!kunde) throw new Error('kein Kunde');
+        const contactId = await lexwareKontaktFuer(kunde);
+        const { voucherId, dateiFehler } = await lexware.bucheRechnung(lexwareBeleg(dok, contactId), pdf);
+        projekt = await speichereProjekt(mitBelegFeldern(projekt, dok.nummer, { lexwareId: voucherId, lexwareAm: heuteIso() }));
+        teile.push(dateiFehler ? 'in Lexware gebucht (ohne PDF)' : 'in Lexware gebucht');
+      } catch (err) { teile.push(`Lexware-Fehler: ${err.message}`); }
+    }
+    if (m.ja) {
+      if (mail.bereit()) {
+        try {
+          projekt = await sendeRechnungPerMail(projekt, findeBeleg(projekt, dok.nummer) || dok, kunde, m.an, pdf);
+          teile.push(`an ${m.an} gesendet`);
+        } catch (err) {
+          projekt = await speichereProjekt(mitBelegFeldern(projekt, dok.nummer, { versandOffen: true }));
+          teile.push(`E-Mail wartet (${err.message})`);
+        }
+      } else {
+        projekt = await speichereProjekt(mitBelegFeldern(projekt, dok.nummer, { versandOffen: true }));
+        teile.push('E-Mail wartet auf Google-Verbindung (Übersicht → Braucht dich)');
+      }
+    }
+  } catch (err) {
+    teile.push(`Automatik-Fehler: ${err.message}`);
+  }
+  const text = `${beleg.nummer}: ${teile.join(', ')}`;
+  if (bericht) bericht.push(text); else toast(text, teile.some((t) => /Fehler|wartet/.test(t)) ? 'info' : 'ok');
+  return projekt;
+}
+
+/** Rechnungen, deren E-Mail noch wartet. */
+function offeneVersaende(projekte) {
+  return projekte.flatMap((p) => alleRechnungsbelege([p]).filter((x) => x.beleg.versandOffen && !x.beleg.versendetAm).map((x) => ({ projekt: p, beleg: x.beleg })));
+}
+
+async function versandSheet() {
+  const offen = offeneVersaende(await store.list('projekte'));
+  const kunden = Object.fromEntries((await store.list('kunden')).map((k) => [k.id, k]));
+  const s = sheet(`<h3>Rechnungen per E-Mail senden</h3>
+    <p class="mute" style="margin-top:-8px">Diese Rechnungen sollten automatisch rausgehen, aber die Google-Verbindung fehlte.</p>
+    <div class="karte">${offen.map(({ projekt: p, beleg: b }) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(b.nummer)} · ${esc(formatEuro(belegBetraege(b).zahlbetrag))}</span><span class="zeile-sub">${esc(kundenName(kunden[p.kundeId]))} · ${esc(sollMailen({ autoMail: 'alle' }, { beleg: { ...b, versendetAm: '' }, projekt: p, kunde: kunden[p.kundeId] }).an || 'keine E-Mail-Adresse')}</span></span></div>`).join('') || '<p class="mute" style="padding:12px">Nichts offen.</p>'}</div>
+    <button type="button" class="btn block" id="v-senden" ${offen.length ? '' : 'disabled'} style="margin-top:12px">${mail.bereit() ? '✉️ Jetzt senden' : '✉️ Mit Google verbinden und senden'}</button>
+    <button type="button" class="btn sekundaer block" id="v-verwerfen" ${offen.length ? '' : 'disabled'}>Nicht senden (selbst verschicken)</button>`);
+  mail.vorbereiten().catch(() => {});
+  s.querySelector('#v-senden').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await mail.verbinden();
+      let n = 0;
+      for (const { projekt, beleg } of offen) {
+        const p = await store.get('projekte', projekt.id);
+        const b = findeBeleg(p, beleg.nummer);
+        const kunde = kunden[p.kundeId];
+        const an = sollMailen({ autoMail: 'alle' }, { beleg: { ...b, versendetAm: '' }, projekt: p, kunde }).an;
+        if (!b || !an) continue;
+        const { projekt: p2, dok, pdf } = await automatikPdf(p, b, kunde, { zugferd: !!kunde?.firma && betrieb.autoMailZugferd !== false });
+        await sendeRechnungPerMail(p2, dok, kunde, an, pdf);
+        n += 1;
+      }
+      toast(`${n} Rechnung${n === 1 ? '' : 'en'} gesendet`, 'ok');
+      route();
+    } catch (err) { btn.disabled = false; toast(err.message || 'Senden fehlgeschlagen', 'fehler'); }
+  });
+  s.querySelector('#v-verwerfen').addEventListener('click', async () => {
+    for (const { projekt, beleg } of offen) {
+      const p = await store.get('projekte', projekt.id);
+      if (p) await speichereProjekt(mitBelegFeldern(p, beleg.nummer, { versandOffen: false }));
+    }
+    route();
+  });
+}
+
+function renderAutomatik() {
+  const b = betrieb;
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Automatik: Versand & Buchhaltung</h1>
+    <p class="mute">Was nach dem Erstellen einer Rechnung von selbst passieren soll – auch bei Vertragsrechnungen, die automatisch entstehen.</p>
+    <form id="amf">
+      <div class="label">E-Mail an den Kunden</div>
+      <label class="feld"><span>Rechnungen automatisch senden</span><select name="autoMail">${Object.entries(AUTO_MAIL).map(([k, v]) => `<option value="${k}" ${(b.autoMail || 'aus') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" name="autoMailZugferd" ${b.autoMailZugferd !== false ? 'checked' : ''}> <span>Firmenkunden bekommen die ZUGFeRD-Rechnung (PDF mit E-Rechnungsdaten)</span></label>
+      <label class="feld"><span>Betreff</span><input name="mailBetreff" value="${esc(b.mailBetreff || '')}" placeholder="{belegart} {nummer}: {projekt} – {firma}"></label>
+      <label class="feld"><span>Text</span><textarea name="mailText" rows="9" placeholder="${esc(MAIL_TEXT_STANDARD)}">${esc(b.mailText || '')}</textarea></label>
+      <p class="mute klein">Platzhalter: {anrede}, {belegart}, {nummer}, {betrag}, {faellig}, {projekt}, {absender}, {firma}. Leer = Standardtext. Gesendet wird über das Google-Konto des Betriebs (Gmail); Antworten gehen an ${esc(b.email || 'deine E-Mail-Adresse')}. Die Rechnung kommt als PDF mit Schlusstext und den voreingestellten Anhängen.</p>
+      <div class="zahl-status ${mail.bereit() ? 'ok' : ''}" id="g-status"><span>${mail.bereit() ? '✓ Google verbunden' : 'Google nicht verbunden'}</span><b>${mail.bereit() ? 'Versand ohne Rückfrage möglich' : 'Wird beim ersten Senden abgefragt'}</b></div>
+      ${mail.bereit() ? '' : '<button type="button" class="btn sekundaer block" id="g-verbinden" style="margin-bottom:14px">Mit Google verbinden</button>'}
+      ${lexware.verfuegbar ? `<div class="label">Lexware Office</div>
+      <label class="check"><input type="checkbox" name="autoLexware" ${b.autoLexware ? 'checked' : ''}> <span>Neue Rechnungen, Abschlags- und Stornorechnungen automatisch in Lexware buchen (mit PDF)</span></label>
+      <p class="mute klein">Gebucht wird wie mit „In Lexware buchen“: als Ausgangsbeleg mit derselben Rechnungsnummer, der Kunde wird gesucht oder angelegt. Schon gebuchte Rechnungen werden nicht doppelt gebucht.</p>` : ''}
+      <button class="btn block" type="submit">Speichern</button>
+    </form>`;
+  mail.vorbereiten().catch(() => {});
+  view.querySelector('#g-verbinden')?.addEventListener('click', async () => {
+    try { await mail.verbinden(); toast('Google verbunden', 'ok'); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#amf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    await speichereBetrieb({
+      autoMail: AUTO_MAIL[d.autoMail] ? d.autoMail : 'aus', autoMailZugferd: !!d.autoMailZugferd,
+      mailBetreff: d.mailBetreff || '', mailText: d.mailText || '',
+      ...(lexware.verfuegbar ? { autoLexware: !!d.autoLexware } : {}),
+    });
+    toast('Gespeichert', 'ok');
+    geheZu('#/profil');
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Schlusstext und Anhänge (AGB, Widerrufsbelehrung) je Beleg
 // ---------------------------------------------------------------------------
@@ -3301,6 +3490,7 @@ async function renderProfil() {
       <a class="zeile" href="#/auswertung"><span class="zeile-main"><span class="zeile-titel">Auswertung</span><span class="zeile-sub">Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist</span></span><span class="pfeil">›</span></a>
       ${werkora.verfuegbar ? '<a class="zeile" href="#/team"><span class="zeile-main"><span class="zeile-titel">Team</span><span class="zeile-sub">Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen (Werkora)</span></span><span class="pfeil">›</span></a>' : ''}
       <a class="zeile" href="#/vertraege"><span class="zeile-main"><span class="zeile-titel">Verträge</span><span class="zeile-sub">Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung</span></span><span class="pfeil">›</span></a>
+      <a class="zeile" href="#/automatik"><span class="zeile-main"><span class="zeile-titel">Automatik: Versand & Buchhaltung</span><span class="zeile-sub">Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/texte"><span class="zeile-main"><span class="zeile-titel">Schlusstexte, AGB & Widerruf</span><span class="zeile-sub">Texte zur Auswahl und Anlagen für Angebote und Rechnungen</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/felder"><span class="zeile-main"><span class="zeile-titel">Eigene Datenfelder</span><span class="zeile-sub">Zusätzliche Angaben bei Projekten und Kunden</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/gobd"><span class="zeile-main"><span class="zeile-titel">GoBD-Verfahrensdokumentation</span><span class="zeile-sub">Für Finanzamt und Steuerbüro als PDF</span></span><span class="pfeil">›</span></a>
@@ -3912,6 +4102,12 @@ function rechneVertraegeAb(liste) {
       ansichtVeraltet = true;
       neu.push(...r.projekte);
     }
+    // Versand / Lexware-Buchung (falls eingeschaltet) – nur auf dem Gerät, das die Rechnung erstellt hat
+    const berichte = [];
+    for (const p of neu) {
+      try { await automatikNachRechnung(p, p.rechnung, { bericht: berichte }); } catch (err) { console.error(err); }
+    }
+    if (berichte.length) toast(berichte.join(' · '), berichte.some((b) => /wartet|Fehler|:/.test(b)) ? 'info' : 'ok');
     return neu;
   });
   return vertragsLauf;
