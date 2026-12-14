@@ -25,6 +25,7 @@ import { werkora, lexware } from './anbindung.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
 import { warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso } from './team.js';
+import { INTERVALLE, ABRECHNUNG, vertrag, naechstePeriode, faelligePerioden, periodenText, vertragAbrechnen, vertragsWert, vertragsUebersicht } from './vertraege.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -91,6 +92,7 @@ function route({ scroll = 0 } = {}) {
     team: [renderTeam, ''],
     gobd: [renderGobd, ''],
     felder: [renderFelder, ''],
+    vertraege: [renderVertraege, ''],
   };
   let render;
   let tab = '';
@@ -240,6 +242,9 @@ let suchText = '';
 let sucheFokussieren = false;
 
 async function renderProjekte() {
+  const vertraege = await vertraegeBeimStart();
+  if (vertraege.neu.length) toast(`${vertraege.neu.length} Vertragsrechnung${vertraege.neu.length === 1 ? '' : 'en'} automatisch erstellt: ${vertraege.neu.map((p) => p.rechnung.nummer).join(', ')}`, 'ok');
+  const vHinweis = vertraege.hinweis;
   const [projekte, preise, kunden] = await Promise.all([store.list('projekte'), store.list('preise'), store.list('kunden')]);
   projekte.sort((a, b) => (b.geaendertAm || '').localeCompare(a.geaendertAm || ''));
   const kundenById = Object.fromEntries(kunden.map((k) => [k.id, k]));
@@ -270,9 +275,10 @@ async function renderProjekte() {
       ${kz.einbehalte ? kachel('Einbehalte', formatEuro(kz.einbehalte), 'noch auszuzahlen') : kachel('Annahmequote', kz.quote === null ? '–' : `${kz.quote} %`, 'angenommene Angebote')}
     </div>` : ''}
     <div class="uebersicht-kopf">
-    ${aufgaben.length ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length}</span></div>
+    ${aufgaben.length || vHinweis ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0)}</span></div>
       <div class="karte" style="margin-bottom:22px">
+        ${vHinweis ? `<div class="zeile aufgabe aufgabe-vertrag"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${vHinweis.anzahlFaellig} Vertragsrechnung${vHinweis.anzahlFaellig === 1 ? '' : 'en'} fällig</span><span class="zeile-sub">${esc(vHinweis.faellig.map((x) => x.v.titel).slice(0, 3).join(', '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${aufgaben.slice(0, 8).map((a) => `
           <div class="zeile aufgabe aufgabe-${esc(a.art)}">
             <a class="zeile-link" href="#/p/${encodeURIComponent(a.projekt.id)}">
@@ -740,7 +746,7 @@ async function renderProjekt(id) {
           </div>` : ''}
         ${abschlagAbschnitt(p)}
         ${nachtragAbschnitt(p)}
-        ${p.angebot || p.werkora?.wartungId ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
+        ${p.angebot || p.rechnung || p.werkora?.wartungId || p.vertragId ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
         ${p.rechnung && p.status !== 'bezahlt' && p.rechnung.faelligAm < heuteIso() ? `<button type="button" class="btn warn block" id="mahnen">⚠ Überfällig seit ${esc(formatDatum(p.rechnung.faelligAm))} – mahnen</button>` : ''}
         ${p.rechnung ? (p.status === 'bezahlt' ? einbehaltAnzeige(p) : `
           <button type="button" class="btn sekundaer block" id="bezahlt-dialog">✓ Als bezahlt markieren</button>`) : p.angebot ? `
@@ -2662,7 +2668,8 @@ async function werkoraImport(kunden) {
 const BELEG_NAME = { angebot: 'Angebot', rechnung: 'Rechnung', storno: 'Stornorechnung', abschlag: 'Abschlagsrechnung', abnahme: '' };
 
 async function renderKunde(id) {
-  const [kunde, projekte, akte] = await Promise.all([store.get('kunden', id), store.list('projekte'), store.list('akte')]);
+  const [kunde, projekte, akte, alleVertraege] = await Promise.all([store.get('kunden', id), store.list('projekte'), store.list('akte'), store.list('vertraege')]);
+  const vertraege = alleVertraege.filter((v) => v.kundeId === id);
   if (!kunde) throw new Error('Diesen Kunden gibt es nicht mehr.');
   const ueb = kundenUebersicht(id, projekte, betrieb);
   const eintraege = akteFuerKunde(akte, id, projekte);
@@ -2697,6 +2704,11 @@ async function renderKunde(id) {
       </a>`).join('')}</div>` : '<p class="mute">Noch keine Projekte für diesen Kunden.</p>'}
     <button type="button" class="btn sekundaer block" id="neues-projekt" style="margin-top:12px">＋ Neue Kalkulation für diesen Kunden</button>
 
+    <h2 class="h2">Verträge <small>${vertraege.length || ''}</small></h2>
+    ${vertraege.length ? `<div class="karte">${vertraege.map((v) => `
+      <button type="button" class="zeile" data-vertrag="${esc(v.id)}"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${esc(v.titel)}</span><span class="zeile-sub">${esc(INTERVALLE[v.intervall].name)} ${esc(formatEuro(vertragsWert(v, betrieb).netto))} netto · ${esc(vertragStatusText(v))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
+    <button type="button" class="btn sekundaer block" id="neuer-vertrag" style="margin-top:12px">＋ Vertrag mit wiederkehrender Rechnung</button>
+
     ${ueb.belege.length ? `
       <h2 class="h2">Angebote & Rechnungen <small>${ueb.belege.length}</small></h2>
       <div class="karte">${ueb.belege.map((b, i) => `
@@ -2716,6 +2728,8 @@ async function renderKunde(id) {
     const voll = (await store.get('projekte', b.projekt.id)) || b.projekt;
     if (b.typ === 'abnahme') abnahmeSheet(voll); else dokumentSheet(voll, b.typ, b.beleg);
   }));
+  view.querySelectorAll('[data-vertrag]').forEach((b) => b.addEventListener('click', async () => vertragSheet(vertraege.find((v) => v.id === b.dataset.vertrag), await store.list('kunden'))));
+  view.querySelector('#neuer-vertrag').addEventListener('click', async () => vertragSheet(null, await store.list('kunden'), { kundeId: id }));
   view.querySelector('#neues-projekt').addEventListener('click', () => {
     sichereEntwurf({ ...ladeEntwurf(), kundeId: id });
     geheZu('#/neu');
@@ -2937,6 +2951,7 @@ async function renderProfil() {
       <a class="zeile" href="#/vorlagen"><span class="zeile-main"><span class="zeile-titel">Vorlagen</span><span class="zeile-sub">Häufige Aufträge in Sekunden als Angebot</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/auswertung"><span class="zeile-main"><span class="zeile-titel">Auswertung</span><span class="zeile-sub">Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist</span></span><span class="pfeil">›</span></a>
       ${werkora.verfuegbar ? '<a class="zeile" href="#/team"><span class="zeile-main"><span class="zeile-titel">Team</span><span class="zeile-sub">Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen (Werkora)</span></span><span class="pfeil">›</span></a>' : ''}
+      <a class="zeile" href="#/vertraege"><span class="zeile-main"><span class="zeile-titel">Verträge</span><span class="zeile-sub">Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/felder"><span class="zeile-main"><span class="zeile-titel">Eigene Datenfelder</span><span class="zeile-sub">Zusätzliche Angaben bei Projekten und Kunden</span></span><span class="pfeil">›</span></a>
       <a class="zeile" href="#/gobd"><span class="zeile-main"><span class="zeile-titel">GoBD-Verfahrensdokumentation</span><span class="zeile-sub">Für Finanzamt und Steuerbüro als PDF</span></span><span class="pfeil">›</span></a>
     </div>
@@ -2969,7 +2984,7 @@ async function renderProfil() {
 
   view.querySelector('#export').addEventListener('click', async () => {
     const daten = { exportiertAm: new Date().toISOString(), betrieb: await store.getBetrieb() };
-    for (const s of ['kunden', 'preise']) daten[s] = await store.list(s);
+    for (const s of ['kunden', 'preise', 'vorlagen', 'vertraege', 'freigaben']) daten[s] = await store.list(s);
     daten.projekte = await Promise.all((await store.list('projekte')).map((p) => store.get('projekte', p.id)));
     try {
       await plattform.speichere(new Blob([JSON.stringify(daten, null, 2)], { type: 'application/json' }), `berger-ki-export-${new Date().toISOString().slice(0, 10)}.json`);
@@ -3407,6 +3422,168 @@ function projektFelderDialog(p) {
   s.querySelector('#pff').addEventListener('submit', async (e) => {
     e.preventDefault();
     try { await speichereProjekt(mitFeldwerten(p, felder, ohneFeldEingaben(formularDaten(e.target)).roh)); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  sheetZuRoute(s);
+}
+
+// ---------------------------------------------------------------------------
+// Verträge mit wiederkehrender Rechnung
+// ---------------------------------------------------------------------------
+let vertragsLauf = null;
+
+/** Erstellt die Rechnungen aller fälligen Perioden der übergebenen Verträge. Gibt die neuen Projekte zurück. */
+function rechneVertraegeAb(liste) {
+  // Nie zwei Läufe gleichzeitig (sonst doppelte Rechnungsnummern)
+  vertragsLauf = (vertragsLauf || Promise.resolve()).catch(() => {}).then(async () => {
+    const neu = [];
+    for (const alt of liste) {
+      const v = (await store.get('vertraege', alt.id)) || alt;
+      const r = vertragAbrechnen(v, betrieb, { heute: heuteIso(), neueId: uid });
+      if (!r.projekte.length) continue;
+      // Zähler zuerst sichern: lieber eine erklärbare Lücke als eine doppelte Nummer
+      await speichereBetrieb(r.betriebUpdate);
+      for (const p of r.projekte) neu.push(await speichereProjekt(p));
+      await store.put('vertraege', r.vertrag);
+    }
+    return neu;
+  });
+  return vertragsLauf;
+}
+
+/** Beim Öffnen der Übersicht: automatische Verträge abrechnen, Hinweis für die übrigen. */
+async function vertraegeBeimStart() {
+  const vertraege = await store.list('vertraege');
+  if (!vertraege.length) return { hinweis: null, neu: [] };
+  const heute = heuteIso();
+  let neu = [];
+  const auto = vertraege.filter((v) => v.auto && faelligePerioden(v, heute).length);
+  if (auto.length && betriebVollstaendig(betrieb)) {
+    try { neu = await rechneVertraegeAb(auto); } catch (err) { console.error(err); toast(`Vertragsrechnungen: ${err.message}`, 'fehler'); }
+  }
+  const ueb = vertragsUebersicht(await store.list('vertraege'), betrieb, heute);
+  return { hinweis: ueb.anzahlFaellig ? ueb : null, neu };
+}
+
+function vertragStatusText(v) {
+  if (!v.aktiv) return 'pausiert';
+  const n = naechstePeriode(v);
+  if (!n) return 'beendet';
+  return `nächste Rechnung ${n.rechnungAm <= heuteIso() ? 'fällig' : `am ${formatDatum(n.rechnungAm)}`} (${periodenText(n)})`;
+}
+
+async function renderVertraege() {
+  const [vertraege, kunden] = await Promise.all([store.list('vertraege'), store.list('kunden')]);
+  const kundenById = Object.fromEntries(kunden.map((k) => [k.id, k]));
+  const heute = heuteIso();
+  const ueb = vertragsUebersicht(vertraege, betrieb, heute);
+  vertraege.sort((a, b) => (naechstePeriode(a)?.rechnungAm || '9').localeCompare(naechstePeriode(b)?.rechnungAm || '9') || a.titel.localeCompare(b.titel, 'de'));
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Verträge</h1>
+    <p class="mute">Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung (monatlich, vierteljährlich, halbjährlich oder jährlich). Jede Rechnung bekommt eine normale Rechnungsnummer und erscheint mit PDF, E-Rechnung und Mahnwesen wie jede andere Rechnung in der Übersicht.</p>
+    ${vertraege.length ? `<div class="kacheln">
+      <div class="kachel"><span class="kachel-titel">Aktive Verträge</span><b>${ueb.aktiv}</b></div>
+      <div class="kachel"><span class="kachel-titel">Jahreswert</span><b>${esc(formatEuro(ueb.jahrNetto))}</b><span class="kachel-sub">netto, wiederkehrend</span></div>
+      <div class="kachel ${ueb.anzahlFaellig ? 'warn' : ''}"><span class="kachel-titel">Fällig</span><b>${ueb.anzahlFaellig}</b><span class="kachel-sub">Rechnung${ueb.anzahlFaellig === 1 ? '' : 'en'}</span></div>
+    </div>` : ''}
+    ${ueb.anzahlFaellig ? `<button type="button" class="btn block" id="v-abrechnen" style="margin-bottom:14px">🧾 ${ueb.anzahlFaellig} fällige Rechnung${ueb.anzahlFaellig === 1 ? '' : 'en'} jetzt erstellen</button>` : ''}
+    ${vertraege.length ? `<div class="karte">${vertraege.map((v) => {
+      const w = vertragsWert(v, betrieb);
+      const faellig = faelligePerioden(v, heute).length;
+      return `<button type="button" class="zeile" data-v="${esc(v.id)}">
+        <span class="aufgabe-icon" aria-hidden="true">📑</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(v.titel)}</span>
+        <span class="zeile-sub">${esc([kundenName(kundenById[v.kundeId]), `${INTERVALLE[v.intervall].name} ${formatEuro(w.netto)} netto`, vertragStatusText(v)].filter(Boolean).join(' · '))}</span></span>
+        ${faellig ? `<span class="marke rot">${faellig} fällig</span>` : v.auto && v.aktiv ? '<span class="marke ok">automatisch</span>' : !v.aktiv || !naechstePeriode(v) ? '<span class="marke grau">inaktiv</span>' : ''}
+      </button>`;
+    }).join('')}</div>` : '<div class="leer"><div class="leer-icon">📑</div><p>Noch keine Verträge. Lege z. B. einen Wartungsvertrag an, der jedes Jahr automatisch abgerechnet wird.</p></div>'}
+    <button type="button" class="btn sekundaer block" id="v-neu" style="margin-top:14px">＋ Neuer Vertrag</button>`;
+  view.querySelector('#v-neu').addEventListener('click', () => vertragSheet(null, kunden));
+  view.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => vertragSheet(vertraege.find((v) => v.id === b.dataset.v), kunden)));
+  view.querySelector('#v-abrechnen')?.addEventListener('click', async (e) => {
+    if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
+    e.target.disabled = true;
+    try {
+      const neu = await rechneVertraegeAb(ueb.faellig.map((x) => x.v));
+      toast(`${neu.length} Rechnung${neu.length === 1 ? '' : 'en'} erstellt: ${neu.map((p) => p.rechnung.nummer).join(', ')}`, 'ok');
+      route();
+    } catch (err) { e.target.disabled = false; toast(err.message, 'fehler'); }
+  });
+}
+
+function vertragPosZeile(p = {}) {
+  return `<div class="v-pos">
+    <input name="bez" placeholder="Bezeichnung, z. B. Jährliche Wartung" value="${esc(p.bezeichnung || '')}" aria-label="Bezeichnung">
+    <input name="menge" inputmode="decimal" value="${esc(p.menge === undefined ? '1' : formatMenge(p.menge))}" aria-label="Menge">
+    <input name="einheit" value="${esc(p.einheit || 'pauschal')}" aria-label="Einheit">
+    <input name="preis" inputmode="decimal" placeholder="Preis netto" value="${esc(p.einzelpreis === undefined ? '' : String(p.einzelpreis).replace('.', ','))}" aria-label="Einzelpreis netto">
+    <button type="button" class="rund klein-rund" data-pos-weg aria-label="Position entfernen">✕</button>
+  </div>`;
+}
+
+function vertragSheet(v, kunden, { kundeId = '' } = {}) {
+  const neu = !v;
+  const d = v || { intervall: 'jaehrlich', abrechnung: 'voraus', start: heuteIso(), positionen: [{}], kundeId, auto: false };
+  const fest = (v?.abgerechnet || 0) > 0; // Beginn/Intervall nach der ersten Rechnung nicht mehr änderbar
+  const sortiert = kunden.slice().sort((a, b) => kundenName(a).localeCompare(kundenName(b), 'de'));
+  const s = sheet(`
+    <h3>${neu ? 'Neuer Vertrag' : esc(v.titel)}</h3>
+    <form id="vtf">
+      <label class="feld"><span>Name des Vertrags</span><input name="titel" value="${esc(d.titel || '')}" placeholder="z. B. Wartungsvertrag Elektroanlage" required></label>
+      <label class="feld"><span>Kunde</span><select name="kundeId" required><option value="">Bitte wählen</option>${sortiert.map((k) => `<option value="${esc(k.id)}" ${k.id === d.kundeId ? 'selected' : ''}>${esc(kundenName(k))}</option>`).join('')}</select></label>
+      <div class="reihe">
+        <label class="feld"><span>Intervall</span><select name="intervall" ${fest ? 'disabled' : ''}>${Object.entries(INTERVALLE).map(([k, i]) => `<option value="${k}" ${k === d.intervall ? 'selected' : ''}>${i.name}</option>`).join('')}</select></label>
+        <label class="feld"><span>Abrechnung</span><select name="abrechnung">${Object.entries(ABRECHNUNG).map(([k, t]) => `<option value="${k}" ${k === d.abrechnung ? 'selected' : ''}>${k === 'voraus' ? 'im Voraus' : 'nachträglich'}</option>`).join('')}</select></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>Beginn</span><input type="date" name="start" value="${esc(d.start)}" ${fest ? 'disabled' : ''} required></label>
+        <label class="feld"><span>Ende (optional)</span><input type="date" name="ende" value="${esc(d.ende || '')}"></label>
+      </div>
+      <div class="label">Positionen je Rechnung (netto)</div>
+      <div id="v-posliste">${d.positionen.map(vertragPosZeile).join('')}</div>
+      <button type="button" class="btn sekundaer" id="v-pos-neu" style="margin:6px 0 12px">＋ Position</button>
+      <label class="zeile check-zeile"><input type="checkbox" name="auto" ${d.auto ? 'checked' : ''}><span class="zeile-main"><span class="zeile-titel">Rechnungen automatisch erstellen</span><span class="zeile-sub">Beim Öffnen der App, sobald ein Zeitraum fällig ist. Sonst erinnert die Übersicht daran.</span></span></label>
+      <label class="feld"><span>Notiz (intern)</span><textarea name="notiz" rows="2">${esc(d.notiz || '')}</textarea></label>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>
+    ${!neu ? `
+      <p class="mute klein" style="margin-top:10px">${esc(vertragStatusText(v))}${fest ? ' · Beginn und Intervall sind nach der ersten Rechnung fest.' : ''}</p>
+      ${(v.rechnungen || []).length ? `<div class="label">Bisherige Rechnungen</div><div class="karte">${v.rechnungen.slice().reverse().map((r) => `
+        <a class="zeile" href="#/p/${encodeURIComponent(r.projektId)}"><span class="zeile-main"><span class="zeile-titel">${esc(r.nummer)} · ${esc(periodenText(r))}</span><span class="zeile-sub">vom ${esc(formatDatum(r.datum))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
+      <div class="stack" style="margin-top:12px">
+        <button type="button" class="btn sekundaer block" id="v-pause">${v.aktiv ? 'Vertrag pausieren' : 'Vertrag fortsetzen'}</button>
+        ${(v.rechnungen || []).length ? '' : '<button type="button" class="btn gefahr block" id="v-del">Vertrag löschen</button>'}
+      </div>` : ''}`);
+  const liste = s.querySelector('#v-posliste');
+  const bindeWeg = () => liste.querySelectorAll('[data-pos-weg]').forEach((b) => { b.onclick = () => { if (liste.children.length > 1) b.parentElement.remove(); }; });
+  bindeWeg();
+  s.querySelector('#v-pos-neu').addEventListener('click', () => { liste.insertAdjacentHTML('beforeend', vertragPosZeile()); bindeWeg(); liste.lastElementChild.querySelector('input').focus(); });
+  s.querySelector('#vtf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const positionen = [...liste.querySelectorAll('.v-pos')].map((z) => ({
+      bezeichnung: z.querySelector('[name="bez"]').value, menge: z.querySelector('[name="menge"]').value || '1',
+      einheit: z.querySelector('[name="einheit"]').value, einzelpreis: z.querySelector('[name="preis"]').value || '0',
+    }));
+    try {
+      const gespeichert = vertrag({
+        ...(v || {}), id: v?.id || uid(), titel: f.titel.value, kundeId: f.kundeId.value, intervall: fest ? v.intervall : f.intervall.value,
+        abrechnung: f.abrechnung.value, start: fest ? v.start : f.start.value, ende: f.ende.value, auto: f.auto.checked, notiz: f.notiz.value, positionen,
+      });
+      await store.put('vertraege', gespeichert);
+      const faellig = faelligePerioden(gespeichert, heuteIso()).length;
+      toast(faellig ? `Vertrag gespeichert – ${faellig} Rechnung${faellig === 1 ? '' : 'en'} fällig` : 'Vertrag gespeichert', 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#v-pause')?.addEventListener('click', async () => {
+    await store.put('vertraege', { ...v, aktiv: !v.aktiv });
+    toast(v.aktiv ? 'Vertrag pausiert' : 'Vertrag läuft wieder', 'ok');
+    route();
+  });
+  s.querySelector('#v-del')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`Vertrag „${v.titel}“ löschen?`, { ja: 'Löschen' }))) return;
+    await store.remove('vertraege', v.id);
+    route();
   });
   sheetZuRoute(s);
 }

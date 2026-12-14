@@ -251,8 +251,10 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   y = 95;
   const e = projekt.ergebnis || { positionen: [] };
   doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(...dunkel);
-  doc.text(doc.splitTextToSize(`${titelWort}: ${istNachtrag ? `${nt.titel} – ` : ''}${(istRechnung ? re.betreff : '') || e.betreff || anzeigeTitel(projekt)}`, BREITE), RAND, y);
-  y += 9;
+  const betreffZeilen = doc.splitTextToSize(`${titelWort}: ${istNachtrag ? `${nt.titel} – ` : ''}${(istRechnung ? re.betreff : '') || e.betreff || anzeigeTitel(projekt)}`, BREITE);
+  doc.text(betreffZeilen, RAND, y);
+  // mehrzeiliger Betreff: Anschreiben entsprechend tiefer setzen
+  y += 9 + (betreffZeilen.length - 1) * 6;
   doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
   const anschreiben = [briefAnrede(kunde), '', istNachtrag
     ? `während der Ausführung des Auftrags gemäß Angebot ${a.nummer || ''}${a.datum ? ` vom ${formatDatum(a.datum)}` : ''} sind zusätzliche Leistungen notwendig geworden${nt.grund ? ` (${nt.grund})` : ''}. Für diese Leistungen bieten wir Ihnen an:`
