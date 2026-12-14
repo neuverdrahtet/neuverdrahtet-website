@@ -84,6 +84,7 @@ async function ladeBetrieb() {
   }
   betrieb = { ...STANDARD_BETRIEB, ...(await store.getBetrieb() || {}) };
   if (!betrieb.email && nutzer.email) betrieb.email = nutzer.email;
+  starteLive();
 }
 
 async function speichereBetrieb(update) {
@@ -94,6 +95,7 @@ async function speichereBetrieb(update) {
 function route({ scroll = 0 } = {}) {
   ansichtVeraltet = false;
   schliesseSheet();
+  document.getElementById('live-hinweis')?.remove();
   const teile = (plattform.pfad().replace(/^#\/?/, '') || '').split('/').filter(Boolean);
   if (!nutzer) {
     tabbar.hidden = true;
@@ -678,16 +680,84 @@ async function holeMeldungen({ sofort = false } = {}) {
   const proProjekt = new Map();
   for (const m of meldungen) proProjekt.set(m.projektId, [...(proProjekt.get(m.projektId) || []), m]);
   for (const [projektId, liste] of proProjekt) {
-    const p = await store.get('projekte', projektId);
-    if (p) {
-      const { projekt, akte, uebernommen } = meldungenAnwenden(p, liste, { neueId: uid });
-      for (const a of akte) await store.put('akte', a);
-      if (uebernommen || akte.length) { await speichereProjekt(projekt); gesamt += uebernommen; }
-    }
-    for (const m of liste) await store.remove('meldungen', m.id);
+    // Als Transaktion: holen zwei Büro-Geräte gleichzeitig ab, zählt jede Meldung nur einmal
+    // (meldungenUebernommen im Projekt).
+    let gespeichert = null;
+    try {
+      const n = await store.transaktion([['projekte', projektId]], (_b, [p]) => {
+        if (!p) return { wert: 0 };
+        const { projekt, akte, uebernommen } = meldungenAnwenden(p, liste, { neueId: uid });
+        if (!uebernommen) return { wert: 0 };
+        gespeichert = { ...projekt, geaendertAm: new Date().toISOString(), geaendertVon: meinName() };
+        return { schreiben: [['projekte', gespeichert], ...akte.map((a) => ['akte', a])], wert: uebernommen };
+      });
+      gesamt += n;
+      if (n && gespeichert) await veroeffentlicheBaustelle(gespeichert);
+      for (const m of liste) await store.remove('meldungen', m.id).catch(() => {});
+    } catch (err) { console.warn('Meldungen übernehmen:', err?.message || err); }
   }
+  if (gesamt) ansichtVeraltet = true;
   if (gesamt) toast(`👷 ${gesamt} Meldung${gesamt === 1 ? '' : 'en'} von der Baustelle übernommen`, 'ok');
   return gesamt;
+}
+
+// ---------------------------------------------------------------------------
+// Live: Änderungen von Kolleginnen und Kollegen sofort sehen (gemeinsamer Bestand)
+// ---------------------------------------------------------------------------
+let liveBeenden = [];
+let liveTimer = null;
+let liveGeaendert = new Set();
+
+function starteLive() {
+  stoppeLive();
+  if (!nutzer || mitarbeiterModus || !gemeinsam()) return;
+  liveBeenden = ['projekte', 'kunden', 'vertraege', 'akte'].map((samm) => store.beobachte(samm, (aenderungen) => {
+    const fremd = aenderungen.filter((a) => a.typ === 'removed' || !a.daten?.geaendertVon || a.daten.geaendertVon !== meinName());
+    if (!fremd.length) return;
+    for (const a of fremd) liveGeaendert.add(`${samm}:${a.daten?.id || ''}`);
+    planeLiveAktualisierung();
+  }));
+  if (teamZugangMoeglich()) {
+    liveBeenden.push(store.beobachte('meldungen', (aenderungen) => {
+      if (!aenderungen.some((a) => a.typ === 'added')) return;
+      holeMeldungen({ sofort: true }).then((n) => { if (n) { liveGeaendert.add('meldungen:'); planeLiveAktualisierung(); } });
+    }));
+  }
+}
+
+function stoppeLive() {
+  liveBeenden.forEach((f) => { try { f(); } catch { /* schon beendet */ } });
+  liveBeenden = [];
+}
+
+/** Sammelt Änderungen kurz und erneuert dann die Ansicht – nie mitten in einer Eingabe. */
+function planeLiveAktualisierung() {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    const seite = (plattform.pfad().replace(/^#\/?/, '') || '').split('/').filter(Boolean);
+    const sicher = ['', 'kunden', 'vertraege', 'auswertung'].includes(seite[0] || '') || (['p', 'k'].includes(seite[0]) && !seite[2]);
+    const betrifft = seite[0] === 'p' ? [...liveGeaendert].some((k) => k === `projekte:${seite[1]}` || k.startsWith('akte:') || k === 'meldungen:')
+      : seite[0] === 'k' ? [...liveGeaendert].some((k) => k === `kunden:${seite[1]}` || k.startsWith('projekte:') || k.startsWith('akte:')) : true;
+    const beschaeftigt = document.getElementById('sheet-bg') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    if (!betrifft) { liveGeaendert.clear(); return; }
+    if (sicher && !beschaeftigt) {
+      liveGeaendert.clear();
+      route({ scroll: window.scrollY });
+      return;
+    }
+    zeigeLiveHinweis();
+  }, 700);
+}
+
+function zeigeLiveHinweis() {
+  if (document.getElementById('live-hinweis')) return;
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.id = 'live-hinweis';
+  el.className = 'live-hinweis';
+  el.textContent = '🔄 Neue Änderungen von Kollegen – tippen zum Aktualisieren';
+  el.addEventListener('click', () => { el.remove(); liveGeaendert.clear(); route({ scroll: window.scrollY }); });
+  document.body.appendChild(el);
 }
 
 function teamAbschnitt(p) {
@@ -3271,7 +3341,7 @@ async function renderProfil() {
       await plattform.speichere(new Blob([JSON.stringify(daten, null, 2)], { type: 'application/json' }), `berger-ki-export-${new Date().toISOString().slice(0, 10)}.json`);
     } catch (err) { if (err.code !== 'declined') toast(err.message || 'Export fehlgeschlagen', 'fehler'); }
   });
-  view.querySelector('#logout')?.addEventListener('click', async () => { await auth.abmelden(); nutzer = null; betrieb = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); });
+  view.querySelector('#logout')?.addEventListener('click', async () => { stoppeLive(); await auth.abmelden(); nutzer = null; betrieb = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); });
   view.querySelector('#loeschen')?.addEventListener('click', async () => {
     if (!(await bestaetigen(`Wirklich ALLE Daten (Projekte, Kunden, Preise, Firmendaten)${nurDatenLoeschen() ? '' : ' und das Konto'} endgültig löschen? Das kann nicht rückgängig gemacht werden.`, { ja: 'Alles löschen' }))) return;
     try {
