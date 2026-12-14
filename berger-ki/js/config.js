@@ -9,6 +9,7 @@ export const CONFIG = {
     authDomain: 'neuverdrahtet-verwaltung.firebaseapp.com',
     projectId: 'neuverdrahtet-verwaltung',
     appId: '1:1007747718563:web:fbf274c25ae8cf9ccf0e16',
+    storageBucket: 'neuverdrahtet-verwaltung.firebasestorage.app',
   },
   // Adresse des Workers (worker/), z.B. https://berger-ki-api.<konto>.workers.dev
   kiApiUrl: '',

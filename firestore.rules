@@ -603,15 +603,16 @@ service cloud.firestore {
     // Werkora): jedes Konto sieht nur seine eigenen Daten, und nur Admin/Büro
     // dürfen die App überhaupt nutzen.
     //   bergerKi/{uid}                 Firmendaten
-    //   bergerKi/{uid}/projekte|kunden|preise/{id}
+    //   bergerKi/{uid}/projekte|kunden|preise|akte/{id}
+    //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
     match /bergerKi/{uid} {
       allow read, write: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero();
 
       match /{sammlung}/{id} {
         allow read, delete: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero()
-          && sammlung in ['projekte', 'kunden', 'preise'];
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte'];
         allow create, update: if isSignedIn() && request.auth.uid == uid && isAdminOrBuero()
-          && sammlung in ['projekte', 'kunden', 'preise']
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte']
           && request.resource.data.id == id;
       }
     }

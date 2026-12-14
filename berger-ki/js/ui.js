@@ -91,6 +91,27 @@ export function bildAlsDataUrl(file, { maxSeite = 1024, qualitaet = 0.65, format
   });
 }
 
+/** Bild verkleinern und als JPEG-Blob liefern. */
+export async function bildAlsBlob(file, optionen) {
+  return dataUrlZuBlob(await bildAlsDataUrl(file, optionen));
+}
+
+export function dataUrlZuBlob(dataUrl) {
+  const [kopf, daten] = dataUrl.split(',');
+  const mime = (kopf.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
+  const bin = atob(daten);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+/** Datei in neuem Tab öffnen (Data-URLs als Blob, sonst blockt Safari). */
+export function oeffneDatei(url) {
+  const ziel = url.startsWith('data:') ? URL.createObjectURL(dataUrlZuBlob(url)) : url;
+  const w = window.open(ziel, '_blank');
+  if (!w) location.href = ziel;
+}
+
 /** Formularwerte als Objekt (Checkboxen als boolean). */
 export function formularDaten(form) {
   const daten = {};
