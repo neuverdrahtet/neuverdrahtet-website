@@ -303,3 +303,18 @@ a.chip { text-decoration: none; }
 .btn:disabled { opacity: .45; }
 .marke.rot { background: #fee2e2; color: #991b1b; }
 .warn-karte { box-shadow: inset 0 0 0 1.5px #fecaca; }
+
+/* Termine, Materialliste, Auswertung */
+.termin-datum { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 42px; height: 42px; flex: none; border-radius: 12px; background: var(--bg); line-height: 1.05; }
+.termin-datum b { font-size: 16px; }
+.termin-datum span { font-size: 11px; color: var(--mute); text-transform: uppercase; }
+.zeile.vergangen { opacity: .55; }
+.check-zeile { cursor: pointer; }
+.check-zeile input { width: 22px; height: 22px; flex: none; accent-color: var(--akzent); }
+.check-zeile.erledigt .zeile-titel { text-decoration: line-through; color: var(--mute); }
+.jahr-wahl { display: flex; align-items: center; gap: 8px; }
+.monate { padding-top: 8px; padding-bottom: 8px; }
+.monat { display: grid; grid-template-columns: 34px 1fr 92px; align-items: center; gap: 8px; padding: 5px 0; font-size: 14px; }
+.monat-balken { height: 10px; border-radius: 99px; background: var(--bg); overflow: hidden; }
+.monat-balken span { display: block; height: 100%; border-radius: 99px; background: var(--akzent); }
+.monat-wert { text-align: right; font-variant-numeric: tabular-nums; color: var(--mute); }
