@@ -39,6 +39,10 @@ import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog,
   einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv,
 } from './datanorm.js';
+import {
+  ARTEN, NETZFORMEN, SCHUTZ, RCD_TYPEN, BESICHTIGUNG, ERPROBUNG, bewerteStromkreis, bewertePruefung, zsGrenze,
+  neuePruefung, neuerStromkreis, naechsterTermin, fruehereProtokolle, faelligePruefungen,
+} from './pruefung.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -212,7 +216,7 @@ function route({ scroll = 0 } = {}) {
   if (teile[0] === 'k' && teile[1]) {
     render = () => renderKunde(teile[1]);
   } else if (teile[0] === 'p' && teile[1]) {
-    render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : () => renderProjekt(teile[1]);
+    render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : teile[2] === 'pruefung' && teile[3] ? () => renderPruefung(teile[1], teile[3]) : () => renderProjekt(teile[1]);
   } else {
     [render, tab] = routen[teile[0] || ''] || routen[''];
   }
@@ -451,6 +455,9 @@ async function renderProjekte() {
   const erledigt = schritte.filter((s) => s.erledigt).length;
   const zeigeOnboarding = erledigt < schritte.length && localStorage.getItem(ONBOARDING_KEY) !== '1';
   const { kennzahlen: kz, aufgaben } = startUebersicht(projekte, { heute: heuteIso() });
+  for (const f of faelligePruefungen(projekte, { heute: heuteIso() })) {
+    aufgaben.push({ art: 'pruefung', projekt: f.projekt, titel: `Wiederholungsprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.pr.anlage ? `${f.pr.anlage} · ` : ''}bis ${formatDatum(f.pr.naechste)}` });
+  }
   const ueberfaelligIds = new Set(aufgaben.filter((a) => a.art === 'mahnen').map((a) => a.projekt.id));
   const termineBald = naechsteTermine(projekte);
   const versandOffen = offeneVersaende(projekte);
@@ -458,7 +465,7 @@ async function renderProjekte() {
   setTimeout(() => synchronisiereLinks(projekte), 0);
   setTimeout(() => { const box = view.querySelector('#plantafel'); if (box) zeichnePlantafel(box).catch((err) => { console.error(err); box.innerHTML = ''; }); }, 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧' };
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
   view.innerHTML = `
@@ -1153,6 +1160,7 @@ async function renderProjekt(id) {
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       ${zeitAbschnitt(p, gruppen)}
       ${baustelleAbschnitt(p)}
+      ${pruefAbschnitt(p)}
       ${projektFelderAbschnitt(p)}
       <div class="stack" style="margin-top:18px">
         <button type="button" class="btn ${p.rechnung ? 'sekundaer' : ''} block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}${p.angebot?.unterschrift ? ' ✍' : ''}</button>
@@ -1249,6 +1257,7 @@ async function renderProjekt(id) {
   view.querySelector('#tagebuch')?.addEventListener('click', () => tagebuchSheet(p));
   view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
   view.querySelector('#checkliste')?.addEventListener('click', () => checklisteSheet(p));
+  view.querySelector('#pruef-neu')?.addEventListener('click', () => pruefNeuDialog(p));
   view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
   bindeTeamAbschnitt(p);
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
@@ -2838,6 +2847,285 @@ async function abnahmeSheet(p) {
     await speichereProjekt({ ...p, abnahme: null });
     route();
   });
+}
+
+// ---------------------------------------------------------------------------
+// Prüfprotokolle (VDE 0100-600 / 0105-100)
+// ---------------------------------------------------------------------------
+const elektroBetrieb = () => !(betrieb.gewerke || []).length || (betrieb.gewerke || []).some((g) => /elektr/i.test(g));
+const ZUSTAND_KURZ = { ok: 'i. O.', mangel: 'Mangel', entfaellt: 'entfällt' };
+
+function pruefAbschnitt(p) {
+  const liste = p.pruefungen || [];
+  if (!liste.length && !elektroBetrieb()) return '';
+  return `
+    <h2 class="h2">Prüfprotokolle</h2>
+    <div class="karte">
+      ${[...liste].sort((a, b) => String(b.datum).localeCompare(String(a.datum))).map((pr) => {
+    const b = bewertePruefung(pr);
+    return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/pruefung/${encodeURIComponent(pr.id)}"><span class="aufgabe-icon" aria-hidden="true">🔌</span><span class="zeile-main"><span class="zeile-titel">${esc(ARTEN[pr.art]?.split(' (')[0] || 'Prüfung')} vom ${esc(formatDatum(pr.datum))}${pr.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([pr.anlage, `${(pr.stromkreise || []).length} Stromkreise`, pr.abgeschlossen ? (b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`) : 'in Arbeit'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
+  }).join('')}
+      <button type="button" class="zeile" id="pruef-neu"><span class="aufgabe-icon" aria-hidden="true">＋</span><span class="zeile-main"><span class="zeile-titel">Neues Prüfprotokoll</span><span class="zeile-sub">Erstprüfung oder Wiederholungsprüfung mit Messwerten</span></span><span class="pfeil">›</span></button>
+    </div>`;
+}
+
+async function pruefNeuDialog(p) {
+  const projekte = await store.list('projekte');
+  const frueher = [...(p.pruefungen || []).map((pr) => ({ projekt: p, pr })).filter(({ pr }) => (pr.stromkreise || []).length),
+    ...fruehereProtokolle(projekte.filter((x) => x.id !== p.id), { kundeId: p.kundeId })];
+  const s = sheet(`
+    <h3>Neues Prüfprotokoll</h3>
+    <form id="pn">
+      <label class="feld"><span>Art der Prüfung</span><select name="art">${Object.entries(ARTEN).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select></label>
+      <label class="feld"><span>Anlage / Bereich</span><input name="anlage" placeholder="z. B. Einfamilienhaus, UV Keller" value="${esc(p.ort || '')}"></label>
+      ${frueher.length ? `<label class="feld"><span>Stromkreise übernehmen aus</span><select name="vorlage"><option value="">– nicht übernehmen –</option>${frueher.map(({ projekt, pr }, i) => `<option value="${i}" ${i === 0 ? 'selected' : ''}>${esc(`${formatDatum(pr.datum)} · ${pr.anlage || anzeigeTitel(projekt)} · ${(pr.stromkreise || []).length} Stromkreise`)}</option>`).join('')}</select></label>
+        <p class="mute klein" style="margin-top:-6px">Stromkreise, Netzform und Messgerät werden ohne Messwerte übernommen.</p>` : ''}
+      <button class="btn block" type="submit">Anlegen</button>
+    </form>`);
+  s.querySelector('#pn').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const vorlage = d.vorlage !== undefined && d.vorlage !== '' ? frueher[Number(d.vorlage)]?.pr : null;
+    const pr = neuePruefung({ id: uid(), datum: heuteIso(), pruefer: betrieb.inhaber || '', anlage: d.anlage, art: d.art, vorlage, idFn: uid });
+    if (vorlage) pr.art = d.art;
+    try {
+      await speichereProjekt({ ...p, pruefungen: [...(p.pruefungen || []), pr] });
+      schliesseSheet();
+      geheZu(`#/p/${p.id}/pruefung/${pr.id}`);
+    } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+  });
+}
+
+const skKurz = (sk) => [sk.schutz && sk.in ? `${sk.schutz}${sk.in}` : '', sk.rcd ? `RCD ${sk.rcd} mA` : '', sk.zs ? `Zs ${sk.zs} Ω` : '', sk.riso ? `Riso ${sk.riso} MΩ` : '', sk.ta ? `${sk.ta} ms` : ''].filter(Boolean).join(' · ');
+const STATUS_MARKE = { ok: '<span class="pr-marke ok">✓ i. O.</span>', mangel: '<span class="pr-marke mangel">⚠ Mangel</span>', offen: '<span class="pr-marke offen">offen</span>' };
+
+async function renderPruefung(id, prId) {
+  let p = await ladeProjekt(id);
+  const pr0 = (p.pruefungen || []).find((x) => x.id === prId);
+  if (!pr0) { plattform.ersetze(`#/p/${id}`); return; }
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
+  const pr = () => p.pruefungen.find((x) => x.id === prId);
+  let kette = Promise.resolve();
+  const aendere = (fn, { neuZeichnen = false } = {}) => {
+    kette = kette.then(async () => {
+      const neuPr = fn({ ...pr() });
+      p = await speichereProjekt({ ...p, pruefungen: p.pruefungen.map((x) => (x.id === prId ? neuPr : x)) });
+      if (neuZeichnen) zeichne();
+      else zeichneBewertung();
+    }).catch((err) => { if (err.code !== 'konflikt') toast(err.message, 'fehler'); });
+    return kette;
+  };
+  const auswahl = (name, wert, optionen) => `<select name="${name}">${optionen.map(([k, t]) => `<option value="${esc(k)}" ${String(wert ?? '') === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  const zustand = (prefix, key, wert) => auswahl(`${prefix}${key}`, wert, [['', '–'], ['ok', 'i. O.'], ['mangel', 'Mangel'], ['entfaellt', 'entfällt']]);
+
+  function zeichneBewertung() {
+    const b = bewertePruefung(pr());
+    const box = view.querySelector('#pr-ergebnis');
+    if (box) {
+      box.className = `karte pr-ergebnis ${b.ok ? 'ok' : 'mangel'}`;
+      box.innerHTML = `<b>${b.ok ? (b.offen ? 'Bisher keine Mängel' : 'Keine Mängel festgestellt') : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'} festgestellt`}</b>
+        <span class="mute klein">${b.besichtigt} von ${BESICHTIGUNG.length} Besichtigungspunkten · ${(pr().stromkreise || []).length} Stromkreise${b.offen ? ` · ${b.offen} ohne Messwerte` : ''}</span>
+        ${b.maengel.length ? `<ul>${b.maengel.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}`;
+    }
+    view.querySelectorAll('[data-sk]').forEach((el) => {
+      const x = b.stromkreise.find((s) => s.sk.id === el.dataset.sk);
+      const marke = el.querySelector('.pr-status');
+      if (x && marke) marke.innerHTML = STATUS_MARKE[x.b.status];
+    });
+  }
+
+  function zeichne() {
+    const x = pr();
+    const zu = !!x.abgeschlossen;
+    const b = bewertePruefung(x);
+    view.innerHTML = `${kopf({ zurueck: `#/p/${encodeURIComponent(id)}` })}
+      <h1 class="h1">Prüfprotokoll</h1>
+      <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))}${kunde ? ` · ${esc(kundenName(kunde))}` : ''}</p>
+      ${zu ? `<div class="karte pr-zu"><p>✍ Abgeschlossen am ${esc(formatDatum(x.unterschrift?.datum || x.datum))} von ${esc(x.unterschrift?.name || x.pruefer)}. Zum Ändern wieder öffnen.</p>
+        <div class="stack"><button type="button" class="btn block" id="pr-pdf">📄 Protokoll als PDF</button><button type="button" class="btn sekundaer block" id="pr-oeffnen">Wieder öffnen</button></div></div>` : ''}
+      <form id="prf"><fieldset ${zu ? 'disabled' : ''} class="pr-fs">
+        <h2 class="h2">Allgemein</h2>
+        <div class="karte pr-karte">
+          <label class="feld"><span>Art der Prüfung</span>${auswahl('art', x.art, Object.entries(ARTEN))}</label>
+          <div class="reihe">
+            <label class="feld"><span>Prüfdatum</span><input name="datum" type="date" value="${esc(x.datum)}"></label>
+            <label class="feld"><span>Prüfer (Elektrofachkraft)</span><input name="pruefer" value="${esc(x.pruefer)}"></label>
+          </div>
+          <label class="feld"><span>Anlage / Bereich</span><input name="anlage" value="${esc(x.anlage)}"></label>
+          <div class="reihe">
+            <label class="feld"><span>Netzform</span>${auswahl('netz', x.netz, NETZFORMEN.map((n) => [n, n]))}</label>
+            <label class="feld"><span>Nennspannung</span><input name="spannung" value="${esc(x.spannung)}"></label>
+          </div>
+          <label class="feld"><span>Netzbetreiber (optional)</span><input name="netzbetreiber" value="${esc(x.netzbetreiber)}"></label>
+          <div class="reihe">
+            <label class="feld"><span>Messgerät (Fabrikat, Typ)</span><input name="messgeraet" value="${esc(x.messgeraet)}"></label>
+            <label class="feld"><span>kalibriert bis</span><input name="kalibriertBis" type="date" value="${esc(x.kalibriertBis)}"></label>
+          </div>
+        </div>
+        <h2 class="h2">Besichtigung ${zu ? '' : '<button type="button" class="btn sekundaer klein-btn" id="b-alle">Rest i. O.</button>'}</h2>
+        <div class="karte pr-karte">${BESICHTIGUNG.map(([k, t]) => `<label class="pr-punkt"><span>${esc(t)}</span>${zustand('b_', k, x.besichtigung?.[k])}</label>`).join('')}</div>
+        <h2 class="h2">Erprobung</h2>
+        <div class="karte pr-karte">${ERPROBUNG.map(([k, t]) => `<label class="pr-punkt"><span>${esc(t)}</span>${zustand('e_', k, x.erprobung?.[k])}</label>`).join('')}</div>
+        <h2 class="h2">Messungen an der Anlage</h2>
+        <div class="karte pr-karte"><div class="reihe">
+          <label class="feld"><span>Schutzpotentialausgleich (Ω)</span><input name="potentialausgleich" inputmode="decimal" value="${esc(x.potentialausgleich)}" placeholder="z. B. 0,12"></label>
+          <label class="feld"><span>Erdungswiderstand R<sub>A</sub> (Ω)${x.netz === 'TT' ? '' : ' – nur TT'}</span><input name="erdung" inputmode="decimal" value="${esc(x.erdung)}"></label>
+        </div></div>
+      </fieldset></form>
+      <h2 class="h2">Stromkreise <small>${(x.stromkreise || []).length}</small></h2>
+      <div class="karte">${(x.stromkreise || []).map((sk, i) => {
+    const bb = b.stromkreise[i].b;
+    return `<button type="button" class="zeile" data-sk="${esc(sk.id)}" ${zu ? 'disabled' : ''}><span class="zeile-main"><span class="zeile-titel">${esc(sk.nr || String(i + 1))} ${esc(sk.bezeichnung || 'Stromkreis')}</span><span class="zeile-sub">${esc(skKurz(sk) || 'noch keine Werte')}</span></span><span class="pr-status">${STATUS_MARKE[bb.status]}</span></button>`;
+  }).join('') || '<p class="mute" style="padding:12px">Noch keine Stromkreise.</p>'}</div>
+      ${zu ? '' : '<button type="button" class="btn sekundaer block" id="sk-neu" style="margin-top:10px">＋ Stromkreis</button>'}
+      <h2 class="h2">Ergebnis</h2>
+      <div id="pr-ergebnis"></div>
+      <form id="prf2"><fieldset ${zu ? 'disabled' : ''} class="pr-fs">
+        <label class="feld"><span>Mängel / Bemerkungen fürs Protokoll</span><textarea name="maengel" rows="4" placeholder="Leer = festgestellte Mängel werden automatisch aufgeführt">${esc(x.maengel)}</textarea></label>
+        <label class="feld"><span>Nächste Prüfung empfohlen</span><input name="naechste" type="date" value="${esc(x.naechste)}"></label>
+        ${zu ? '' : `<div class="chip-reihe" style="margin:-4px 0 12px">${[1, 2, 4].map((j) => `<button type="button" class="chip" data-jahre="${j}">in ${j} Jahr${j === 1 ? '' : 'en'}</button>`).join('')}</div>`}
+      </fieldset></form>
+      ${zu ? '' : `<p class="mute klein">Die Bewertung ist eine Hilfe aus üblichen Grenzwerten (R<sub>iso</sub> ≥ 1 MΩ, Z<sub>s</sub> ≤ ⅔ · U<sub>0</sub>/I<sub>a</sub>, RCD ≤ 300 ms, U<sub>B</sub> ≤ 50 V). Maßgeblich ist dein Urteil als Elektrofachkraft.</p>
+        <div class="stack"><button type="button" class="btn block" id="pr-fertig">✍ Prüfung abschließen und unterschreiben</button>
+        <button type="button" class="btn gefahr block" id="pr-weg">Protokoll löschen</button></div>`}`;
+    zeichneBewertung();
+
+    const formWerte = () => {
+      const d = { ...formularDaten(view.querySelector('#prf')), ...formularDaten(view.querySelector('#prf2')) };
+      const besichtigung = {};
+      const erprobung = {};
+      for (const [k] of BESICHTIGUNG) if (d[`b_${k}`]) besichtigung[k] = d[`b_${k}`];
+      for (const [k] of ERPROBUNG) if (d[`e_${k}`]) erprobung[k] = d[`e_${k}`];
+      return {
+        art: d.art, datum: d.datum, pruefer: d.pruefer, anlage: d.anlage, netz: d.netz, spannung: d.spannung, netzbetreiber: d.netzbetreiber,
+        messgeraet: d.messgeraet, kalibriertBis: d.kalibriertBis, potentialausgleich: d.potentialausgleich, erdung: d.erdung,
+        maengel: d.maengel, naechste: d.naechste, besichtigung, erprobung,
+      };
+    };
+    if (!zu) {
+      view.querySelectorAll('#prf, #prf2').forEach((f) => f.addEventListener('change', () => aendere((alt) => ({ ...alt, ...formWerte() }))));
+      view.querySelector('#b-alle').addEventListener('click', () => {
+        view.querySelectorAll('#prf select[name^="b_"]').forEach((s) => { if (!s.value) s.value = 'ok'; });
+        aendere((alt) => ({ ...alt, ...formWerte() }));
+      });
+      view.querySelectorAll('[data-jahre]').forEach((btn) => btn.addEventListener('click', () => {
+        view.querySelector('[name="naechste"]').value = naechsterTermin(view.querySelector('[name="datum"]').value || heuteIso(), Number(btn.dataset.jahre));
+        aendere((alt) => ({ ...alt, ...formWerte() }));
+      }));
+      view.querySelectorAll('[data-sk]').forEach((el) => el.addEventListener('click', () => stromkreisSheet(pr().stromkreise.findIndex((s) => s.id === el.dataset.sk))));
+      view.querySelector('#sk-neu').addEventListener('click', () => stromkreisSheet(-1));
+      view.querySelector('#pr-weg').addEventListener('click', async () => {
+        if (!(await bestaetigen('Prüfprotokoll mit allen Messwerten löschen?', { ja: 'Löschen' }))) return;
+        await kette;
+        await speichereProjekt({ ...p, pruefungen: p.pruefungen.filter((y) => y.id !== prId) });
+        geheZu(`#/p/${id}`);
+      });
+      view.querySelector('#pr-fertig').addEventListener('click', async () => {
+        await aendere((alt) => ({ ...alt, ...formWerte() }));
+        const bb = bewertePruefung(pr());
+        if (bb.offen && !(await bestaetigen(`${bb.offen} Stromkreis${bb.offen === 1 ? ' hat' : 'e haben'} noch keine Messwerte. Trotzdem abschließen?`, { ja: 'Abschließen', gefahr: false }))) return;
+        const u = await unterschreibenLassen({
+          titel: 'Prüfung abschließen',
+          text: `Ich habe die Anlage „${pr().anlage || anzeigeTitel(p)}“ am ${formatDatum(pr().datum)} geprüft. Ergebnis: ${bb.ok ? 'keine Mängel festgestellt' : `${bb.maengel.length} Mängel festgestellt`}.`,
+          name: pr().pruefer || betrieb.inhaber || '', ort: p.ort || betrieb.ort || '',
+        });
+        if (!u) return;
+        await aendere((alt) => ({ ...alt, abgeschlossen: true, unterschrift: u }), { neuZeichnen: true });
+        toast('Prüfung abgeschlossen', 'ok');
+        pdfAnzeigen();
+      });
+    } else {
+      view.querySelector('#pr-pdf').addEventListener('click', pdfAnzeigen);
+      view.querySelector('#pr-oeffnen').addEventListener('click', async () => {
+        if (!(await bestaetigen('Protokoll wieder öffnen? Die Unterschrift wird dabei entfernt.', { ja: 'Öffnen', gefahr: false }))) return;
+        aendere((alt) => ({ ...alt, abgeschlossen: false, unterschrift: null }), { neuZeichnen: true });
+      });
+    }
+  }
+
+  function pdfAnzeigen() {
+    const x = pr();
+    const bb = bewertePruefung(x);
+    pdfSheet({
+      titel: 'Prüfprotokoll',
+      untertitel: `${ARTEN[x.art] || ''} · ${formatDatum(x.datum)} · ${bb.ok ? 'ohne Mängel' : `${bb.maengel.length} ${bb.maengel.length === 1 ? 'Mangel' : 'Mängel'}`}`,
+      kunde,
+      erzeuge: async () => (await import('./pdf.js')).pruefprotokollPdf({ projekt: p, pr: x, betrieb, kunde }),
+      mail: { betreff: `Prüfprotokoll ${x.anlage || anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei erhalten Sie das Prüfprotokoll Ihrer elektrischen Anlage vom ${formatDatum(x.datum)}.${x.naechste ? ` Die nächste Prüfung empfehlen wir bis ${formatDatum(x.naechste)}.` : ''}\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+    });
+  }
+
+  function stromkreisSheet(index) {
+    const liste = pr().stromkreise || [];
+    const vorhanden = index >= 0;
+    const letzter = liste.at(-1);
+    const sk = vorhanden ? liste[index] : neuerStromkreis(letzter ? { ...letzter, nr: naechsteNr(letzter.nr, liste.length), bezeichnung: '' } : { nr: '1' }, uid);
+    const feld = (name, label, { einheit = '', breit = false, ph = '' } = {}) => `<label class="feld ${breit ? '' : 'pr-mess'}"><span>${label}${einheit ? ` <small>(${einheit})</small>` : ''}</span><input name="${name}" inputmode="decimal" value="${esc(sk[name] ?? '')}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
+    const s = sheet(`
+      <h3>${vorhanden ? 'Stromkreis' : 'Neuer Stromkreis'}</h3>
+      <form id="skf">
+        <div class="reihe nr-reihe"><label class="feld pr-nr"><span>Nr.</span><input name="nr" value="${esc(sk.nr)}"></label>
+          <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" value="${esc(sk.bezeichnung)}" placeholder="z. B. Küche Steckdosen"></label></div>
+        <div class="reihe drei"><label class="feld"><span>Leitung</span><input name="leitung" value="${esc(sk.leitung)}"></label>
+          <label class="feld pr-mess"><span>Adern</span><input name="adern" inputmode="numeric" value="${esc(sk.adern)}"></label>
+          <label class="feld pr-mess"><span>mm²</span><input name="querschnitt" inputmode="decimal" value="${esc(sk.querschnitt)}"></label></div>
+        <div class="reihe vier"><label class="feld pr-mess"><span>Schutz</span>${auswahl('schutz', sk.schutz, SCHUTZ.map((x) => [x, x]))}</label>
+          <label class="feld pr-mess"><span>I<sub>n</sub> (A)</span><input name="in" inputmode="decimal" value="${esc(sk.in)}"></label>
+          <label class="feld pr-mess"><span>I<sub>Δn</sub> (mA)</span><input name="rcd" inputmode="decimal" value="${esc(sk.rcd)}" placeholder="ohne"></label>
+          <label class="feld pr-mess"><span>RCD-Typ</span>${auswahl('rcdTyp', sk.rcdTyp, RCD_TYPEN.map((x) => [x, x]))}</label></div>
+        <label class="check"><input type="checkbox" name="selv" ${sk.selv ? 'checked' : ''}> <span>SELV/PELV (Kleinspannung, R<sub>iso</sub> ≥ 0,5 MΩ)</span></label>
+        <div class="label" style="margin-top:12px"><span>Messwerte</span></div>
+        <div class="reihe drei">${feld('rpe', 'R<sub>PE</sub>', { einheit: 'Ω' })}${feld('riso', 'R<sub>iso</sub>', { einheit: 'MΩ', ph: '>299' })}${feld('zs', 'Z<sub>s</sub>', { einheit: 'Ω' })}</div>
+        <div class="reihe drei">${feld('ta', 't<sub>A</sub>', { einheit: 'ms' })}${feld('ia', 'I<sub>Δ</sub>', { einheit: 'mA' })}${feld('ub', 'U<sub>B</sub>', { einheit: 'V' })}</div>
+        <div id="sk-bew" class="sk-bew"></div>
+        <label class="feld"><span>Urteil</span>${auswahl('urteil', sk.urteil, [['', 'automatisch aus den Messwerten'], ['ok', 'in Ordnung (von Hand)'], ['mangel', 'Mangel (von Hand)']])}</label>
+        <div class="stack">
+          <button class="btn block" type="submit">Speichern</button>
+          <button class="btn sekundaer block" type="submit" data-weiter>Speichern + nächster Stromkreis</button>
+          ${vorhanden ? '<button type="button" class="btn gefahr block" id="sk-weg">Stromkreis löschen</button>' : ''}
+        </div>
+      </form>`);
+    const form = s.querySelector('#skf');
+    const werte = () => {
+      const d = formularDaten(form);
+      return { ...sk, ...d, selv: !!d.selv };
+    };
+    const zeigeBew = () => {
+      const bb = bewerteStromkreis(werte(), { u0: Number(pr().u0) || 230 });
+      const g = zsGrenze(werte(), { u0: Number(pr().u0) || 230 });
+      s.querySelector('#sk-bew').innerHTML = `${STATUS_MARKE[bb.status]}${bb.ik ? ` <span class="mute klein">I<sub>k</sub> ≈ ${esc(formatMenge(Math.round(bb.ik)))} A</span>` : ''}${g ? ` <span class="mute klein">· Z<sub>s</sub> zulässig ≤ ${esc(formatMenge(Math.round(g.zsMess * 100) / 100))} Ω</span>` : ''}
+        ${bb.meldungen.map((m) => `<div class="sk-meldung ${m.art}">${m.art === 'mangel' ? '⚠' : 'ℹ'} ${esc(m.text)}</div>`).join('')}`;
+    };
+    form.addEventListener('input', zeigeBew);
+    zeigeBew();
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const weiter = !!e.submitter?.hasAttribute('data-weiter');
+      const neu = werte();
+      schliesseSheet();
+      await aendere((alt) => {
+        const sks = [...(alt.stromkreise || [])];
+        const i = sks.findIndex((y) => y.id === neu.id);
+        if (i >= 0) sks[i] = neu; else sks.push(neu);
+        return { ...alt, stromkreise: sks };
+      }, { neuZeichnen: true });
+      if (weiter) stromkreisSheet(-1);
+    });
+    s.querySelector('#sk-weg')?.addEventListener('click', async () => {
+      if (!(await bestaetigen('Stromkreis löschen?', { ja: 'Löschen' }))) return;
+      schliesseSheet();
+      aendere((alt) => ({ ...alt, stromkreise: alt.stromkreise.filter((y) => y.id !== sk.id) }), { neuZeichnen: true });
+    });
+    s.querySelector('[name="bezeichnung"]').focus();
+  }
+
+  zeichne();
+}
+
+/** Nächste Stromkreisnummer: "F3" → "F4", "1.2" → "1.3", sonst laufende Nummer. */
+function naechsteNr(nr, anzahl) {
+  const m = /^(.*?)(\d+)$/.exec(String(nr || ''));
+  return m ? `${m[1]}${Number(m[2]) + 1}` : String(anzahl + 1);
 }
 
 // ---------------------------------------------------------------------------
