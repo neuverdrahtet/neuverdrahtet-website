@@ -43,6 +43,9 @@ async function anfrage(pfad, { method = 'GET', body } = {}) {
 
 export const ki = {
   kontingent: () => anfrage('/api/kontingent'),
+  /** Pro-Abo: Stripe-Checkout bzw. Kundenportal öffnen (nur wenn der Server es anbietet). */
+  aboCheckout: () => anfrage('/api/abo/checkout', { method: 'POST', body: { zurueck: location.origin + location.pathname } }),
+  aboPortal: () => anfrage('/api/abo/portal', { method: 'POST', body: { zurueck: location.origin + location.pathname } }),
   bericht: ({ beschreibung, positionen, stichworte, gewerke }) => anfrage('/api/bericht', {
     method: 'POST',
     body: { beschreibung, stichworte, gewerke, positionen: (positionen || []).map((p) => ({ bezeichnung: p.bezeichnung, menge: p.menge, einheit: p.einheit })) },

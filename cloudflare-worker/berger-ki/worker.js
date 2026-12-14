@@ -5,6 +5,9 @@
 //   POST /api/fragen       -> Rückfragen zur Auftragsbeschreibung (zählt nicht)
 //   POST /api/kalkulation  -> Positionsliste Arbeit/Material/Sonstiges (zählt 1)
 //   POST /api/bericht      -> kurzer Arbeitsbericht für die Rechnung (zählt nicht)
+//   POST /api/abo/checkout -> { url } Stripe-Checkout für das Pro-Abo
+//   POST /api/abo/portal   -> { url } Stripe-Kundenportal (Abo kündigen, Zahlungsart)
+//   POST /api/stripe/webhook (ohne Login, Stripe-Signatur) -> setzt pro:<uid> im KV
 //
 // Umgebung (wrangler.toml / Secrets):
 //   ANTHROPIC_API_KEY       (Secret)  Anthropic-Schlüssel
@@ -15,6 +18,9 @@
 //   PRO_UIDS                (Variable, optional) kommagetrennte UIDs ohne Limit
 //   NUTZUNG                 (KV-Binding) Zähler; ohne Binding kein Limit
 //   DEV_OHNE_AUTH           (Variable) NUR lokal "true": Login-Prüfung aus
+//   STRIPE_SECRET_KEY       (Secret, optional)  Bezahlung; ohne = Abo aus
+//   STRIPE_PRICE_ID         (Variable, optional) Preis-ID des Monatsabos (price_…)
+//   STRIPE_WEBHOOK_SECRET   (Secret, optional)  Signaturgeheimnis des Webhooks (whsec_…)
 
 import {
   auftragstext, fragenSystem, normalisiereFragen, katalogText, kalkulationsSystem, normalisierePositionen,
@@ -109,6 +115,128 @@ async function pruefeFragenLimit(env, uid, jetzt = new Date()) {
   const bisher = Number(await env.NUTZUNG.get(key)) || 0;
   if (bisher >= MAX_FRAGEN_PRO_STUNDE) throw Object.assign(new Error('Zu viele Anfragen - bitte später erneut versuchen.'), { status: 429 });
   await env.NUTZUNG.put(key, String(bisher + 1), { expirationTtl: 60 * 60 * 2 });
+}
+
+// ---------------------------------------------------------------------------
+// Bezahlung: Pro-Abo über Stripe (nur aktiv mit STRIPE_SECRET_KEY,
+// STRIPE_PRICE_ID und KV-Binding NUTZUNG)
+// ---------------------------------------------------------------------------
+const STRIPE_API = 'https://api.stripe.com/v1';
+const AKTIVE_ABO_STATUS = ['active', 'trialing', 'past_due'];
+
+export function aboVerfuegbar(env) {
+  return !!(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_ID && env.NUTZUNG);
+}
+
+/** Flaches Objekt → application/x-www-form-urlencoded mit Stripe-Klammer-Schreibweise. */
+export function stripeFormular(daten, praefix = '') {
+  const teile = [];
+  for (const [k, v] of Object.entries(daten)) {
+    if (v === undefined || v === null || v === '') continue;
+    const name = praefix ? `${praefix}[${k}]` : k;
+    if (Array.isArray(v)) v.forEach((x, i) => teile.push(typeof x === 'object' ? stripeFormular(x, `${name}[${i}]`) : `${encodeURIComponent(`${name}[${i}]`)}=${encodeURIComponent(x)}`));
+    else if (typeof v === 'object') teile.push(stripeFormular(v, name));
+    else teile.push(`${encodeURIComponent(name)}=${encodeURIComponent(v)}`);
+  }
+  return teile.filter(Boolean).join('&');
+}
+
+async function stripe(env, pfad, daten, fetchFn) {
+  const res = await fetchFn(`${STRIPE_API}${pfad}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: stripeFormular(daten),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    console.error('Stripe', pfad, res.status, data?.error?.message);
+    throw Object.assign(new Error('Bezahldienst nicht erreichbar - bitte später erneut versuchen.'), { status: 502 });
+  }
+  return data;
+}
+
+/** Rücksprung-Adresse nur auf erlaubte Herkünfte (keine offenen Weiterleitungen). */
+function rueckAdresse(env, wunsch) {
+  const erlaubt = String(env.ALLOWED_ORIGINS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  try {
+    const u = new URL(String(wunsch || ''));
+    if (erlaubt.includes(u.origin)) return `${u.origin}${u.pathname}`;
+  } catch { /* ungültig */ }
+  if (!erlaubt[0]) throw Object.assign(new Error('ALLOWED_ORIGINS fehlt.'), { status: 500 });
+  return `${erlaubt[0]}/`;
+}
+
+export async function aboCheckout(env, nutzer, body, fetchFn = fetch) {
+  if (!aboVerfuegbar(env)) throw Object.assign(new Error('Bezahlung ist nicht eingerichtet.'), { status: 501 });
+  const zurueck = rueckAdresse(env, body?.zurueck);
+  const kunde = await env.NUTZUNG.get(`kunde:${nutzer.uid}`);
+  const sitzung = await stripe(env, '/checkout/sessions', {
+    mode: 'subscription',
+    line_items: [{ price: env.STRIPE_PRICE_ID, quantity: 1 }],
+    client_reference_id: nutzer.uid,
+    ...(kunde ? { customer: kunde } : { customer_email: nutzer.email || undefined }),
+    metadata: { uid: nutzer.uid },
+    subscription_data: { metadata: { uid: nutzer.uid } },
+    allow_promotion_codes: 'true',
+    locale: 'de',
+    success_url: `${zurueck}?abo=ok#/profil`,
+    cancel_url: `${zurueck}#/profil`,
+  }, fetchFn);
+  return { url: sitzung.url };
+}
+
+export async function aboPortal(env, nutzer, body, fetchFn = fetch) {
+  if (!aboVerfuegbar(env)) throw Object.assign(new Error('Bezahlung ist nicht eingerichtet.'), { status: 501 });
+  const kunde = await env.NUTZUNG.get(`kunde:${nutzer.uid}`);
+  if (!kunde) throw Object.assign(new Error('Kein Abo gefunden.'), { status: 404 });
+  const sitzung = await stripe(env, '/billing_portal/sessions', { customer: kunde, return_url: `${rueckAdresse(env, body?.zurueck)}#/profil` }, fetchFn);
+  return { url: sitzung.url };
+}
+
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+function gleich(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+/** Prüft den Header Stripe-Signature (t=…,v1=…) gegen das Webhook-Geheimnis. */
+export async function pruefeStripeSignatur(rohtext, kopf, geheimnis, { jetzt = Date.now(), toleranz = 300 } = {}) {
+  if (!geheimnis) return false;
+  const teile = String(kopf || '').split(',').map((x) => x.trim().split('='));
+  const t = teile.find(([k]) => k === 't')?.[1];
+  const signaturen = teile.filter(([k]) => k === 'v1').map(([, v]) => v);
+  if (!t || !signaturen.length || Math.abs(Math.floor(jetzt / 1000) - Number(t)) > toleranz) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(geheimnis), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const soll = hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${t}.${rohtext}`)));
+  return signaturen.some((v) => gleich(v, soll));
+}
+
+/** Verarbeitet ein (geprüftes) Stripe-Ereignis: schaltet pro:<uid> ein oder aus. */
+export async function stripeEreignis(env, ereignis) {
+  const o = ereignis?.data?.object || {};
+  if (ereignis.type === 'checkout.session.completed' && o.mode === 'subscription') {
+    const uid = o.client_reference_id || o.metadata?.uid;
+    if (!uid) return 'ohne uid';
+    await env.NUTZUNG.put(`pro:${uid}`, '1');
+    if (o.customer) await env.NUTZUNG.put(`kunde:${uid}`, String(o.customer));
+    if (o.subscription) await env.NUTZUNG.put(`abo:${o.subscription}`, uid);
+    return 'pro an';
+  }
+  if (['customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted'].includes(ereignis.type)) {
+    const uid = o.metadata?.uid || (o.id ? await env.NUTZUNG.get(`abo:${o.id}`) : null);
+    if (!uid) return 'ohne uid';
+    if (o.id) await env.NUTZUNG.put(`abo:${o.id}`, uid);
+    if (o.customer) await env.NUTZUNG.put(`kunde:${uid}`, String(o.customer));
+    if (ereignis.type !== 'customer.subscription.deleted' && AKTIVE_ABO_STATUS.includes(o.status)) {
+      await env.NUTZUNG.put(`pro:${uid}`, '1');
+      return 'pro an';
+    }
+    await env.NUTZUNG.delete(`pro:${uid}`);
+    return 'pro aus';
+  }
+  return 'ignoriert';
 }
 
 // ---------------------------------------------------------------------------
@@ -291,6 +419,21 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
   if (request.method === 'OPTIONS') return new Response(null, { status: erlaubt ? 204 : 403, headers });
   if (!erlaubt) return json(403, { error: 'Herkunft nicht erlaubt.' }, headers);
 
+  // Stripe-Webhook: ohne Login, aber mit Signatur
+  if (pfad === '/api/stripe/webhook' && request.method === 'POST') {
+    if (!env.STRIPE_WEBHOOK_SECRET || !env.NUTZUNG) return json(501, { error: 'Bezahlung ist nicht eingerichtet.' }, headers);
+    const roh = await request.text();
+    if (roh.length > 512 * 1024 || !(await pruefeStripeSignatur(roh, request.headers.get('Stripe-Signature'), env.STRIPE_WEBHOOK_SECRET))) {
+      return json(400, { error: 'Signatur ungültig.' }, headers);
+    }
+    try {
+      return json(200, { ok: true, ergebnis: await stripeEreignis(env, JSON.parse(roh)) }, headers);
+    } catch (err) {
+      console.error(err);
+      return json(500, { error: 'Webhook fehlgeschlagen.' }, headers);
+    }
+  }
+
   try {
     let nutzer;
     if (env.DEV_OHNE_AUTH === 'true') {
@@ -303,7 +446,14 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
     if (pruefeZugang) await pruefeZugang(nutzer);
 
     if (pfad === '/api/kontingent' && request.method === 'GET') {
-      return json(200, await leseKontingent(env, nutzer.uid), headers);
+      const k = await leseKontingent(env, nutzer.uid);
+      const abo = aboVerfuegbar(env) ? { verfuegbar: true, kunde: !!(await env.NUTZUNG.get(`kunde:${nutzer.uid}`)) } : { verfuegbar: false };
+      return json(200, { ...k, abo }, headers);
+    }
+    if (request.method === 'POST' && (pfad === '/api/abo/checkout' || pfad === '/api/abo/portal')) {
+      let body = {};
+      try { body = JSON.parse((await request.text()).slice(0, 4096) || '{}'); } catch { body = {}; }
+      return json(200, await (pfad === '/api/abo/checkout' ? aboCheckout : aboPortal)(env, nutzer, body, fetchFn), headers);
     }
     if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht'].includes(pfad)) {
       return json(404, { error: 'Nicht gefunden.' }, headers);
@@ -342,7 +492,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
 
     const kontingent = await leseKontingent(env, nutzer.uid);
     if (!kontingent.unbegrenzt && kontingent.genutzt >= kontingent.limit) {
-      return json(402, { error: `Dein Kontingent von ${kontingent.limit} Kalkulationen in diesem Monat ist aufgebraucht.`, kontingent }, headers);
+      return json(402, { error: `Dein Kontingent von ${kontingent.limit} Kalkulationen in diesem Monat ist aufgebraucht.`, kontingent: { ...kontingent, abo: { verfuegbar: aboVerfuegbar(env) } } }, headers);
     }
     const ergebnis = await erzeugeKalkulation({
       ...gemeinsam,

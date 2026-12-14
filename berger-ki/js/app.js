@@ -87,6 +87,13 @@ async function ladeBetrieb() {
   betrieb = { ...STANDARD_BETRIEB, ...(await store.getBetrieb() || {}) };
   if (!betrieb.email && nutzer.email) betrieb.email = nutzer.email;
   starteLive();
+  // Rückkehr vom Stripe-Checkout
+  if (new URLSearchParams(location.search).get('abo') === 'ok') {
+    const q = new URLSearchParams(location.search);
+    q.delete('abo');
+    history.replaceState(null, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`);
+    setTimeout(() => toast('Danke! Pro wird freigeschaltet – das dauert höchstens eine Minute.', 'ok'), 300);
+  }
 }
 
 async function speichereBetrieb(update) {
@@ -895,6 +902,18 @@ async function renderFragen(id) {
   });
 }
 
+/** Knöpfe „Pro freischalten“ / „Abo verwalten“ (Stripe, über den KI-Server). */
+function bindeAboKnoepfe(el) {
+  el.querySelectorAll('#abo-checkout, #abo-portal').forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const { url } = await (btn.id === 'abo-checkout' ? ki.aboCheckout() : ki.aboPortal());
+      if (!/^https:\/\//.test(url || '')) throw new Error('Bezahlseite nicht verfügbar.');
+      location.href = url;
+    } catch (err) { btn.disabled = false; toast(err.message, 'fehler'); }
+  }));
+}
+
 async function kalkuliere(id) {
   zeigeLaden('Die KI kalkuliert …', 'Sie schätzt den Arbeitsaufwand je Arbeitsschritt und kalkuliert das Material. Das dauert meist 1–2 Minuten – die App kann so lange offen bleiben.');
   if (laufendeKi.has(id)) return;
@@ -908,8 +927,9 @@ async function kalkuliere(id) {
     geheZu(`#/p/${id}`);
   } catch (err) {
     if (!plattform.pfad().startsWith(`#/p/${id}`)) { toast(err.message, 'fehler'); return; }
-    zeigeFehler(id, err.status === 402 ? `${err.message} Im nächsten Monat geht es weiter – oder melde dich für mehr Kalkulationen.` : `Die Kalkulation ist fehlgeschlagen: ${err.message}`,
-      err.status === 402 ? [{ text: 'Zum Projekt', tun: () => geheZu(`#/p/${id}`) }] : [{ text: 'Erneut versuchen', tun: () => kalkuliere(id) }]);
+    const abo = err.status === 402 && err.kontingent?.abo?.verfuegbar;
+    zeigeFehler(id, err.status === 402 ? `${err.message} ${abo ? 'Mit Pro kalkulierst du unbegrenzt.' : 'Im nächsten Monat geht es weiter – oder melde dich für mehr Kalkulationen.'}` : `Die Kalkulation ist fehlgeschlagen: ${err.message}`,
+      err.status === 402 ? [...(abo ? [{ text: 'Pro freischalten', tun: () => geheZu('#/profil') }] : []), { text: 'Zum Projekt', tun: () => geheZu(`#/p/${id}`) }] : [{ text: 'Erneut versuchen', tun: () => kalkuliere(id) }]);
   } finally {
     laufendeKi.delete(id);
   }
@@ -3515,9 +3535,11 @@ async function renderProfil() {
     el.innerHTML = k.titel
       ? `<b>${esc(k.titel)}</b><span>${esc(k.hinweis || '')}</span>`
       : k.unbegrenzt
-      ? '<b>Unbegrenzt</b><span>Kalkulationen in deinem Paket</span>'
+      ? `<b>Unbegrenzt</b><span>Kalkulationen in deinem Paket</span>${k.abo?.verfuegbar && k.abo.kunde ? '<button type="button" class="btn sekundaer klein" id="abo-portal" style="margin-top:10px">Abo verwalten</button>' : ''}`
       : `<b>${esc(Math.max(0, k.limit - k.genutzt))} von ${esc(k.limit)}</b><span>Kalkulationen diesen Monat übrig</span>
-         <div class="balken"><div style="width:${Math.min(100, Math.round((k.genutzt / k.limit) * 100))}%"></div></div>`;
+         <div class="balken"><div style="width:${Math.min(100, Math.round((k.genutzt / k.limit) * 100))}%"></div></div>
+         ${k.abo?.verfuegbar ? '<button type="button" class="btn klein" id="abo-checkout" style="margin-top:10px">Pro freischalten – unbegrenzt kalkulieren</button>' : ''}`;
+    bindeAboKnoepfe(el);
   }).catch((err) => {
     const el = view.querySelector('#kontingent');
     if (el) el.innerHTML = `<span class="mute">${esc(err.message)}</span>`;
