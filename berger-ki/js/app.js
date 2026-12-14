@@ -65,6 +65,7 @@ function route({ scroll = 0 } = {}) {
   const teile = (plattform.pfad().replace(/^#\/?/, '') || '').split('/').filter(Boolean);
   if (!nutzer) {
     tabbar.hidden = true;
+    document.body.classList.remove('angemeldet');
     return renderLogin();
   }
   if (!betrieb.eingerichtet && teile[0] !== 'einrichten') {
@@ -93,7 +94,11 @@ function route({ scroll = 0 } = {}) {
   }
   tabbar.hidden = !tab;
   document.body.classList.toggle('ohne-tabs', !tab);
-  tabbar.querySelectorAll('a').forEach((a) => a.classList.toggle('aktiv', a.dataset.tab === tab));
+  // Breite Bildschirme: Navigation als Seitenleiste auf allen Seiten (außer Einrichtung)
+  document.body.classList.toggle('angemeldet', teile[0] !== 'einrichten');
+  document.body.dataset.seite = teile[0] === 'p' ? (teile[2] ? 'fragen' : 'projekt') : teile[0] === 'k' ? 'kunde' : (teile[0] || 'projekte');
+  const aktivTab = tab || (teile[0] === 'k' ? 'kunden' : teile[0] === 'p' ? 'projekte' : teile[0] || '');
+  tabbar.querySelectorAll('a').forEach((a) => a.classList.toggle('aktiv', a.dataset.tab === aktivTab));
   window.scrollTo(0, 0);
   Promise.resolve(render()).then(() => { if (scroll) window.scrollTo(0, scroll); }).catch((err) => {
     console.error(err);
@@ -243,7 +248,8 @@ async function renderProjekte() {
   view.innerHTML = `
     <h1 class="h1">Projekte</h1>
     ${DEMO_MODUS ? '<p class="hinweis-band">Demo-Modus: Daten werden nur in diesem Browser gespeichert.</p>' : ''}
-    ${ueberfaellig.length ? `
+    <div class="uebersicht-kopf">
+    ${ueberfaellig.length ? `<div>
       <div class="label"><span>⚠ Überfällig</span><span>${esc(formatEuro(ueberfaellig.reduce((n, o) => n + o.betrag, 0)))}</span></div>
       <div class="karte warn-karte" style="margin-bottom:22px">
         ${ueberfaellig.map((o) => `
@@ -252,16 +258,16 @@ async function renderProjekte() {
             <span class="zeile-sub">${esc(kundenName(kundenById[o.projekt.kundeId]) || anzeigeTitel(o.projekt))} · seit ${o.ueberfaellig} Tag${o.ueberfaellig === 1 ? '' : 'en'} fällig${o.letzteMahnung ? ` · ${esc(o.letzteMahnung.titel)} vom ${esc(formatDatum(o.letzteMahnung.datum))}` : ''}</span></span>
             <span class="pfeil">›</span>
           </a>`).join('')}
-      </div>` : ''}
-    ${termineBald.length ? `
+      </div></div>` : ''}
+    ${termineBald.length ? `<div>
       <div class="label"><span>📅 Nächste Termine</span><span><button type="button" class="rund klein-rund" id="alle-ics" aria-label="Alle in den Kalender">⤓</button></span></div>
       <div class="karte" style="margin-bottom:22px">${termineBald.slice(0, 6).map((t) => `
         <a class="zeile" href="#/p/${encodeURIComponent(t.projekt.id)}">
           <span class="termin-datum"><b>${esc(formatDatum(t.datum).slice(0, 2))}</b><span>${esc(MONAT_KURZ[Number(t.datum.slice(5, 7)) - 1])}</span></span>
           <span class="zeile-main"><span class="zeile-titel">${esc(t.titel)}${t.von ? ` · ${esc(t.von)}${t.bis ? `–${esc(t.bis)}` : ''}` : ''}</span><span class="zeile-sub">${esc(anzeigeTitel(t.projekt))}${t.projekt.ort ? ` · ${esc(t.projekt.ort)}` : ''}</span></span>
           <span class="pfeil">›</span>
-        </a>`).join('')}</div>` : ''}
-    ${zeigeOnboarding ? `
+        </a>`).join('')}</div></div>` : ''}
+    ${zeigeOnboarding ? `<div>
       <div class="label"><span>Erste Schritte</span><span>${erledigt}/${schritte.length}<button type="button" class="rund klein-rund" id="onb-zu" aria-label="Ausblenden">✕</button></span></div>
       <div class="karte" style="margin-bottom:26px">
         ${schritte.map((s) => `
@@ -270,13 +276,14 @@ async function renderProjekte() {
             <span class="zeile-main"><span class="zeile-titel">${esc(s.titel)}</span>${s.erledigt || !s.sub ? '' : `<span class="zeile-sub">${esc(s.sub)}</span>`}</span>
             ${s.erledigt ? '' : '<span class="pfeil">›</span>'}
           </a>`).join('')}
-      </div>` : ''}
+      </div></div>` : ''}
+    </div>
     ${projekte.length === 0 ? `
       <div class="leer">
         <div class="leer-icon">📐</div>
         <p>Noch keine Projekte.<br>Beschreibe deinen ersten Auftrag – die KI kalkuliert ihn.</p>
         <a class="btn" href="#/neu">+ Neue Kalkulation</a>
-      </div>` : projekte.map((p) => {
+      </div>` : `<div class="projekt-liste">${projekte.map((p) => {
       const sum = p.ergebnis ? summen(p.ergebnis.positionen, betrieb) : null;
       const kunde = kundenById[p.kundeId];
       return `
@@ -289,7 +296,7 @@ async function renderProjekte() {
           </span>
           <span class="pfeil">›</span>
         </a>`;
-    }).join('')}`;
+    }).join('')}</div>`}`;
   view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
   view.querySelector('#onb-zu')?.addEventListener('click', (e) => {
     e.preventDefault();
@@ -544,6 +551,7 @@ async function renderProjekt(id) {
     <h1 class="h1 h1-detail">${esc(anzeigeTitel(p))}</h1>
     <span class="status status-${esc(p.status)}">${esc(STATUS[p.status] || p.status)}${p.angebot ? ` · ${esc(p.angebot.nummer)}` : ''}</span>
 
+    <div class="spalten"><div class="spalte-info">
     <h2 class="h2">Beschreibung</h2>
     <p class="text gekuerzt" id="beschreibung">${esc(p.beschreibung)}</p>
 
@@ -556,6 +564,7 @@ async function renderProjekt(id) {
       ${kunde ? `<a class="chip" href="#/k/${encodeURIComponent(kunde.id)}">🗂 Kundenakte</a>` : ''}
     </div>
     ${terminAbschnitt(p)}
+    </div><div class="spalte-haupt">
 
     ${p.ergebnis ? `
       ${pos.length ? '<p class="hinweis-bearbeiten">✎ Tippe auf eine Position, um Bezeichnung, Menge, Einheit oder Preis zu ändern oder sie zu löschen.</p>' : ''}
@@ -612,7 +621,8 @@ async function renderProjekt(id) {
         <h3>Kalkulation abschließen</h3>
         <p>${p.fragen.length ? `Noch ${p.fragen.length - p.frageIndex} Rückfrage(n) offen. Mach dort weiter, wo du aufgehört hast.` : 'Die KI stellt dir noch ein paar kurze Fragen und kalkuliert dann.'}</p>
         <a class="btn block" href="#/p/${encodeURIComponent(id)}/fragen">Weiter →</a>
-      </div>`}`;
+      </div>`}
+    </div></div>`;
 
   const beschr = view.querySelector('#beschreibung');
   beschr.addEventListener('click', () => beschr.classList.toggle('gekuerzt'));
