@@ -12,11 +12,11 @@
     "test:all": "npm run test:unit && npm run test:rules && npm run test:storage-rules && npm run test:rechnungsnummer-concurrency"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^5.0.2",
-    "firebase": "^12.4.0",
-    "firebase-admin": "^14.5.0",
-    "firebase-tools": "^15.0.0",
-    "playwright": "^1.56.1",
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-admin": "^14.5.1",
+    "firebase-tools": "^15.37.0",
+    "playwright": "^1.65.1",
     "xhr2": "^0.2.1"
   }
 }
