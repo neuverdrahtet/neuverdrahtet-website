@@ -1070,9 +1070,9 @@ export async function pruefplakettenPdf({ gp, betrieb, start = 1 }) {
 }
 
 /** Protokoll nach Vorlage (protokolle.js): Felder, Prüfpunkte, Tabellen, Ergebnis, zwei Unterschriften. */
-export async function protokollPdf({ projekt, pr, betrieb, kunde, fotos = [] }) {
-  const { vorlage, bewerteProtokoll, ZUSTAND, naechsterProtokollTermin } = await import('./protokolle.js');
-  const v = vorlage(pr.vorlage);
+export async function protokollPdf({ projekt, pr, betrieb, kunde, fotos = [], blanko = false }) {
+  const { vorlageVon, bewerteProtokoll, ZUSTAND, naechsterProtokollTermin } = await import('./protokolle.js');
+  const v = vorlageVon(pr);
   const JsPDF = await jsPdf();
   const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
   await mitEingebettetenSchriften(doc);
@@ -1097,30 +1097,34 @@ export async function protokollPdf({ projekt, pr, betrieb, kunde, fotos = [] }) 
   };
   for (const a of v.abschnitte) {
     if (a.typ === 'felder') {
-      const body = a.felder.filter((f) => w[`${a.k}.${f.k}`] !== undefined && w[`${a.k}.${f.k}`] !== '').map((f) => [`${f.l}${f.einheit && f.typ !== 'zahl' ? ` (${f.einheit})` : ''}`, anzeige(f, w[`${a.k}.${f.k}`])]);
+      // Blanko: alle Felder mit Platz zum Ausfüllen (Vorschau, Papierformular)
+      const body = blanko
+        ? a.felder.map((f) => [f.l, { content: f.typ === 'auswahl' ? (f.optionen || []).filter(Boolean).join('  /  ') : f.einheit ? f.einheit : '', styles: { textColor: grau, halign: f.typ === 'auswahl' ? 'left' : 'right', minCellHeight: f.typ === 'lang' ? 16 : 7 } }])
+        : a.felder.filter((f) => w[`${a.k}.${f.k}`] !== undefined && w[`${a.k}.${f.k}`] !== '').map((f) => [`${f.l}${f.einheit && f.typ !== 'zahl' ? ` (${f.einheit})` : ''}`, anzeige(f, w[`${a.k}.${f.k}`])]);
       if (!body.length) continue;
       platz(14);
       doc.autoTable({ ...basis, startY: y, head: [[{ content: a.titel, colSpan: 2 }]], body, columnStyles: { 0: { cellWidth: 70, textColor: grau } } });
     } else if (a.typ === 'check') {
       platz(14);
-      doc.autoTable({ ...basis, startY: y, head: [[a.titel, 'Ergebnis']], body: a.punkte.map(([k, t]) => { const z = w[`${a.k}.${k}`]; return [mitFoto(t, `w:${a.k}.${k}`), { content: ZUSTAND[z] || '–', styles: z === 'mangel' ? rot : {} }]; }), columnStyles: { 1: { cellWidth: 24 } } });
+      doc.autoTable({ ...basis, startY: y, head: [[a.titel, 'Ergebnis']], body: a.punkte.map(([k, t]) => { const z = w[`${a.k}.${k}`]; return [mitFoto(t, `w:${a.k}.${k}`), { content: ZUSTAND[z] || (blanko ? '' : '–'), styles: z === 'mangel' ? rot : {} }]; }), columnStyles: { 1: { cellWidth: 24 } } });
     } else {
       const zeilen = (pr.tabellen?.[a.k] || []).filter((z) => a.spalten.some((c) => z[c.k]));
+      if (blanko) for (let i = 0, n = zeilen.length < 3 ? 5 - zeilen.length : 2; i < n; i++) zeilen.push({ id: `leer${i}` });
       if (!zeilen.length) continue;
       const ber = a.berechnet || [];
       const body = zeilen.map((z) => [
-        ...a.spalten.map((c, i) => (i === 0 && c.typ !== 'zustand' ? mitFoto(anzeige({ ...c, einheit: '' }, z[c.k]), `t:${a.k}:${z.id}`) : c.typ === 'zustand' ? { content: ZUSTAND[z[c.k]] || '–', styles: z[c.k] === 'mangel' ? rot : {} } : anzeige({ ...c, einheit: '' }, z[c.k]))),
+        ...a.spalten.map((c, i) => (i === 0 && c.typ !== 'zustand' ? mitFoto(anzeige({ ...c, einheit: '' }, z[c.k]), `t:${a.k}:${z.id}`) : c.typ === 'zustand' ? { content: ZUSTAND[z[c.k]] || (blanko ? '' : '–'), styles: z[c.k] === 'mangel' ? rot : {} } : anzeige({ ...c, einheit: '' }, z[c.k]))),
         ...ber.map((c) => formatMenge(c.formel(z))),
       ]);
       if (ber.some((c) => c.summe)) body.push([{ content: 'Summe', colSpan: a.spalten.length, styles: { fontStyle: 'bold', halign: 'right' } }, ...ber.map((c) => ({ content: c.summe ? formatMenge(b.summen[`${a.k}.${c.k}`] || 0) : '', styles: { fontStyle: 'bold' } }))]);
       platz(14);
       doc.setFontSize(10).setFont('helvetica', 'bold').setTextColor(0).text(a.titel, RAND, y);
       y += 2;
-      doc.autoTable({ ...basis, startY: y, head: [[...a.spalten.map((c) => `${c.l}${c.einheit ? ` (${c.einheit})` : ''}`), ...ber.map((c) => `${c.l} (${c.einheit})`)]], body });
+      doc.autoTable({ ...basis, startY: y, head: [[...a.spalten.map((c) => `${c.l}${c.einheit ? ` (${c.einheit})` : ''}`), ...ber.map((c) => `${c.l} (${c.einheit})`)]], body, ...(blanko ? { bodyStyles: { minCellHeight: 7 } } : {}) });
     }
     y = doc.lastAutoTable.finalY + 6;
   }
-  const zeilen = [
+  const zeilen = blanko ? [] : [
     ...b.werte.map((x) => `${x.l}: ${x.wert}`),
     ...(!b.bewertet && b.ok ? [] : [b.ok ? 'Es wurden keine Mängel festgestellt.' : 'Festgestellte Mängel:']),
     ...b.maengel.map((m) => `– ${m}`),

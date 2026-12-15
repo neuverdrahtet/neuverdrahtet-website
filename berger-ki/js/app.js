@@ -47,7 +47,7 @@ import {
   G_ARTEN, SCHUTZKLASSEN, URTEILE, INTERVALLE as G_INTERVALLE, grenzwerte, bewerteGeraet, bewerteGeraetepruefung, neuesGeraet, neueGeraetepruefung,
   naechsteInventarNr, fruehereGeraetepruefungen, faelligeGeraetepruefungen, geraeteCsv,
 } from './geraete.js';
-import { vorlage as protokollVorlage, vorlagenFuer, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle, vertragsIntervall, maengelUebernehmen, offeneUebernahme, protokollMaengel } from './protokolle.js';
+import { vorlage as protokollVorlage, vorlageVon, vorlagenFuer, setzeEigeneVorlagen, editorAusVorlage, vorlageAusEditor, ABSCHNITT_ARTEN, VORLAGEN as PROTOKOLL_VORLAGEN, eigeneVorlagen, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle, vertragsIntervall, maengelUebernehmen, offeneUebernahme, protokollMaengel } from './protokolle.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -156,6 +156,7 @@ async function ladeBetrieb() {
     } catch (err) { console.error('Übernahme in den gemeinsamen Bestand:', err); }
   }
   betrieb = { ...STANDARD_BETRIEB, ...(await store.getBetrieb() || {}) };
+  setzeEigeneVorlagen(betrieb.eigeneProtokolle);
   if (!betrieb.email && nutzer.email) betrieb.email = nutzer.email;
   starteLive();
   // Rückkehr vom Stripe-Checkout
@@ -169,6 +170,7 @@ async function ladeBetrieb() {
 
 async function speichereBetrieb(update) {
   betrieb = { ...betrieb, ...update };
+  if (update.eigeneProtokolle) setzeEigeneVorlagen(update.eigeneProtokolle);
   await store.setBetrieb(update);
 }
 
@@ -215,6 +217,7 @@ function route({ scroll = 0 } = {}) {
     texte: [renderTexte, ''],
     automatik: [renderAutomatik, ''],
     vertraege: [renderVertraege, ''],
+    protokollvorlagen: [renderProtokollvorlagen, ''],
   };
   let render;
   let tab = '';
@@ -248,6 +251,7 @@ function menue() {
     { titel: 'Arbeit', eintraege: [
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
+      { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
       { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkora.verfuegbar ? 'Kommen aus Werkora' : 'Team anlegen: Name, Farbe auf der Plantafel, Kontakt, Wochenstunden' },
       { route: 'team', icon: '👷', titel: 'Team', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge ohne Termin einplanen' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist' },
@@ -3403,12 +3407,13 @@ async function protokollNeuDialog(p) {
       ${elektro ? '' : `<div class="label"><span>Elektro</span></div><div class="karte">
         <button type="button" class="zeile" data-elektro="anlage"><span class="zeile-main"><span class="zeile-titel">Prüfprotokoll elektrische Anlage</span></span><span class="pfeil">›</span></button>
         <button type="button" class="zeile" data-elektro="geraete"><span class="zeile-main"><span class="zeile-titel">Geräteprüfung</span></span><span class="pfeil">›</span></button></div>`}
-    </div>`);
+    </div>
+    ${mitarbeiterModus ? '' : '<a class="btn sekundaer block" href="#/protokollvorlagen" style="margin-top:12px">＋ Eigene Vorlage anlegen</a>'}`);
   s.querySelectorAll('[data-elektro]').forEach((b) => b.addEventListener('click', () => (b.dataset.elektro === 'anlage' ? pruefNeuDialog(p) : geraeteNeuDialog(p))));
   s.querySelectorAll('[data-vorlage]').forEach((b) => b.addEventListener('click', async () => {
     const vorlageId = b.dataset.vorlage;
     const reihe = protokollVorlage(vorlageId)?.reihe;
-    const passt = (y) => y.vorlage === vorlageId || (reihe && protokollVorlage(y.vorlage)?.reihe === reihe);
+    const passt = (y) => y.vorlage === vorlageId || (reihe && vorlageVon(y)?.reihe === reihe);
     const projekte = await store.list('projekte');
     const frueher = projekte.filter((x) => x.id === p.id || (p.kundeId && x.kundeId === p.kundeId))
       .flatMap((x) => (x.protokolle || []).filter(passt))
@@ -3473,7 +3478,7 @@ async function protokollAnlegen(p, vorlageId, uebernehmen = null) {
 
 const protokollZeilen = (p) => [...(p.protokolle || [])].sort((a, b) => String(b.datum).localeCompare(String(a.datum))).map((pr) => {
   const b = bewerteProtokoll(pr);
-  const v = protokollVorlage(pr.vorlage);
+  const v = vorlageVon(pr);
   return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/protokoll/${encodeURIComponent(pr.id)}"><span class="aufgabe-icon" aria-hidden="true">📋</span><span class="zeile-main"><span class="zeile-titel">${esc(pr.titel || v?.titel || 'Protokoll')}${pr.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([formatDatum(pr.datum), v?.gewerk, pr.abgeschlossen ? (!b.bewertet && b.ok ? 'abgeschlossen' : b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`) : 'in Arbeit', pr.abgeschlossen && naechsterProtokollTermin(pr) ? `nächster Termin ${formatDatum(naechsterProtokollTermin(pr))}` : ''].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
 }).join('');
 
@@ -3482,7 +3487,7 @@ async function renderProtokoll(id, prId) {
   if (!(p.protokolle || []).some((x) => x.id === prId)) { plattform.ersetze(`#/p/${id}`); return; }
   const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
   const pr = () => p.protokolle.find((x) => x.id === prId);
-  const v = protokollVorlage(pr().vorlage);
+  const v = vorlageVon(pr());
   if (!v) { view.innerHTML = '<div class="leer"><p>Unbekannte Protokollvorlage.</p></div>'; return; }
   const fotoIds = new Set((pr().fotos || []).map((f) => f.id));
   const akte = new Map((fotoIds.size ? await store.list('akte') : []).filter((e) => fotoIds.has(e.id)).map((e) => [e.id, e]));
@@ -3867,6 +3872,154 @@ async function waehleVorlage(entwurf) {
     toast('Projekt aus Vorlage erstellt', 'ok');
     geheZu(`#/p/${p.id}`);
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Eigene Protokollvorlagen (betrieb.eigeneProtokolle)
+// ---------------------------------------------------------------------------
+async function renderProtokollvorlagen() {
+  const alle = () => betrieb.eigeneProtokolle || [];
+  const aktiv = alle().filter((v) => !v.geloescht).sort((a, b) => a.titel.localeCompare(b.titel, 'de'));
+  const gruppen = new Map();
+  for (const v of PROTOKOLL_VORLAGEN) { if (!gruppen.has(v.gewerk)) gruppen.set(v.gewerk, []); gruppen.get(v.gewerk).push(v); }
+  const anzahl = (v) => v.abschnitte.reduce((n, a) => n + (a.punkte || a.felder || a.spalten || []).length, 0);
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Protokollvorlagen</h1>
+    <p class="mute">Stell dir eigene Protokolle zusammen: Prüfpunkte mit i. O. / Mangel, Eingabefelder mit Grenzwerten, Tabellen und eine Mängelliste. Du kannst auch eine mitgelieferte Vorlage kopieren und anpassen. Eigene Vorlagen erscheinen bei jedem Projekt unter „Neues Protokoll“.</p>
+    <h2 class="h2">Eigene Vorlagen <small>${aktiv.length || ''}</small></h2>
+    ${aktiv.length ? `<div class="karte">${aktiv.map((v) => `
+      <div class="zeile schluss-zeile">
+        <button type="button" class="zeile-main" data-bearbeiten="${esc(v.id)}"><span class="zeile-titel">${esc(v.titel)}</span><span class="zeile-sub">${esc([v.gewerk, `${v.abschnitte.length} ${v.abschnitte.length === 1 ? 'Abschnitt' : 'Abschnitte'}`, `${anzahl(v)} Punkte`, v.wiederkehr ? WIEDERHOLUNGEN.find(([m]) => m === v.wiederkehr.monate)?.[1] : ''].filter(Boolean).join(' · '))}</span></button>
+        <button type="button" class="rund" data-weg="${esc(v.id)}" aria-label="Vorlage ${esc(v.titel)} löschen">✕</button>
+      </div>`).join('')}</div>` : '<p class="mute">Noch keine eigenen Vorlagen.</p>'}
+    <button type="button" class="btn block" id="pv-neu" style="margin-top:12px">＋ Neue Vorlage</button>
+    <h2 class="h2">Mitgelieferte Vorlage kopieren</h2>
+    <div class="vorlagen-liste">${[...gruppen.entries()].map(([g, liste]) => `<div class="label"><span>${esc(g)}</span></div><div class="karte">${liste.map((v) => `<button type="button" class="zeile" data-kopie="${esc(v.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(v.titel)}</span><span class="zeile-sub">${v.abschnitte.length} Abschnitte · kopieren und anpassen</span></span><span class="pfeil">›</span></button>`).join('')}</div>`).join('')}</div>`;
+  view.querySelector('#pv-neu').addEventListener('click', () => protokollvorlageEditor({ titel: '', gewerk: '', unterschrift1: 'Auftragnehmer', unterschrift2: 'Auftraggeber', monate: 0, abschnitte: [
+    { typ: 'felder', titel: 'Allgemein', text: 'Objekt / Anlage\nAnlass: Erstprüfung / Wiederholungsprüfung / Störung' },
+    { typ: 'check', titel: 'Prüfung', text: '' },
+    { typ: 'maengel', titel: 'Mängel', text: '' },
+  ] }));
+  view.querySelectorAll('[data-bearbeiten]').forEach((b) => b.addEventListener('click', () => {
+    const v = alle().find((x) => x.id === b.dataset.bearbeiten);
+    if (v) protokollvorlageEditor(editorAusVorlage(v), v);
+  }));
+  view.querySelectorAll('[data-kopie]').forEach((b) => b.addEventListener('click', () => {
+    const v = PROTOKOLL_VORLAGEN.find((x) => x.id === b.dataset.kopie);
+    if (v) protokollvorlageEditor(editorAusVorlage(v, { kopie: true }));
+  }));
+  view.querySelectorAll('[data-weg]').forEach((b) => b.addEventListener('click', async () => {
+    const v = alle().find((x) => x.id === b.dataset.weg);
+    if (!v || !(await bestaetigen(`Vorlage „${v.titel}“ löschen? Protokolle, die schon damit angelegt sind, bleiben unverändert.`, { ja: 'Löschen' }))) return;
+    await speichereBetrieb({ eigeneProtokolle: alle().map((x) => (x.id === v.id ? { ...x, geloescht: true, geaendert: heuteIso() } : x)) });
+    toast('Vorlage gelöscht', 'ok');
+    route();
+  }));
+}
+
+/** Editor für eine eigene Protokollvorlage; `alt` ist die gespeicherte Fassung. */
+function protokollvorlageEditor(modell, alt = null) {
+  let m = JSON.parse(JSON.stringify(modell));
+  const arten = Object.fromEntries(ABSCHNITT_ARTEN);
+  const gewerke = [...new Set([...(betrieb.gewerke || []), ...PROTOKOLL_VORLAGEN.map((v) => v.gewerk)])];
+  const lies = () => {
+    const f = view.querySelector('#pvf');
+    if (!f) return;
+    m = { ...m, titel: f.titel.value, gewerk: f.gewerk.value, unterschrift1: f.unterschrift1.value, unterschrift2: f.unterschrift2.value, monate: Number(f.monate.value) || 0 };
+    m.abschnitte = [...f.querySelectorAll('[data-abschnitt]')].map((el, i) => ({
+      k: m.abschnitte[i]?.k || '',
+      typ: el.querySelector('[name=typ]').value,
+      titel: el.querySelector('[name=atitel]').value,
+      text: el.querySelector('[name=text]')?.value || '',
+      vorgabe: el.querySelector('[name=vorgabe]')?.value || '',
+    }));
+  };
+  const platzhalter = { check: 'Ein Prüfpunkt pro Zeile, z. B.\nSchutzleiter angeschlossen\nBeschriftung vorhanden', felder: 'Ein Feld pro Zeile, z. B.\nHersteller\nAnlagendruck (bar) 1-3\nArt: Neubau / Bestand\nNächste Prüfung [datum]', tabelle: 'Eine Spalte pro Zeile, z. B.\nRaum\nZustand [zustand]\nFläche (m²)\nBemerkung' };
+  const zeichne = () => {
+    view.innerHTML = `${kopf({ zurueck: '#/protokollvorlagen' })}
+      <h1 class="h1">${alt ? 'Vorlage bearbeiten' : 'Neue Protokollvorlage'}</h1>
+      <form id="pvf" novalidate>
+        <div class="karte pr-karte">
+          <label class="feld"><span>Name des Protokolls</span><input name="titel" maxlength="120" required value="${esc(m.titel)}" placeholder="z. B. Wartungsprotokoll Lüftungsanlage"></label>
+          <label class="feld"><span>Gewerk</span><input name="gewerk" maxlength="60" list="pv-gewerke" value="${esc(m.gewerk)}" placeholder="z. B. Lüftung"><datalist id="pv-gewerke">${gewerke.map((g) => `<option value="${esc(g)}">`).join('')}</datalist></label>
+          <div class="reihe">
+            <label class="feld"><span>Unterschrift 1</span><input name="unterschrift1" maxlength="60" value="${esc(m.unterschrift1)}" placeholder="Auftragnehmer"></label>
+            <label class="feld"><span>Unterschrift 2</span><input name="unterschrift2" maxlength="60" value="${esc(m.unterschrift2)}" placeholder="Auftraggeber"></label>
+          </div>
+          <label class="feld"><span>Nächster Termin (Erinnerung)</span><select name="monate">${WIEDERHOLUNGEN.map(([mo, l]) => `<option value="${mo}" ${Number(m.monate) === mo ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        </div>
+        ${m.abschnitte.map((a, i) => `
+        <div class="karte pr-karte pv-abschnitt" data-abschnitt="${i}">
+          <div class="pv-kopf">
+            <strong>Abschnitt ${i + 1}</strong>
+            <span class="pv-knoepfe">
+              <button type="button" class="rund" data-hoch="${i}" aria-label="Abschnitt ${i + 1} nach oben" ${i === 0 ? 'disabled' : ''}>↑</button>
+              <button type="button" class="rund" data-runter="${i}" aria-label="Abschnitt ${i + 1} nach unten" ${i === m.abschnitte.length - 1 ? 'disabled' : ''}>↓</button>
+              <button type="button" class="rund" data-entfernen="${i}" aria-label="Abschnitt ${i + 1} entfernen">✕</button>
+            </span>
+          </div>
+          <div class="reihe">
+            <label class="feld"><span>Art</span><select name="typ" data-typ="${i}">${ABSCHNITT_ARTEN.map(([k, l]) => `<option value="${k}" ${a.typ === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+            <label class="feld"><span>Überschrift</span><input name="atitel" maxlength="80" value="${esc(a.titel)}" placeholder="${esc(arten[a.typ] || '')}"></label>
+          </div>
+          ${a.typ === 'maengel' ? '<p class="mute klein">Tabelle mit Mangel, Ort, Frist und Erledigt. Offene Mängel lassen sich nach dem Abschluss in die Mängelliste des Projekts übernehmen.</p>' : `
+          <label class="feld"><span>${a.typ === 'check' ? 'Prüfpunkte' : a.typ === 'felder' ? 'Felder' : 'Spalten'} <small class="mute">· eine pro Zeile${a.typ === 'check' ? ', bewertet mit i. O. / Mangel / entfällt' : ''}</small></span><textarea name="text" rows="${Math.min(14, Math.max(4, String(a.text || '').split('\n').length + 1))}" placeholder="${esc(platzhalter[a.typ])}">${esc(a.text || '')}</textarea></label>
+          ${a.typ === 'tabelle' ? `<label class="feld"><span>Vorgegebene Zeilen <small class="mute">· optional, Eintrag der ersten Spalte, einer pro Zeile</small></span><textarea name="vorgabe" rows="3" placeholder="z. B.\nFlur\nKüche\nBad">${esc(a.vorgabe || '')}</textarea></label>` : ''}`}
+        </div>`).join('')}
+        <div class="chip-reihe" style="margin:4px 0 14px">${ABSCHNITT_ARTEN.map(([k, l]) => `<button type="button" class="chip" data-plus="${k}">＋ ${esc(l.replace(/ \(.*\)$/, ''))}</button>`).join('')}</div>
+        <details class="karte pr-karte pv-hilfe">
+          <summary>So schreibst du Felder und Spalten</summary>
+          <ul class="mute klein">
+            <li><code>Hersteller</code> – Textfeld</li>
+            <li><code>Anlagendruck (bar) 1-3</code> – Zahl mit Einheit; außerhalb von 1 bis 3 zählt als Mangel. Auch <code>min 1</code> oder <code>max 0</code>.</li>
+            <li><code>Bauart: Neubau / Bestand / Umbau</code> – Auswahl</li>
+            <li><code>Nächste Prüfung [datum]</code> – auch <code>[zahl]</code>, <code>[zeit]</code>, <code>[lang]</code> (mehrzeiliger Text) und <code>[text]</code></li>
+            <li><code>Zustand [zustand]</code> – nur in Tabellen: i. O. / Mangel / entfällt je Zeile</li>
+          </ul>
+        </details>
+        <div class="reihe">
+          <button type="button" class="btn sekundaer" id="pv-vorschau">PDF-Vorschau</button>
+          <button type="submit" class="btn">Speichern</button>
+        </div>
+      </form>`;
+    const f = view.querySelector('#pvf');
+    f.querySelectorAll('[data-typ]').forEach((el) => el.addEventListener('change', () => { lies(); zeichne(); }));
+    f.querySelectorAll('[data-plus]').forEach((b) => b.addEventListener('click', () => {
+      lies();
+      m.abschnitte.push({ typ: b.dataset.plus, titel: '', text: '' });
+      zeichne();
+      view.querySelector(`[data-abschnitt="${m.abschnitte.length - 1}"] [name=atitel]`)?.focus();
+    }));
+    const tausche = (i, j) => { lies(); [m.abschnitte[i], m.abschnitte[j]] = [m.abschnitte[j], m.abschnitte[i]]; zeichne(); };
+    f.querySelectorAll('[data-hoch]').forEach((b) => b.addEventListener('click', () => tausche(Number(b.dataset.hoch), Number(b.dataset.hoch) - 1)));
+    f.querySelectorAll('[data-runter]').forEach((b) => b.addEventListener('click', () => tausche(Number(b.dataset.runter), Number(b.dataset.runter) + 1)));
+    f.querySelectorAll('[data-entfernen]').forEach((b) => b.addEventListener('click', () => { lies(); m.abschnitte.splice(Number(b.dataset.entfernen), 1); zeichne(); }));
+    const definition = () => {
+      lies();
+      return vorlageAusEditor({ ...m, id: alt?.id || `e-${uid()}` }, alt);
+    };
+    f.querySelector('#pv-vorschau').addEventListener('click', async () => {
+      let def;
+      try { def = definition(); } catch (err) { toast(err.message, 'fehler'); return; }
+      const pr = { id: 'vorschau', vorlage: def.id, vorlageDef: def, titel: def.titel, datum: heuteIso(), werte: {}, tabellen: Object.fromEntries(def.abschnitte.filter((a) => a.typ === 'tabelle').map((a) => [a.k, (a.vorgabe || []).map((z, i) => ({ id: `v${i}`, ...z }))])), unterschriften: {}, fotos: [], wiederholung: def.wiederkehr?.monate || 0 };
+      pdfSheet({ titel: 'Vorschau', untertitel: 'Leeres Protokoll nach dieser Vorlage – auch zum Ausdrucken', erzeuge: async () => (await import('./pdf.js')).protokollPdf({ projekt: { id: 'vorschau', titel: 'Beispielprojekt' }, pr, betrieb, kunde: null, blanko: true }) });
+    });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      let def;
+      try { def = definition(); } catch (err) { toast(err.message, 'fehler'); return; }
+      def.geaendert = heuteIso();
+      const liste = betrieb.eigeneProtokolle || [];
+      const neu = liste.some((x) => x.id === def.id) ? liste.map((x) => (x.id === def.id ? def : x)) : [...liste, def];
+      try {
+        await speichereBetrieb({ eigeneProtokolle: neu });
+      } catch (err) { toast(err.message, 'fehler'); return; }
+      toast(alt ? 'Vorlage gespeichert' : 'Vorlage angelegt', 'ok');
+      if (location.hash === '#/protokollvorlagen') route(); else geheZu('#/protokollvorlagen');
+    });
+  };
+  zeichne();
+  window.scrollTo(0, 0);
 }
 
 async function renderVorlagen() {
