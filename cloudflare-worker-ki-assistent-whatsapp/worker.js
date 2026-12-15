@@ -334,7 +334,7 @@ function buildSystemPrompt(telefon) {
 Kontakt: Krayerstr. 245, 45307 Essen · Telefon 020189040405 · E-Mail neuverdrahtet@gmail.com
 Einsatzgebiet: Essen (alle Stadtteile) und Ruhrgebiet (u.a. Bochum, Mülheim an der Ruhr, Oberhausen, Gelsenkirchen, Bottrop, Duisburg).
 
-Leistungen (bewusst auf kleinere Elektroarbeiten und Service fokussiert): Elektro-Kleinaufträge, Fehlersuche & Störungen, Beleuchtungstechnik, E-Check, DGUV-V3-Prüfung, Wartung, Rauchwarnmelder.
+Leistungen: Elektroinstallation (Neubau & Altbau), Elektro-Kleinaufträge, Fehlersuche & Störungen, Beleuchtungstechnik, E-Check, DGUV-V3-Prüfung, Wartung (inkl. Wärmepumpen-/Klimaanlagenwartung), Rauchwarnmelder, Wallbox (privat), Smart Home (Nachrüstung im Bestand).
 
 Die WhatsApp-Telefonnummer deines Gesprächspartners ist bereits bekannt: ${telefon}. Du musst NICHT danach fragen.
 

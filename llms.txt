@@ -2,7 +2,7 @@
 
 > Elektriker-Service in Essen (Nordrhein-Westfalen, Deutschland). Geschäftsführer: Danny Berger.
 > Slogan: "Technik, die weiterdenkt.".
-> Elektro-Kleinaufträge, Fehlersuche & Störungen, Mess- und Prüftechnik (DGUV V3, VDE, E-Check), Wartung (inkl. Wärmepumpen- und Klimaanlagenwartung), Beleuchtung, Rauchwarnmelder, Wallbox (privat) und Smart Home (Nachrüstung im Bestand) — ein Ansprechpartner für das gesamte Anliegen.
+> Elektroinstallation (Neubau & Altbau), Elektro-Kleinaufträge, Fehlersuche & Störungen, Mess- und Prüftechnik (DGUV V3, VDE, E-Check), Wartung (inkl. Wärmepumpen- und Klimaanlagenwartung), Beleuchtung, Rauchwarnmelder, Wallbox (privat) und Smart Home (Nachrüstung im Bestand) — ein Ansprechpartner für das gesamte Anliegen.
 
 ## Kontakt
 - Adresse: Krayerstr. 245, 45307 Essen
@@ -31,6 +31,7 @@
 
 ## Elektrotechnik
 - [Elektrotechnik-Übersicht](https://neuverdrahtet.com/elektrotechnik.html)
+- [Elektroinstallation](https://neuverdrahtet.com/elektrotechnik-elektroinstallation.html): Elektroinstallation für Neubau und Altbau — Verkabelung, Zählerschrank- und Verteilungserneuerung, auch als komplette Sanierung im bewohnten Zustand.
 - [Beleuchtungstechnik](https://neuverdrahtet.com/elektrotechnik-beleuchtungstechnik.html)
 - [Rauchwarnmelder](https://neuverdrahtet.com/elektrotechnik-rauchwarnmelder.html)
 - [Wallbox](https://neuverdrahtet.com/wallbox.html): Wallbox-Installation für private Stellplätze, Garage oder Carport.
@@ -52,10 +53,10 @@
 - [Elektro-Ratgeber: Häufige Fragen einfach erklärt](https://neuverdrahtet.com/ratgeber.html)
 
 ## Privatkunden
-- [Privatkunden](https://neuverdrahtet.com/privatkunden.html): Elektro-Kleinaufträge, Wallbox, Smart Home, Fehlersuche, Mess- und Prüftechnik sowie Wartung für Eigenheim und Eigentumswohnung.
+- [Privatkunden](https://neuverdrahtet.com/privatkunden.html): Elektroinstallation, Elektro-Kleinaufträge, Wallbox, Smart Home, Fehlersuche, Mess- und Prüftechnik sowie Wartung für Eigenheim und Eigentumswohnung.
 
 ## Geschäftskunden
-- [Geschäftskunden](https://neuverdrahtet.com/geschaeftskunden.html): Ein Ansprechpartner für Mess- und Prüftechnik, Wartung und Fehlersuche.
+- [Geschäftskunden](https://neuverdrahtet.com/geschaeftskunden.html): Ein Ansprechpartner für Elektroinstallation, Mess- und Prüftechnik, Wartung und Fehlersuche.
 
 ## Stadtteile in Essen
 - [Alle Stadtteile im Überblick](https://neuverdrahtet.com/einsatzgebiet.html)
