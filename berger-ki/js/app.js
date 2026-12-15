@@ -25,7 +25,7 @@ import { links } from './links.js';
 import { werkora, lexware } from './anbindung.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
-import { tafelTermin, mitarbeiterDatensatz, freieFarbe, MA_FARBEN, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso, zeitDatensatz, laufMinuten, zeitenFuerStundennachweis, einladungsCode, normalisiereCode, codeAnzeige, EINLADUNG_TAGE, nettoMinuten, mitarbeiterAkte, abwesenheit, urlaubskonto, monatsStunden, VERTRAGSARTEN, LOHNARTEN, ABWESENHEITEN } from './team.js';
+import { tafelTermin, mitarbeiterDatensatz, freieFarbe, MA_FARBEN, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso, zeitDatensatz, laufMinuten, zeitenFuerStundennachweis, einladungsCode, normalisiereCode, codeAnzeige, EINLADUNG_TAGE, nettoMinuten, BUNDESLAENDER, mitarbeiterAkte, abwesenheit, urlaubskonto, monatsStunden, VERTRAGSARTEN, LOHNARTEN, ABWESENHEITEN } from './team.js';
 import { INTERVALLE, ABRECHNUNG, vertrag, naechstePeriode, faelligePerioden, periodenText, vertragAbrechnen, vertragsWert, vertragsUebersicht } from './vertraege.js';
 import {
   SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
@@ -363,10 +363,24 @@ async function renderPostfachNachricht(id) {
   view.querySelector('#pf-archiv')?.addEventListener('click', async () => {
     try { await mail.archivieren(id); toast('Archiviert', 'ok'); geheZu('#/postfach'); } catch (err) { toast(err.message, 'fehler'); }
   });
-  view.querySelector('#pf-projekt').addEventListener('click', () => {
+  view.querySelector('#pf-projekt').addEventListener('click', async (ev) => {
+    ev.currentTarget.disabled = true;
     const beschreibung = `${e.betreff}\n\n${text}`.slice(0, 4000);
-    sichereEntwurf({ beschreibung, ort: kunde?.ort || '', bilder: [], ...(kunde ? { kundeId: kunde.id } : {}) });
-    toast(kunde ? `Neues Projekt für ${kundenName(kunde)}` : 'Neues Projekt – Kunde danach im Projekt wählen');
+    // Fotos aus der E-Mail gleich mitnehmen (wie beim Hochladen verkleinert), damit die KI sie sieht
+    const bilder = [];
+    let zuViel = 0;
+    for (const a of anhaenge.filter((x) => /^image\/(jpeg|png|webp|heic|heif|gif)$/i.test(x.mime))) {
+      if (bilder.length >= MAX_BILDER) { zuViel++; continue; }
+      try {
+        const datei = new File([await anhangBlob(a)], a.name, { type: a.mime });
+        const gross = await bildAlsDataUrl(datei, { maxSeite: 1024, qualitaet: 0.65 });
+        const bild = bildPasstNoch(bilder, gross) && gross.length <= MAX_BILD_ZEICHEN ? gross : await bildAlsDataUrl(datei, { maxSeite: 720, qualitaet: 0.5 });
+        if (bildPasstNoch(bilder, bild) && bild.length <= MAX_BILD_ZEICHEN) bilder.push(bild); else zuViel++;
+      } catch { zuViel++; }
+    }
+    sichereEntwurf({ beschreibung, ort: kunde?.ort || '', bilder, ...(kunde ? { kundeId: kunde.id } : {}) });
+    const fotos = bilder.length ? ` mit ${bilder.length} ${bilder.length === 1 ? 'Foto' : 'Fotos'}` : '';
+    toast(`${kunde ? `Neues Projekt für ${kundenName(kunde)}` : 'Neues Projekt – Kunde danach im Projekt wählen'}${fotos}${zuViel ? ` (${zuViel} Foto${zuViel === 1 ? '' : 's'} passte${zuViel === 1 ? '' : 'n'} nicht mehr)` : ''}`);
     geheZu('#/neu');
   });
   view.querySelector('#pf-kunde')?.addEventListener('click', () => {
@@ -424,7 +438,7 @@ function menue() {
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
       { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
-      { route: 'team', icon: '👷', titel: 'Team', sub: werkoraTeam() ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge einplanen, Zeiten freigeben' },
+      { route: 'team', icon: '👷', titel: 'Team', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge einplanen, Zeiten freigeben' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist' },
     ] },
     { titel: 'Kalkulation', eintraege: [
@@ -5503,6 +5517,9 @@ function renderFirma() {
       <p class="mute klein">Schlusstexte, AGB und Widerrufsbelehrung: <a href="#/texte">Menü → Schlusstexte, AGB & Widerruf</a></p>
       <div class="label">Rechnung</div>
       <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" step="1" min="0" inputmode="numeric" value="${esc(b.zahlungszielTage ?? 14)}"></label>
+      <div class="label">Arbeitszeit</div>
+      <label class="feld"><span>Bundesland (gesetzliche Feiertage)</span><select name="bundesland">${BUNDESLAENDER.map(([k, l]) => `<option value="${k}" ${(b.bundesland || 'NW') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <p class="mute klein" style="margin-top:-4px">Feiertage werden beim Soll der Mitarbeiter (Stunden je Woche und Monat) und beim Urlaub nicht mitgezählt.</p>
       <div class="label">Mahnwesen</div>
       <div class="reihe">
         <label class="feld"><span>Mahngebühr Privatkunden (€)</span><input name="mahngebuehr" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(b.mahngebuehr ?? 2.5)}"></label>
@@ -5587,9 +5604,9 @@ const TEAM_REITER = [['planen', '📅 Einplanen'], ['zeiten', '⏱ Zeiten'], ['w
 
 async function renderTeam() {
   const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
-  // Zeiten und Wartungen lesen Werkoras Zeiterfassung/Projekte; Einplanen geht auch ohne
-  // ohne Werkora: Zeiten aus der eigenen Zeiterfassung, Wartungen brauchen Werkora
-  const reiterListe = werkoraTeam() ? TEAM_REITER : TEAM_REITER.filter(([id]) => id !== 'wartungen');
+  // Wartungen lesen offene Wartungsprojekte aus Werkora (auch wenn das Team in
+  // Berger KI läuft) und legen daraus Berger-KI-Projekte an; ohne Werkora entfällt der Reiter
+  const reiterListe = werkora.verfuegbar ? TEAM_REITER : TEAM_REITER.filter(([id]) => id !== 'wartungen');
   const reiter = reiterListe.some(([id]) => id === teile[1]) ? teile[1] : 'planen';
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Team</h1>
@@ -5859,10 +5876,11 @@ async function renderMitarbeiterAkte(id) {
   const jahr = Number(heute.slice(0, 4));
   const [zeiten, freigaben, akte] = await Promise.all([zeitQuelle.liste().catch(() => []), store.list('freigaben').catch(() => []), store.list('akte')]);
   const monate = Array.from({ length: 6 }, (_, i) => { const d = new Date(Date.UTC(jahr, Number(heute.slice(5, 7)) - 1 - i, 1)); return d.toISOString().slice(0, 7); });
-  const stunden = monate.filter((mo, i) => i === 0 || !m.eintrittsdatum || `${mo}-31` >= m.eintrittsdatum).map((mo) => monatsStunden(m, zeiten, { monat: mo, heute }));
+  const land = betrieb.bundesland || 'NW';
+  const stunden = monate.filter((mo, i) => i === 0 || !m.eintrittsdatum || `${mo}-31` >= m.eintrittsdatum).map((mo) => monatsStunden(m, zeiten, { monat: mo, heute, land }));
   const jetzt = stunden[0];
   const konto = zeitkonto(freigaben, m.id);
-  const urlaub = urlaubskonto(m, jahr, { heute });
+  const urlaub = urlaubskonto(m, jahr, { heute, land });
   const abw = [...(m.abwesenheiten || [])].sort((a, b) => b.von.localeCompare(a.von));
   const eintraege = akteFuerMitarbeiter(akte, m.id);
   const art = (liste, k) => liste.find(([x]) => x === k)?.[1] || '';
@@ -5887,9 +5905,9 @@ async function renderMitarbeiterAkte(id) {
     <h2 class="h2">Stunden je Monat</h2>
     <div class="karte tabelle-karte"><table class="ma-stunden">
       <thead><tr><th>Monat</th><th>Ist</th><th>Soll</th><th>Saldo</th><th>Abwesend</th></tr></thead>
-      <tbody>${stunden.map((s) => `<tr><td>${esc(monatName(s.monat))}</td><td>${esc(stundenText(s.ist))}</td><td>${s.mitSoll ? esc(stundenText(s.soll)) : '–'}</td><td class="${s.mitSoll && s.saldo < 0 ? 'rot' : ''}">${s.mitSoll ? esc(stundenText(s.saldo, { vorzeichen: true })) : '–'}</td><td>${esc(Object.entries(s.abwesenheit).map(([k, n]) => `${art(ABWESENHEITEN, k)} ${String(n).replace('.', ',')}`).join(', ') || '–')}</td></tr>`).join('')}</tbody>
+      <tbody>${stunden.map((s) => `<tr><td>${esc(monatName(s.monat))}</td><td>${esc(stundenText(s.ist))}</td><td>${s.mitSoll ? esc(stundenText(s.soll)) : '–'}</td><td class="${s.mitSoll && s.saldo < 0 ? 'rot' : ''}">${s.mitSoll ? esc(stundenText(s.saldo, { vorzeichen: true })) : '–'}</td><td>${esc([...Object.entries(s.abwesenheit).map(([k, n]) => `${art(ABWESENHEITEN, k)} ${String(n).replace('.', ',')}`), s.feiertage ? `Feiertag ${s.feiertage}` : ''].filter(Boolean).join(', ') || '–')}</td></tr>`).join('')}</tbody>
     </table></div>
-    <p class="mute klein">Soll bis heute aus Wochenstunden und Arbeitstagen; Urlaub und Krankheit zählen als erfüllt, Feiertage sind nicht abgezogen. Ist aus der Zeiterfassung${tafel.eigen ? '' : ' (Werkora)'}. <a href="#/team/zeiten">Zeiten ansehen</a></p>
+    <p class="mute klein">Soll bis heute aus Wochenstunden und Arbeitstagen; Urlaub und Krankheit zählen als erfüllt, Feiertage (${esc(BUNDESLAENDER.find(([k]) => k === land)?.[1] || land)}) sind abgezogen. Ist aus der Zeiterfassung${tafel.eigen ? '' : ' (Werkora)'}. <a href="#/team/zeiten">Zeiten ansehen</a></p>
 
     <h2 class="h2">Urlaub & Abwesenheit <small>${abw.length || ''}</small></h2>
     <p class="mute klein" style="margin-top:-6px">${jahr}: genommen ${esc(tageText(urlaub.genommen))}, geplant ${esc(tageText(urlaub.geplant))}, Rest ${esc(tageText(urlaub.rest))}</p>
@@ -6184,7 +6202,7 @@ const zeitQuelle = {
 async function teamZeiten(el, wocheRoh) {
   const woche = /^\d{4}-\d{2}-\d{2}$/.test(wocheRoh || '') ? wochenStart(wocheRoh) : wochenStart(heuteIso());
   const [eintraege, ma, freigaben, projekte] = await Promise.all([zeitQuelle.liste(), tafel.mitarbeiter(), store.list('freigaben'), zeitQuelle.projekte()]);
-  const zeilen = wochenZeiten({ eintraege, mitarbeiter: ma, freigaben, woche });
+  const zeilen = wochenZeiten({ eintraege, mitarbeiter: ma, freigaben, woche, land: betrieb.bundesland || 'NW' });
   const projektName = Object.fromEntries(projekte.map((p) => [p.id, p.titel]));
   const eigen = zeitQuelle.eigen;
   const uhrzeit = (iso) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -6308,7 +6326,7 @@ async function teamWartungen(el) {
   ]);
   const liste = wartungenZuBerechnen({ werkoraProjekte: wp, rechnungen, termine, zeiten, werkoraKunden: wk, kiProjekte: kiP });
   el.innerHTML = `
-    <p class="mute">Wartungen und Prüfungen aus Werkora, die erledigt, aber noch nicht abgerechnet sind. „Abrechnen“ legt ein Projekt mit Kunde und Positionen an – Arbeitszeit aus der Werkora-Zeiterfassung, zum Stundensatz aus deinen Firmendaten.</p>
+    <p class="mute">Wartungen und Prüfungen aus Werkora, die erledigt, aber noch nicht abgerechnet sind. „Abrechnen“ legt ein Projekt mit Kunde und Positionen an – Arbeitszeit aus der Werkora-Zeiterfassung, zum Stundensatz aus deinen Firmendaten.${werkoraTeam() ? '' : ' Neue wiederkehrende Wartungen legst du in Berger KI unter <a href="#/vertraege">Menü › Verträge</a> an.'}</p>
     ${liste.length ? `<div class="karte">${liste.map((w, i) => `
       <div class="zeile wartung-zeile">
         <span class="aufgabe-icon" aria-hidden="true">🔧</span>

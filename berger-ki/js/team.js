@@ -281,11 +281,13 @@ export function zeitenSignatur(eintraege) {
 }
 
 /**
- * Wochenübersicht je Mitarbeiter: Einträge Mo-So, Ist, Soll (Wochenstunden),
+ * Wochenübersicht je Mitarbeiter: Einträge Mo-So, Ist, Soll (Wochenstunden,
+ * abzüglich Feiertage des Bundeslands und Abwesenheiten aus der Akte),
  * Stand der Freigabe (offen / freigegeben / geaendert = nach Freigabe geändert).
  */
-export function wochenZeiten({ eintraege = [], mitarbeiter = [], freigaben = [], woche, standardWochenstunden = 40 }) {
+export function wochenZeiten({ eintraege = [], mitarbeiter = [], freigaben = [], woche, standardWochenstunden = 40, land = '' }) {
   const bis = plusTageIso(woche, 6);
+  const frei = feiertagsSet(woche, bis, land);
   const inWoche = eintraege.filter((e) => lebt(e) && e.mitarbeiterId && e.datum >= woche && e.datum <= bis);
   const fg = Object.fromEntries(freigaben.map((f) => [f.id, f]));
   const ids = new Set([...mitarbeiter.filter((m) => !m.ausgeschieden && !m._geloescht).map((m) => m.id), ...inWoche.map((e) => e.mitarbeiterId)]);
@@ -295,15 +297,22 @@ export function wochenZeiten({ eintraege = [], mitarbeiter = [], freigaben = [],
     const liste = inWoche.filter((e) => e.mitarbeiterId === mid).sort((a, b) => `${a.datum}${a.startzeit || ''}`.localeCompare(`${b.datum}${b.startzeit || ''}`));
     const ist = liste.reduce((s, e) => s + minuten(e), 0);
     const wochenstunden = Number(m.wochenstunden);
-    const soll = Math.round((Number.isFinite(wochenstunden) && m.wochenstunden !== '' && m.wochenstunden != null ? wochenstunden : standardWochenstunden) * 60);
+    const sollVoll = (Number.isFinite(wochenstunden) && m.wochenstunden !== '' && m.wochenstunden != null ? wochenstunden : standardWochenstunden) * 60;
+    // Ausfalltage: Feiertage und Abwesenheiten an Arbeitstagen (ohne Doppelzählung)
+    const tpw = Number(m.arbeitstage) || 5;
+    const tageWoche = werktage(woche, bis, tpw);
+    const sollTage = werktage(woche, bis, tpw, frei)
+      - (m.abwesenheiten || []).filter((a) => a.bis >= woche && a.von <= bis).reduce((n, a) => n + tageIn(a, woche, bis, tpw, frei), 0);
+    const soll = Math.round(tageWoche ? (sollVoll * Math.max(0, sollTage)) / tageWoche : sollVoll);
     const f = fg[freigabeId(mid, woche)];
     const stand = !f ? 'offen' : f.signatur === zeitenSignatur(liste) ? 'freigegeben' : 'geaendert';
     const tage = Array.from({ length: 7 }, (_, i) => {
       const tag = plusTageIso(woche, i);
       return { tag, minuten: liste.filter((e) => e.datum === tag).reduce((s, e) => s + minuten(e), 0) };
     });
-    return { mitarbeiterId: mid, name: m.name || 'Unbekannt', farbe: m.farbe || '', eintraege: liste, tage, ist, soll, saldo: ist - soll, stand, freigabe: f || null };
-  }).filter((z) => z.eintraege.length || z.freigabe || z.soll > 0)
+    return { mitarbeiterId: mid, name: m.name || 'Unbekannt', farbe: m.farbe || '', eintraege: liste, tage, ist, soll, saldo: ist - soll, stand, freigabe: f || null, _aktiv: sollVoll > 0 };
+  }).filter((z) => z.eintraege.length || z.freigabe || z._aktiv)
+    .map(({ _aktiv, ...z }) => z)
     .sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
 
@@ -416,14 +425,68 @@ export function mitarbeiterAkte(d, { alt = {}, jetzt = new Date().toISOString() 
   return neu;
 }
 
-/** Werktage Mo–Fr (bzw. die ersten `tageProWoche` Wochentage) zwischen zwei Daten einschließlich. */
-export function werktage(von, bis, tageProWoche = 5) {
+// ---------------------------------------------------------------------------
+// Gesetzliche Feiertage je Bundesland (bundesweit + landesweit; nur in
+// einzelnen Gemeinden geltende wie Mariä Himmelfahrt in Bayern fehlen)
+// ---------------------------------------------------------------------------
+export const BUNDESLAENDER = [['BW', 'Baden-Württemberg'], ['BY', 'Bayern'], ['BE', 'Berlin'], ['BB', 'Brandenburg'], ['HB', 'Bremen'], ['HH', 'Hamburg'], ['HE', 'Hessen'], ['MV', 'Mecklenburg-Vorpommern'], ['NI', 'Niedersachsen'], ['NW', 'Nordrhein-Westfalen'], ['RP', 'Rheinland-Pfalz'], ['SL', 'Saarland'], ['SN', 'Sachsen'], ['ST', 'Sachsen-Anhalt'], ['SH', 'Schleswig-Holstein'], ['TH', 'Thüringen']];
+
+/** Ostersonntag (gregorianisch, Gauß/Spencer) als ISO-Datum. */
+export function ostersonntag(jahr) {
+  const a = jahr % 19; const b = Math.floor(jahr / 100); const c = jahr % 100;
+  const d = Math.floor(b / 4); const e = b % 4; const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3); const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4); const k = c % 4; const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const monat = Math.floor((h + l - 7 * m + 114) / 31); const tag = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${jahr}-${String(monat).padStart(2, '0')}-${String(tag).padStart(2, '0')}`;
+}
+
+/** Feiertage eines Jahres: [[iso, name], …] sortiert. */
+export function feiertage(jahr, land = 'NW') {
+  const o = ostersonntag(jahr);
+  const f = (mmdd, name) => [`${jahr}-${mmdd}`, name];
+  const liste = [
+    f('01-01', 'Neujahr'), [plusTageIso(o, -2), 'Karfreitag'], [plusTageIso(o, 1), 'Ostermontag'], f('05-01', 'Tag der Arbeit'),
+    [plusTageIso(o, 39), 'Christi Himmelfahrt'], [plusTageIso(o, 50), 'Pfingstmontag'], f('10-03', 'Tag der Deutschen Einheit'),
+    f('12-25', '1. Weihnachtstag'), f('12-26', '2. Weihnachtstag'),
+  ];
+  const hat = (...l) => l.includes(land);
+  if (hat('BW', 'BY', 'ST')) liste.push(f('01-06', 'Heilige Drei Könige'));
+  if (hat('BE') || (hat('MV') && jahr >= 2023)) liste.push(f('03-08', 'Internationaler Frauentag'));
+  if (hat('BW', 'BY', 'HE', 'NW', 'RP', 'SL')) liste.push([plusTageIso(o, 60), 'Fronleichnam']);
+  if (hat('SL')) liste.push(f('08-15', 'Mariä Himmelfahrt'));
+  if (hat('TH') && jahr >= 2019) liste.push(f('09-20', 'Weltkindertag'));
+  if (hat('BB', 'MV', 'SN', 'ST', 'TH') || (hat('HB', 'HH', 'NI', 'SH') && jahr >= 2018)) liste.push(f('10-31', 'Reformationstag'));
+  if (hat('BW', 'BY', 'NW', 'RP', 'SL')) liste.push(f('11-01', 'Allerheiligen'));
+  if (hat('SN')) {
+    // Buß- und Bettag: Mittwoch vor dem 23. November
+    let t = `${jahr}-11-22`;
+    while (new Date(`${t}T12:00:00Z`).getUTCDay() !== 3) t = plusTageIso(t, -1);
+    liste.push([t, 'Buß- und Bettag']);
+  }
+  return liste.sort((x, y) => x[0].localeCompare(y[0]));
+}
+
+/** Feiertage zwischen zwei Daten als Set (für werktage). */
+export function feiertagsSet(von, bis, land = 'NW') {
+  const set = new Set();
+  if (!von || !bis || !land) return set;
+  for (let j = Number(von.slice(0, 4)); j <= Number(bis.slice(0, 4)); j++) for (const [d] of feiertage(j, land)) set.add(d);
+  return set;
+}
+
+/**
+ * Werktage Mo–Fr (bzw. die ersten `tageProWoche` Wochentage) zwischen zwei
+ * Daten einschließlich, ohne die Tage in `frei` (Feiertage).
+ */
+export function werktage(von, bis, tageProWoche = 5, frei = null) {
   if (!von || !bis || bis < von) return 0;
   const n = Math.min(7, Math.max(1, Math.round(Number(tageProWoche) || 5)));
   let tage = 0;
   for (let t = von; t <= bis; t = plusTageIso(t, 1)) {
     const wt = (new Date(`${t}T12:00:00Z`).getUTCDay() + 6) % 7; // 0 = Montag
-    if (wt < n) tage++;
+    if (wt < n && !frei?.has(t)) tage++;
   }
   return tage;
 }
@@ -441,15 +504,15 @@ export function abwesenheit(d, { id }) {
   return { id, art, von, bis, halb, notiz: String(d.notiz || '').trim().slice(0, 200) };
 }
 
-const tageIn = (a, von, bis, tageProWoche) => {
+const tageIn = (a, von, bis, tageProWoche, frei = null) => {
   const v = a.von > von ? a.von : von;
   const b = a.bis < bis ? a.bis : bis;
-  const n = werktage(v, b, tageProWoche);
+  const n = werktage(v, b, tageProWoche, frei);
   return a.halb && n ? 0.5 : n;
 };
 
 /** Urlaubskonto eines Jahres: Anspruch (anteilig bei Ein-/Austritt), genommen, geplant, Rest. */
-export function urlaubskonto(m, jahr, { heute = isoTag() } = {}) {
+export function urlaubskonto(m, jahr, { heute = isoTag(), land = '' } = {}) {
   const anspruchJahr = Number(m.urlaubstage) || 0;
   const start = `${jahr}-01-01`;
   const ende = `${jahr}-12-31`;
@@ -465,9 +528,10 @@ export function urlaubskonto(m, jahr, { heute = isoTag() } = {}) {
   }
   const anspruch = monate === 12 ? anspruchJahr : Math.round((anspruchJahr * monate) / 12 * 2) / 2;
   const tpw = Number(m.arbeitstage) || 5;
+  const frei = feiertagsSet(start, ende, land);
   const urlaub = (m.abwesenheiten || []).filter((a) => a.art === 'urlaub' && a.bis >= start && a.von <= ende);
-  const genommen = urlaub.filter((a) => a.von <= heute).reduce((s, a) => s + tageIn(a, start, a.bis < heute ? a.bis : heute, tpw), 0);
-  const gesamt = urlaub.reduce((s, a) => s + tageIn(a, start, ende, tpw), 0);
+  const genommen = urlaub.filter((a) => a.von <= heute).reduce((s, a) => s + tageIn(a, start, a.bis < heute ? a.bis : heute, tpw, frei), 0);
+  const gesamt = urlaub.reduce((s, a) => s + tageIn(a, start, ende, tpw, frei), 0);
   return { anspruch, genommen, geplant: gesamt - genommen, rest: anspruch - gesamt };
 }
 
@@ -476,7 +540,7 @@ export function urlaubskonto(m, jahr, { heute = isoTag() } = {}) {
  * Arbeitstagen (bis heute, ab Eintritt, bis Austritt), Abwesenheiten
  * (Urlaub, Krank …) zählen als erfüllt. Feiertage sind nicht berücksichtigt.
  */
-export function monatsStunden(m, zeiten = [], { monat, heute = isoTag() } = {}) {
+export function monatsStunden(m, zeiten = [], { monat, heute = isoTag(), land = '' } = {}) {
   const von0 = `${monat}-01`;
   const [j, mo] = monat.split('-').map(Number);
   const ende = `${monat}-${String(new Date(Date.UTC(j, mo, 0)).getUTCDate()).padStart(2, '0')}`;
@@ -484,16 +548,18 @@ export function monatsStunden(m, zeiten = [], { monat, heute = isoTag() } = {}) 
   let bis = ende < heute ? ende : heute;
   if (m.austrittsdatum && m.austrittsdatum < bis) bis = m.austrittsdatum;
   const tpw = Number(m.arbeitstage) || 5;
+  const frei = feiertagsSet(von0, ende, land);
+  const feiertageImMonat = [...frei].filter((d) => d >= von && d <= bis && werktage(d, d, tpw) === 1).length;
   const ws = m.wochenstunden === '' || m.wochenstunden == null ? null : Number(m.wochenstunden);
   const proTag = ws === null || !Number.isFinite(ws) ? 0 : (ws * 60) / tpw;
   const abw = {};
   for (const a of m.abwesenheiten || []) {
     if (a.bis < von || a.von > bis) continue;
-    abw[a.art] = (abw[a.art] || 0) + tageIn(a, von, bis, tpw);
+    abw[a.art] = (abw[a.art] || 0) + tageIn(a, von, bis, tpw, frei);
   }
   const abwTage = Object.entries(abw).filter(([k]) => k !== 'unbezahlt').reduce((s, [, n]) => s + n, 0);
-  const sollTage = Math.max(0, werktage(von, bis, tpw) - abwTage - (abw.unbezahlt || 0));
+  const sollTage = Math.max(0, werktage(von, bis, tpw, frei) - abwTage - (abw.unbezahlt || 0));
   const ist = zeiten.filter((z) => lebt(z) && z.mitarbeiterId === m.id && z.datum >= von0 && z.datum <= ende).reduce((s, z) => s + minuten(z), 0);
   const soll = Math.round(sollTage * proTag);
-  return { monat, ist, soll, saldo: ist - soll, abwesenheit: abw, mitSoll: ws !== null };
+  return { monat, ist, soll, saldo: ist - soll, abwesenheit: abw, mitSoll: ws !== null, feiertage: feiertageImMonat };
 }

@@ -59,6 +59,7 @@ export const MAX_BILD_ZEICHEN = 200 * 1024;
 
 export const STANDARD_BETRIEB = {
   firmenname: '',
+  bundesland: 'NW',
   inhaber: '',
   strasse: '',
   plz: '',
