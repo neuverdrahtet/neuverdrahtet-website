@@ -1071,7 +1071,7 @@ export async function pruefplakettenPdf({ gp, betrieb, start = 1 }) {
 
 /** Protokoll nach Vorlage (protokolle.js): Felder, Prüfpunkte, Tabellen, Ergebnis, zwei Unterschriften. */
 export async function protokollPdf({ projekt, pr, betrieb, kunde, fotos = [] }) {
-  const { vorlage, bewerteProtokoll, ZUSTAND } = await import('./protokolle.js');
+  const { vorlage, bewerteProtokoll, ZUSTAND, naechsterProtokollTermin } = await import('./protokolle.js');
   const v = vorlage(pr.vorlage);
   const JsPDF = await jsPdf();
   const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
@@ -1081,7 +1081,7 @@ export async function protokollPdf({ projekt, pr, betrieb, kunde, fotos = [] }) 
   const w = pr.werte || {};
   const mitFuss = new Set();
   const fuss = () => { const n = doc.getCurrentPageInfo().pageNumber; if (!mitFuss.has(n)) { mitFuss.add(n); fusszeile(doc, betrieb, RAND, grau); } };
-  let y = baustellenKopf(doc, { titel: v.titel, projekt, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Datum', formatDatum(pr.datum)], ['Gewerk', v.gewerk]] });
+  let y = baustellenKopf(doc, { titel: v.titel, projekt, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Datum', formatDatum(pr.datum)], ['Gewerk', v.gewerk], ...(naechsterProtokollTermin(pr) ? [['Nächster Termin', `${formatDatum(naechsterProtokollTermin(pr))}${v.wiederkehr ? ` (${v.wiederkehr.label})` : ''}`]] : [])] });
   const platz = (h) => { if (y + h > 265) { doc.addPage(); fuss(); y = 25; } };
   const basis = { theme: 'grid', margin: { left: RAND, right: RAND, bottom: 28 }, styles: { font: 'helvetica', fontSize: 8, cellPadding: 1.4, overflow: 'linebreak', lineColor: [220, 222, 226], lineWidth: 0.1 }, headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' }, didDrawPage: fuss };
   const rot = { textColor: [185, 28, 28], fontStyle: 'bold' };

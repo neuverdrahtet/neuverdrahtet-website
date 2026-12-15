@@ -25,7 +25,18 @@ export function co2Aequivalent(kaeltemittel, fuellmengeKg, { hermetisch = false 
   if (!gwp || kg === null) return null;
   const t = (gwp * kg) / 1000;
   const schwelle = hermetisch ? 10 : 5;
-  return { t: Math.round(t * 1000) / 1000, gwp, pflicht: t >= schwelle, schwelle };
+  const pflicht = t >= schwelle;
+  // Dichtheitskontrolle ohne Leckage-Erkennungssystem; mit System doppelt so lang
+  const intervall = pflicht ? (t >= 500 ? 3 : t >= 50 ? 6 : 12) : null;
+  return { t: Math.round(t * 1000) / 1000, gwp, pflicht, schwelle, intervall };
+}
+
+/** Hinweistext zur Dichtheitskontrolle nach F-Gase-Verordnung. */
+export function dichtheitsHinweis(co2) {
+  if (!co2) return '';
+  return co2.pflicht
+    ? `Ab ${co2.schwelle} t CO₂-Äq.: Dichtheitskontrolle nach F-Gase-Verordnung mindestens alle ${co2.intervall} Monate (mit Leckage-Erkennungssystem alle ${co2.intervall * 2} Monate)`
+    : `Unter ${co2.schwelle} t CO₂-Äq.: keine Pflicht zur regelmäßigen Dichtheitskontrolle`;
 }
 
 /** Belegreife (CM-%) für Estriche: Richtwerte. */
@@ -43,6 +54,8 @@ export const VORLAGEN = [
   // ------------------------------------------------------------------ SHK / Kälte
   {
     id: 'waermepumpe', gewerk: 'Heizung / Wärmepumpe', titel: 'Inbetriebnahmeprotokoll Wärmepumpe',
+    reihe: 'waermepumpe', objekt: ['anlage.hersteller', 'anlage.typ'],
+    wiederkehr: { monate: 12, vorlage: 'waermepumpe-wartung', label: 'Wartung Wärmepumpe' },
     unterschriften: [['firma', 'Fachbetrieb'], ['kunde', 'Betreiber / Auftraggeber']],
     abschnitte: [
       { k: 'anlage', titel: 'Anlage', typ: 'felder', felder: [
@@ -93,13 +106,15 @@ export const VORLAGEN = [
       const co2 = co2Aequivalent(w['anlage.kaeltemittel'], w['anlage.fuellmenge'], { hermetisch: ja(w['anlage.hermetisch']) });
       if (co2) {
         werte.push({ l: 'CO₂-Äquivalent', wert: `${fmt(co2.t, 3)} t (GWP ${co2.gwp})` });
-        meldungen.push({ art: 'hinweis', text: co2.pflicht ? `Ab ${co2.schwelle} t CO₂-Äq.: regelmäßige Dichtheitskontrolle nach F-Gase-Verordnung` : `Unter ${co2.schwelle} t CO₂-Äq.: keine Pflicht zur regelmäßigen Dichtheitskontrolle` });
+        meldungen.push({ art: 'hinweis', text: dichtheitsHinweis(co2) });
       }
       return { werte, meldungen };
     },
   },
   {
     id: 'klima', gewerk: 'Klima / Kälte', titel: 'Inbetriebnahme- und Dichtheitsprotokoll Klimaanlage',
+    reihe: 'klima', objekt: ['anlage.hersteller', 'anlage.aussen'],
+    wiederkehr: { monate: 12, vorlage: 'klima-wartung', label: 'Wartung Klimaanlage' },
     unterschriften: [['firma', 'Sachkundige Person (Kat. I)'], ['kunde', 'Betreiber / Auftraggeber']],
     abschnitte: [
       { k: 'anlage', titel: 'Anlage', typ: 'felder', felder: [
@@ -145,7 +160,7 @@ export const VORLAGEN = [
       const co2 = kg ? co2Aequivalent(w['anlage.kaeltemittel'], kg) : null;
       if (co2) {
         werte.push({ l: 'Gesamtfüllmenge', wert: `${fmt(kg, 3)} kg` }, { l: 'CO₂-Äquivalent', wert: `${fmt(co2.t, 3)} t (GWP ${co2.gwp})` });
-        meldungen.push({ art: 'hinweis', text: co2.pflicht ? `Ab ${co2.schwelle} t CO₂-Äq.: regelmäßige Dichtheitskontrolle nach F-Gase-Verordnung` : `Unter ${co2.schwelle} t CO₂-Äq.: keine Pflicht zur regelmäßigen Dichtheitskontrolle` });
+        meldungen.push({ art: 'hinweis', text: dichtheitsHinweis(co2) });
       }
       const raum = zahl(w['werte.raum']);
       const aus = zahl(w['werte.ausblas']);
@@ -154,6 +169,122 @@ export const VORLAGEN = [
     },
   },
   // ------------------------------------------------------------------ Bau / Ausbau
+  {
+    id: 'waermepumpe-wartung', gewerk: 'Heizung / Wärmepumpe', titel: 'Wartungsprotokoll Wärmepumpe',
+    reihe: 'waermepumpe', objekt: ['anlage.hersteller', 'anlage.typ'],
+    wiederkehr: { monate: 12, vorlage: 'waermepumpe-wartung', label: 'Wartung Wärmepumpe' },
+    unterschriften: [['firma', 'Fachbetrieb'], ['kunde', 'Betreiber / Auftraggeber']],
+    abschnitte: [
+      { k: 'anlage', titel: 'Anlage', typ: 'felder', felder: [
+        { k: 'bauart', l: 'Bauart', typ: 'auswahl', optionen: ['Luft/Wasser (Monoblock)', 'Luft/Wasser (Split)', 'Sole/Wasser', 'Wasser/Wasser', 'Luft/Luft'] },
+        { k: 'hersteller', l: 'Hersteller' }, { k: 'typ', l: 'Typ / Modell' }, { k: 'seriennr', l: 'Serien-Nr.' },
+        { k: 'kaeltemittel', l: 'Kältemittel', typ: 'auswahl', optionen: ['', ...Object.keys(KAELTEMITTEL)] },
+        { k: 'fuellmenge', l: 'Füllmenge', typ: 'zahl', einheit: 'kg' },
+        { k: 'hermetisch', l: 'Hermetisch geschlossen', typ: 'auswahl', optionen: JN },
+      ] },
+      { k: 'wartung', titel: 'Wartungsarbeiten', typ: 'check', punkte: [
+        ['aussen', 'Außeneinheit / Verdampfer gereinigt, Lamellen frei'],
+        ['kondensat', 'Kondensatablauf frei und frostfrei'],
+        ['ventilator', 'Ventilator und Verdichter laufen ruhig'],
+        ['elektro', 'Elektrische Anschlüsse und Klemmen geprüft'],
+        ['mag', 'Ausdehnungsgefäß-Vordruck und Sicherheitsventil geprüft'],
+        ['filter', 'Schmutzfänger / Filter gereinigt'],
+        ['heizwasser', 'Heizwasser geprüft (pH-Wert, Leitfähigkeit)'],
+        ['regelung', 'Regelung: Heizkurve, Zeitprogramme, Software geprüft'],
+        ['fehler', 'Fehlerspeicher ausgelesen und bewertet'],
+        ['warmwasser', 'Warmwasser: Legionellenschaltung / Schutzanode geprüft'],
+        ['kaeltekreis', 'Kältekreis ohne Anzeichen von Undichtheit'],
+      ] },
+      { k: 'werte', titel: 'Messwerte', typ: 'felder', felder: [
+        { k: 'druck', l: 'Anlagendruck', typ: 'zahl', einheit: 'bar', min: 1, max: 3 },
+        { k: 'vordruck', l: 'Vordruck Ausdehnungsgefäß', typ: 'zahl', einheit: 'bar' },
+        { k: 'vorlauf', l: 'Vorlauftemperatur', typ: 'zahl', einheit: '°C' },
+        { k: 'ruecklauf', l: 'Rücklauftemperatur', typ: 'zahl', einheit: '°C' },
+        { k: 'stunden', l: 'Betriebsstunden Verdichter', typ: 'zahl', einheit: 'h' },
+        { k: 'starts', l: 'Verdichterstarts', typ: 'zahl' },
+      ] },
+      { k: 'empfehlung', titel: 'Empfehlung', typ: 'felder', felder: [
+        { k: 'text', l: 'Empfohlene Maßnahmen / Ersatzteile', typ: 'lang' },
+      ] },
+    ],
+    berechne(w) {
+      const werte = [];
+      const meldungen = [];
+      const vl = zahl(w['werte.vorlauf']);
+      const rl = zahl(w['werte.ruecklauf']);
+      if (vl !== null && rl !== null) werte.push({ l: 'Spreizung', wert: `${fmt(vl - rl, 1)} K` });
+      const h = zahl(w['werte.stunden']);
+      const st = zahl(w['werte.starts']);
+      if (h && st) {
+        const proStunde = st / h;
+        werte.push({ l: 'Starts je Betriebsstunde', wert: fmt(proStunde, 2) });
+        if (proStunde > 3) meldungen.push({ art: 'hinweis', text: 'Viele Verdichterstarts (Takten) – Hydraulik, Pufferspeicher und Heizkurve prüfen' });
+      }
+      const co2 = co2Aequivalent(w['anlage.kaeltemittel'], w['anlage.fuellmenge'], { hermetisch: ja(w['anlage.hermetisch']) });
+      if (co2) {
+        werte.push({ l: 'CO₂-Äquivalent', wert: `${fmt(co2.t, 3)} t (GWP ${co2.gwp})` });
+        meldungen.push({ art: 'hinweis', text: dichtheitsHinweis(co2) });
+      }
+      return { werte, meldungen };
+    },
+  },
+  {
+    id: 'klima-wartung', gewerk: 'Klima / Kälte', titel: 'Wartungs- und Dichtheitsprotokoll Klimaanlage',
+    reihe: 'klima', objekt: ['anlage.hersteller', 'anlage.aussen'],
+    wiederkehr: { monate: 12, vorlage: 'klima-wartung', label: 'Wartung Klimaanlage' },
+    unterschriften: [['firma', 'Sachkundige Person (Kat. I)'], ['kunde', 'Betreiber / Auftraggeber']],
+    abschnitte: [
+      { k: 'anlage', titel: 'Anlage', typ: 'felder', felder: [
+        { k: 'art', l: 'Art', typ: 'auswahl', optionen: ['Split', 'Multi-Split', 'VRF/VRV', 'Monoblock', 'Kaltwassersatz'] },
+        { k: 'hersteller', l: 'Hersteller' }, { k: 'aussen', l: 'Außengerät (Typ / Serien-Nr.)' }, { k: 'innen', l: 'Innengerät(e) (Typ / Raum)', typ: 'lang' },
+        { k: 'kaeltemittel', l: 'Kältemittel', typ: 'auswahl', optionen: ['', ...Object.keys(KAELTEMITTEL)] },
+        { k: 'fuellmenge', l: 'Füllmenge ab Werk', typ: 'zahl', einheit: 'kg' },
+        { k: 'nachfuell', l: 'Nachgefüllt (Inbetriebnahme)', typ: 'zahl', einheit: 'kg' },
+        { k: 'les', l: 'Leckage-Erkennungssystem', typ: 'auswahl', optionen: JN },
+        { k: 'zertifikat', l: 'Sachkunde-/Betriebszertifikat Nr.' },
+      ] },
+      { k: 'wartung', titel: 'Wartungsarbeiten', typ: 'check', punkte: [
+        ['filter', 'Luftfilter Innengerät(e) gereinigt'],
+        ['waermetauscher', 'Wärmetauscher innen gereinigt und desinfiziert'],
+        ['kondensat', 'Kondensatwanne und -ablauf gereinigt, frei'],
+        ['verfluessiger', 'Außengerät / Verflüssiger gereinigt'],
+        ['ventilatoren', 'Ventilatoren und Lager geprüft'],
+        ['daemmung', 'Dämmung der Kältemittelleitungen intakt'],
+        ['elektro', 'Elektrische Anschlüsse geprüft'],
+        ['funktion', 'Funktion Kühlen / Heizen, Fernbedienung'],
+      ] },
+      { k: 'dichtheit', titel: 'Dichtheitskontrolle', typ: 'check', punkte: [
+        ['direkt', 'Direkte Messung (Lecksuchgerät / Schaum) ohne Befund'],
+        ['verbindungen', 'Löt-, Bördel- und Ventilverbindungen geprüft'],
+        ['les', 'Leckage-Erkennungssystem geprüft (falls vorhanden)'],
+        ['kennzeichnung', 'Kennzeichnung vorhanden und lesbar'],
+        ['logbuch', 'Eintrag in die Anlagenaufzeichnungen'],
+      ] },
+      { k: 'werte', titel: 'Messwerte', typ: 'felder', felder: [
+        { k: 'ausblas', l: 'Ausblastemperatur Kühlen', typ: 'zahl', einheit: '°C' },
+        { k: 'raum', l: 'Raumtemperatur', typ: 'zahl', einheit: '°C' },
+        { k: 'nd', l: 'Niederdruck', typ: 'zahl', einheit: 'bar' },
+        { k: 'hd', l: 'Hochdruck', typ: 'zahl', einheit: 'bar' },
+        { k: 'nachgefuellt', l: 'Heute nachgefüllt', typ: 'zahl', einheit: 'kg', max: 0 },
+      ] },
+    ],
+    berechne(w) {
+      const werte = [];
+      const meldungen = [];
+      const kg = (zahl(w['anlage.fuellmenge']) || 0) + (zahl(w['anlage.nachfuell']) || 0);
+      const co2 = kg ? co2Aequivalent(w['anlage.kaeltemittel'], kg) : null;
+      if (co2) {
+        werte.push({ l: 'CO₂-Äquivalent', wert: `${fmt(co2.t, 3)} t (GWP ${co2.gwp})` });
+        const mitLes = ja(w['anlage.les']);
+        meldungen.push({ art: 'hinweis', text: co2.pflicht ? `Nächste Dichtheitskontrolle spätestens in ${mitLes ? co2.intervall * 2 : co2.intervall} Monaten (F-Gase-Verordnung${mitLes ? ', mit Leckage-Erkennungssystem' : ''})` : dichtheitsHinweis(co2) });
+      }
+      const raum = zahl(w['werte.raum']);
+      const aus = zahl(w['werte.ausblas']);
+      if (raum !== null && aus !== null) werte.push({ l: 'Temperaturdifferenz', wert: `${fmt(raum - aus, 1)} K` });
+      if ((zahl(w['werte.nachgefuellt']) || 0) > 0) meldungen.push({ art: 'hinweis', text: 'Kältemittel nachgefüllt: Undichtheit suchen, beheben und innerhalb eines Monats erneut kontrollieren' });
+      return { werte, meldungen };
+    },
+  },
   {
     id: 'aufmass', gewerk: 'Alle Gewerke', titel: 'Raumaufmaß', ohneBewertung: true,
     unterschriften: [['firma', 'Auftragnehmer'], ['kunde', 'Auftraggeber']],
@@ -397,6 +528,7 @@ export const VORLAGEN = [
   // ------------------------------------------------------------------ Gebäudedienste
   {
     id: 'hausmeister', gewerk: 'Hausmeister', titel: 'Kontrollgang Hausmeister',
+    objekt: ['kopf.objekt'], wiederkehr: { monate: 1, label: 'Kontrollgang' },
     unterschriften: [['firma', 'Hausmeister'], ['kunde', 'Verwaltung / Eigentümer']],
     abschnitte: [
       { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
@@ -431,6 +563,7 @@ export const VORLAGEN = [
   },
   {
     id: 'objektbegehung', gewerk: 'Objektbetreuung', titel: 'Objektbegehung',
+    objekt: ['kopf.objekt'], wiederkehr: { monate: 6, label: 'Objektbegehung' },
     unterschriften: [['firma', 'Objektbetreuer'], ['kunde', 'Eigentümer / Verwaltung']],
     abschnitte: [
       { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
@@ -475,6 +608,7 @@ export const VORLAGEN = [
   },
   {
     id: 'reinigung', gewerk: 'Gebäudereinigung', titel: 'Qualitätskontrolle Gebäudereinigung',
+    objekt: ['kopf.objekt'], wiederkehr: { monate: 1, label: 'Qualitätskontrolle Reinigung' },
     unterschriften: [['firma', 'Objektleitung'], ['kunde', 'Auftraggeber']],
     abschnitte: [
       { k: 'kopf', titel: 'Allgemein', typ: 'felder', felder: [
@@ -522,10 +656,13 @@ export function neuesProtokoll({ id, vorlageId, datum, uebernehmen = null, idFn 
   const tabellen = {};
   for (const a of v.abschnitte) if (a.typ === 'tabelle') tabellen[a.k] = (a.vorgabe || []).map((z) => ({ id: idFn(), ...z }));
   const werte = {};
-  if (uebernehmen?.vorlage === vorlageId) {
-    for (const a of v.abschnitte) if (a.typ === 'felder' && a.k !== 'werte' && a.k !== 'klima' && a.k !== 'druck' && a.k !== 'dicht') for (const f of a.felder) if (uebernehmen.werte?.[`${a.k}.${f.k}`]) werte[`${a.k}.${f.k}`] = uebernehmen.werte[`${a.k}.${f.k}`];
+  const alt = uebernehmen && vorlage(uebernehmen.vorlage);
+  const passt = alt && (uebernehmen.vorlage === vorlageId || (v.reihe && alt.reihe === v.reihe));
+  if (passt) {
+    for (const a of v.abschnitte) if (a.typ === 'felder' && !['werte', 'klima', 'druck', 'dicht', 'empfehlung'].includes(a.k)) for (const f of a.felder) if (uebernehmen.werte?.[`${a.k}.${f.k}`]) werte[`${a.k}.${f.k}`] = uebernehmen.werte[`${a.k}.${f.k}`];
   }
-  return { id, vorlage: vorlageId, titel: v.titel, datum, werte, tabellen, bemerkung: '', abgeschlossen: false, unterschriften: {}, fotos: [] };
+  const wiederholung = passt && uebernehmen.wiederholung !== undefined ? Number(uebernehmen.wiederholung) || 0 : v.wiederkehr?.monate || 0;
+  return { id, vorlage: vorlageId, titel: v.titel, datum, werte, tabellen, bemerkung: '', abgeschlossen: false, unterschriften: {}, fotos: [], wiederholung };
 }
 
 /** Bewertung: Mängel und Hinweise aus Prüfpunkten, Grenzwerten, Tabellen und Berechnungen. */
@@ -622,4 +759,67 @@ export function fotosGeordnet(pr) {
     .map((f, i) => ({ f, i }))
     .sort((a, b) => rang(a.f.bezug) - rang(b.f.bezug) || a.i - b.i)
     .map(({ f }, i) => ({ ...f, nr: i + 1, bezugText: fotoBezugText(pr, f.bezug) }));
+}
+
+/** Monate für die Auswahl „Nächster Termin“. */
+export const WIEDERHOLUNGEN = [[0, 'kein Folgetermin'], [1, 'monatlich'], [3, 'alle 3 Monate'], [6, 'alle 6 Monate'], [12, 'jährlich'], [24, 'alle 2 Jahre']];
+
+function plusMonate(datum, monate) {
+  const [j, mo, t] = String(datum || '').split('-').map(Number);
+  if (!j || !mo || !t) return '';
+  const ziel = new Date(Date.UTC(j, mo - 1 + Number(monate || 0), 1));
+  const letzter = new Date(Date.UTC(ziel.getUTCFullYear(), ziel.getUTCMonth() + 1, 0)).getUTCDate();
+  ziel.setUTCDate(Math.min(t, letzter));
+  return ziel.toISOString().slice(0, 10);
+}
+
+/** Fälligkeit des Folgetermins (Wartung, Kontrollgang …) oder ''. */
+export function naechsterProtokollTermin(pr) {
+  const m = Number(pr?.wiederholung) || 0;
+  return m > 0 ? plusMonate(pr.datum, m) : '';
+}
+
+/** Bezeichnung des Objekts / der Anlage aus den Stammdaten des Protokolls. */
+export function protokollObjekt(pr) {
+  const v = vorlage(pr?.vorlage);
+  return (v?.objekt || []).map((k) => String(pr.werte?.[k] || '').trim()).filter(Boolean).join(' ');
+}
+
+/** Was als Nächstes ansteht: Bezeichnung und Vorlage des Folgeprotokolls. */
+export function folgeVon(pr) {
+  const v = vorlage(pr?.vorlage);
+  if (!v) return null;
+  const vid = v.wiederkehr?.vorlage || v.id;
+  return { vorlage: vid, label: v.wiederkehr?.label || vorlage(vid)?.titel || v.titel };
+}
+
+/**
+ * Fällige Folgetermine: je Kunde, Reihe (z. B. Wärmepumpe) und Objekt zählt
+ * das neueste abgeschlossene Protokoll; ein offenes neueres zählt als begonnen.
+ */
+export function faelligeProtokolle(projekte, { heute, tage = 30 } = {}) {
+  const g = new Date(`${heute}T12:00:00Z`);
+  g.setUTCDate(g.getUTCDate() + tage);
+  const bis = g.toISOString().slice(0, 10);
+  const neueste = new Map();
+  const begonnen = new Set();
+  const schluessel = (p, pr) => {
+    const v = vorlage(pr.vorlage);
+    return `${p.kundeId || p.id}|${v?.reihe || pr.vorlage}|${protokollObjekt(pr).toLowerCase()}`;
+  };
+  for (const p of projekte) {
+    for (const pr of p.protokolle || []) {
+      if (!vorlage(pr.vorlage)) continue;
+      const key = schluessel(p, pr);
+      if (!pr.abgeschlossen) { begonnen.add(`${key}|${pr.datum}`); continue; }
+      const alt = neueste.get(key);
+      if (!alt || String(pr.datum) > String(alt.pr.datum)) neueste.set(key, { projekt: p, pr, key });
+    }
+  }
+  return [...neueste.values()]
+    .map((x) => ({ ...x, naechste: naechsterProtokollTermin(x.pr), folge: folgeVon(x.pr), objekt: protokollObjekt(x.pr) }))
+    .filter((x) => x.naechste && x.naechste <= bis)
+    .filter((x) => ![...begonnen].some((b) => b.startsWith(`${x.key}|`) && b.slice(x.key.length + 1) > String(x.pr.datum)))
+    .map(({ key, ...x }) => ({ ...x, ueberfaellig: x.naechste < heute }))
+    .sort((a, b) => a.naechste.localeCompare(b.naechste));
 }
