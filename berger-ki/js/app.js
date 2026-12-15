@@ -47,7 +47,7 @@ import {
   G_ARTEN, SCHUTZKLASSEN, URTEILE, INTERVALLE as G_INTERVALLE, grenzwerte, bewerteGeraet, bewerteGeraetepruefung, neuesGeraet, neueGeraetepruefung,
   naechsteInventarNr, fruehereGeraetepruefungen, faelligeGeraetepruefungen, geraeteCsv,
 } from './geraete.js';
-import { vorlage as protokollVorlage, vorlagenFuer, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText } from './protokolle.js';
+import { vorlage as protokollVorlage, vorlagenFuer, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle } from './protokolle.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -463,6 +463,9 @@ async function renderProjekte() {
   for (const f of faelligePruefungen(projekte, { heute: heuteIso() })) {
     aufgaben.push({ art: 'pruefung', projekt: f.projekt, titel: `Wiederholungsprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.pr.anlage ? `${f.pr.anlage} · ` : ''}bis ${formatDatum(f.pr.naechste)}` });
   }
+  for (const f of faelligeProtokolle(projekte, { heute: heuteIso() })) {
+    aufgaben.push({ art: 'wartung', projekt: f.projekt, titel: `${f.folge.label} ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.objekt ? `${f.objekt} · ` : ''}${f.ueberfaellig ? 'seit' : 'am'} ${formatDatum(f.naechste)}` });
+  }
   for (const f of faelligeGeraetepruefungen(projekte, { heute: heuteIso() })) {
     aufgaben.push({ art: 'geraete', projekt: f.projekt, titel: `Geräteprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.gp.bereich ? `${f.gp.bereich} · ` : ''}ab ${formatDatum(f.naechste)}` });
   }
@@ -473,7 +476,7 @@ async function renderProjekte() {
   setTimeout(() => synchronisiereLinks(projekte), 0);
   setTimeout(() => { const box = view.querySelector('#plantafel'); if (box) zeichnePlantafel(box).catch((err) => { console.error(err); box.innerHTML = ''; }); }, 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷' };
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
   view.innerHTML = `
@@ -1110,6 +1113,8 @@ async function kalkuliere(id) {
 async function renderProjekt(id) {
   const p = await ladeProjekt(id);
   const [kunden, akte] = await Promise.all([store.list('kunden'), store.list('akte')]);
+  const mitFolge = (p.protokolle || []).some((x) => x.abgeschlossen && Number(x.wiederholung) > 0);
+  const folgen = mitFolge ? faelligeProtokolle(await store.list('projekte'), { heute: heuteIso() }).filter((f) => f.projekt.id === p.id) : [];
   const kunde = kunden.find((k) => k.id === p.kundeId);
   const kiFotos = (p.bilder || []).map((url) => ({ url }));
   const pos = p.ergebnis?.positionen || [];
@@ -1168,7 +1173,7 @@ async function renderProjekt(id) {
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       ${zeitAbschnitt(p, gruppen)}
       ${baustelleAbschnitt(p)}
-      ${pruefAbschnitt(p)}
+      ${pruefAbschnitt(p, folgen)}
       ${projektFelderAbschnitt(p)}
       <div class="stack" style="margin-top:18px">
         <button type="button" class="btn ${p.rechnung ? 'sekundaer' : ''} block" id="angebot">📄 ${p.angebot ? 'Angebot öffnen / senden' : 'Angebot erstellen'}${p.angebot?.unterschrift ? ' ✍' : ''}</button>
@@ -1266,6 +1271,10 @@ async function renderProjekt(id) {
   view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
   view.querySelector('#checkliste')?.addEventListener('click', () => checklisteSheet(p));
   view.querySelector('#protokoll-neu')?.addEventListener('click', () => protokollNeuDialog(p));
+  view.querySelectorAll('[data-folge]').forEach((b) => b.addEventListener('click', () => {
+    const f = folgen.find((x) => x.pr.id === b.dataset.folge);
+    if (f) protokollAnlegen(p, f.folge.vorlage, f.pr);
+  }));
   view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
   bindeTeamAbschnitt(p);
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
@@ -2863,12 +2872,13 @@ async function abnahmeSheet(p) {
 const elektroBetrieb = () => !(betrieb.gewerke || []).length || (betrieb.gewerke || []).some((g) => /elektr/i.test(g));
 const ZUSTAND_KURZ = { ok: 'i. O.', mangel: 'Mangel', entfaellt: 'entfällt' };
 
-function pruefAbschnitt(p) {
+function pruefAbschnitt(p, folgen = []) {
   const liste = p.pruefungen || [];
   const gliste = p.geraetepruefungen || [];
   return `
     <h2 class="h2">Protokolle</h2>
     <div class="karte">
+      ${folgen.map((f) => `<button type="button" class="zeile aufgabe aufgabe-wartung" data-folge="${esc(f.pr.id)}"><span class="aufgabe-icon" aria-hidden="true">🔁</span><span class="zeile-main"><span class="zeile-titel">${esc(f.folge.label)} ${f.ueberfaellig ? 'überfällig' : 'fällig'}</span><span class="zeile-sub">${esc([f.objekt, `${f.ueberfaellig ? 'seit' : 'am'} ${formatDatum(f.naechste)}`, 'jetzt Protokoll anlegen'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></button>`).join('')}
       ${[...liste].sort((a, b) => String(b.datum).localeCompare(String(a.datum))).map((pr) => {
     const b = bewertePruefung(pr);
     return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/pruefung/${encodeURIComponent(pr.id)}"><span class="aufgabe-icon" aria-hidden="true">🔌</span><span class="zeile-main"><span class="zeile-titel">${esc(ARTEN[pr.art]?.split(' (')[0] || 'Prüfung')} vom ${esc(formatDatum(pr.datum))}${pr.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([pr.anlage, `${(pr.stromkreise || []).length} Stromkreise`, pr.abgeschlossen ? (!b.bewertet && b.ok ? 'abgeschlossen' : b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`) : 'in Arbeit'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
@@ -3396,23 +3406,30 @@ async function protokollNeuDialog(p) {
   s.querySelectorAll('[data-elektro]').forEach((b) => b.addEventListener('click', () => (b.dataset.elektro === 'anlage' ? pruefNeuDialog(p) : geraeteNeuDialog(p))));
   s.querySelectorAll('[data-vorlage]').forEach((b) => b.addEventListener('click', async () => {
     const vorlageId = b.dataset.vorlage;
+    const reihe = protokollVorlage(vorlageId)?.reihe;
+    const passt = (y) => y.vorlage === vorlageId || (reihe && protokollVorlage(y.vorlage)?.reihe === reihe);
     const projekte = await store.list('projekte');
     const frueher = projekte.filter((x) => x.id === p.id || (p.kundeId && x.kundeId === p.kundeId))
-      .flatMap((x) => (x.protokolle || []).filter((y) => y.vorlage === vorlageId))
-      .sort((a, c) => String(c.datum).localeCompare(String(a.datum)))[0] || null;
-    const pr = neuesProtokoll({ id: uid(), vorlageId, datum: heuteIso(), uebernehmen: frueher, idFn: uid });
-    try {
-      await speichereProjekt({ ...p, protokolle: [...(p.protokolle || []), pr] });
-      schliesseSheet();
-      geheZu(`#/p/${p.id}/protokoll/${pr.id}`);
-    } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+      .flatMap((x) => (x.protokolle || []).filter(passt))
+      .sort((a, c) => String(c.datum).localeCompare(String(a.datum)) || (c.vorlage === vorlageId) - (a.vorlage === vorlageId))[0] || null;
+    protokollAnlegen(p, vorlageId, frueher);
   }));
+}
+
+async function protokollAnlegen(p, vorlageId, uebernehmen = null) {
+  const pr = neuesProtokoll({ id: uid(), vorlageId, datum: heuteIso(), uebernehmen, idFn: uid });
+  try {
+    const frisch = await ladeProjekt(p.id);
+    await speichereProjekt({ ...frisch, protokolle: [...(frisch.protokolle || []), pr] });
+    schliesseSheet();
+    geheZu(`#/p/${p.id}/protokoll/${pr.id}`);
+  } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
 }
 
 const protokollZeilen = (p) => [...(p.protokolle || [])].sort((a, b) => String(b.datum).localeCompare(String(a.datum))).map((pr) => {
   const b = bewerteProtokoll(pr);
   const v = protokollVorlage(pr.vorlage);
-  return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/protokoll/${encodeURIComponent(pr.id)}"><span class="aufgabe-icon" aria-hidden="true">📋</span><span class="zeile-main"><span class="zeile-titel">${esc(pr.titel || v?.titel || 'Protokoll')}${pr.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([formatDatum(pr.datum), v?.gewerk, pr.abgeschlossen ? (!b.bewertet && b.ok ? 'abgeschlossen' : b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`) : 'in Arbeit'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
+  return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/protokoll/${encodeURIComponent(pr.id)}"><span class="aufgabe-icon" aria-hidden="true">📋</span><span class="zeile-main"><span class="zeile-titel">${esc(pr.titel || v?.titel || 'Protokoll')}${pr.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([formatDatum(pr.datum), v?.gewerk, pr.abgeschlossen ? (!b.bewertet && b.ok ? 'abgeschlossen' : b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`) : 'in Arbeit', pr.abgeschlossen && naechsterProtokollTermin(pr) ? `nächster Termin ${formatDatum(naechsterProtokollTermin(pr))}` : ''].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
 }).join('');
 
 async function renderProtokoll(id, prId) {
@@ -3457,6 +3474,9 @@ async function renderProtokoll(id, prId) {
   };
 
   function zeichneErgebnis() {
+    const nt = naechsterProtokollTermin(pr());
+    const ntEl = view.querySelector('#prot-naechste');
+    if (ntEl) ntEl.textContent = nt ? `Erinnerung in der Übersicht ab 30 Tagen vor dem ${formatDatum(nt)}.` : 'Keine Erinnerung.';
     const b = bewerteProtokoll(pr());
     const box = view.querySelector('#prot-ergebnis');
     if (!box) return;
@@ -3594,7 +3614,7 @@ async function renderProtokoll(id, prId) {
         if (z) z[sp] = el.value.trim();
       }
     });
-    return { werte, tabellen, datum: form.querySelector('[name="datum"]').value || pr().datum, bemerkung: form.querySelector('[name="bemerkung"]').value.trim() };
+    return { werte, tabellen, datum: form.querySelector('[name="datum"]').value || pr().datum, bemerkung: form.querySelector('[name="bemerkung"]').value.trim(), wiederholung: Number(form.querySelector('[name="wiederholung"]').value) || 0 };
   }
 
   function zeichne() {
@@ -3605,11 +3625,16 @@ async function renderProtokoll(id, prId) {
       <h1 class="h1">${esc(v.titel)}</h1>
       <p class="mute" style="margin-top:-12px">${esc(v.gewerk)} · ${esc(anzeigeTitel(p))}${kunde ? ` · ${esc(kundenName(kunde))}` : ''}</p>
       ${zu ? `<div class="karte pr-zu"><p>✍ Abgeschlossen am ${esc(formatDatum(u.firma?.datum || x.datum))}${u.kunde ? ` · unterschrieben von ${esc(u.kunde.name)}` : ''}. Zum Ändern wieder öffnen.</p>
+        ${naechsterProtokollTermin(x) ? `<p>🔁 Nächster Termin${v.wiederkehr ? ` (${esc(v.wiederkehr.label)})` : ''}: <b>${esc(formatDatum(naechsterProtokollTermin(x)))}</b></p>` : ''}
         <div class="stack"><button type="button" class="btn block" id="prot-pdf">📄 Protokoll als PDF</button>
         ${u.kunde ? '' : `<button type="button" class="btn sekundaer block" id="prot-kunde">✍ ${esc(v.unterschriften[1][1])} unterschreiben lassen</button>`}
         <button type="button" class="btn sekundaer block" id="prot-oeffnen">Wieder öffnen</button></div></div>` : ''}
       <form id="prot"><fieldset class="pr-fs" ${zu ? 'disabled' : ''}>
-        <div class="karte pr-karte"><label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(x.datum)}"></label></div>
+        <div class="karte pr-karte prot-felder">
+          <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(x.datum)}"></label>
+          <label class="feld"><span>Folgetermin${v.wiederkehr ? ` (${esc(v.wiederkehr.label)})` : ''}</span><select name="wiederholung">${WIEDERHOLUNGEN.map(([m, t]) => `<option value="${m}" ${Number(x.wiederholung || 0) === m ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+          <p class="mute klein breit" id="prot-naechste" style="margin:0 0 4px"></p>
+        </div>
         ${v.abschnitte.map((a) => `<h2 class="h2">${esc(a.titel)} ${a.typ === 'check' && !zu ? `<button type="button" class="btn sekundaer klein-btn" data-rest="${esc(a.k)}">Rest i. O.</button>` : ''}</h2>${abschnittHtml(a, x, zu)}`).join('')}
         <h2 class="h2">Ergebnis</h2>
         <div id="prot-ergebnis"></div>
