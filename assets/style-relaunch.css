@@ -1,5 +1,6 @@
 /* Relaunch-Designsystem — helles Theme mit Navy/Gelb/Cyan-Akzenten,
-   angelehnt an die neue Logo-Farbwelt (Navy, Himmelblau, Gelb).
+   angelehnt an den neuverkabelt-Corporate-Design-Styleguide (Dunkelblau,
+   Petrol, Hellblau, Gelb; Hausfarben unverändert als neuverdrahtet geführt).
    Ergänzt assets/style.css (Basislayout, Fonts) um Farbtoken-Overrides
    und neue Komponenten. Seitenhintergrund bleibt hell (style.css-Default);
    Hero, Footer und ausgewählte Feature-Sektionen bleiben als dunkle
@@ -8,9 +9,9 @@
 :root {
   --yellow:      #FFCF21;
   --yellow-soft: rgba(255,207,33,0.18);
-  --orange:      #0E7FC4;
-  --orange-2:    #00B0E6;
-  --orange-soft: rgba(0,176,230,0.12);
+  --orange:      #00ABCD;
+  --orange-2:    #5DC5ED;
+  --orange-soft: rgba(93,197,237,0.14);
 }
 
 .pause-banner{ background: var(--navy); color:#fff; text-align:center; padding:14px 20px; font-size:14.5px; line-height:1.5; }

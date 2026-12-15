@@ -24,8 +24,8 @@
 <meta name="geo.placename" content="Essen">
 <meta name="geo.position" content="51.4556;7.0116">
 <meta name="ICBM" content="51.4556, 7.0116">
-<link rel="preload" href="assets/fonts/poppins-600.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="assets/fonts/poppins-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/quicksand-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/quicksand-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/ibm-plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/ibm-plex-mono-500.woff2" as="font" type="font/woff2" crossorigin>
@@ -132,6 +132,15 @@
         "@type": "OfferCatalog",
         "name": "Leistungen",
         "itemListElement": [
+          {
+            "@type": "Offer",
+            "itemOffered": {
+              "@type": "Service",
+              "name": "Elektroinstallation",
+              "url": "https://neuverdrahtet.com/elektrotechnik-elektroinstallation.html",
+              "description": "Elektroinstallation in Essen für Neubau und Altbau: Verkabelung, Zählerschrank- und Verteilungserneuerung, Steckdosen und Schalter, Netzwerkverkabelung sowie komplette Sanierung bestehender Elektroinstallation."
+            }
+          },
           {
             "@type": "Offer",
             "itemOffered": {
@@ -299,20 +308,21 @@
 <body>
 <header class="site-header">
   <div class="wrap">
-    <a href="index.html" class="brand"><img class="brand-logo" src="assets/logo/logo-full.webp" width="1200" height="236" alt="neuverdrahtet – Elektro Fachbetrieb Essen"></a>
+    <a href="index.html" class="brand"><img class="brand-logo" src="assets/logo/logo-full.webp" width="2093" height="320" alt="neuverdrahtet – Elektro Fachbetrieb Essen"></a>
     
     <nav class="main-nav" aria-label="Hauptnavigation">
       <div class="nav-item-dropdown">
         <a href="elektrotechnik.html">Leistungen <svg width="11" height="7" viewBox="0 0 11 7" fill="none"><path d="M1 1l4.5 4.5L10 1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></a>
         <div class="nav-dropdown">
-          <a href="elektrotechnik-kleinauftraege.html"><span class="code">01</span>Elektro-Kleinaufträge</a>
-          <a href="elektrotechnik-sicherung-fliegt-raus.html"><span class="code">02</span>Fehlersuche &amp; Störungen</a>
-          <a href="prueftechnik-uebersicht.html"><span class="code">03</span>Mess- und Prüftechnik</a>
-          <a href="wartung-service.html"><span class="code">04</span>Wartung &amp; Service</a>
-          <a href="elektrotechnik-beleuchtungstechnik.html"><span class="code">05</span>Beleuchtung</a>
-          <a href="elektrotechnik-rauchwarnmelder.html"><span class="code">06</span>Rauchwarnmelder</a>
-          <a href="wallbox.html"><span class="code">07</span>Wallbox</a>
-          <a href="elektrotechnik-smart-home.html"><span class="code">08</span>Smart Home</a>
+          <a href="elektrotechnik-elektroinstallation.html"><span class="code">01</span>Elektroinstallation</a>
+          <a href="elektrotechnik-kleinauftraege.html"><span class="code">02</span>Elektro-Kleinaufträge</a>
+          <a href="elektrotechnik-sicherung-fliegt-raus.html"><span class="code">03</span>Fehlersuche &amp; Störungen</a>
+          <a href="prueftechnik-uebersicht.html"><span class="code">04</span>Mess- und Prüftechnik</a>
+          <a href="wartung-service.html"><span class="code">05</span>Wartung &amp; Service</a>
+          <a href="elektrotechnik-beleuchtungstechnik.html"><span class="code">06</span>Beleuchtung</a>
+          <a href="elektrotechnik-rauchwarnmelder.html"><span class="code">07</span>Rauchwarnmelder</a>
+          <a href="wallbox.html"><span class="code">08</span>Wallbox</a>
+          <a href="elektrotechnik-smart-home.html"><span class="code">09</span>Smart Home</a>
         </div>
       </div>
       <a href="privatkunden.html">Privatkunden</a>
@@ -339,10 +349,11 @@
 
 <div class="mobile-drawer" id="mobileDrawer">
   <div class="mobile-drawer-head">
-    <img src="assets/logo/logo-full-ondark.webp" width="920" height="181" alt="neuverdrahtet – Elektro Fachbetrieb Essen" style="height:32px;width:auto;">
+    <img src="assets/logo/logo-full-ondark.webp" width="2093" height="320" alt="neuverdrahtet – Elektro Fachbetrieb Essen" style="height:32px;width:auto;">
     <button class="mobile-close" id="mobileClose" aria-label="Menü schließen">✕</button>
   </div>
   <a href="elektrotechnik.html">Leistungen</a>
+  <a class="mobile-sub" href="elektrotechnik-elektroinstallation.html">Elektroinstallation</a>
   <a class="mobile-sub" href="elektrotechnik-kleinauftraege.html">Elektro-Kleinaufträge</a>
   <a class="mobile-sub" href="elektrotechnik-sicherung-fliegt-raus.html">Fehlersuche &amp; Störungen</a>
   <a class="mobile-sub" href="prueftechnik-uebersicht.html">Mess- und Prüftechnik</a>
@@ -358,14 +369,13 @@
 </div>
 
 <main>
-<div class="pause-banner"><strong>Hinweis:</strong> Wir nehmen aktuell keine neuen Aufträge an. Bei dringenden Anliegen erreichen Sie uns weiterhin telefonisch unter <a href="tel:+4920189040405">0201 89040405</a> oder per <a href="https://wa.me/4920189040405" target="_blank" rel="noopener">WhatsApp</a>.</div>
 
   <section class="hero">
     <div class="wrap hero-split-grid">
       <div class="hero-text">
         <p class="eyebrow">ELEKTRIKER &amp; TECHNISCHER SERVICE AUS ESSEN</p>
         <h1>Elektriker in Essen</h1>
-        <p class="hero-lede">Elektro-Kleinaufträge, Fehlersuche, Mess- und Prüftechnik sowie Wartung in Essen und Umgebung.</p>
+        <p class="hero-lede">Elektroinstallation, Elektro-Kleinaufträge, Fehlersuche, Mess- und Prüftechnik sowie Wartung in Essen und Umgebung.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="kontakt.html">Jetzt anfragen</a>
           <a class="btn btn-outline" href="tel:+4920189040405">Jetzt anrufen</a>
@@ -393,6 +403,10 @@
     </div>
     <div class="wrap">
       <div class="hero-services">
+        <a href="elektrotechnik-elektroinstallation.html" class="hero-service">
+          <span class="icon-badge"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="16" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M8 9h8M8 12.5h8M8 16h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+          <span>Elektroinstallation</span>
+        </a>
         <a href="elektrotechnik-kleinauftraege.html" class="hero-service">
           <span class="icon-badge"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M13 3 6 13h5l-1.5 8L18 10h-5l1-7Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
           <span>Elektro-Kleinaufträge</span>
@@ -435,7 +449,7 @@
         <div class="why-tile">
           <div class="icon-badge"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="14" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M8 10h8M8 13.5h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>
           <h3>Transparente Angebote</h3>
-          <p>Nachvollziehbare Kostenspanne per Kostenrechner — verbindliches Angebot erst nach Prüfung des Bestands.</p>
+          <p>Nachvollziehbare Kostenspanne nach Bestandsaufnahme — verbindliches Angebot erst nach Prüfung vor Ort.</p>
         </div>
         <div class="why-tile">
           <div class="icon-badge"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M9 12.5 11 15l4.5-6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/></svg></div>
@@ -463,8 +477,16 @@
         <h2>Technik zuverlässig betreiben.</h2>
       </div>
       <div class="premium-grid">
+        <a class="premium-card" href="elektrotechnik-elektroinstallation.html">
+          <div class="premium-card-photo"><img src="assets/photos/elektroinstallation-2-card.webp" srcset="assets/photos/elektroinstallation-2-card-450.webp 450w, assets/photos/elektroinstallation-2-card.webp 800w" sizes="(max-width: 560px) 100vw, (max-width: 980px) 50vw, 33vw" alt="Elektroinstallation durch neuverdrahtet" loading="lazy" width="800" height="337"></div>
+          <h3>Elektroinstallation</h3>
+          <ul>
+            <li>Elektroinstallation für Neubau und Altbau — Verkabelung, Zählerschrank und Verteilung.</li>
+          </ul>
+          <span class="more">Elektroinstallation entdecken →</span>
+        </a>
         <a class="premium-card" href="elektrotechnik-kleinauftraege.html">
-          <div class="premium-card-photo"><img src="assets/photos/elektroinstallation-2-card.webp" srcset="assets/photos/elektroinstallation-2-card-450.webp 450w, assets/photos/elektroinstallation-2-card.webp 800w" sizes="(max-width: 560px) 100vw, (max-width: 980px) 50vw, 33vw" alt="Elektro-Kleinauftrag durch neuverdrahtet" loading="lazy" width="800" height="337"></div>
+          <div class="premium-card-photo"><img src="assets/photos/elektro-licht-1.webp" alt="Elektro-Kleinauftrag durch neuverdrahtet" loading="lazy" width="900" height="619"></div>
           <h3>Elektro-Kleinaufträge</h3>
           <ul>
             <li>Steckdosen und Lichtschalter tauschen, Herd oder Leuchten anschließen.</li>
@@ -652,6 +674,7 @@
             <label for="h-leistung">Leistung *</label>
             <select id="h-leistung" name="service" required>
               <option value="">Bitte wählen</option>
+              <option>Elektroinstallation</option>
               <option>Elektro-Kleinauftrag</option>
               <option>Störung / Fehlersuche</option>
               <option>DGUV / Mess- und Prüftechnik</option>
@@ -737,13 +760,14 @@
   <div class="wrap">
     <div class="footer-top">
       <div class="footer-brand">
-        <img class="footer-logo" src="assets/logo/logo-full-ondark.webp" width="920" height="181" alt="neuverdrahtet – Elektro Fachbetrieb Essen" loading="lazy">
+        <img class="footer-logo" src="assets/logo/logo-full-ondark.webp" width="2093" height="320" alt="neuverdrahtet – Elektro Fachbetrieb Essen" loading="lazy">
         <p>ELEKTRO-SERVICE · MESS- UND PRÜFTECHNIK · WARTUNG<br>Essen | Ruhrgebiet</p>
       </div>
       <div class="footer-cols">
         <div class="footer-col">
           <h3>Bereiche</h3>
           <a href="elektrotechnik.html">Elektrotechnik</a>
+          <a href="elektrotechnik-elektroinstallation.html">Elektroinstallation</a>
           <a href="elektrotechnik-kleinauftraege.html">Kleinaufträge</a>
           <a href="elektrotechnik-sicherung-fliegt-raus.html">Fehlersuche &amp; Störungen</a>
           <a href="prueftechnik-uebersicht.html">Mess- und Prüftechnik</a>
