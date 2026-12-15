@@ -351,6 +351,17 @@ a.chip { text-decoration: none; }
    Größere Bildschirme: Tablet und PC. Auf dem Handy bleibt alles wie oben.
    --------------------------------------------------------------------------- */
 .tabbar .nur-breit { display: none; }
+/* Ungelesene E-Mails (Postfach) */
+.zaehler { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--akzent); color: #fff; font-size: 12px; font-weight: 700; line-height: 1; }
+.zaehler[hidden] { display: none; }
+.zeile .zaehler { margin-left: 8px; flex: none; }
+.tabbar a { position: relative; }
+.tabbar .tab-menue .zaehler { position: absolute; top: 2px; left: 50%; margin-left: 8px; min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; }
+.tabbar .nur-breit .zaehler { margin-left: auto; }
+.pf-anhang-wahl { display: grid; gap: 6px; margin: 4px 0 8px; }
+.pf-anhang-wahl .check { margin: 0; }
+.pf-ki { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 10px; }
+.pf-ki input { flex: 1; }
 .projekt-liste .projekt:last-child { margin-bottom: 0; }
 
 @media (hover: hover) and (pointer: fine) {
@@ -392,6 +403,7 @@ a.chip { text-decoration: none; }
   body.angemeldet .tabbar .tab-neu .tab-plus { font-size: 22px; }
   body.angemeldet .tabbar .tab-neu::after { content: 'Neue Kalkulation'; font-weight: 650; }
   body.angemeldet .tabbar .nur-breit { display: flex; }
+  body.angemeldet .tabbar .tab-menue .zaehler { display: none; }
   body.angemeldet .view { margin-left: 232px; margin-right: 0; max-width: none; padding: calc(26px + env(safe-area-inset-top, 0px)) 40px 48px; }
   body.angemeldet .view > * { max-width: 1120px; margin-inline: auto; }
   body.angemeldet .toasts { left: 232px; }

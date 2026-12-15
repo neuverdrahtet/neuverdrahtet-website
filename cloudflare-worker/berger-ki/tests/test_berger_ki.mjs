@@ -51,7 +51,8 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.startsWith('https://api.anthropic.com/')) {
     const body = JSON.parse(init.body);
     protokoll.push(`modell:${body.model}`);
-    const text = JSON.stringify({ titel: 'Bad', fragen: [{ frage: 'Wanne?', optionen: ['Ja', 'Nein'] }] });
+    const text = String(body.system).includes('Antwortvorschlag') ? JSON.stringify({ antwort: 'Guten Tag, gern am Dienstag.' })
+      : JSON.stringify({ titel: 'Bad', fragen: [{ frage: 'Wanne?', optionen: ['Ja', 'Nein'] }] });
     return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text }] }));
   }
   return new Response('unerwartet', { status: 599 });
@@ -147,6 +148,17 @@ await pruefe('B9: andere Pfade laufen weiter über den bisherigen Ablauf (kein B
   const res = await worker.fetch(anfrage('/', { method: 'OPTIONS' }), ENV);
   assert(res.status === 204, `erwartet 204, war ${res.status}`);
   assert(!/authorization/i.test(res.headers.get('Access-Control-Allow-Headers') || ''), 'bisherige CORS-Regeln verändert');
+});
+
+await pruefe('B10: Antwortvorschlag fürs Postfach nur für Admin/Büro', async () => {
+  const MAIL = { beschreibung: 'Von: Kunde\nBetreff: Steckdose\n\nWann können Sie kommen?', stichworte: 'Dienstag', betrieb: 'neuverdrahtet' };
+  const ok = await worker.fetch(anfrage('/berger-ki/api/antwort', { body: MAIL, tok: await idToken('buero-1') }), ENV);
+  assert(ok.status === 200, `erwartet 200, war ${ok.status}`);
+  assert(/Dienstag/.test((await ok.json()).antwort || ''), 'Antwort fehlt');
+  protokoll.length = 0;
+  const nein = await worker.fetch(anfrage('/berger-ki/api/antwort', { body: MAIL, tok: await idToken('mitarbeiter-1') }), ENV);
+  assert(nein.status === 403, `Mitarbeiter: erwartet 403, war ${nein.status}`);
+  assert(!protokoll.some((u) => u.startsWith('https://api.anthropic.com/')), 'Anthropic trotz fehlender Rolle aufgerufen');
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

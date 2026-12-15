@@ -50,6 +50,8 @@ export const ki = {
     method: 'POST',
     body: { beschreibung, stichworte, gewerke, positionen: (positionen || []).map((p) => ({ bezeichnung: p.bezeichnung, menge: p.menge, einheit: p.einheit })) },
   }),
+  /** Antwortvorschlag auf eine Kunden-E-Mail (zählt nicht zum Kontingent). */
+  antwort: ({ beschreibung, stichworte, gewerke, betrieb }) => anfrage('/api/antwort', { method: 'POST', body: { beschreibung, stichworte, gewerke, betrieb } }),
   fragen: ({ beschreibung, ort, bilder, gewerke }) => anfrage('/api/fragen', { method: 'POST', body: { beschreibung, ort, bilder, gewerke } }),
   kalkulation: ({ beschreibung, antworten, ort, bilder, betrieb, preise }) => anfrage('/api/kalkulation', {
     method: 'POST',

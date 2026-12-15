@@ -238,6 +238,7 @@ function route({ scroll = 0 } = {}) {
     [render, tab] = routen[teile[0] || ''] || routen[''];
   }
   baueNavigation();
+  postfachZaehler();
   tabbar.hidden = !tab;
   document.body.classList.toggle('ohne-tabs', !tab);
   // Breite Bildschirme: Navigation als Seitenleiste auf allen Seiten (außer Einrichtung)
@@ -328,7 +329,7 @@ async function renderPostfachNachricht(id) {
   const gegenueber = e.gesendet ? adresse(kopfWert(n, 'To')) : adresse(kopfWert(n, 'From'));
   const kunde = kundeZuEmail(kunden, gegenueber.email);
   const nachrichtId = kopfWert(n, 'Message-ID') || kopfWert(n, 'Message-Id');
-  if (e.ungelesen) mail.alsGelesen(id).catch(() => {});
+  if (e.ungelesen) mail.alsGelesen(id).then(() => postfachZaehler({ neu: true })).catch(() => {});
   const datum = e.datum ? new Date(e.datum).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '';
   view.innerHTML = `${kopf({ zurueck: '#/postfach' })}
     <h1 class="h1 h1-detail pf-titel">${esc(e.betreff)}</h1>
@@ -361,7 +362,7 @@ async function renderPostfachNachricht(id) {
     } catch (err) { toast(err.message, 'fehler'); }
   }));
   view.querySelector('#pf-archiv')?.addEventListener('click', async () => {
-    try { await mail.archivieren(id); toast('Archiviert', 'ok'); geheZu('#/postfach'); } catch (err) { toast(err.message, 'fehler'); }
+    try { await mail.archivieren(id); postfachZaehler({ neu: true }); toast('Archiviert', 'ok'); geheZu('#/postfach'); } catch (err) { toast(err.message, 'fehler'); }
   });
   view.querySelector('#pf-projekt').addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true;
@@ -399,32 +400,112 @@ async function renderPostfachNachricht(id) {
     await mail.vorbereiten().catch(() => {});
     const anrede = kunde ? (kunde.anrede && kunde.nachname ? `Guten Tag ${kunde.anrede} ${kunde.nachname},` : `Hallo ${kunde.vorname || kundenName(kunde)},`) : 'Guten Tag,';
     const gruss = `Mit freundlichen Grüßen\n${betrieb.inhaber || ''}\n${betrieb.firmenname || ''}`.trim();
+    const wahl = kunde ? await anhangAuswahl(kunde) : [];
+    const eigene = [];
     const s = sheet(`<h3>Antworten an ${esc(gegenueber.name || gegenueber.email)}</h3>
       <form id="pf-af">
         <label class="feld"><span>Betreff</span><input name="betreff" value="${esc(antwortBetreff(e.betreff))}" required></label>
+        <div class="feld"><span>Mit KI vorformulieren</span>
+          <div class="pf-ki"><input class="eingabe" name="kiStichworte" placeholder="Stichworte (optional), z. B. Termin Di ab 8 Uhr" aria-label="Stichworte für die KI"><button type="button" class="btn sekundaer" id="pf-ki">✨ Vorschlag</button></div></div>
         <label class="feld"><span>Nachricht</span><textarea name="text" rows="10" required>${esc(`${anrede}\n\n\n\n${gruss}`)}</textarea></label>
+        <div class="feld"><span>Anhänge</span>
+          <div class="pf-anhang-wahl" id="pf-anh">${wahl.map((w, i) => `<label class="check"><input type="checkbox" data-wahl="${i}"> <span>${esc(w.titel)}${w.sub ? ` <small class="mute">${esc(w.sub)}</small>` : ''}</span></label>`).join('')}</div>
+          <label class="btn sekundaer klein">📎 Datei vom Gerät<input type="file" id="pf-datei" multiple hidden></label></div>
         <label class="check"><input type="checkbox" name="zitat" checked> <span>Ursprüngliche Nachricht anhängen</span></label>
         <button class="btn block" type="submit">Senden</button>
       </form>`);
     const ta = s.querySelector('textarea');
     ta.focus(); ta.setSelectionRange(anrede.length + 2, anrede.length + 2);
+    s.querySelector('#pf-datei').addEventListener('change', (ev) => {
+      const liste = s.querySelector('#pf-anh');
+      for (const f of ev.target.files) {
+        eigene.push(f);
+        liste.insertAdjacentHTML('beforeend', `<label class="check"><input type="checkbox" data-eigen="${eigene.length - 1}" checked> <span>📎 ${esc(f.name)} <small class="mute">${esc(dateiGroesse(f.size))}</small></span></label>`);
+      }
+      ev.target.value = '';
+    });
+    s.querySelector('#pf-ki').addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      const vorher = btn.textContent;
+      btn.disabled = true; btn.textContent = 'KI schreibt …';
+      try {
+        const r = await ki.antwort({
+          beschreibung: `Von: ${gegenueber.name || ''} <${gegenueber.email}>\nBetreff: ${e.betreff}\n\n${text}`.slice(0, 8000),
+          stichworte: s.querySelector('[name="kiStichworte"]').value,
+          gewerke: betrieb.gewerke, betrieb: betrieb.firmenname || '',
+        });
+        ta.value = `${r.antwort}\n\n${gruss}`;
+        toast('Vorschlag eingesetzt – bitte prüfen und anpassen', 'ok');
+      } catch (err) { toast(err.message, 'fehler'); } finally { btn.disabled = false; btn.textContent = vorher; }
+    });
     s.querySelector('#pf-af').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const f = ev.target;
       const knopf = f.querySelector('button[type="submit"]');
       knopf.disabled = true;
       try {
+        const anhaenge = [];
+        for (const box of f.querySelectorAll('[data-wahl]:checked')) anhaenge.push(await wahl[Number(box.dataset.wahl)].holen());
+        for (const box of f.querySelectorAll('[data-eigen]:checked')) { const d = eigene[Number(box.dataset.eigen)]; anhaenge.push({ name: d.name, mime: d.type || 'application/octet-stream', blob: d }); }
+        const summe = anhaenge.reduce((n, x) => n + x.blob.size, 0);
+        if (summe > MAX_MAIL_ANHANG) throw new Error(`Anhänge zusammen ${dateiGroesse(summe)} – höchstens ${dateiGroesse(MAX_MAIL_ANHANG)} möglich.`);
         if (!mail.bereit()) await mail.verbinden();
         await mail.sende({
           an: gegenueber.email, betreff: f.betreff.value.trim(),
           text: f.text.value + (f.zitat.checked ? zitat(text, gegenueber.name || gegenueber.email, e.datum) : ''),
-          antwortAn: betrieb.email || '', threadId: e.threadId, antwortAuf: nachrichtId,
+          antwortAn: betrieb.email || '', threadId: e.threadId, antwortAuf: nachrichtId, anhaenge,
         });
-        toast('Antwort gesendet', 'ok');
+        toast(anhaenge.length ? `Antwort mit ${anhaenge.length} ${anhaenge.length === 1 ? 'Anhang' : 'Anhängen'} gesendet` : 'Antwort gesendet', 'ok');
         schliesseSheet();
       } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
     });
   });
+}
+
+/** Höchstgröße aller Anhänge einer Antwort (Gmail erlaubt 25 MB inkl. Kodierung). */
+const MAX_MAIL_ANHANG = 15 * 1024 * 1024;
+
+/** Was man einer Antwort an den Kunden anhängen kann: Angebote/Rechnungen seiner Projekte und Dateien aus der Kundenakte. */
+async function anhangAuswahl(kunde) {
+  const [projekte, akte] = await Promise.all([store.list('projekte'), store.list('akte').catch(() => [])]);
+  const wahl = [];
+  const alleEigenen = projekte.filter((p) => p.kundeId === kunde.id && !p._geloescht);
+  const projektIds = new Set(alleEigenen.map((p) => p.id));
+  const eigene = alleEigenen
+    .sort((a, b) => String(b.aktualisiertAm || b.erstelltAm || '').localeCompare(String(a.aktualisiertAm || a.erstelltAm || '')))
+    .slice(0, 8);
+  for (const p of eigene) {
+    if (p.angebot?.nummer && p.ergebnis?.positionen?.length) {
+      wahl.push({ titel: `📄 Angebot ${p.angebot.nummer}`, sub: anzeigeTitel(p), holen: async () => belegAlsAnhang(p, 'angebot', kunde) });
+    }
+    if (p.rechnung?.nummer) {
+      wahl.push({ titel: `📄 Rechnung ${p.rechnung.nummer}`, sub: anzeigeTitel(p), holen: async () => belegAlsAnhang(p, 'rechnung', kunde) });
+    }
+  }
+  akte.filter((x) => (x.kundeId === kunde.id || projektIds.has(x.projektId)) && !x._geloescht && x.url && (x.art === 'dokument' || x.art === 'foto'))
+    .sort((a, b) => String(b.erstelltAm || '').localeCompare(String(a.erstelltAm || '')))
+    .slice(0, 12)
+    .forEach((x) => wahl.push({
+      titel: `${x.art === 'foto' ? '🖼' : '📎'} ${x.name || (x.art === 'foto' ? 'Foto' : 'Dokument')}`,
+      sub: `${formatDatum(String(x.erstelltAm || '').slice(0, 10))} · Kundenakte`,
+      holen: async () => {
+        const res = await fetch(x.url).catch(() => null);
+        if (!res?.ok) throw new Error(`${x.name || 'Datei'} konnte nicht geladen werden.`);
+        return { name: x.name || (x.art === 'foto' ? 'foto.jpg' : 'dokument.pdf'), mime: x.mime || res.headers.get('Content-Type') || 'application/octet-stream', blob: await res.blob() };
+      },
+    }));
+  return wahl;
+}
+
+/** Angebots- bzw. Rechnungs-PDF wie beim normalen Versand (Schlusstext und Anhänge wie am Beleg bzw. voreingestellt). */
+async function belegAlsAnhang(p, art, kunde) {
+  const beleg = art === 'rechnung' ? p.rechnung : p.angebot;
+  const typ = art === 'rechnung' && beleg.storno ? 'storno' : art;
+  const anhaenge = anhangSeiten(anhangVorschlag({ betrieb, kunde, typ, beleg }), await aktuelleRechtstexte());
+  const modul = await import('./pdf.js');
+  const args = { projekt: p, betrieb, kunde, detailgrad: beleg.detailgrad || 'einzelpreise', schlusstext: schlusstextFuerBeleg(betrieb, art, beleg), anhaenge };
+  const pdf = art === 'rechnung' ? await modul.rechnungPdf({ ...args, beleg }) : await modul.angebotPdf(args);
+  return { name: pdf.dateiname, mime: 'application/pdf', blob: pdf.blob };
 }
 
 // ---------------------------------------------------------------------------
@@ -467,6 +548,24 @@ function menuePunkt(route) {
 }
 
 let navSignatur = '';
+const ZAEHLER = '<span class="zaehler" data-pf-zaehler hidden></span>';
+
+// Ungelesene E-Mails im Posteingang: höchstens einmal pro Minute bei Gmail nachfragen
+const pfZaehler = { wert: null, zeit: 0, laeuft: null };
+function postfachZaehler({ neu = false } = {}) {
+  const zeige = () => document.querySelectorAll('[data-pf-zaehler]').forEach((el) => {
+    el.hidden = !pfZaehler.wert;
+    el.textContent = pfZaehler.wert > 99 ? '99+' : String(pfZaehler.wert || '');
+    el.setAttribute('aria-label', `${pfZaehler.wert || 0} ungelesen`);
+  });
+  if (!mail.verfuegbar || !mail.postfachBereit()) return;
+  zeige();
+  if (pfZaehler.laeuft || (!neu && Date.now() - pfZaehler.zeit < 60000)) return;
+  pfZaehler.laeuft = mail.ungelesen()
+    .then((n) => { pfZaehler.wert = n; pfZaehler.zeit = Date.now(); zeige(); })
+    .catch(() => { pfZaehler.zeit = Date.now(); })
+    .finally(() => { pfZaehler.laeuft = null; });
+}
 /** Tableiste (Handy: Übersicht, Kunden, ＋, Menü) bzw. Seitenleiste mit allen Bereichen (PC). */
 function baueNavigation() {
   const gruppen = menue();
@@ -477,8 +576,8 @@ function baueNavigation() {
     <a href="#/" data-tab="projekte"><span class="tab-icon">▦</span><span>Übersicht</span></a>
     <a href="#/kunden" data-tab="kunden"><span class="tab-icon">👤</span><span>Kunden</span></a>
     <a href="#/neu" data-tab="neu" class="tab-neu" aria-label="Neue Kalkulation"><span class="tab-plus">＋</span></a>
-    ${gruppen.map((g) => `<span class="tab-gruppe nur-breit">${esc(g.titel)}</span>${g.eintraege.filter((e) => e.route !== 'kunden').map((e) => `<a href="#/${e.route}" data-tab="${e.route}" class="nur-breit"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span></a>`).join('')}`).join('')}
-    <a href="#/profil" data-tab="profil" class="tab-menue"><span class="tab-icon">☰</span><span>Menü</span></a>`;
+    ${gruppen.map((g) => `<span class="tab-gruppe nur-breit">${esc(g.titel)}</span>${g.eintraege.filter((e) => e.route !== 'kunden').map((e) => `<a href="#/${e.route}" data-tab="${e.route}" class="nur-breit"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span>${e.route === 'postfach' ? ZAEHLER : ''}</a>`).join('')}`).join('')}
+    <a href="#/profil" data-tab="profil" class="tab-menue"><span class="tab-icon">☰</span><span>Menü</span>${menue().some((g) => g.eintraege.some((e) => e.route === 'postfach')) ? '<span class="zaehler nur-schmal" data-pf-zaehler hidden></span>' : ''}</a>`;
 }
 
 function geheZu(hash) {
@@ -5371,7 +5470,7 @@ async function renderProfil() {
     ${menue().map((g) => `
     <div class="label">${esc(g.titel)}</div>
     <div class="karte menue-karte" style="margin-bottom:22px">
-      ${g.eintraege.map((e) => `<a class="zeile" href="#/${e.route}"><span class="menue-icon" aria-hidden="true">${e.icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(e.titel)}</span><span class="zeile-sub">${esc(e.sub)}</span></span><span class="pfeil">›</span></a>`).join('')}
+      ${g.eintraege.map((e) => `<a class="zeile" href="#/${e.route}"><span class="menue-icon" aria-hidden="true">${e.icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(e.titel)}</span><span class="zeile-sub">${esc(e.sub)}</span></span>${e.route === 'postfach' ? ZAEHLER : ''}<span class="pfeil">›</span></a>`).join('')}
     </div>`).join('')}
     ${gemeinsam() ? '<p class="hinweis-band" style="margin:0 0 18px">👥 Gemeinsamer Datenbestand: Alle Admin- und Büro-Konten sehen und bearbeiten dieselben Projekte, Kunden und Belege. Rechnungsnummern werden fortlaufend für alle vergeben.</p>' : ''}
     <div class="label">Konto</div>
