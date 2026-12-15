@@ -525,7 +525,7 @@ export function neuesProtokoll({ id, vorlageId, datum, uebernehmen = null, idFn 
   if (uebernehmen?.vorlage === vorlageId) {
     for (const a of v.abschnitte) if (a.typ === 'felder' && a.k !== 'werte' && a.k !== 'klima' && a.k !== 'druck' && a.k !== 'dicht') for (const f of a.felder) if (uebernehmen.werte?.[`${a.k}.${f.k}`]) werte[`${a.k}.${f.k}`] = uebernehmen.werte[`${a.k}.${f.k}`];
   }
-  return { id, vorlage: vorlageId, titel: v.titel, datum, werte, tabellen, bemerkung: '', abgeschlossen: false, unterschriften: {} };
+  return { id, vorlage: vorlageId, titel: v.titel, datum, werte, tabellen, bemerkung: '', abgeschlossen: false, unterschriften: {}, fotos: [] };
 }
 
 /** Bewertung: Mängel und Hinweise aus Prüfpunkten, Grenzwerten, Tabellen und Berechnungen. */
@@ -568,4 +568,58 @@ export function bewerteProtokoll(pr) {
   const extra = v.berechne ? v.berechne(w, tab) : { werte: [], meldungen: [] };
   for (const m of extra.meldungen) (m.art === 'mangel' ? maengel : hinweise).push(m.text);
   return { maengel, hinweise, werte: extra.werte, summen, ok: maengel.length === 0, geprueft, punkte, bewertet: !v.ohneBewertung };
+}
+
+/**
+ * Fotos eines Protokolls: Bezug ist '' (allgemein), 'w:<abschnitt>.<punkt>'
+ * (Prüfpunkt oder Feld) oder 't:<tabelle>:<zeilenId>'.
+ */
+export function fotoBezugText(pr, bezug) {
+  const v = vorlage(pr?.vorlage);
+  if (!v || !bezug) return '';
+  if (bezug.startsWith('w:')) {
+    const [ak, pk] = bezug.slice(2).split('.');
+    const a = v.abschnitte.find((x) => x.k === ak);
+    if (!a) return '';
+    const t = a.typ === 'check' ? a.punkte.find(([k]) => k === pk)?.[1] : a.felder?.find((f) => f.k === pk)?.l;
+    return t ? `${a.titel}: ${t}` : a.titel;
+  }
+  if (bezug.startsWith('t:')) {
+    const [, tk, zid] = bezug.split(':');
+    const a = v.abschnitte.find((x) => x.k === tk);
+    if (!a) return '';
+    const zeilen = pr.tabellen?.[tk] || [];
+    const i = zeilen.findIndex((z) => z.id === zid);
+    if (i < 0) return a.titel;
+    const name = String(zeilen[i][a.spalten[0].k] || zeilen[i].text || '').trim();
+    return `${a.titel}: ${name || `Zeile ${i + 1}`}`;
+  }
+  return '';
+}
+
+/** Fotos in der Reihenfolge des Protokolls, fortlaufend nummeriert. */
+export function fotosGeordnet(pr) {
+  const v = vorlage(pr?.vorlage);
+  const fotos = pr?.fotos || [];
+  if (!v || !fotos.length) return [];
+  const reihenfolge = new Map();
+  let n = 0;
+  for (const a of v.abschnitte) {
+    if (a.typ === 'check') for (const [k] of a.punkte) reihenfolge.set(`w:${a.k}.${k}`, n++);
+    else if (a.typ === 'felder') for (const f of a.felder) reihenfolge.set(`w:${a.k}.${f.k}`, n++);
+    else {
+      reihenfolge.set(`t:${a.k}`, n++);
+      for (const z of pr.tabellen?.[a.k] || []) reihenfolge.set(`t:${a.k}:${z.id}`, n++);
+    }
+  }
+  const rang = (b) => {
+    if (!b) return n + 1;
+    if (reihenfolge.has(b)) return reihenfolge.get(b);
+    const tab = b.startsWith('t:') ? reihenfolge.get(b.split(':').slice(0, 2).join(':')) : undefined;
+    return tab ?? n;
+  };
+  return fotos
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => rang(a.f.bezug) - rang(b.f.bezug) || a.i - b.i)
+    .map(({ f }, i) => ({ ...f, nr: i + 1, bezugText: fotoBezugText(pr, f.bezug) }));
 }
