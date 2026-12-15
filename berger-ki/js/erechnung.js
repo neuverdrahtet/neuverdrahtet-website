@@ -5,7 +5,7 @@
 // Pflicht zum Ausstellen gilt ab 2027/2028 (§ 14 UStG). Eine XRechnung ist
 // die rechtlich maßgebliche Rechnung, das PDF ist dann nur die Ansicht.
 // Bei Privatkunden reicht weiterhin das PDF.
-import { summen, positionsBetrag, rundeCent, kundenName, belegBetraege } from './logik.js';
+import { summen, positionsBetrag, rundeCent, kundenName, belegBetraege, steuerHinweis } from './logik.js';
 
 export const XRECHNUNG_ID = 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0';
 
@@ -72,10 +72,22 @@ function adresse({ strasse, plz, ort }) {
   return `<cac:PostalAddress>${el('cbc:StreetName', strasse)}${el('cbc:CityName', ort)}${el('cbc:PostalZone', plz)}<cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress>`;
 }
 
-function steuerKategorie(tag, { kleinunternehmer, steuersatz }, mitGrund) {
-  return kleinunternehmer
-    ? `<cac:${tag}><cbc:ID>E</cbc:ID><cbc:Percent>0</cbc:Percent>${mitGrund ? '<cbc:TaxExemptionReason>Kleinunternehmer gemäß § 19 UStG</cbc:TaxExemptionReason>' : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:${tag}>`
-    : `<cac:${tag}><cbc:ID>S</cbc:ID><cbc:Percent>${zahl(steuersatz)}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:${tag}>`;
+/**
+ * Umsatzsteuer-Kategorie (EN 16931, UNTDID 5305): S = Regelsatz,
+ * E = befreit (§ 19 UStG), AE = Reverse Charge (§ 13b UStG),
+ * Z = Nullsatz (Photovoltaik, § 12 Abs. 3 UStG).
+ */
+export function steuerKat({ kleinunternehmer, steuersatz, steuerart }) {
+  if (kleinunternehmer) return { code: 'E', satz: 0, grund: 'Kleinunternehmer gemäß § 19 UStG' };
+  if (steuerart === '13b') return { code: 'AE', satz: 0, grund: 'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)', grundCode: 'VATEX-EU-AE' };
+  if (steuerart === 'pv') return { code: 'Z', satz: 0 };
+  return { code: 'S', satz: Number(steuersatz) || 0 };
+}
+
+function steuerKategorie(tag, steuer, mitGrund) {
+  const k = steuerKat(steuer);
+  const grund = mitGrund && k.grund ? `${k.grundCode ? `<cbc:TaxExemptionReasonCode>${k.grundCode}</cbc:TaxExemptionReasonCode>` : ''}<cbc:TaxExemptionReason>${esc(k.grund)}</cbc:TaxExemptionReason>` : '';
+  return `<cac:${tag}><cbc:ID>${k.code}</cbc:ID><cbc:Percent>${zahl(k.satz)}</cbc:Percent>${grund}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:${tag}>`;
 }
 
 /**
@@ -84,11 +96,11 @@ function steuerKategorie(tag, { kleinunternehmer, steuersatz }, mitGrund) {
  * bezug: { nummer, datum } }). Bei Storno werden die Mengen negativ.
  */
 export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
-  const fehlt = fehlendeAngaben({ betrieb, kunde });
+  const fehlt = [...fehlendeAngaben({ betrieb, kunde }), ...(beleg.steuerart === '13b' && !kunde?.ustId ? ['USt-IdNr. des Kunden (Pflicht bei § 13b in der E-Rechnung)'] : [])];
   if (fehlt.length) throw new Error(`Für die E-Rechnung fehlt noch: ${fehlt.join(', ')}.`);
   const istStorno = !!beleg.storno;
   const faktor = istStorno ? -1 : 1;
-  const steuer = { kleinunternehmer: !!beleg.kleinunternehmer, steuersatz: Number(beleg.steuersatz) || 0 };
+  const steuer = { kleinunternehmer: !!beleg.kleinunternehmer, steuersatz: Number(beleg.steuersatz) || 0, steuerart: beleg.steuerart || '' };
   const positionen = (beleg.positionen || []).map((p) => ({ ...p, menge: faktor * (Number(p.menge) || 0) }));
   const s = summen(positionen, steuer);
   const gesamt = steuer.kleinunternehmer ? s.netto : s.brutto;
@@ -103,6 +115,7 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
   if ((beleg.abschlaege || []).length) notizen.push(`Abzüglich Abschlagsrechnungen: ${beleg.abschlaege.map((a) => `${a.nummer} vom ${a.datum} (netto ${betrag(a.netto)} EUR, USt ${betrag(a.steuer)} EUR, brutto ${betrag(a.brutto)} EUR)`).join('; ')}.`);
   if (beleg.bericht) notizen.push(`Ausgeführte Arbeiten:\n${beleg.bericht}`);
   if (steuer.kleinunternehmer) notizen.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
+  if (steuerHinweis(steuer.steuerart)) notizen.push(steuerHinweis(steuer.steuerart));
   if (projekt.ort) notizen.push(`Ausführungsort: ${projekt.ort}`);
 
   const verkaeuferSteuer = [
@@ -189,17 +202,18 @@ export const ZUGFERD_DATEI = 'factur-x.xml';
 
 const ciiDatum = (iso) => `<udt:DateTimeString format="102">${String(iso || '').replace(/-/g, '')}</udt:DateTimeString>`;
 const ciiAdresse = ({ strasse, plz, ort }) => `<ram:PostalTradeAddress>${el('ram:PostcodeCode', plz)}${el('ram:LineOne', strasse)}${el('ram:CityName', ort)}<ram:CountryID>DE</ram:CountryID></ram:PostalTradeAddress>`;
-const ciiSteuer = ({ kleinunternehmer, steuersatz }) => (kleinunternehmer
-  ? '<ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>E</ram:CategoryCode><ram:RateApplicablePercent>0</ram:RateApplicablePercent>'
-  : `<ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>${zahl(steuersatz)}</ram:RateApplicablePercent>`);
+const ciiSteuer = (steuer, { kopf = false } = {}) => {
+  const k = steuerKat(steuer);
+  return `<ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>${k.code}</ram:CategoryCode>${kopf && k.grundCode ? `<ram:ExemptionReasonCode>${k.grundCode}</ram:ExemptionReasonCode>` : ''}<ram:RateApplicablePercent>${zahl(k.satz)}</ram:RateApplicablePercent>`;
+};
 
 /** CII-XML (Factur-X/ZUGFeRD, Profil EN 16931) für Rechnung, Abschlag oder Storno. */
 export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
-  const fehlt = fehlendeAngaben({ betrieb, kunde }).filter((f) => !f.startsWith('E-Mail des Kunden'));
+  const fehlt = [...fehlendeAngaben({ betrieb, kunde }).filter((f) => !f.startsWith('E-Mail des Kunden')), ...(beleg.steuerart === '13b' && !kunde?.ustId ? ['USt-IdNr. des Kunden (Pflicht bei § 13b in der E-Rechnung)'] : [])];
   if (fehlt.length) throw new Error(`Für die ZUGFeRD-Rechnung fehlt noch: ${fehlt.join(', ')}.`);
   const istStorno = !!beleg.storno;
   const faktor = istStorno ? -1 : 1;
-  const steuer = { kleinunternehmer: !!beleg.kleinunternehmer, steuersatz: Number(beleg.steuersatz) || 0 };
+  const steuer = { kleinunternehmer: !!beleg.kleinunternehmer, steuersatz: Number(beleg.steuersatz) || 0, steuerart: beleg.steuerart || '' };
   const positionen = (beleg.positionen || []).map((p) => ({ ...p, menge: faktor * (Number(p.menge) || 0) }));
   const s = summen(positionen, steuer);
   const gesamt = steuer.kleinunternehmer ? s.netto : s.brutto;
@@ -212,6 +226,7 @@ export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
   if ((beleg.abschlaege || []).length) notizen.push(`Abzüglich Abschlagsrechnungen: ${beleg.abschlaege.map((a) => `${a.nummer} vom ${a.datum} (netto ${betrag(a.netto)} EUR, USt ${betrag(a.steuer)} EUR, brutto ${betrag(a.brutto)} EUR)`).join('; ')}.`);
   if (beleg.bericht) notizen.push(`Ausgeführte Arbeiten:\n${beleg.bericht}`);
   if (steuer.kleinunternehmer) notizen.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
+  if (steuerHinweis(steuer.steuerart)) notizen.push(steuerHinweis(steuer.steuerart));
   if (projekt.ort) notizen.push(`Ausführungsort: ${projekt.ort}`);
 
   const zeilen = positionen.map((p, i) => '<ram:IncludedSupplyChainTradeLineItem>'
@@ -230,7 +245,7 @@ export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
   const zahlung = istStorno
     ? 'Stornorechnung: Ein bereits gezahlter Betrag wird erstattet bzw. mit offenen Forderungen verrechnet.'
     : Number(beleg.zahlungszielTage) === 0 ? 'Zahlbar sofort ohne Abzug.' : `Zahlbar bis ${beleg.faelligAm} ohne Abzug.`;
-  const ausnahme = steuer.kleinunternehmer ? '<ram:ExemptionReason>Kleinunternehmer gemäß § 19 UStG</ram:ExemptionReason>' : '';
+  const ausnahme = steuerKat(steuer).grund ? `<ram:ExemptionReason>${esc(steuerKat(steuer).grund)}</ram:ExemptionReason>` : '';
 
   return '<?xml version="1.0" encoding="UTF-8"?>\n'
     + '<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">'
@@ -263,7 +278,7 @@ export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
     + `<ram:PaymentReference>${esc(beleg.nummer)}</ram:PaymentReference>`
     + '<ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>'
     + `<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>58</ram:TypeCode><ram:PayeePartyCreditorFinancialAccount><ram:IBANID>${esc(String(betrieb.iban).replace(/\s+/g, ''))}</ram:IBANID>${el('ram:AccountName', betrieb.kontoinhaber || betrieb.firmenname)}</ram:PayeePartyCreditorFinancialAccount>${betrieb.bic ? `<ram:PayeeSpecifiedCreditorFinancialInstitution><ram:BICID>${esc(betrieb.bic.replace(/\s+/g, ''))}</ram:BICID></ram:PayeeSpecifiedCreditorFinancialInstitution>` : ''}</ram:SpecifiedTradeSettlementPaymentMeans>`
-    + `<ram:ApplicableTradeTax><ram:CalculatedAmount>${betrag(s.steuer)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${ausnahme}<ram:BasisAmount>${betrag(s.netto)}</ram:BasisAmount>${ciiSteuer(steuer).replace('<ram:TypeCode>VAT</ram:TypeCode>', '')}</ram:ApplicableTradeTax>`
+    + `<ram:ApplicableTradeTax><ram:CalculatedAmount>${betrag(s.steuer)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${ausnahme}<ram:BasisAmount>${betrag(s.netto)}</ram:BasisAmount>${ciiSteuer(steuer, { kopf: true }).replace('<ram:TypeCode>VAT</ram:TypeCode>', '')}</ram:ApplicableTradeTax>`
     + (beleg.leistungVon ? `<ram:BillingSpecifiedPeriod><ram:StartDateTime>${ciiDatum(beleg.leistungVon)}</ram:StartDateTime><ram:EndDateTime>${ciiDatum(beleg.leistungBis || beleg.leistungVon)}</ram:EndDateTime></ram:BillingSpecifiedPeriod>` : '')
     + `<ram:SpecifiedTradePaymentTerms><ram:Description>${esc(zahlung)}</ram:Description>${!istStorno && beleg.faelligAm ? `<ram:DueDateDateTime>${ciiDatum(beleg.faelligAm)}</ram:DueDateDateTime>` : ''}</ram:SpecifiedTradePaymentTerms>`
     + '<ram:SpecifiedTradeSettlementHeaderMonetarySummation>'

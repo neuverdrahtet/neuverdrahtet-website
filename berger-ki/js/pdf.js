@@ -5,6 +5,7 @@ import {
   kundenAnschrift, briefAnrede, anzeigeTitel,
   logoHoehe, belegBetraege, zeitBestaetigungGueltig, heuteIso,
   aufmassPositionen, aufmassFormel, aufmassWert, aufmassMenge,
+  steuerFuer, belegSteuer, steuerHinweis,
 } from './logik.js';
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
 
@@ -290,9 +291,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   }
   // Unterschriebenes Angebot: die Positionen zum Zeitpunkt der Unterschrift
   const positionen = istNachtrag ? nt.positionen || [] : istRechnung ? (re.positionen || []).map((pos) => (istStorno ? { ...pos, menge: -(Number(pos.menge) || 0) } : pos)) : (a.unterschrift && a.positionen) || e.positionen;
-  const steuer = istRechnung
-    ? { steuersatz: re.steuersatz, kleinunternehmer: !!re.kleinunternehmer }
-    : { steuersatz: betrieb.steuersatz, kleinunternehmer: !!betrieb.kleinunternehmer };
+  const steuer = istRechnung ? belegSteuer(re) : steuerFuer(betrieb, projekt);
 
   // Positionen
   const gruppen = gruppiereNachArt(positionen);
@@ -341,7 +340,9 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   const bb = istRechnung ? belegBetraege(re) : null;
   const sumZeilen = steuer.kleinunternehmer
     ? [['Gesamtbetrag', formatEuro(s.netto)]]
-    : [['Summe netto', formatEuro(s.netto)], [`zzgl. ${formatMenge(steuer.steuersatz)} % MwSt.`, formatEuro(s.steuer)], [istSchluss ? 'Gesamtleistung' : 'Gesamtbetrag', formatEuro(s.brutto)]];
+    : steuer.steuerart === '13b'
+      ? [['Summe netto', formatEuro(s.netto)], ['Umsatzsteuer', formatEuro(0), 'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)'], [istSchluss ? 'Gesamtleistung netto' : 'Gesamtbetrag netto', formatEuro(s.netto)]]
+      : [['Summe netto', formatEuro(s.netto)], [`zzgl. ${formatMenge(steuer.steuersatz)} % MwSt.`, formatEuro(s.steuer)], [istSchluss ? 'Gesamtleistung' : 'Gesamtbetrag', formatEuro(s.brutto)]];
   // Schlussrechnung: Abschläge mit Netto und Steuer absetzen (§ 14 Abs. 5 UStG)
   const abzugZeilen = [];
   if (istSchluss || (istStorno && (re.abschlaege || []).length)) {
@@ -376,6 +377,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(0);
   const schluss = [];
   if (steuer.kleinunternehmer) schluss.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
+  if (steuerHinweis(steuer.steuerart)) schluss.push(steuerHinweis(steuer.steuerart));
+  if (steuer.steuerart === '13b' && kunde?.ustId) schluss.push(`USt-IdNr. des Leistungsempfängers: ${kunde.ustId}`);
   if (istStorno) {
     schluss.push('Ein bereits gezahlter Betrag wird Ihnen erstattet bzw. mit offenen Forderungen verrechnet. Diese Stornorechnung hebt die genannte Rechnung vollständig auf.');
   } else if (istRechnung) {
