@@ -798,6 +798,7 @@ export function folgeVon(pr) {
  * das neueste abgeschlossene Protokoll; ein offenes neueres zählt als begonnen.
  */
 export function faelligeProtokolle(projekte, { heute, tage = 30 } = {}) {
+  // geplant: Projekttermin mit folgeVon = Protokoll-ID (Wartung eingeplant)
   const g = new Date(`${heute}T12:00:00Z`);
   g.setUTCDate(g.getUTCDate() + tage);
   const bis = g.toISOString().slice(0, 10);
@@ -816,10 +817,17 @@ export function faelligeProtokolle(projekte, { heute, tage = 30 } = {}) {
       if (!alt || String(pr.datum) > String(alt.pr.datum)) neueste.set(key, { projekt: p, pr, key });
     }
   }
+  const geplant = new Map();
+  for (const p of projekte) for (const t of p.termine || []) if (t.folgeVon) geplant.set(t.folgeVon, { ...t, projektId: p.id });
   return [...neueste.values()]
-    .map((x) => ({ ...x, naechste: naechsterProtokollTermin(x.pr), folge: folgeVon(x.pr), objekt: protokollObjekt(x.pr) }))
+    .map((x) => ({ ...x, naechste: naechsterProtokollTermin(x.pr), folge: folgeVon(x.pr), objekt: protokollObjekt(x.pr), geplant: geplant.get(x.pr.id) || null }))
     .filter((x) => x.naechste && x.naechste <= bis)
     .filter((x) => ![...begonnen].some((b) => b.startsWith(`${x.key}|`) && b.slice(x.key.length + 1) > String(x.pr.datum)))
     .map(({ key, ...x }) => ({ ...x, ueberfaellig: x.naechste < heute }))
     .sort((a, b) => a.naechste.localeCompare(b.naechste));
+}
+
+/** Vertragsintervall (vertraege.js) zu einem Folgetermin in Monaten. */
+export function vertragsIntervall(monate) {
+  return { 1: 'monatlich', 3: 'quartal', 6: 'halbjahr', 12: 'jaehrlich' }[Number(monate)] || 'jaehrlich';
 }

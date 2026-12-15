@@ -47,7 +47,7 @@ import {
   G_ARTEN, SCHUTZKLASSEN, URTEILE, INTERVALLE as G_INTERVALLE, grenzwerte, bewerteGeraet, bewerteGeraetepruefung, neuesGeraet, neueGeraetepruefung,
   naechsteInventarNr, fruehereGeraetepruefungen, faelligeGeraetepruefungen, geraeteCsv,
 } from './geraete.js';
-import { vorlage as protokollVorlage, vorlagenFuer, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle } from './protokolle.js';
+import { vorlage as protokollVorlage, vorlagenFuer, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle, vertragsIntervall } from './protokolle.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -464,7 +464,8 @@ async function renderProjekte() {
     aufgaben.push({ art: 'pruefung', projekt: f.projekt, titel: `Wiederholungsprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.pr.anlage ? `${f.pr.anlage} · ` : ''}bis ${formatDatum(f.pr.naechste)}` });
   }
   for (const f of faelligeProtokolle(projekte, { heute: heuteIso() })) {
-    aufgaben.push({ art: 'wartung', projekt: f.projekt, titel: `${f.folge.label} ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.objekt ? `${f.objekt} · ` : ''}${f.ueberfaellig ? 'seit' : 'am'} ${formatDatum(f.naechste)}` });
+    if (f.geplant && f.geplant.datum >= heuteIso()) continue; // steht unter den Terminen
+    aufgaben.push({ art: 'wartung', projekt: f.projekt, titel: `${f.folge.label} ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.objekt ? `${f.objekt} · ` : ''}${f.geplant ? `Termin war am ${formatDatum(f.geplant.datum)}` : `${f.ueberfaellig ? 'seit' : 'am'} ${formatDatum(f.naechste)}`}` });
   }
   for (const f of faelligeGeraetepruefungen(projekte, { heute: heuteIso() })) {
     aufgaben.push({ art: 'geraete', projekt: f.projekt, titel: `Geräteprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.gp.bereich ? `${f.gp.bereich} · ` : ''}ab ${formatDatum(f.naechste)}` });
@@ -1273,7 +1274,7 @@ async function renderProjekt(id) {
   view.querySelector('#protokoll-neu')?.addEventListener('click', () => protokollNeuDialog(p));
   view.querySelectorAll('[data-folge]').forEach((b) => b.addEventListener('click', () => {
     const f = folgen.find((x) => x.pr.id === b.dataset.folge);
-    if (f) protokollAnlegen(p, f.folge.vorlage, f.pr);
+    if (f) folgeSheet(p, f);
   }));
   view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
   bindeTeamAbschnitt(p);
@@ -2878,7 +2879,7 @@ function pruefAbschnitt(p, folgen = []) {
   return `
     <h2 class="h2">Protokolle</h2>
     <div class="karte">
-      ${folgen.map((f) => `<button type="button" class="zeile aufgabe aufgabe-wartung" data-folge="${esc(f.pr.id)}"><span class="aufgabe-icon" aria-hidden="true">🔁</span><span class="zeile-main"><span class="zeile-titel">${esc(f.folge.label)} ${f.ueberfaellig ? 'überfällig' : 'fällig'}</span><span class="zeile-sub">${esc([f.objekt, `${f.ueberfaellig ? 'seit' : 'am'} ${formatDatum(f.naechste)}`, 'jetzt Protokoll anlegen'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></button>`).join('')}
+      ${folgen.map((f) => `<button type="button" class="zeile aufgabe aufgabe-wartung" data-folge="${esc(f.pr.id)}"><span class="aufgabe-icon" aria-hidden="true">🔁</span><span class="zeile-main"><span class="zeile-titel">${esc(f.folge.label)} ${f.ueberfaellig ? 'überfällig' : 'fällig'}</span><span class="zeile-sub">${esc([f.objekt, `${f.ueberfaellig ? 'seit' : 'am'} ${formatDatum(f.naechste)}`, f.geplant ? `📅 geplant ${formatDatum(f.geplant.datum)}${f.geplant.von ? ` ${f.geplant.von} Uhr` : ''}` : 'Termin planen oder Protokoll anlegen'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></button>`).join('')}
       ${[...liste].sort((a, b) => String(b.datum).localeCompare(String(a.datum))).map((pr) => {
     const b = bewertePruefung(pr);
     return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/pruefung/${encodeURIComponent(pr.id)}"><span class="aufgabe-icon" aria-hidden="true">🔌</span><span class="zeile-main"><span class="zeile-titel">${esc(ARTEN[pr.art]?.split(' (')[0] || 'Prüfung')} vom ${esc(formatDatum(pr.datum))}${pr.abgeschlossen ? ' ✍' : ''}</span><span class="zeile-sub">${esc([pr.anlage, `${(pr.stromkreise || []).length} Stromkreise`, pr.abgeschlossen ? (!b.bewertet && b.ok ? 'abgeschlossen' : b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`) : 'in Arbeit'].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
@@ -3416,6 +3417,50 @@ async function protokollNeuDialog(p) {
   }));
 }
 
+/** Fälliger Folgetermin: Termin planen, Protokoll anlegen, Wartungsvertrag. */
+async function folgeSheet(p, f) {
+  const [kunden, vertraege] = await Promise.all([store.list('kunden'), p.kundeId ? store.list('vertraege') : []]);
+  const vVomKunden = vertraege.filter((v) => v.kundeId === p.kundeId && v.aktiv !== false);
+  const g = f.geplant;
+  const vorschlag = g?.datum || (f.naechste < heuteIso() ? heuteIso() : f.naechste);
+  const s = sheet(`
+    <h3>🔁 ${esc(f.folge.label)}</h3>
+    <p class="mute" style="margin-top:-8px">${esc([f.objekt, `${f.ueberfaellig ? 'fällig seit' : 'fällig am'} ${formatDatum(f.naechste)}`, `letztes Protokoll ${formatDatum(f.pr.datum)}`].filter(Boolean).join(' · '))}</p>
+    <form id="ff" class="karte pr-karte">
+      <div class="label" style="margin-top:0"><span>${g ? 'Termin geplant' : 'Termin planen'}</span></div>
+      <div class="reihe">
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(vorschlag)}" required></label>
+        <label class="feld"><span>Beginn</span><input name="von" type="time" value="${esc(g?.von || '')}"></label>
+      </div>
+      <label class="feld"><span>Notiz</span><input name="notiz" value="${esc(g?.notiz || '')}"></label>
+      <button class="btn block" type="submit">📅 ${g ? 'Termin ändern' : 'Termin eintragen'}</button>
+      <p class="mute klein" style="margin:8px 0 0">Erscheint bei den Projektterminen und in der Plantafel.</p>
+    </form>
+    <div class="stack" style="margin-top:12px">
+      <button type="button" class="btn sekundaer block" id="ff-prot">📋 Protokoll jetzt anlegen</button>
+      ${vVomKunden.length
+        ? `<p class="mute klein" style="margin:4px 0 0">📑 Vertrag beim Kunden: ${vVomKunden.map((v) => esc(v.titel)).join(', ')}</p>`
+        : p.kundeId ? '<button type="button" class="btn sekundaer block" id="ff-vertrag">📑 Wartungsvertrag anlegen</button>' : ''}
+    </div>`);
+  s.querySelector('#ff').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const d = formularDaten(e.target);
+      const t = { ...termin({ id: g?.id || uid(), datum: d.datum, von: d.von, titel: `${f.folge.label}${f.objekt ? ` – ${f.objekt}` : ''}`, notiz: d.notiz }), folgeVon: f.pr.id };
+      const frisch = await ladeProjekt(p.id);
+      await speichereProjekt({ ...frisch, termine: [...(frisch.termine || []).filter((x) => x.id !== t.id), t] });
+      schliesseSheet();
+      toast(`Termin am ${formatDatum(t.datum)} eingetragen`, 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#ff-prot').addEventListener('click', () => protokollAnlegen(p, f.folge.vorlage, f.pr));
+  s.querySelector('#ff-vertrag')?.addEventListener('click', () => vertragSheet(null, kunden, {
+    kundeId: p.kundeId,
+    vorgabe: { titel: `Wartungsvertrag ${f.folge.label.replace(/^Wartung\s*/, '')}${f.objekt ? ` ${f.objekt}` : ''}`.trim(), intervall: vertragsIntervall(f.pr.wiederholung), positionen: [{ bezeichnung: f.folge.label, menge: 1, einheit: 'pauschal' }] },
+  }));
+}
+
 async function protokollAnlegen(p, vorlageId, uebernehmen = null) {
   const pr = neuesProtokoll({ id: uid(), vorlageId, datum: heuteIso(), uebernehmen, idFn: uid });
   try {
@@ -3625,7 +3670,7 @@ async function renderProtokoll(id, prId) {
       <h1 class="h1">${esc(v.titel)}</h1>
       <p class="mute" style="margin-top:-12px">${esc(v.gewerk)} · ${esc(anzeigeTitel(p))}${kunde ? ` · ${esc(kundenName(kunde))}` : ''}</p>
       ${zu ? `<div class="karte pr-zu"><p>✍ Abgeschlossen am ${esc(formatDatum(u.firma?.datum || x.datum))}${u.kunde ? ` · unterschrieben von ${esc(u.kunde.name)}` : ''}. Zum Ändern wieder öffnen.</p>
-        ${naechsterProtokollTermin(x) ? `<p>🔁 Nächster Termin${v.wiederkehr ? ` (${esc(v.wiederkehr.label)})` : ''}: <b>${esc(formatDatum(naechsterProtokollTermin(x)))}</b></p>` : ''}
+        <label class="feld"><span>🔁 Folgetermin${v.wiederkehr ? ` (${esc(v.wiederkehr.label)})` : ''}${naechsterProtokollTermin(x) ? `: <b>${esc(formatDatum(naechsterProtokollTermin(x)))}</b>` : ''}</span><select id="prot-folge">${WIEDERHOLUNGEN.map(([m, t]) => `<option value="${m}" ${Number(x.wiederholung || 0) === m ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
         <div class="stack"><button type="button" class="btn block" id="prot-pdf">📄 Protokoll als PDF</button>
         ${u.kunde ? '' : `<button type="button" class="btn sekundaer block" id="prot-kunde">✍ ${esc(v.unterschriften[1][1])} unterschreiben lassen</button>`}
         <button type="button" class="btn sekundaer block" id="prot-oeffnen">Wieder öffnen</button></div></div>` : ''}
@@ -3669,6 +3714,10 @@ async function renderProtokoll(id, prId) {
       datei.click();
     }));
     if (zu) {
+      view.querySelector('#prot-folge')?.addEventListener('change', (e) => {
+        const wiederholung = Number(e.target.value) || 0;
+        aendere((alt) => ({ ...alt, wiederholung }), { neuZeichnen: true }).then(() => toast(wiederholung ? `Folgetermin ${formatDatum(naechsterProtokollTermin(pr()))}` : 'Kein Folgetermin', 'ok'));
+      });
       view.querySelector('#prot-pdf').addEventListener('click', pdfAnzeigen);
       view.querySelector('#prot-kunde')?.addEventListener('click', kundeUnterschreibt);
       view.querySelector('#prot-oeffnen').addEventListener('click', async () => {
@@ -3927,6 +3976,7 @@ function bindeTermine(p) {
       try {
         const neu = termin({ ...formularDaten(e.target), id: t?.id || uid() });
         if (t?.werkoraTerminId) neu.werkoraTerminId = t.werkoraTerminId;
+        if (t?.folgeVon) neu.folgeVon = t.folgeVon;
         if (t?.tafelTerminId) {
           neu.tafelTerminId = t.tafelTerminId;
           const tt = await tafel.lies(t.tafelTerminId).catch(() => null);
@@ -5975,9 +6025,9 @@ function vertragPosZeile(p = {}) {
   </div>`;
 }
 
-function vertragSheet(v, kunden, { kundeId = '' } = {}) {
+function vertragSheet(v, kunden, { kundeId = '', vorgabe = {} } = {}) {
   const neu = !v;
-  const d = v || { intervall: 'jaehrlich', abrechnung: 'voraus', start: heuteIso(), positionen: [{}], kundeId, auto: false };
+  const d = v || { intervall: 'jaehrlich', abrechnung: 'voraus', start: heuteIso(), positionen: [{}], kundeId, auto: false, ...vorgabe };
   const fest = (v?.abgerechnet || 0) > 0; // Beginn/Intervall nach der ersten Rechnung nicht mehr änderbar
   const sortiert = kunden.slice().sort((a, b) => kundenName(a).localeCompare(kundenName(b), 'de'));
   const s = sheet(`
