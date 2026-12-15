@@ -696,3 +696,5 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .pf-aktionen .btn { flex: 1 1 auto; }
 .pf-text { padding: 14px 16px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; font-size: 15px; }
 .pf-anhang-knoepfe { display: flex; gap: 6px; flex: none; }
+#anfragen:empty { display: none; }
+.aufgabe-anfrage .klein-rund { flex: none; }

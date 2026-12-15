@@ -184,6 +184,7 @@ function demoPasst(n, q) {
     else if (t === 'is:unread' && !l.includes('UNREAD')) return false;
     else if (t === 'has:attachment' && !JSON.stringify(n.payload || {}).includes('"filename":"') ) return false;
     else if (/^(from|to):/.test(t) && !kopf(t.slice(0, t.indexOf(':'))).includes(t.slice(t.indexOf(':') + 1))) return false;
+    else if (t.startsWith('category:')) continue;
     else if (!/^(in|is|has|from|to):/.test(t) && !`${kopf('subject')} ${kopf('from')} ${n.snippet || ''}`.toLowerCase().includes(t)) return false;
   }
   return true;
