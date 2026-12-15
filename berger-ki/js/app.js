@@ -47,7 +47,7 @@ import {
   G_ARTEN, SCHUTZKLASSEN, URTEILE, INTERVALLE as G_INTERVALLE, grenzwerte, bewerteGeraet, bewerteGeraetepruefung, neuesGeraet, neueGeraetepruefung,
   naechsteInventarNr, fruehereGeraetepruefungen, faelligeGeraetepruefungen, geraeteCsv,
 } from './geraete.js';
-import { vorlage as protokollVorlage, vorlagenFuer, neuesProtokoll, bewerteProtokoll } from './protokolle.js';
+import { vorlage as protokollVorlage, vorlagenFuer, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText } from './protokolle.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -3422,6 +3422,9 @@ async function renderProtokoll(id, prId) {
   const pr = () => p.protokolle.find((x) => x.id === prId);
   const v = protokollVorlage(pr().vorlage);
   if (!v) { view.innerHTML = '<div class="leer"><p>Unbekannte Protokollvorlage.</p></div>'; return; }
+  const fotoIds = new Set((pr().fotos || []).map((f) => f.id));
+  const akte = new Map((fotoIds.size ? await store.list('akte') : []).filter((e) => fotoIds.has(e.id)).map((e) => [e.id, e]));
+  let fotoBezug = '';
   let kette = Promise.resolve();
   const aendere = (fn, { neuZeichnen = false } = {}) => {
     kette = kette.then(async () => {
@@ -3443,6 +3446,15 @@ async function renderProtokoll(id, prId) {
     return `<input name="${esc(name)}" value="${esc(wert ?? '')}" autocomplete="off">`;
   };
   const label = (f) => `${esc(f.l)}${f.einheit ? ` <small>(${esc(f.einheit)})</small>` : ''}`;
+  const fotoKnopf = (bezug, x, zu) => {
+    const n = (x.fotos || []).filter((f) => f.bezug === bezug).length;
+    if (zu && !n) return '';
+    const inhalt = `📷${n ? `<small>${n}</small>` : ''}`;
+    const aria = n ? `${n} Foto${n === 1 ? '' : 's'}` : 'Foto aufnehmen';
+    // abgeschlossen: liegt im deaktivierten Fieldset, daher kein <button>
+    if (zu) return `<span class="foto-knopf hat" role="button" tabindex="0" data-foto-zeigen="${esc(bezug)}" aria-label="${aria} ansehen">${inhalt}</span>`;
+    return `<button type="button" class="foto-knopf ${n ? 'hat' : ''}" data-foto-neu="${esc(bezug)}" aria-label="${aria}">${inhalt}</button>`;
+  };
 
   function zeichneErgebnis() {
     const b = bewerteProtokoll(pr());
@@ -3466,18 +3478,107 @@ async function renderProtokoll(id, prId) {
       return `<div class="karte pr-karte prot-felder">${a.felder.map((f) => `<label class="feld ${f.typ === 'lang' ? 'breit' : ''}"><span>${label(f)}</span>${eingabe(`w:${a.k}.${f.k}`, f, x.werte?.[`${a.k}.${f.k}`])}</label>`).join('')}</div>`;
     }
     if (a.typ === 'check') {
-      return `<div class="karte pr-karte">${a.punkte.map(([k, t]) => `<label class="pr-punkt"><span>${esc(t)}</span>${zustandSel(`w:${a.k}.${k}`, x.werte?.[`${a.k}.${k}`])}</label>`).join('')}</div>`;
+      return `<div class="karte pr-karte">${a.punkte.map(([k, t]) => `<div class="pr-punkt"><label for="pp-${esc(a.k)}-${esc(k)}">${esc(t)}</label><span class="pr-aktion">${fotoKnopf(`w:${a.k}.${k}`, x, zu)}${zustandSel(`w:${a.k}.${k}`, x.werte?.[`${a.k}.${k}`]).replace('<select ', `<select id="pp-${esc(a.k)}-${esc(k)}" `)}</span></div>`).join('')}</div>`;
     }
     const zeilen = x.tabellen?.[a.k] || [];
     return `<div class="prot-tabelle">${zeilen.map((z) => `
       <div class="karte prot-zeile">
         <div class="prot-zeile-felder">${a.spalten.map((c) => `<label class="feld ${c === a.spalten[0] ? 'breit' : ''}"><span>${label(c)}</span>${eingabe(`t:${a.k}:${z.id}:${c.k}`, c, z[c.k])}</label>`).join('')}</div>
         ${(a.berechnet || []).length ? `<div class="prot-berechnet">${a.berechnet.map((c) => `<span><span class="mute">${esc(c.l)}</span> <b data-ber="${a.k}:${z.id}:${c.k}"></b></span>`).join('')}</div>` : ''}
-        ${zu ? '' : `<button type="button" class="link-btn" data-zeile-weg="${esc(a.k)}:${esc(z.id)}">Zeile entfernen</button>`}
+        <div class="prot-zeile-fuss">${fotoKnopf(`t:${a.k}:${z.id}`, x, zu)}${zu ? '' : `<button type="button" class="link-btn" data-zeile-weg="${esc(a.k)}:${esc(z.id)}">Zeile entfernen</button>`}</div>
       </div>`).join('') || '<p class="mute klein" style="margin:0 4px 8px">Noch keine Einträge.</p>'}
       ${(a.berechnet || []).some((c) => c.summe) && zeilen.length ? `<div class="karte prot-summen">${a.berechnet.filter((c) => c.summe).map((c) => `<span><span class="mute">Summe ${esc(c.l)}</span> <b data-summe="${a.k}.${c.k}"></b></span>`).join('')}</div>` : ''}
       ${zu ? '' : `<button type="button" class="btn sekundaer block" data-zeile-neu="${esc(a.k)}">＋ ${esc(a.spalten[0].l)}</button>`}
     </div>`;
+  }
+
+  function galerieHtml(x, zu) {
+    const fotos = fotosGeordnet(x);
+    if (zu && !fotos.length) return '';
+    return `<h2 class="h2">Fotos ${fotos.length ? `<span class="mute klein">${fotos.length}</span>` : ''}</h2>
+      <div class="karte prot-fotos">
+        ${fotos.length ? `<div class="prot-galerie">${fotos.map((f) => {
+          const e = akte.get(f.id);
+          return `<button type="button" class="prot-foto" data-foto="${esc(f.id)}" aria-label="Foto ${f.nr} ansehen">
+            <span class="thumb gross" ${e?.url ? `style="background-image:url('${esc(e.url)}')"` : ''}>${e?.url ? '' : '?'}</span>
+            <span class="prot-foto-text"><b>${f.nr}</b> ${esc(f.text || f.bezugText || 'Foto')}</span></button>`;
+        }).join('')}</div>` : '<p class="mute klein" style="margin:0">Fotos zu Prüfpunkten und Zeilen über 📷 aufnehmen – oder hier allgemeine Fotos hinzufügen. Sie erscheinen im PDF und in der Projektakte.</p>'}
+        ${zu ? '' : '<button type="button" class="btn sekundaer block" data-foto-neu="" style="margin-top:10px">📷 Foto hinzufügen</button>'}
+      </div>`;
+  }
+
+  async function fotosSpeichern(files, bezug) {
+    const neu = [];
+    for (const [i, f] of files.entries()) {
+      try {
+        toast(files.length > 1 ? `Foto wird gespeichert … ${i + 1} von ${files.length}` : 'Foto wird gespeichert …');
+        let blob = await bildAlsBlob(f, dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.82 });
+        if (blob.size > dateien.maxBytes) blob = await bildAlsBlob(f, { maxSeite: 720, qualitaet: 0.5 });
+        const vorschau = dateien.inline ? '' : await bildAlsDataUrl(f, { maxSeite: 900, qualitaet: 0.6 });
+        const fid = uid();
+        const name = `${[v.titel.slice(0, 40), fotoBezugText(pr(), bezug).slice(0, 40)].filter(Boolean).join(' ')}.jpg`;
+        const { pfad, url } = await dateien.hochladen(fid, name, blob, 'image/jpeg');
+        const eintrag = akteEintrag({ id: fid, art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name, mime: 'image/jpeg', groesse: blob.size, pfad, url, vorschau });
+        try { await store.put('akte', eintrag); } catch (err) { await dateien.loeschen(pfad).catch(() => {}); throw err; }
+        akte.set(fid, eintrag);
+        neu.push({ id: fid, bezug, text: '', am: new Date().toISOString() });
+      } catch (err) {
+        console.error(err);
+        toast(err.message || 'Foto fehlgeschlagen', 'fehler');
+      }
+    }
+    if (!neu.length) return;
+    const daten = pr().abgeschlossen ? {} : sammle();
+    await aendere((alt) => ({ ...alt, ...daten, fotos: [...(alt.fotos || []), ...neu] }), { neuZeichnen: true });
+    toast(neu.length === 1 ? 'Foto gespeichert – auch in der Projektakte' : `${neu.length} Fotos gespeichert`, 'ok');
+  }
+
+  function fotoSheet(fid) {
+    const x = pr();
+    const f = fotosGeordnet(x).find((y) => y.id === fid);
+    if (!f) return;
+    const e = akte.get(fid);
+    const zu = !!x.abgeschlossen;
+    const s = sheet(`
+      <h3>Foto ${f.nr}</h3>
+      ${f.bezugText ? `<p class="mute" style="margin-top:-8px">${esc(f.bezugText)}</p>` : ''}
+      ${e?.url ? `<img src="${esc(e.url)}" alt="Foto ${f.nr}" class="akte-bild">` : '<p class="mute">Das Foto ist nicht mehr in der Projektakte.</p>'}
+      <form id="pff">
+        <label class="feld"><span>Beschreibung (erscheint im PDF)</span><input name="text" value="${esc(f.text)}" ${zu ? 'disabled' : ''} placeholder="z. B. Riss in der Fuge, Wandseite links"></label>
+        <div class="stack">
+          ${zu ? '' : '<button class="btn block" type="submit">Speichern</button>'}
+          ${e?.url ? '<button type="button" class="btn sekundaer block" data-oeffnen>In voller Größe öffnen</button>' : ''}
+          ${zu ? '' : '<button type="button" class="btn gefahr block" data-entfernen>Aus dem Protokoll entfernen</button>'}
+        </div>
+      </form>
+      ${zu ? '' : '<p class="mute klein">Entfernte Fotos bleiben in der Projektakte.</p>'}`);
+    s.querySelector('[data-oeffnen]')?.addEventListener('click', () => oeffneDatei(e.url));
+    s.querySelector('#pff').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const text = ev.target.text.value.trim().slice(0, 200);
+      schliesseSheet();
+      await aendere((alt) => ({ ...alt, fotos: (alt.fotos || []).map((y) => (y.id === fid ? { ...y, text } : y)) }), { neuZeichnen: true });
+    });
+    s.querySelector('[data-entfernen]')?.addEventListener('click', async () => {
+      schliesseSheet();
+      await aendere((alt) => ({ ...alt, fotos: (alt.fotos || []).filter((y) => y.id !== fid) }), { neuZeichnen: true });
+      toast('Foto aus dem Protokoll entfernt', 'ok');
+    });
+  }
+
+  function fotoAuswahl(bezug, vorhanden) {
+    const s = sheet(`
+      <h3>Fotos</h3>
+      <p class="mute" style="margin-top:-8px">${esc(fotoBezugText(pr(), bezug))}</p>
+      <div class="karte">${vorhanden.map((f) => `<button type="button" class="zeile" data-f="${esc(f.id)}"><span class="aufgabe-icon" aria-hidden="true">🖼</span><span class="zeile-main"><span class="zeile-titel">Foto ${f.nr}</span>${f.text ? `<span class="zeile-sub">${esc(f.text)}</span>` : ''}</span><span class="pfeil">›</span></button>`).join('')}</div>
+      ${pr().abgeschlossen ? '' : '<button type="button" class="btn block" id="pf-mehr" style="margin-top:12px">📷 Weiteres Foto</button>'}`);
+    s.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => fotoSheet(b.dataset.f)));
+    s.querySelector('#pf-mehr')?.addEventListener('click', () => {
+      fotoBezug = bezug;
+      const datei = view.querySelector('#prot-foto-datei');
+      schliesseSheet();
+      datei?.click();
+    });
   }
 
   function sammle() {
@@ -3514,10 +3615,34 @@ async function renderProtokoll(id, prId) {
         <div id="prot-ergebnis"></div>
         <label class="feld" style="margin-top:12px"><span>Bemerkungen</span><textarea name="bemerkung" rows="3">${esc(x.bemerkung)}</textarea></label>
       </fieldset></form>
+      ${galerieHtml(x, zu)}
+      <input type="file" accept="image/*" multiple hidden id="prot-foto-datei">
       ${zu ? '' : `<p class="mute klein">Grenzwerte sind übliche Richtwerte; maßgeblich sind Herstellerangaben und deine fachliche Beurteilung.</p>
         <div class="stack"><button type="button" class="btn block" id="prot-fertig">✍ Abschließen und unterschreiben</button>
         <button type="button" class="btn gefahr block" id="prot-weg">Protokoll löschen</button></div>`}`;
     zeichneErgebnis();
+    view.querySelectorAll('[data-foto]').forEach((b) => b.addEventListener('click', () => fotoSheet(b.dataset.foto)));
+    view.querySelectorAll('[data-foto-zeigen]').forEach((b) => {
+      const zeigen = () => {
+        const liste = fotosGeordnet(pr()).filter((f) => f.bezug === b.dataset.fotoZeigen);
+        if (liste.length === 1) fotoSheet(liste[0].id); else if (liste.length) fotoAuswahl(b.dataset.fotoZeigen, liste);
+      };
+      b.addEventListener('click', zeigen);
+      b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); zeigen(); } });
+    });
+    const datei = view.querySelector('#prot-foto-datei');
+    datei.addEventListener('change', () => {
+      const files = [...(datei.files || [])];
+      datei.value = '';
+      if (files.length) fotosSpeichern(files, fotoBezug);
+    });
+    view.querySelectorAll('[data-foto-neu]').forEach((b) => b.addEventListener('click', () => {
+      const bezug = b.dataset.fotoNeu;
+      const vorhanden = fotosGeordnet(pr()).filter((f) => f.bezug === bezug);
+      if (bezug && vorhanden.length) { fotoAuswahl(bezug, vorhanden); return; }
+      fotoBezug = bezug;
+      datei.click();
+    }));
     if (zu) {
       view.querySelector('#prot-pdf').addEventListener('click', pdfAnzeigen);
       view.querySelector('#prot-kunde')?.addEventListener('click', kundeUnterschreibt);
@@ -3582,6 +3707,17 @@ async function renderProtokoll(id, prId) {
     pdfAnzeigen();
   }
 
+  async function fotosFuerPdf(x) {
+    return Promise.all(fotosGeordnet(x).map(async (f) => {
+      const e = akte.get(f.id) || await store.get('akte', f.id).catch(() => null);
+      let bild = e?.vorschau || (e?.url?.startsWith('data:image/') ? e.url : null);
+      if (!bild && e?.url) {
+        try { bild = await bildAlsDataUrl(await (await fetch(e.url)).blob(), { maxSeite: 900, qualitaet: 0.6 }); } catch { bild = null; }
+      }
+      return { ...f, bild };
+    }));
+  }
+
   function pdfAnzeigen() {
     const x = pr();
     const b = bewerteProtokoll(x);
@@ -3589,7 +3725,7 @@ async function renderProtokoll(id, prId) {
       titel: v.titel,
       untertitel: `${formatDatum(x.datum)} · ${b.ok ? 'ohne Mängel' : `${b.maengel.length} ${b.maengel.length === 1 ? 'Mangel' : 'Mängel'}`}`,
       kunde,
-      erzeuge: async () => (await import('./pdf.js')).protokollPdf({ projekt: p, pr: x, betrieb, kunde }),
+      erzeuge: async () => (await import('./pdf.js')).protokollPdf({ projekt: p, pr: x, betrieb, kunde, fotos: await fotosFuerPdf(x) }),
       mail: { betreff: `${v.titel} ${anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei erhalten Sie das ${v.titel} vom ${formatDatum(x.datum)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
     });
   }

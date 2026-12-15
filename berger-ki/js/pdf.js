@@ -1070,7 +1070,7 @@ export async function pruefplakettenPdf({ gp, betrieb, start = 1 }) {
 }
 
 /** Protokoll nach Vorlage (protokolle.js): Felder, Prüfpunkte, Tabellen, Ergebnis, zwei Unterschriften. */
-export async function protokollPdf({ projekt, pr, betrieb, kunde }) {
+export async function protokollPdf({ projekt, pr, betrieb, kunde, fotos = [] }) {
   const { vorlage, bewerteProtokoll, ZUSTAND } = await import('./protokolle.js');
   const v = vorlage(pr.vorlage);
   const JsPDF = await jsPdf();
@@ -1086,6 +1086,9 @@ export async function protokollPdf({ projekt, pr, betrieb, kunde }) {
   const basis = { theme: 'grid', margin: { left: RAND, right: RAND, bottom: 28 }, styles: { font: 'helvetica', fontSize: 8, cellPadding: 1.4, overflow: 'linebreak', lineColor: [220, 222, 226], lineWidth: 0.1 }, headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' }, didDrawPage: fuss };
   const rot = { textColor: [185, 28, 28], fontStyle: 'bold' };
   const datum = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s || '') ? formatDatum(s) : s);
+  const fotoNr = new Map();
+  for (const f of fotos) if (f.bezug) fotoNr.set(f.bezug, [...(fotoNr.get(f.bezug) || []), f.nr]);
+  const mitFoto = (text, bezug) => (fotoNr.has(bezug) ? `${text}  [Foto ${fotoNr.get(bezug).join(', ')}]` : text);
   const anzeige = (f, wert) => {
     if (wert === undefined || wert === '') return '';
     if (f.typ === 'zustand') return ZUSTAND[wert] || wert;
@@ -1100,13 +1103,13 @@ export async function protokollPdf({ projekt, pr, betrieb, kunde }) {
       doc.autoTable({ ...basis, startY: y, head: [[{ content: a.titel, colSpan: 2 }]], body, columnStyles: { 0: { cellWidth: 70, textColor: grau } } });
     } else if (a.typ === 'check') {
       platz(14);
-      doc.autoTable({ ...basis, startY: y, head: [[a.titel, 'Ergebnis']], body: a.punkte.map(([k, t]) => { const z = w[`${a.k}.${k}`]; return [t, { content: ZUSTAND[z] || '–', styles: z === 'mangel' ? rot : {} }]; }), columnStyles: { 1: { cellWidth: 24 } } });
+      doc.autoTable({ ...basis, startY: y, head: [[a.titel, 'Ergebnis']], body: a.punkte.map(([k, t]) => { const z = w[`${a.k}.${k}`]; return [mitFoto(t, `w:${a.k}.${k}`), { content: ZUSTAND[z] || '–', styles: z === 'mangel' ? rot : {} }]; }), columnStyles: { 1: { cellWidth: 24 } } });
     } else {
       const zeilen = (pr.tabellen?.[a.k] || []).filter((z) => a.spalten.some((c) => z[c.k]));
       if (!zeilen.length) continue;
       const ber = a.berechnet || [];
       const body = zeilen.map((z) => [
-        ...a.spalten.map((c) => (c.typ === 'zustand' ? { content: ZUSTAND[z[c.k]] || '–', styles: z[c.k] === 'mangel' ? rot : {} } : anzeige({ ...c, einheit: '' }, z[c.k]))),
+        ...a.spalten.map((c, i) => (i === 0 && c.typ !== 'zustand' ? mitFoto(anzeige({ ...c, einheit: '' }, z[c.k]), `t:${a.k}:${z.id}`) : c.typ === 'zustand' ? { content: ZUSTAND[z[c.k]] || '–', styles: z[c.k] === 'mangel' ? rot : {} } : anzeige({ ...c, einheit: '' }, z[c.k]))),
         ...ber.map((c) => formatMenge(c.formel(z))),
       ]);
       if (ber.some((c) => c.summe)) body.push([{ content: 'Summe', colSpan: a.spalten.length, styles: { fontStyle: 'bold', halign: 'right' } }, ...ber.map((c) => ({ content: c.summe ? formatMenge(b.summen[`${a.k}.${c.k}`] || 0) : '', styles: { fontStyle: 'bold' } }))]);
@@ -1139,6 +1142,41 @@ export async function protokollPdf({ projekt, pr, betrieb, kunde }) {
   zeichneUnterschrift(doc, u.firma, RAND, y, { beschriftung: v.unterschriften[0][1], grau });
   zeichneUnterschrift(doc, u.kunde, 210 - RAND - 70, y, { beschriftung: v.unterschriften[1][1], grau });
   fuss();
+  if (fotos.length) {
+    doc.addPage();
+    fuss();
+    y = 25;
+    doc.setFontSize(12).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Fotodokumentation', RAND, y);
+    y += 8;
+    const spalte = (BREITE - 6) / 2;
+    const bildH = 64;
+    for (let i = 0; i < fotos.length; i += 2) {
+      const paar = fotos.slice(i, i + 2);
+      const texte = paar.map((f) => doc.setFontSize(8).splitTextToSize(`Foto ${f.nr}${f.bezugText ? ` – ${f.bezugText}` : ''}${f.text ? `: ${f.text}` : ''}`, spalte).slice(0, 4));
+      const h = bildH + 3 + Math.max(...texte.map((t) => t.length)) * 3.6 + 6;
+      platz(h);
+      paar.forEach((f, j) => {
+        const x = RAND + j * (spalte + 6);
+        let gezeichnet = false;
+        if (f.bild) {
+          try {
+            const eig = doc.getImageProperties(f.bild);
+            const m = Math.min(spalte / eig.width, bildH / eig.height);
+            const bw = eig.width * m;
+            const bh = eig.height * m;
+            doc.addImage(f.bild, bildFormat(f.bild), x + (spalte - bw) / 2, y + (bildH - bh) / 2, bw, bh);
+            gezeichnet = true;
+          } catch { /* Bild ungültig */ }
+        }
+        if (!gezeichnet) {
+          doc.setDrawColor(200).setLineWidth(0.2).rect(x, y, spalte, bildH);
+          doc.setFontSize(8).setFont('helvetica', 'normal').setTextColor(...grau).text('Foto nicht verfügbar', x + spalte / 2, y + bildH / 2, { align: 'center' });
+        }
+        doc.setFontSize(8).setFont('helvetica', 'normal').setTextColor(0).text(texte[j], x, y + bildH + 4);
+      });
+      y += h;
+    }
+  }
   seitenzahlen(doc, RAND, grau);
   return { blob: doc.output('blob'), dateiname: `${dateiTeil(v.titel).slice(0, 40)}_${dateiTeil(anzeigeTitel(projekt)).slice(0, 30)}_${pr.datum}.pdf` };
 }

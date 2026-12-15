@@ -636,4 +636,15 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .prot-summen { padding: 10px 12px; margin-bottom: 8px; }
 .prot-werte { margin: 4px 0; }
 .link-btn { background: none; border: 0; padding: 6px 0 0; color: #b91c1c; font: inherit; font-size: .85rem; cursor: pointer; }
+.pr-punkt label { flex: 1 1 auto; }
+.pr-aktion { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.foto-knopf { display: inline-flex; align-items: center; gap: 2px; min-width: 36px; height: 34px; padding: 0 8px; border-radius: 10px; border: 1px solid #d6d3cc; background: #fff; font-size: .95rem; cursor: pointer; opacity: .55; }
+.foto-knopf.hat { opacity: 1; border-color: var(--akzent); background: var(--akzent-hell); }
+.foto-knopf small { font-size: .75rem; font-weight: 700; }
+.prot-zeile-fuss { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.prot-zeile-fuss .link-btn { padding: 0; margin-left: auto; }
+.prot-galerie { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+.prot-foto { display: flex; flex-direction: column; gap: 4px; padding: 0; border: 0; background: none; text-align: left; font: inherit; cursor: pointer; color: inherit; }
+.prot-foto .thumb.gross { width: 100%; height: 92px; color: var(--mute); }
+.prot-foto-text { font-size: .78rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .vorlagen-liste .label:first-child { margin-top: 0; }

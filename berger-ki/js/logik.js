@@ -486,7 +486,7 @@ export function briefAnrede(k) {
 export const AKTE_ARTEN = { foto: 'Foto', dokument: 'Dokument', notiz: 'Notiz' };
 
 /** Neuen Akte-Eintrag anlegen (Datei-Angaben oder Notiztext). */
-export function akteEintrag({ id, art, kundeId = '', projektId = '', name = '', mime = '', groesse = 0, pfad = '', url = '', text = '', jetzt = new Date().toISOString() }) {
+export function akteEintrag({ id, art, kundeId = '', projektId = '', name = '', mime = '', groesse = 0, pfad = '', url = '', text = '', vorschau = '', jetzt = new Date().toISOString() }) {
   if (!AKTE_ARTEN[art]) throw new Error('Unbekannte Art.');
   if (art === 'notiz' && !String(text).trim()) throw new Error('Bitte einen Text eingeben.');
   if (art !== 'notiz' && !url) throw new Error('Datei fehlt.');
@@ -495,6 +495,8 @@ export function akteEintrag({ id, art, kundeId = '', projektId = '', name = '', 
     id, art, kundeId: kundeId || '', projektId: projektId || '',
     name: String(name).slice(0, 120), mime, groesse: Number(groesse) || 0, pfad, url,
     text: String(text).trim(), erstelltAm: jetzt,
+    // kleines JPEG für PDFs (Cloud-Dateien sind dort nicht direkt ladbar)
+    ...(vorschau && String(vorschau).startsWith('data:image/') ? { vorschau } : {}),
   };
 }
 
