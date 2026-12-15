@@ -632,7 +632,193 @@ export const VORLAGEN = [
   },
 ];
 
-export const vorlage = (id) => VORLAGEN.find((v) => v.id === id) || null;
+// ---------------------------------------------------------------- eigene Vorlagen
+// Eigene Vorlagen liegen im Betrieb (betrieb.eigeneProtokolle) und werden beim
+// Laden hier registriert. Ein Protokoll aus einer eigenen Vorlage trägt eine
+// Kopie der Vorlage (vorlageDef), damit spätere Änderungen alte Protokolle
+// nicht verändern. Gelöschte Vorlagen bleiben lesbar, sind aber nicht mehr wählbar.
+let EIGENE = [];
+
+/** Registriert die eigenen Vorlagen des Betriebs. */
+export function setzeEigeneVorlagen(liste) {
+  EIGENE = (Array.isArray(liste) ? liste : []).filter((v) => v && v.id && Array.isArray(v.abschnitte)).map((v) => ({ ...v, eigen: true, gewerk: v.gewerk || 'Eigene Vorlagen' }));
+}
+
+/** Eigene Vorlagen (ohne gelöschte). */
+export const eigeneVorlagen = () => EIGENE.filter((v) => !v.geloescht);
+
+export const vorlage = (id) => VORLAGEN.find((v) => v.id === id) || EIGENE.find((v) => v.id === id) || null;
+
+/** Vorlage eines Protokolls: eigene Kopie im Protokoll vor der Registry. */
+export function vorlageVon(pr) {
+  if (pr?.vorlageDef && Array.isArray(pr.vorlageDef.abschnitte)) return { ...pr.vorlageDef, eigen: true };
+  return vorlage(pr?.vorlage);
+}
+
+const UMLAUTE = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' };
+function schluesselAus(text, belegt) {
+  const basis = String(text || '').toLowerCase().replace(/[äöüß]/g, (c) => UMLAUTE[c]).replace(/[^a-z0-9]+/g, '').slice(0, 20) || 'feld';
+  let k = basis;
+  for (let i = 2; belegt.has(k); i++) k = `${basis}${i}`;
+  belegt.add(k);
+  return k;
+}
+
+const MARKER = { text: 'text', lang: 'lang', datum: 'datum', zeit: 'zeit', zahl: 'zahl', zustand: 'zustand' };
+const ZAHL = String.raw`-?\d+(?:[.,]\d+)?`;
+
+/**
+ * Eine Zeile der Feldbeschreibung:
+ *   „Bezeichnung“                 Textfeld
+ *   „Bezeichnung (Einheit) 1-3“   Zahl mit Einheit, optional min-max, „min 1“ oder „max 0“
+ *   „Bezeichnung: A / B / C“      Auswahl
+ *   „Bezeichnung [datum]“         auch [zahl], [zeit], [lang] (mehrzeilig), [text], [zustand] (nur Tabelle)
+ */
+export function feldAusZeile(zeile) {
+  let l = String(zeile || '').trim();
+  if (!l) return null;
+  const f = {};
+  const marker = l.match(/\s*\[(\w+)\]\s*(.*)$/);
+  if (marker && MARKER[marker[1].toLowerCase()]) {
+    f.typ = MARKER[marker[1].toLowerCase()];
+    const rest = marker[2];
+    l = l.slice(0, marker.index).trim();
+    if (f.typ === 'zahl') Object.assign(f, grenzen(rest));
+  } else {
+    const auswahl = l.match(/^([^:]+):\s*(.*\/.*)$/);
+    const einheit = l.match(new RegExp(String.raw`^(.*)\s*\(([^\s,()]{1,8})\)\s*(.*)$`));
+    if (einheit && !istEinheit(einheit[2])) einheit.length = 0;
+    if (auswahl) {
+      l = auswahl[1].trim();
+      f.typ = 'auswahl';
+      f.optionen = ['', ...auswahl[2].split('/').map((o) => o.trim()).filter(Boolean)];
+    } else if (einheit?.length && (!einheit[3] || Object.keys(grenzen(einheit[3])).length)) {
+      l = einheit[1].trim();
+      f.typ = 'zahl';
+      f.einheit = einheit[2];
+      Object.assign(f, grenzen(einheit[3]));
+    }
+  }
+  if (!l) return null;
+  f.l = l.slice(0, 120);
+  if (!f.typ || f.typ === 'text') delete f.typ;
+  return f;
+}
+
+function grenzen(text) {
+  const t = String(text || '').trim().replace(/,/g, '.');
+  const n = (x) => Number(x);
+  let m;
+  if ((m = t.match(new RegExp(`^(${ZAHL.replace(/,/g, '')})\\s*(?:-|–|bis)\\s*(${ZAHL.replace(/,/g, '')})$`)))) return { min: n(m[1]), max: n(m[2]) };
+  if ((m = t.match(new RegExp(`^(?:min|mind)\\.?\\s*(${ZAHL.replace(/,/g, '')})$`, 'i')))) return { min: n(m[1]) };
+  if ((m = t.match(new RegExp(`^max\\.?\\s*(${ZAHL.replace(/,/g, '')})$`, 'i')))) return { max: n(m[1]) };
+  return {};
+}
+
+/** Einheit: kurz (bis 5 Zeichen) oder mit Sonderzeichen (°C, l/h, m²); „(einfach)“ ist keine. */
+const istEinheit = (e) => /^[^\s,()]{1,8}$/.test(e) && (e.length <= 5 || /[^A-Za-zÄÖÜäöüß]/.test(e));
+
+const zahlText = (n) => String(n).replace('.', ',');
+
+/** Feld als Zeile (Umkehrung von feldAusZeile). */
+export function zeileAusFeld(f) {
+  const range = f.min !== undefined && f.max !== undefined ? ` ${zahlText(f.min)}-${zahlText(f.max)}` : f.min !== undefined ? ` min ${zahlText(f.min)}` : f.max !== undefined ? ` max ${zahlText(f.max)}` : '';
+  if (f.typ === 'zahl') return f.einheit && istEinheit(f.einheit) ? `${f.l} (${f.einheit})${range}` : `${f.l} [zahl]${range}`;
+  if (f.typ === 'auswahl') return `${f.l}: ${(f.optionen || []).filter(Boolean).join(' / ')}`;
+  if (f.typ && MARKER[f.typ]) return `${f.l} [${f.typ}]`;
+  // Textfeld, das wie Zahl oder Auswahl aussähe, ausdrücklich markieren
+  const roh = feldAusZeile(f.l);
+  return roh && !roh.typ && roh.l === f.l ? f.l : `${f.l} [text]`;
+}
+
+const zeilen = (text) => String(text || '').split(/\r?\n/).map((z) => z.trim()).filter(Boolean);
+
+/** Abschnittsarten im Editor. */
+export const ABSCHNITT_ARTEN = [['check', 'Prüfpunkte'], ['felder', 'Eingabefelder'], ['tabelle', 'Tabelle'], ['maengel', 'Mängelliste']];
+
+/**
+ * Eigene Vorlage aus dem Editor-Modell. `alt` ist die bisherige Fassung:
+ * Schlüssel gleich benannter Punkte und Felder bleiben erhalten.
+ */
+export function vorlageAusEditor(e, alt = null) {
+  const titel = String(e.titel || '').trim();
+  if (!titel) throw new Error('Bitte einen Namen für die Vorlage eingeben.');
+  const abschnitteAlt = new Map((alt?.abschnitte || []).map((a) => [a.k, a]));
+  const belegtA = new Set();
+  const abschnitte = [];
+  for (const ea of e.abschnitte || []) {
+    const typ = ea.typ === 'maengel' ? 'tabelle' : ea.typ;
+    if (!['check', 'felder', 'tabelle'].includes(typ)) continue;
+    const at = String(ea.titel || '').trim() || (ea.typ === 'maengel' ? 'Mängel' : 'Abschnitt');
+    const altA = ea.k && abschnitteAlt.get(ea.k)?.typ === typ ? abschnitteAlt.get(ea.k) : null;
+    const k = ea.k && !belegtA.has(ea.k) && /^[a-z0-9]{1,24}$/.test(ea.k) ? (belegtA.add(ea.k), ea.k) : schluesselAus(at, belegtA);
+    const belegt = new Set();
+    const altKey = (l, liste) => {
+      const t = liste.find((x) => x.l === l && !belegt.has(x.k));
+      if (t) { belegt.add(t.k); return t.k; }
+      return null;
+    };
+    if (ea.typ === 'maengel') {
+      abschnitte.push({ k, titel: at, typ: 'tabelle', spalten: [
+        { k: 'text', l: 'Mangel' }, { k: 'ort', l: 'Ort' }, { k: 'frist', l: 'Frist', typ: 'datum' }, { k: 'erledigt', l: 'Erledigt', typ: 'auswahl', optionen: ['', 'ja'] },
+      ], mangelZeilen: true });
+      continue;
+    }
+    if (typ === 'check') {
+      const altP = (altA?.punkte || []).map(([pk, l]) => ({ k: pk, l }));
+      const texte = zeilen(ea.text).map((t) => t.slice(0, 200));
+      const punkte = texte.map((t) => [altKey(t, altP), t]);
+      for (const p of punkte) if (!p[0]) p[0] = schluesselAus(p[1], belegt);
+      if (punkte.length) abschnitte.push({ k, titel: at, typ, punkte });
+      continue;
+    }
+    const liste = zeilen(ea.text).map(feldAusZeile).filter(Boolean).filter((f) => typ === 'tabelle' || f.typ !== 'zustand');
+    const altF = typ === 'felder' ? altA?.felder || [] : altA?.spalten || [];
+    for (const f of liste) f.k = altKey(f.l, altF);
+    for (const f of liste) if (!f.k) f.k = schluesselAus(f.l, belegt);
+    if (!liste.length) continue;
+    const felder = liste.map(({ k: fk, ...rest }) => ({ k: fk, ...rest }));
+    if (typ === 'felder') abschnitte.push({ k, titel: at, typ, felder });
+    else {
+      const erste = felder[0].k;
+      const vorgabe = zeilen(ea.vorgabe).slice(0, 100).map((t) => ({ [erste]: t.slice(0, 200) }));
+      abschnitte.push({ k, titel: at, typ, spalten: felder, ...(vorgabe.length ? { vorgabe } : {}) });
+    }
+  }
+  if (!abschnitte.length) throw new Error('Die Vorlage braucht mindestens einen Abschnitt mit Inhalt.');
+  const monate = Number(e.monate) || 0;
+  const u1 = String(e.unterschrift1 || '').trim();
+  const u2 = String(e.unterschrift2 || '').trim();
+  return {
+    id: alt?.id || e.id,
+    titel: titel.slice(0, 120),
+    gewerk: String(e.gewerk || '').trim().slice(0, 60) || 'Eigene Vorlagen',
+    unterschriften: [['firma', (u1 || 'Auftragnehmer').slice(0, 60)], ['kunde', (u2 || 'Auftraggeber').slice(0, 60)]],
+    ...(monate > 0 ? { wiederkehr: { monate, label: titel.slice(0, 120) } } : {}),
+    abschnitte,
+  };
+}
+
+/** Editor-Modell aus einer Vorlage (eigene bearbeiten oder mitgelieferte kopieren). */
+export function editorAusVorlage(v, { kopie = false } = {}) {
+  const u = new Map((v.unterschriften || []).map(([k, l]) => [k, l]));
+  return {
+    id: kopie ? '' : v.id,
+    titel: kopie ? `${v.titel} (eigene)` : v.titel,
+    gewerk: kopie ? v.gewerk : (v.gewerk === 'Eigene Vorlagen' ? '' : v.gewerk),
+    unterschrift1: u.get('firma') ?? '',
+    unterschrift2: u.get('kunde') ?? '',
+    monate: v.wiederkehr?.monate || 0,
+    abschnitte: v.abschnitte.map((a) => {
+      if (a.typ === 'check') return { k: a.k, typ: 'check', titel: a.titel, text: a.punkte.map(([, t]) => t).join('\n') };
+      if (a.typ === 'felder') return { k: a.k, typ: 'felder', titel: a.titel, text: a.felder.map(zeileAusFeld).join('\n') };
+      if (a.mangelZeilen && a.spalten.some((s) => s.k === 'text')) return { k: a.k, typ: 'maengel', titel: a.titel, text: '' };
+      const erste = a.spalten[0]?.k;
+      return { k: a.k, typ: 'tabelle', titel: a.titel, text: a.spalten.map(zeileAusFeld).join('\n'), vorgabe: (a.vorgabe || []).map((z) => z[erste] || '').filter(Boolean).join('\n') };
+    }),
+  };
+}
+
 
 /** Vorlagen nach Gewerk gruppiert; passende Gewerke des Betriebs zuerst. */
 export function vorlagenFuer(gewerke = []) {
@@ -642,6 +828,8 @@ export function vorlagenFuer(gewerke = []) {
     return b.includes(a.slice(0, 5)) || a.includes(b.split(/[ /]/)[0].slice(0, 5));
   });
   const gruppen = new Map();
+  const eigene = eigeneVorlagen();
+  if (eigene.length) gruppen.set('Eigene Vorlagen', [...eigene].sort((a, b) => a.titel.localeCompare(b.titel, 'de')));
   for (const v of [...VORLAGEN].sort((a, b) => (passt(b) ? 1 : 0) - (passt(a) ? 1 : 0))) {
     if (!gruppen.has(v.gewerk)) gruppen.set(v.gewerk, []);
     gruppen.get(v.gewerk).push(v);
@@ -656,18 +844,25 @@ export function neuesProtokoll({ id, vorlageId, datum, uebernehmen = null, idFn 
   const tabellen = {};
   for (const a of v.abschnitte) if (a.typ === 'tabelle') tabellen[a.k] = (a.vorgabe || []).map((z) => ({ id: idFn(), ...z }));
   const werte = {};
-  const alt = uebernehmen && vorlage(uebernehmen.vorlage);
+  const alt = uebernehmen && vorlageVon(uebernehmen);
   const passt = alt && (uebernehmen.vorlage === vorlageId || (v.reihe && alt.reihe === v.reihe));
   if (passt) {
-    for (const a of v.abschnitte) if (a.typ === 'felder' && !['werte', 'klima', 'druck', 'dicht', 'empfehlung'].includes(a.k)) for (const f of a.felder) if (uebernehmen.werte?.[`${a.k}.${f.k}`]) werte[`${a.k}.${f.k}`] = uebernehmen.werte[`${a.k}.${f.k}`];
+    // Stammdaten übernehmen, keine Messwerte; bei eigenen Vorlagen nur Text und Auswahl
+    const stamm = (a, f) => (v.eigen ? !f.typ || f.typ === 'auswahl' : !['werte', 'klima', 'druck', 'dicht', 'empfehlung'].includes(a.k));
+    for (const a of v.abschnitte) if (a.typ === 'felder') for (const f of a.felder) if (stamm(a, f) && uebernehmen.werte?.[`${a.k}.${f.k}`]) werte[`${a.k}.${f.k}`] = uebernehmen.werte[`${a.k}.${f.k}`];
   }
   const wiederholung = passt && uebernehmen.wiederholung !== undefined ? Number(uebernehmen.wiederholung) || 0 : v.wiederkehr?.monate || 0;
-  return { id, vorlage: vorlageId, titel: v.titel, datum, werte, tabellen, bemerkung: '', abgeschlossen: false, unterschriften: {}, fotos: [], wiederholung };
+  const pr = { id, vorlage: vorlageId, titel: v.titel, datum, werte, tabellen, bemerkung: '', abgeschlossen: false, unterschriften: {}, fotos: [], wiederholung };
+  if (v.eigen) {
+    const { eigen, geloescht, geaendert, ...def } = v;
+    pr.vorlageDef = JSON.parse(JSON.stringify(def));
+  }
+  return pr;
 }
 
 /** Bewertung: Mängel und Hinweise aus Prüfpunkten, Grenzwerten, Tabellen und Berechnungen. */
 export function bewerteProtokoll(pr) {
-  const v = vorlage(pr.vorlage);
+  const v = vorlageVon(pr);
   if (!v) return { maengel: [], hinweise: [], werte: [], summen: {}, ok: true, geprueft: 0, punkte: 0, bewertet: false };
   const w = pr.werte || {};
   const tab = pr.tabellen || {};
@@ -712,7 +907,7 @@ export function bewerteProtokoll(pr) {
  * (Prüfpunkt oder Feld) oder 't:<tabelle>:<zeilenId>'.
  */
 export function fotoBezugText(pr, bezug) {
-  const v = vorlage(pr?.vorlage);
+  const v = vorlageVon(pr);
   if (!v || !bezug) return '';
   if (bezug.startsWith('w:')) {
     const [ak, pk] = bezug.slice(2).split('.');
@@ -736,7 +931,7 @@ export function fotoBezugText(pr, bezug) {
 
 /** Fotos in der Reihenfolge des Protokolls, fortlaufend nummeriert. */
 export function fotosGeordnet(pr) {
-  const v = vorlage(pr?.vorlage);
+  const v = vorlageVon(pr);
   const fotos = pr?.fotos || [];
   if (!v || !fotos.length) return [];
   const reihenfolge = new Map();
@@ -781,13 +976,13 @@ export function naechsterProtokollTermin(pr) {
 
 /** Bezeichnung des Objekts / der Anlage aus den Stammdaten des Protokolls. */
 export function protokollObjekt(pr) {
-  const v = vorlage(pr?.vorlage);
+  const v = vorlageVon(pr);
   return (v?.objekt || []).map((k) => String(pr.werte?.[k] || '').trim()).filter(Boolean).join(' ');
 }
 
 /** Was als Nächstes ansteht: Bezeichnung und Vorlage des Folgeprotokolls. */
 export function folgeVon(pr) {
-  const v = vorlage(pr?.vorlage);
+  const v = vorlageVon(pr);
   if (!v) return null;
   const vid = v.wiederkehr?.vorlage || v.id;
   return { vorlage: vid, label: v.wiederkehr?.label || vorlage(vid)?.titel || v.titel };
@@ -805,12 +1000,12 @@ export function faelligeProtokolle(projekte, { heute, tage = 30 } = {}) {
   const neueste = new Map();
   const begonnen = new Set();
   const schluessel = (p, pr) => {
-    const v = vorlage(pr.vorlage);
+    const v = vorlageVon(pr);
     return `${p.kundeId || p.id}|${v?.reihe || pr.vorlage}|${protokollObjekt(pr).toLowerCase()}`;
   };
   for (const p of projekte) {
     for (const pr of p.protokolle || []) {
-      if (!vorlage(pr.vorlage)) continue;
+      if (!vorlageVon(pr)) continue;
       const key = schluessel(p, pr);
       if (!pr.abgeschlossen) { begonnen.add(`${key}|${pr.datum}`); continue; }
       const alt = neueste.get(key);
@@ -837,7 +1032,7 @@ export function vertragsIntervall(monate) {
  * die Mängelliste des Projekts ohne Doppelte).
  */
 export function protokollMaengel(pr) {
-  const v = vorlage(pr?.vorlage);
+  const v = vorlageVon(pr);
   if (!v) return [];
   const w = pr.werte || {};
   const tab = pr.tabellen || {};

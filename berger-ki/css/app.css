@@ -648,3 +648,13 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .prot-foto .thumb.gross { width: 100%; height: 92px; color: var(--mute); }
 .prot-foto-text { font-size: .78rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .vorlagen-liste .label:first-child { margin-top: 0; }
+
+/* Eigene Protokollvorlagen */
+.pv-abschnitt { margin-bottom: 10px; }
+.pv-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.pv-knoepfe { display: inline-flex; gap: 6px; }
+.pv-abschnitt textarea { font-family: inherit; }
+.pv-hilfe { margin-bottom: 14px; }
+.pv-hilfe summary { cursor: pointer; font-weight: 600; }
+.pv-hilfe ul { margin: 8px 0 0; padding-left: 18px; }
+.pv-hilfe code { background: var(--akzent-hell); padding: 1px 4px; border-radius: 4px; }
