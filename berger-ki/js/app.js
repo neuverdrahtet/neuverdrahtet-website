@@ -34,6 +34,7 @@ import {
 import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, verschiebeKiTermin, tageZwischen, ohneMitarbeiter } from './plantafel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail } from './versand.js';
 import { mail } from './mail.js';
+import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes } from './postfach.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
@@ -48,7 +49,7 @@ import {
   naechsteInventarNr, fruehereGeraetepruefungen, faelligeGeraetepruefungen, geraeteCsv,
 } from './geraete.js';
 import { vorlage as protokollVorlage, vorlageVon, vorlagenFuer, setzeEigeneVorlagen, editorAusVorlage, vorlageAusEditor, ABSCHNITT_ARTEN, VORLAGEN as PROTOKOLL_VORLAGEN, eigeneVorlagen, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle, vertragsIntervall, maengelUebernehmen, offeneUebernahme, protokollMaengel } from './protokolle.js';
-import { UMZUG_SAMMLUNGEN, SICHERUNG_FORMAT, sicherungPruefen, betriebFuerUmzug, mitarbeiterFuerUmzug, sicherungText } from './umzug.js';
+import { UMZUG_SAMMLUNGEN, SICHERUNG_FORMAT, sicherungPruefen, betriebFuerUmzug, mitarbeiterFuerUmzug, sicherungText, werkoraTeamUebernahme } from './umzug.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -59,23 +60,29 @@ const tabbar = document.getElementById('tabbar');
  * sonst aus Berger KIs eigenen Sammlungen "mitarbeiter" und "termine"
  * (gleiches Format, damit ein späterer Wechsel nichts umbaut).
  */
+/**
+ * Team aus Werkora (Mitarbeiter, Plantafel, Zeiterfassung, Wartungen) – oder,
+ * mit config.werkora.team = 'bergerKi', alles in Berger KI und Werkora nur
+ * noch für Login, Rollen und Einstellungen.
+ */
+const werkoraTeam = () => werkora.verfuegbar && CONFIG.werkora?.team !== 'bergerKi';
 const tafel = {
-  get eigen() { return !werkora.verfuegbar; },
-  get name() { return werkora.verfuegbar ? 'Werkora-Plantafel' : 'Plantafel'; },
+  get eigen() { return !werkoraTeam(); },
+  get name() { return werkoraTeam() ? 'Werkora-Plantafel' : 'Plantafel'; },
   async mitarbeiter() {
-    if (werkora.verfuegbar) return werkora.mitarbeiter();
+    if (werkoraTeam()) return werkora.mitarbeiter();
     const heute = heuteIso();
     return (await store.list('mitarbeiter')).filter((m) => !m._geloescht)
       .map((m) => ({ ...m, ausgeschieden: !!(m.austrittsdatum && m.austrittsdatum < heute) }));
   },
   async termine() {
-    return werkora.verfuegbar ? werkora.liste('termine') : (await store.list('termine')).filter((t) => !t._geloescht);
+    return werkoraTeam() ? werkora.liste('termine') : (await store.list('termine')).filter((t) => !t._geloescht);
   },
-  lies: (id) => (werkora.verfuegbar ? werkora.lies('termine', id) : store.get('termine', id)),
-  schreibe: (t) => (werkora.verfuegbar ? werkora.schreibe('termine', t, nutzer.uid)
+  lies: (id) => (werkoraTeam() ? werkora.lies('termine', id) : store.get('termine', id)),
+  schreibe: (t) => (werkoraTeam() ? werkora.schreibe('termine', t, nutzer.uid)
     : store.put('termine', { ...t, geaendertVon: meinName(), geaendertAm: new Date().toISOString() })),
-  loesche: (id) => (werkora.verfuegbar ? Promise.reject(new Error('Werkora-Termine bitte in Werkora löschen.')) : store.remove('termine', id)),
-  neueId: () => (werkora.verfuegbar ? werkora.neueId() : uid()),
+  loesche: (id) => (werkoraTeam() ? Promise.reject(new Error('Werkora-Termine bitte in Werkora löschen.')) : store.remove('termine', id)),
+  neueId: () => (werkoraTeam() ? werkora.neueId() : uid()),
 };
 const tafelRef = (t) => t?.tafelTerminId || t?.werkoraTerminId || '';
 const ENTWURF_KEY = 'kk-entwurf';
@@ -192,7 +199,7 @@ function route({ scroll = 0 } = {}) {
     document.body.dataset.seite = 'team-zugang';
     window.scrollTo(0, 0);
     return import('./team-zugang.js').then((m) => m.renderTeamZugang({
-      view, teile, nutzer, rolle, gemeinsam: gemeinsam(), eigen: !!rolle?.eigen,
+      view, teile, nutzer, rolle, gemeinsam: gemeinsam(), eigen: !!rolle?.eigen || !werkoraTeam(),
       abmelden: async () => { await auth.abmelden(); nutzer = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); },
     })).catch((err) => { console.error(err); view.innerHTML = `<div class="leer"><p>${esc(err.message || String(err))}</p></div>`; });
   }
@@ -219,6 +226,7 @@ function route({ scroll = 0 } = {}) {
     automatik: [renderAutomatik, ''],
     vertraege: [renderVertraege, ''],
     protokollvorlagen: [renderProtokollvorlagen, ''],
+    postfach: [renderPostfach, ''],
   };
   let render;
   let tab = '';
@@ -245,16 +253,178 @@ function route({ scroll = 0 } = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// Postfach (Gmail): lesen, antworten, Kunden und Projekte zuordnen
+// ---------------------------------------------------------------------------
+const POSTFACH_FILTER = [['eingang', 'Posteingang'], ['ungelesen', 'Ungelesen'], ['kunden', 'Von Kunden'], ['anhang', 'Mit Anhang'], ['gesendet', 'Gesendet']];
+const postfachStand = { filter: 'eingang', suche: '' };
+
+async function renderPostfach() {
+  const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
+  if (teile[1] === 'n' && teile[2]) return renderPostfachNachricht(decodeURIComponent(teile[2]));
+  const kundeFilter = teile[1] === 'kunde' && teile[2] ? await store.get('kunden', decodeURIComponent(teile[2])) : null;
+  view.innerHTML = `${kopf({ zurueck: kundeFilter ? `#/k/${encodeURIComponent(kundeFilter.id)}` : '#/profil' })}
+    <h1 class="h1">${kundeFilter ? `E-Mails · ${esc(kundenName(kundeFilter))}` : 'Postfach'}</h1>
+    <div id="pf"><p class="mute">Lade …</p></div>`;
+  const el = view.querySelector('#pf');
+  if (!mail.postfachBereit()) {
+    const geht = await mail.vorbereiten().catch(() => false);
+    el.innerHTML = `<div class="karte" style="padding:16px">
+        <p><b>Gmail-Postfach verbinden</b></p>
+        <p class="mute">Berger KI liest dein Gmail-Postfach direkt bei Google – die E-Mails werden nicht gespeichert, nur angezeigt. Du kannst Anfragen beantworten, Absender als Kunden anlegen, Anhänge in die Kundenakte legen und aus einer E-Mail ein neues Projekt machen.</p>
+        ${geht ? '<button type="button" class="btn block" id="pf-verbinden">Mit Google verbinden</button>' : '<p class="hinweis-band">Google ist noch nicht eingerichtet: Es fehlt die Google-Client-ID (Werkora › Einstellungen bzw. config.js).</p>'}
+      </div>`;
+    el.querySelector('#pf-verbinden')?.addEventListener('click', async () => {
+      try { await mail.verbinden({ lesen: true }); route(); } catch (err) { toast(err.message, 'fehler'); }
+    });
+    return;
+  }
+  const kunden = (await store.list('kunden')).filter((k) => !k._geloescht);
+  let weiter = '';
+  let eintraege = [];
+  const q = () => (kundeFilter
+    ? `{from:${kundeFilter.email} to:${kundeFilter.email}}${kundeFilter.rechnungEmail && kundeFilter.rechnungEmail !== kundeFilter.email ? ` OR {from:${kundeFilter.rechnungEmail} to:${kundeFilter.rechnungEmail}}` : ''}`
+    : postfachSuche(postfachStand.filter === 'kunden' ? 'eingang' : postfachStand.filter, postfachStand.suche));
+  const zeile = (e) => `<a class="zeile pf-zeile ${e.ungelesen ? 'ungelesen' : ''}" href="#/postfach/n/${encodeURIComponent(e.id)}">
+      <span class="zeile-main">
+        <span class="zeile-titel">${esc(e.gesendet ? `An: ${e.kunde ? kundenName(e.kunde) : e.an}` : e.vonName)}${e.kunde && !e.gesendet ? ' <span class="marke">Kunde</span>' : ''}</span>
+        <span class="pf-betreff">${esc(e.betreff)}</span>
+        <span class="zeile-sub">${esc(e.snippet.slice(0, 110))}</span>
+      </span>
+      <span class="pf-datum mute klein">${esc(relativesDatum(e.datum))}</span></a>`;
+  const zeichne = () => {
+    const sichtbar = postfachStand.filter === 'kunden' && !kundeFilter ? eintraege.filter((e) => e.kunde) : eintraege;
+    el.innerHTML = `
+      ${kundeFilter ? '' : `<div class="chips pf-filter">${POSTFACH_FILTER.map(([k, l]) => `<button type="button" class="chip ${postfachStand.filter === k ? 'aktiv' : 'grau'}" data-pf-filter="${k}">${l}</button>`).join('')}</div>
+      <form id="pf-suche" class="pf-suchzeile"><input class="eingabe" name="s" type="search" placeholder="Suchen (Name, Betreff, Text …)" value="${esc(postfachStand.suche)}" aria-label="Postfach durchsuchen"></form>`}
+      ${sichtbar.length ? `<div class="karte">${sichtbar.map(zeile).join('')}</div>` : '<div class="leer"><p>Keine E-Mails gefunden.</p></div>'}
+      ${weiter ? '<button type="button" class="btn sekundaer block" id="pf-mehr" style="margin-top:12px">Ältere laden</button>' : ''}
+      <p class="mute klein" style="margin-top:12px">Direkt aus Gmail, nichts wird in Berger KI gespeichert. <a href="https://mail.google.com" target="_blank" rel="noopener">Gmail öffnen</a></p>`;
+    el.querySelectorAll('[data-pf-filter]').forEach((b) => b.addEventListener('click', () => { postfachStand.filter = b.dataset.pfFilter; lade(true); }));
+    el.querySelector('#pf-suche')?.addEventListener('submit', (e) => { e.preventDefault(); postfachStand.suche = e.target.s.value; lade(true); });
+    el.querySelector('#pf-mehr')?.addEventListener('click', () => lade(false));
+  };
+  const lade = async (neu) => {
+    try {
+      if (neu) { weiter = ''; eintraege = []; el.querySelector('.karte, .leer')?.classList.add('beschaeftigt'); }
+      const r = await mail.liste({ q: q(), weiter });
+      eintraege = [...eintraege, ...r.nachrichten.map((n) => listenEintrag(n, kunden))];
+      weiter = r.weiter;
+      zeichne();
+    } catch (err) {
+      el.innerHTML = `<div class="leer"><p>${esc(err.message)}</p>${err.code === 'kein-token' ? '<button type="button" class="btn" id="pf-neu">Erneut verbinden</button>' : ''}</div>`;
+      el.querySelector('#pf-neu')?.addEventListener('click', async () => { try { await mail.vorbereiten(); await mail.verbinden({ lesen: true }); route(); } catch (e) { toast(e.message, 'fehler'); } });
+    }
+  };
+  await lade(true);
+}
+
+async function renderPostfachNachricht(id) {
+  view.innerHTML = `${kopf({ zurueck: '#/postfach' })}<p class="mute">Lade …</p>`;
+  if (!mail.postfachBereit()) { geheZu('#/postfach'); return; }
+  const [n, kunden] = await Promise.all([mail.nachricht(id), store.list('kunden')]);
+  const e = listenEintrag(n, kunden.filter((k) => !k._geloescht));
+  const text = nachrichtText(n);
+  const anhaenge = nachrichtAnhaenge(n);
+  const gegenueber = e.gesendet ? adresse(kopfWert(n, 'To')) : adresse(kopfWert(n, 'From'));
+  const kunde = kundeZuEmail(kunden, gegenueber.email);
+  const nachrichtId = kopfWert(n, 'Message-ID') || kopfWert(n, 'Message-Id');
+  if (e.ungelesen) mail.alsGelesen(id).catch(() => {});
+  const datum = e.datum ? new Date(e.datum).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  view.innerHTML = `${kopf({ zurueck: '#/postfach' })}
+    <h1 class="h1 h1-detail pf-titel">${esc(e.betreff)}</h1>
+    <div class="karte pf-kopf">
+      <div class="zeile"><span class="zeile-main"><span class="zeile-sub">${e.gesendet ? 'An' : 'Von'}</span><span class="zeile-titel">${esc(gegenueber.name || gegenueber.email)}</span><span class="zeile-sub">${esc(gegenueber.email)} · ${esc(datum)}</span></span></div>
+      ${kunde ? `<a class="zeile" href="#/k/${encodeURIComponent(kunde.id)}"><span class="zeile-main"><span class="zeile-sub">Kunde</span><span class="zeile-titel">👤 ${esc(kundenName(kunde))}${kunde.kundennummer ? ` · ${esc(kunde.kundennummer)}` : ''}</span></span><span class="pfeil">›</span></a>` : ''}
+    </div>
+    <div class="aktionen pf-aktionen">
+      <button type="button" class="btn" id="pf-antworten">↩ Antworten</button>
+      <button type="button" class="btn sekundaer" id="pf-projekt">＋ Projekt aus E-Mail</button>
+      ${kunde ? '' : '<button type="button" class="btn sekundaer" id="pf-kunde">👤 Als Kunde anlegen</button>'}
+      ${(n.labelIds || []).includes('INBOX') ? '<button type="button" class="btn sekundaer" id="pf-archiv">Archivieren</button>' : ''}
+    </div>
+    <div class="karte pf-text">${esc(text) || '<span class="mute">(kein Text)</span>'}</div>
+    ${anhaenge.length ? `<h2 class="h2">Anhänge <small>${anhaenge.length}</small></h2>
+      <div class="karte">${anhaenge.map((a, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">📎 ${esc(a.name)}</span><span class="zeile-sub">${esc(a.mime)}${a.groesse ? ` · ${Math.max(1, Math.round(a.groesse / 1024))} KB` : ''}</span></span>
+        <span class="pf-anhang-knoepfe"><button type="button" class="btn sekundaer klein" data-anhang-zeigen="${i}">Öffnen</button>${kunde && (/^image\//.test(a.mime) || a.mime === 'application/pdf') ? `<button type="button" class="btn sekundaer klein" data-anhang-akte="${i}">In Kundenakte</button>` : ''}</span></div>`).join('')}</div>` : ''}`;
+
+  const anhangBlob = async (a) => new Blob([base64urlBytes(a.daten || await mail.anhang(id, a.anhangId))], { type: a.mime });
+  view.querySelectorAll('[data-anhang-zeigen]').forEach((b) => b.addEventListener('click', async () => {
+    const a = anhaenge[Number(b.dataset.anhangZeigen)];
+    try { const url = URL.createObjectURL(await anhangBlob(a)); oeffneDatei(url); } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  view.querySelectorAll('[data-anhang-akte]').forEach((b) => b.addEventListener('click', async () => {
+    const a = anhaenge[Number(b.dataset.anhangAkte)];
+    try {
+      const blob = await anhangBlob(a);
+      const name = new File([blob], a.name, { type: a.mime });
+      if (await ladeDateienHoch([name], { kundeId: kunde.id })) { toast(`${a.name} liegt in der Kundenakte`, 'ok'); b.disabled = true; }
+    } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  view.querySelector('#pf-archiv')?.addEventListener('click', async () => {
+    try { await mail.archivieren(id); toast('Archiviert', 'ok'); geheZu('#/postfach'); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#pf-projekt').addEventListener('click', () => {
+    const beschreibung = `${e.betreff}\n\n${text}`.slice(0, 4000);
+    sichereEntwurf({ beschreibung, ort: kunde?.ort || '', bilder: [], ...(kunde ? { kundeId: kunde.id } : {}) });
+    toast(kunde ? `Neues Projekt für ${kundenName(kunde)}` : 'Neues Projekt – Kunde danach im Projekt wählen');
+    geheZu('#/neu');
+  });
+  view.querySelector('#pf-kunde')?.addEventListener('click', () => {
+    const [vorname, ...rest] = (gegenueber.name || '').split(/\s+/).filter(Boolean);
+    const s = sheet(`<h3>Neuer Kunde</h3>${kundenFormular({ vorname: rest.length ? vorname : '', nachname: rest.length ? rest.join(' ') : (vorname || ''), email: gegenueber.email })}`);
+    s.querySelector('#kf').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const k = await speichereKunde(kundeAusFormular(ev.target));
+        toast(`${kundenName(k)} angelegt${k.kundennummer ? ` (${k.kundennummer})` : ''}`, 'ok');
+        route();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+  });
+  view.querySelector('#pf-antworten').addEventListener('click', async () => {
+    await mail.vorbereiten().catch(() => {});
+    const anrede = kunde ? (kunde.anrede && kunde.nachname ? `Guten Tag ${kunde.anrede} ${kunde.nachname},` : `Hallo ${kunde.vorname || kundenName(kunde)},`) : 'Guten Tag,';
+    const gruss = `Mit freundlichen Grüßen\n${betrieb.inhaber || ''}\n${betrieb.firmenname || ''}`.trim();
+    const s = sheet(`<h3>Antworten an ${esc(gegenueber.name || gegenueber.email)}</h3>
+      <form id="pf-af">
+        <label class="feld"><span>Betreff</span><input name="betreff" value="${esc(antwortBetreff(e.betreff))}" required></label>
+        <label class="feld"><span>Nachricht</span><textarea name="text" rows="10" required>${esc(`${anrede}\n\n\n\n${gruss}`)}</textarea></label>
+        <label class="check"><input type="checkbox" name="zitat" checked> <span>Ursprüngliche Nachricht anhängen</span></label>
+        <button class="btn block" type="submit">Senden</button>
+      </form>`);
+    const ta = s.querySelector('textarea');
+    ta.focus(); ta.setSelectionRange(anrede.length + 2, anrede.length + 2);
+    s.querySelector('#pf-af').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      const knopf = f.querySelector('button[type="submit"]');
+      knopf.disabled = true;
+      try {
+        if (!mail.bereit()) await mail.verbinden();
+        await mail.sende({
+          an: gegenueber.email, betreff: f.betreff.value.trim(),
+          text: f.text.value + (f.zitat.checked ? zitat(text, gegenueber.name || gegenueber.email, e.datum) : ''),
+          antwortAn: betrieb.email || '', threadId: e.threadId, antwortAuf: nachrichtId,
+        });
+        toast('Antwort gesendet', 'ok');
+        schliesseSheet();
+      } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Menü: eine Liste für Menü-Seite, Seitenleiste (PC) und Wegweiser
 // ---------------------------------------------------------------------------
 function menue() {
   return [
     { titel: 'Arbeit', eintraege: [
+      mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
-      { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkora.verfuegbar ? 'Kommen aus Werkora' : 'Team anlegen: Name, Farbe auf der Plantafel, Kontakt, Wochenstunden' },
-      { route: 'team', icon: '👷', titel: 'Team', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge ohne Termin einplanen' },
+      { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
+      { route: 'team', icon: '👷', titel: 'Team', sub: werkoraTeam() ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge einplanen, Zeiten freigeben' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist' },
     ] },
     { titel: 'Kalkulation', eintraege: [
@@ -4921,6 +5091,7 @@ async function renderKunde(id) {
     adresse && `<a class="zeile" href="https://maps.apple.com/?q=${encodeURIComponent(adresse)}" target="_blank" rel="noopener"><span class="zeile-main"><span class="zeile-sub">Adresse</span><span class="zeile-titel">${esc(adresse)}</span></span><span class="pfeil">›</span></a>`,
     kunde.telefon && `<a class="zeile" href="tel:${esc(kunde.telefon.replace(/[^\d+]/g, ''))}"><span class="zeile-main"><span class="zeile-sub">Telefon</span><span class="zeile-titel">${esc(kunde.telefon)}</span></span><span class="pfeil">›</span></a>`,
     kunde.email && `<a class="zeile" href="mailto:${esc(kunde.email)}"><span class="zeile-main"><span class="zeile-sub">E-Mail</span><span class="zeile-titel">${esc(kunde.email)}</span></span><span class="pfeil">›</span></a>`,
+    kunde.email && mail.verfuegbar && `<a class="zeile" href="#/postfach/kunde/${encodeURIComponent(kunde.id)}"><span class="zeile-main"><span class="zeile-sub">Postfach</span><span class="zeile-titel">📥 E-Mails mit ${esc(kundenName(kunde) || kunde.email)}</span></span><span class="pfeil">›</span></a>`,
   ].filter(Boolean);
 
   view.innerHTML = `
@@ -5191,7 +5362,7 @@ async function renderProfil() {
     ${gemeinsam() ? '<p class="hinweis-band" style="margin:0 0 18px">👥 Gemeinsamer Datenbestand: Alle Admin- und Büro-Konten sehen und bearbeiten dieselben Projekte, Kunden und Belege. Rechnungsnummern werden fortlaufend für alle vergeben.</p>' : ''}
     <div class="label">Konto</div>
     <div class="karte">
-      <button type="button" class="zeile" id="export"><span class="zeile-main"><span class="zeile-titel">Alle Daten exportieren</span><span class="zeile-sub">Als JSON-Datei (DSGVO-Auskunft, Sicherung, Umzug${werkora.verfuegbar ? ' – mit Mitarbeitern, Terminen und Zeiten aus Werkora' : ''})</span></span></button>
+      <button type="button" class="zeile" id="export"><span class="zeile-main"><span class="zeile-titel">Alle Daten exportieren</span><span class="zeile-sub">Als JSON-Datei (DSGVO-Auskunft, Sicherung, Umzug${werkoraTeam() ? ' – mit Mitarbeitern, Terminen und Zeiten aus Werkora' : ''})</span></span></button>
       ${mitarbeiterModus ? '' : '<label class="zeile" id="import-zeile"><span class="zeile-main"><span class="zeile-titel">Daten aus Sicherung übernehmen</span><span class="zeile-sub">Export-Datei einlesen, z. B. beim Umzug in eine eigene Installation</span></span><input type="file" id="import" accept="application/json,.json" hidden></label>'}
       ${nutzer.demo || nutzer.ohneLogin ? '' : '<button type="button" class="zeile" id="logout"><span class="zeile-main"><span class="zeile-titel">Abmelden</span></span></button>'}
       ${gemeinsam() ? '' : `<button type="button" class="zeile" id="loeschen"><span class="zeile-main"><span class="zeile-titel rot">${nutzer.demo ? 'Demo-Daten löschen' : nurDatenLoeschen() ? 'Alle Daten löschen' : 'Konto und alle Daten löschen'}</span></span></button>`}
@@ -5221,10 +5392,10 @@ async function renderProfil() {
 
   view.querySelector('#export').addEventListener('click', async () => {
     toast('Export wird erstellt …');
-    const daten = { format: SICHERUNG_FORMAT, app: CONFIG.appName, quelle: werkora.verfuegbar ? 'werkora' : 'eigen', exportiertAm: new Date().toISOString(), betrieb: await store.getBetrieb() };
+    const daten = { format: SICHERUNG_FORMAT, app: CONFIG.appName, quelle: werkoraTeam() ? 'werkora' : 'eigen', exportiertAm: new Date().toISOString(), betrieb: await store.getBetrieb() };
     for (const s of UMZUG_SAMMLUNGEN.filter((x) => x !== 'projekte')) daten[s] = await store.list(s).catch(() => []);
     daten.projekte = await Promise.all((await store.list('projekte')).map((p) => store.get('projekte', p.id)));
-    if (werkora.verfuegbar) {
+    if (werkoraTeam()) {
       // Team aus Werkora mitnehmen, damit eine eigenständige Installation es übernehmen kann
       const [oeff, voll, termine, zeiten] = await Promise.all([werkora.listeOderLeer('mitarbeiterOeffentlich'), werkora.listeOderLeer('mitarbeiter'), werkora.listeOderLeer('termine'), werkora.listeOderLeer('zeiterfassung')]);
       const ma = [...voll, ...oeff.filter((o) => !voll.some((v) => v.id === o.id))].map((m) => ({ ...m, ...(oeff.find((o) => o.id === m.id) || {}) }));
@@ -5242,7 +5413,7 @@ async function renderProfil() {
     if (!datei) return;
     let p;
     try { p = sicherungPruefen(JSON.parse(await datei.text())); } catch (err) { toast(err instanceof SyntaxError ? 'Die Datei ist kein gültiges JSON.' : err.message, 'fehler'); return; }
-    const ok = await bestaetigen(`Aus der Sicherung übernehmen: ${sicherungText(p)}. Einträge mit gleicher ID werden überschrieben, alles andere bleibt. Nummernkreise laufen weiter, nie rückwärts.${p.quelle === 'werkora' && werkora.verfuegbar ? ' Hinweis: Diese Installation ist mit Werkora verbunden – Mitarbeiter, Termine und Zeiten werden erst genutzt, wenn Werkora aus ist.' : ''}`, { ja: 'Übernehmen', gefahr: false });
+    const ok = await bestaetigen(`Aus der Sicherung übernehmen: ${sicherungText(p)}. Einträge mit gleicher ID werden überschrieben, alles andere bleibt. Nummernkreise laufen weiter, nie rückwärts.${p.quelle === 'werkora' && werkoraTeam() ? ' Hinweis: Diese Installation ist mit Werkora verbunden – Mitarbeiter, Termine und Zeiten werden erst genutzt, wenn Werkora aus ist.' : ''}`, { ja: 'Übernehmen', gefahr: false });
     if (!ok) return;
     try {
       let n = 0;
@@ -5418,7 +5589,7 @@ async function renderTeam() {
   const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
   // Zeiten und Wartungen lesen Werkoras Zeiterfassung/Projekte; Einplanen geht auch ohne
   // ohne Werkora: Zeiten aus der eigenen Zeiterfassung, Wartungen brauchen Werkora
-  const reiterListe = werkora.verfuegbar ? TEAM_REITER : TEAM_REITER.filter(([id]) => id !== 'wartungen');
+  const reiterListe = werkoraTeam() ? TEAM_REITER : TEAM_REITER.filter(([id]) => id !== 'wartungen');
   const reiter = reiterListe.some(([id]) => id === teile[1]) ? teile[1] : 'planen';
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Team</h1>
@@ -5431,7 +5602,7 @@ async function renderTeam() {
     else await teamPlanen(el);
   } catch (err) {
     console.error(err);
-    el.innerHTML = `<div class="leer"><p>${werkora.verfuegbar ? 'Werkora-Daten' : 'Daten'} konnten nicht geladen werden: ${esc(err.message || String(err))}</p></div>`;
+    el.innerHTML = `<div class="leer"><p>${werkoraTeam() ? 'Werkora-Daten' : 'Daten'} konnten nicht geladen werden: ${esc(err.message || String(err))}</p></div>`;
   }
 }
 
@@ -5475,7 +5646,7 @@ async function zeichnePlantafel(box) {
           ${raster.tage[i] >= heute ? `<button type="button" class="pt-plus" aria-label="Am ${esc(formatDatum(raster.tage[i]))}${z.id === OHNE ? '' : ` für ${esc(z.name)}`} einplanen">＋</button>` : ''}
         </div>`).join('')}`).join('')}
     </div></div>
-    <p class="mute klein pt-hilfe">${werkora.verfuegbar ? 'Termine kommen aus der Werkora-Plantafel und deinen Projekten.' : ma.length ? 'Termine aus der Plantafel und deinen Projekten.' : 'Lege unter <a href="#/mitarbeiter">Menü › Mitarbeiter</a> dein Team an, dann bekommt jeder eine eigene Zeile.'} ＋ plant einen Auftrag ein; am PC lassen sich Termine auf einen anderen Tag oder Mitarbeiter ziehen.</p>`;
+    <p class="mute klein pt-hilfe">${werkoraTeam() ? 'Termine kommen aus der Werkora-Plantafel und deinen Projekten.' : ma.length ? 'Termine aus der Plantafel und deinen Projekten.' : 'Lege unter <a href="#/mitarbeiter">Menü › Mitarbeiter</a> dein Team an, dann bekommt jeder eine eigene Zeile.'} ＋ plant einen Auftrag ein; am PC lassen sich Termine auf einen anderen Tag oder Mitarbeiter ziehen.</p>`;
 
   // Schmaler Bildschirm: zum heutigen Tag scrollen
   const karte = box.querySelector('.pt-karte');
@@ -5548,7 +5719,7 @@ async function verschiebeEintrag(e, { nachTag, vonZeile, nachZeile }) {
 /** ＋ in einer Zelle: Auftrag wählen (ohne Termin zuerst) oder freien Termin anlegen. */
 async function plantafelPlanen(tag, zeile, { ma, termine, kiP, kk }) {
   const heute = heuteIso();
-  const [wp, wk] = werkora.verfuegbar ? await Promise.all([werkora.liste('projekte').catch(() => []), werkora.kunden().catch(() => [])]) : [[], []];
+  const [wp, wk] = werkoraTeam() ? await Promise.all([werkora.liste('projekte').catch(() => []), werkora.kunden().catch(() => [])]) : [[], []];
   const tafelTermine = termine;
   const ohneTermin = new Set(warteschlange({ werkoraProjekte: wp, termine, kiProjekte: kiP, werkoraKunden: wk, kiKunden: kk, heute }).map((a) => `${a.quelle}:${a.id}`));
   const alle = warteschlange({ werkoraProjekte: wp, termine: [], kiProjekte: kiP.map((p) => ({ ...p, termine: [] })), werkoraKunden: wk, kiKunden: kk, heute })
@@ -5619,7 +5790,7 @@ async function renderMitarbeiter() {
   const alle = (await tafel.mitarbeiter()).sort((a, b) => Number(!!a.ausgeschieden) - Number(!!b.ausgeschieden) || String(a.name).localeCompare(String(b.name), 'de'));
   const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
   if (teile[1]) return renderMitarbeiterAkte(decodeURIComponent(teile[1]));
-  const zeile = (m) => `<a href="#/mitarbeiter/${encodeURIComponent(m.id)}" class="zeile ${m.ausgeschieden ? 'vergangen' : ''}">
+  const zeile = (m) => `<a href="#/mitarbeiter/${encodeURIComponent(m.id)}" class="zeile ${m.ausgeschieden ? 'vergangen' : ''}" data-ma="${esc(m.id)}">
       <span class="ma-punkt gross" style="background:${esc(m.farbe || '#94a3b8')}"></span>
       <span class="zeile-main"><span class="zeile-titel">${esc(m.name)}${m.ausgeschieden ? ' <span class="marke grau">ausgeschieden</span>' : ''}</span>
       <span class="zeile-sub">${esc([m.funktion, m.telefon, m.wochenstunden !== '' && m.wochenstunden != null ? `${String(m.wochenstunden).replace('.', ',')} Std./Woche` : ''].filter(Boolean).join(' · ') || ' ')}</span></span>
@@ -5628,8 +5799,11 @@ async function renderMitarbeiter() {
     <h1 class="h1">Mitarbeiter</h1>
     ${tafel.eigen ? '<p class="mute">Tippe auf einen Mitarbeiter für die Akte: Vertrag, persönliche Daten, Urlaub, Krankheit, Stunden je Monat und Dokumente. Jeder Mitarbeiter bekommt eine Zeile auf der Plantafel.</p>' : '<p class="hinweis-band">Berger KI ist mit Werkora verbunden: Name, Farbe und Login kommen aus Werkora. Vertrag, Personaldaten, Urlaub und Dokumente pflegst du hier in der Akte.</p>'}
     ${alle.length ? `<div class="karte">${alle.map(zeile).join('')}</div>` : '<div class="leer"><div class="leer-icon">🧑‍🔧</div><p>Noch keine Mitarbeiter.</p></div>'}
-    ${tafel.eigen ? '<button type="button" class="btn block" id="ma-neu" style="margin-top:14px">＋ Mitarbeiter anlegen</button>' : ''}`;
+    ${tafel.eigen ? '<button type="button" class="btn block" id="ma-neu" style="margin-top:14px">＋ Mitarbeiter anlegen</button>' : ''}
+    ${tafel.eigen && werkora.verfuegbar ? `<button type="button" class="btn sekundaer block" id="ma-werkora" style="margin-top:10px">⇄ Mitarbeiter, Termine und Zeiten aus Werkora übernehmen</button>
+      <p class="mute klein">Einmalig beim Umstieg (mehrfach möglich, schon Übernommenes bleibt unverändert). Anmelden in der Mitarbeiter-App weiter mit dem Werkora-Konto: Wer die App nutzen soll, wird in Werkora angelegt und mit seinem Konto verknüpft und dann hier übernommen.</p>` : ''}`;
   if (!tafel.eigen) return;
+  view.querySelector('#ma-werkora')?.addEventListener('click', werkoraTeamHolen);
   view.querySelector('#ma-neu').addEventListener('click', () => mitarbeiterSheet(null, alle, { danach: (neu) => geheZu(`#/mitarbeiter/${encodeURIComponent(neu.id)}`) }));
 }
 
@@ -5638,6 +5812,31 @@ const tageText = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')} ${
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
 /** Mitarbeiter mit Akte: mit Werkora Stammdaten von dort, Akte aus Berger KI (gleiche ID). */
+/** Umstieg: Werkoras Mitarbeiter, Plantafel-Termine und Zeiterfassung nach Berger KI kopieren. */
+async function werkoraTeamHolen() {
+  try {
+    toast('Lade aus Werkora …');
+    const [oeff, voll, termine, zeiten, eigenMa, eigenT, eigenZ] = await Promise.all([
+      werkora.listeOderLeer('mitarbeiterOeffentlich'), werkora.listeOderLeer('mitarbeiter'), werkora.listeOderLeer('termine'), werkora.listeOderLeer('zeiterfassung'),
+      store.list('mitarbeiter'), store.list('termine'), store.list('zeiten'),
+    ]);
+    const ma = [...voll, ...oeff.filter((o) => !voll.some((v) => v.id === o.id))].map((m) => ({ ...m, ...(oeff.find((o) => o.id === m.id) || {}) }));
+    const neu = werkoraTeamUebernahme({ mitarbeiter: ma, termine, zeiten }, { mitarbeiter: eigenMa, termine: eigenT, zeiten: eigenZ }, { wochenStart });
+    const zahl = neu.mitarbeiter.length + neu.termine.length + neu.zeiten.length;
+    if (!zahl) { toast('Alles aus Werkora ist schon übernommen.', 'ok'); return; }
+    if (!(await bestaetigen(`Aus Werkora übernehmen: ${neu.mitarbeiter.length} Mitarbeiter, ${neu.termine.length} Termine, ${neu.zeiten.length} Zeiteinträge. In Werkora bleibt alles unverändert.`, { ja: 'Übernehmen', gefahr: false }))) return;
+    let n = 0;
+    for (const [samm, liste] of [['mitarbeiter', neu.mitarbeiter], ['termine', neu.termine], ['zeiten', neu.zeiten]]) {
+      for (const d of liste) {
+        await store.put(samm, d);
+        if (++n % 25 === 0) toast(`Wird übernommen … ${n} von ${zahl}`);
+      }
+    }
+    toast(`Übernommen: ${neu.mitarbeiter.length} Mitarbeiter, ${neu.termine.length} Termine, ${neu.zeiten.length} Zeiten`, 'ok');
+    route();
+  } catch (err) { toast(err.message || String(err), 'fehler'); }
+}
+
 async function ladeMitarbeiter(id) {
   const [alle, eigen] = await Promise.all([tafel.mitarbeiter(), store.get('mitarbeiter', id)]);
   const basis = alle.find((m) => m.id === id);
@@ -5899,7 +6098,7 @@ async function zeichneZugang(box, m) {
 async function teamPlanen(el) {
   const heute = heuteIso();
   const [wp, termine, kiP, wk, kk, ma] = await Promise.all([
-    werkora.verfuegbar ? werkora.liste('projekte') : [], tafel.termine(), store.list('projekte'), werkora.verfuegbar ? werkora.kunden() : [], store.list('kunden'), tafel.mitarbeiter(),
+    werkoraTeam() ? werkora.liste('projekte') : [], tafel.termine(), store.list('projekte'), werkoraTeam() ? werkora.kunden() : [], store.list('kunden'), tafel.mitarbeiter(),
   ]);
   const liste = warteschlange({ werkoraProjekte: wp, termine, kiProjekte: kiP, werkoraKunden: wk, kiKunden: kk, heute });
   const bis = plusTageIso(heute, 13);
@@ -5974,10 +6173,10 @@ function einplanenDialog(a, { ma, auslastung, kk, vorgabe = {} }) {
  * KIs eigene Sammlung "zeiten" (Büro, Mitarbeiter-App, Stempeluhr).
  */
 const zeitQuelle = {
-  get eigen() { return !werkora.verfuegbar; },
-  liste: async () => (werkora.verfuegbar ? werkora.liste('zeiterfassung') : (await store.list('zeiten')).filter((z) => !z._geloescht)),
+  get eigen() { return !werkoraTeam(); },
+  liste: async () => (werkoraTeam() ? werkora.liste('zeiterfassung') : (await store.list('zeiten')).filter((z) => !z._geloescht)),
   async projekte() {
-    if (werkora.verfuegbar) return (await werkora.liste('projekte')).map((p) => ({ id: p.id, titel: p.titel || 'Projekt' }));
+    if (werkoraTeam()) return (await werkora.liste('projekte')).map((p) => ({ id: p.id, titel: p.titel || 'Projekt' }));
     return (await store.list('projekte')).filter((p) => !p.archiviert || p.mitarbeiterIds?.length).map((p) => ({ id: p.id, titel: anzeigeTitel(p), geaendertAm: p.geaendertAm || '' }));
   },
 };

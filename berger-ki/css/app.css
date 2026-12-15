@@ -668,3 +668,19 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .ma-stunden tr:last-child td { border-bottom: 0; }
 .ma-stunden th { color: var(--mute); font-weight: 600; font-size: 12.5px; }
 .ma-feld { cursor: default; }
+
+/* Postfach */
+.pf-filter { margin: 4px 0 10px; }
+.pf-suchzeile { margin-bottom: 12px; }
+.pf-zeile { align-items: flex-start; }
+.pf-zeile .zeile-titel { font-weight: 500; }
+.pf-zeile.ungelesen .zeile-titel, .pf-zeile.ungelesen .pf-betreff { font-weight: 700; }
+.pf-zeile.ungelesen { box-shadow: inset 3px 0 0 var(--rot); }
+.pf-betreff { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-zeile .zeile-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-datum { flex: none; padding-left: 8px; white-space: nowrap; }
+.pf-titel { word-break: break-word; }
+.pf-aktionen { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.pf-aktionen .btn { flex: 1 1 auto; }
+.pf-text { padding: 14px 16px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; font-size: 15px; }
+.pf-anhang-knoepfe { display: flex; gap: 6px; flex: none; }
