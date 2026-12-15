@@ -1791,3 +1791,115 @@ export function aenderungskonflikt(gespeichert, basis, ich) {
   if (!gespeichert.geaendertVon || gespeichert.geaendertVon === ich) return false;
   return (gespeichert.geaendertAm || '') > (basis.geaendertAm || '');
 }
+
+// ---------------------------------------------------------------------------
+// Nachkalkulation: was bleibt an einem Projekt hängen (EK/VK, Stunden, Einkäufe)
+// ---------------------------------------------------------------------------
+export const EINKAUF_ARTEN = [['material', 'Material'], ['fremd', 'Fremdleistung / Subunternehmer'], ['sonstiges', 'Sonstiges (Geräte, Entsorgung, Fahrt …)']];
+
+/** Prüft und normalisiert einen Einkauf (Kosten) zu einem Projekt. */
+export function einkaufEintrag({ id, datum, art, lieferant, text, betrag } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(datum || ''))) throw new Error('Bitte ein Datum angeben.');
+  const n = Number(String(betrag ?? '').replace(',', '.'));
+  if (!(n > 0) || n > 10000000) throw new Error('Bitte den Betrag netto angeben.');
+  return {
+    id: String(id || ''),
+    datum,
+    art: EINKAUF_ARTEN.some(([k]) => k === art) ? art : 'material',
+    lieferant: String(lieferant || '').trim().slice(0, 120),
+    text: String(text || '').trim().slice(0, 300),
+    betrag: rundeCent(n),
+  };
+}
+
+/**
+ * EK je Einheit einer Position: eingetragener/aus dem Großhandel übernommener EK,
+ * sonst bei Material zurückgerechnet aus VK und Materialaufschlag (geschätzt).
+ */
+export function positionsEk(pos, { materialaufschlag = 0 } = {}) {
+  const ek = Number(pos?.ek);
+  if (ek > 0) return { ek, geschaetzt: false };
+  if (artVon(pos) !== 'material') return { ek: 0, geschaetzt: false };
+  const vk = Number(pos?.einzelpreis) || 0;
+  return { ek: Math.round((vk / (1 + (Number(materialaufschlag) || 0) / 100)) * 100) / 100, geschaetzt: vk > 0 };
+}
+
+/**
+ * Soll (Kalkulation) und Ist eines Projekts:
+ *  Erlös  soll = Kalkulation netto, ist = berechnet (Rechnungen netto, ohne Stornos), sonst wie soll
+ *  Lohn   Stunden × interne Kosten je Stunde (betrieb.stundenKosten)
+ *  Material/Sonstiges  soll = EK der Positionen, ist = erfasste Einkäufe (sonst wie soll)
+ */
+export function nachkalkulation(p, betrieb = {}) {
+  const positionen = p?.ergebnis?.positionen || [];
+  const gruppen = gruppiereNachArt(positionen);
+  const g = (id) => gruppen.find((x) => x.id === id);
+  const kostenStunde = Number(betrieb.stundenKosten) || 0;
+  let materialEk = 0;
+  let sonstEk = 0;
+  let ekGeschaetzt = false;
+  let ekFehlt = 0;
+  for (const pos of positionen) {
+    const art = artVon(pos);
+    if (art === 'arbeit') continue;
+    const { ek, geschaetzt } = positionsEk(pos, betrieb);
+    const menge = Number(pos.menge) || 0;
+    if (art === 'material') { materialEk += ek * menge; ekGeschaetzt ||= geschaetzt; } else { sonstEk += ek * menge; if (!(ek > 0) && positionsBetrag(pos) > 0) ekFehlt++; }
+  }
+  const stundenSoll = g('arbeit')?.stunden || 0;
+  const erloesSoll = summen(positionen).netto;
+  const soll = {
+    erloes: erloesSoll,
+    stunden: stundenSoll,
+    lohn: rundeCent(stundenSoll * kostenStunde),
+    material: rundeCent(materialEk),
+    sonstiges: rundeCent(sonstEk),
+    vk: { arbeit: g('arbeit')?.netto || 0, material: g('material')?.netto || 0, sonstiges: g('sonstiges')?.netto || 0 },
+  };
+  const einkaeufe = p?.einkaeufe || [];
+  const summeArt = (...arten) => rundeCent(einkaeufe.filter((e) => arten.includes(e.art)).reduce((n, e) => n + (Number(e.betrag) || 0), 0));
+  const belege = alleRechnungsbelege([p]);
+  const stundenIst = zeitStunden(p?.zeiten || []);
+  const hatMaterial = einkaeufe.some((e) => e.art === 'material');
+  const hatSonst = einkaeufe.some((e) => e.art !== 'material');
+  const ist = {
+    erloes: belege.length ? rundeCent(belege.reduce((n, b) => n + b.netto, 0)) : erloesSoll,
+    stunden: stundenIst || stundenSoll,
+    lohn: rundeCent((stundenIst || stundenSoll) * kostenStunde),
+    material: hatMaterial ? summeArt('material') : soll.material,
+    sonstiges: hatSonst ? summeArt('fremd', 'sonstiges') : soll.sonstiges,
+  };
+  const ergebnis = (x) => {
+    const kosten = rundeCent(x.lohn + x.material + x.sonstiges);
+    const gewinn = rundeCent(x.erloes - kosten);
+    return { ...x, kosten, ergebnis: gewinn, marge: x.erloes > 0 ? Math.round((gewinn / x.erloes) * 1000) / 10 : null };
+  };
+  return {
+    soll: ergebnis(soll),
+    ist: ergebnis(ist),
+    // was beim Ist noch auf der Kalkulation beruht
+    geschaetzt: { erloes: !belege.length, stunden: !stundenIst, material: !hatMaterial, sonstiges: !hatSonst, ekAusAufschlag: ekGeschaetzt, ekFehlt },
+    kostenStunde,
+    berechnet: belege.length > 0,
+  };
+}
+
+/** Ergebnis aller im Jahr berechneten Projekte (nach Datum der letzten Rechnung). */
+export function projektErgebnisse(projekte, betrieb = {}, { jahr = new Date().getFullYear() } = {}) {
+  const liste = [];
+  for (const p of projekte || []) {
+    if (p._geloescht) continue;
+    const belege = alleRechnungsbelege([p]);
+    if (!belege.length) continue;
+    const letzte = belege.map((b) => String(b.datum || '')).sort().pop();
+    if (!letzte.startsWith(`${jahr}-`)) continue;
+    const n = nachkalkulation(p, betrieb);
+    if (!(n.ist.erloes > 0)) continue;
+    liste.push({ projekt: p, ...n.ist, geschaetzt: n.geschaetzt });
+  }
+  liste.sort((a, b) => (a.marge ?? 0) - (b.marge ?? 0));
+  const s = (k) => rundeCent(liste.reduce((n, x) => n + x[k], 0));
+  const erloes = s('erloes');
+  const ergebnis = s('ergebnis');
+  return { liste, erloes, kosten: s('kosten'), lohn: s('lohn'), material: s('material'), sonstiges: s('sonstiges'), ergebnis, marge: erloes > 0 ? Math.round((ergebnis / erloes) * 1000) / 10 : null };
+}

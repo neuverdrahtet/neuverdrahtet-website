@@ -16,6 +16,7 @@ import {
   neuerNachtrag, aendereNachtrag, entscheideNachtrag, beauftragteNachtraege, auftragsPositionen, NACHTRAG_STATUS,
   WETTER, tagebuchEintrag, mitTagebuch, anwesendAusZeiten, stichworteAusZeiten, mangel, maengelAusAbnahme, offeneMaengel,
   checklistePunkte, hakeCheckliste, checklisteZusatz, checklisteStand, stundenzettel, stundenzettelCsv, mitarbeiterNamen,
+  nachkalkulation, projektErgebnisse, positionsEk, einkaufEintrag, EINKAUF_ARTEN,
   einbehalt, EINBEHALT_ARTEN, startUebersicht, BOARD_SPALTEN, boardSpalte, statusFuerSpalte, suche,
   zaehlerAus, zaehlerZusammen, aenderungskonflikt, STEUERARTEN, steuerFuer, NUMMERN_FORMATE, naechsteAngebotsnummer, naechsteRechnungsnummer, naechsteKundennummer,
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
@@ -1544,6 +1545,7 @@ async function renderProjekt(id) {
         ${steuerArt === 'pv' ? '<p class="mute klein" style="margin-top:-4px">0 % gilt für PV-Anlagen auf oder bei Wohngebäuden (bis 30 kWp gilt das als erfüllt) samt Speicher und Installation.</p>' : ''}`}
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       ${zeitAbschnitt(p, gruppen)}
+      ${nachkalkulationAbschnitt(p)}
       ${baustelleAbschnitt(p)}
       ${pruefAbschnitt(p, folgen)}
       ${projektFelderAbschnitt(p)}
@@ -1627,6 +1629,7 @@ async function renderProjekt(id) {
     angebotDialog(p);
   });
   bindeZeiterfassung(p, kunden);
+  bindeNachkalkulation(p);
   view.querySelectorAll('[data-archiv]').forEach((b) => b.addEventListener('click', () => {
     const a = p.archiv[Number(b.dataset.archiv)];
     dokumentSheet(p, b.dataset.art, b.dataset.art === 'storno' ? a.storno : a.rechnung);
@@ -1713,6 +1716,98 @@ function zeitAbschnitt(p, gruppen) {
           <span class="betrag">${esc(dauerText(dauerMinuten(z)))}</span>
         </button>`).join('')}
     </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Nachkalkulation: Erlös, Stunden, Material EK/VK, Einkäufe → Ergebnis je Projekt
+// ---------------------------------------------------------------------------
+const NK_ART = Object.fromEntries(EINKAUF_ARTEN);
+const prozent = (x) => (x === null ? '–' : `${formatMenge(x)} %`);
+
+function nachkalkulationAbschnitt(p) {
+  if (!p.ergebnis?.positionen?.length) return '';
+  const n = nachkalkulation(p, betrieb);
+  const g = n.geschaetzt;
+  const zeile = (titel, soll, ist, { geschaetzt = false, klasse = '' } = {}) => `<tr class="${klasse}"><th scope="row">${titel}</th><td>${soll}</td><td>${ist}${geschaetzt ? ' <span class="nk-schaetz" title="noch aus der Kalkulation">≈</span>' : ''}</td></tr>`;
+  const e = (x) => esc(formatEuro(x));
+  const einkaeufe = [...(p.einkaeufe || [])].sort((a, b) => b.datum.localeCompare(a.datum));
+  const rohMaterial = Math.round((n.soll.vk.material - n.soll.material) * 100) / 100;
+  const hinweise = [
+    !n.kostenStunde ? `Trage unter <a href="#/firma">Firmendaten</a> deine internen <b>Kosten je Arbeitsstunde</b> ein (Lohn + Nebenkosten), sonst fehlen die Lohnkosten.` : '',
+    g.ekAusAufschlag ? `Material ohne EK wurde aus dem VK und deinem Materialaufschlag (${esc(formatMenge(betrieb.materialaufschlag || 0))} %) zurückgerechnet – genauer wird es mit EK an der Position oder erfassten Einkäufen.` : '',
+    g.ekFehlt ? `${g.ekFehlt} Position${g.ekFehlt === 1 ? '' : 'en'} unter „Sonstiges“ ohne EK (zählt als 0 € Kosten).` : '',
+  ].filter(Boolean);
+  return `
+    <h2 class="h2">Nachkalkulation <small>was übrig bleibt</small></h2>
+    <div class="karte nk-karte">
+      <div class="nk-kopf">
+        <div><span class="mute klein">Ergebnis ${n.berechnet ? 'Ist' : 'voraussichtlich'}</span><b class="${n.ist.ergebnis < 0 ? 'nk-minus' : ''}">${e(n.ist.ergebnis)}</b></div>
+        <div><span class="mute klein">Marge</span><b class="${(n.ist.marge ?? 0) < 10 ? 'nk-minus' : ''}">${esc(prozent(n.ist.marge))}</b></div>
+        <div><span class="mute klein">Kalkuliert</span><b>${e(n.soll.ergebnis)}</b></div>
+      </div>
+      <table class="nk-tabelle">
+        <thead><tr><th></th><th>Kalkulation</th><th>Ist</th></tr></thead>
+        <tbody>
+          ${zeile('Erlös netto', e(n.soll.erloes), e(n.ist.erloes), { geschaetzt: g.erloes })}
+          ${zeile('Stunden', `${esc(formatMenge(n.soll.stunden))} Std.`, `${esc(formatMenge(n.ist.stunden))} Std.`, { geschaetzt: g.stunden })}
+          ${zeile(`Lohnkosten <small>${n.kostenStunde ? `${e(n.kostenStunde)}/Std.` : 'fehlt'}</small>`, e(n.soll.lohn), e(n.ist.lohn), { geschaetzt: g.stunden })}
+          ${zeile('Material EK', e(n.soll.material), e(n.ist.material), { geschaetzt: g.material })}
+          ${zeile('Fremd / Sonstiges', e(n.soll.sonstiges), e(n.ist.sonstiges), { geschaetzt: g.sonstiges })}
+          ${zeile('Kosten gesamt', e(n.soll.kosten), e(n.ist.kosten), { klasse: 'nk-summe' })}
+          ${zeile('Ergebnis', `${e(n.soll.ergebnis)} <small>${esc(prozent(n.soll.marge))}</small>`, `${e(n.ist.ergebnis)} <small>${esc(prozent(n.ist.marge))}</small>`, { klasse: 'nk-ergebnis' })}
+        </tbody>
+      </table>
+      <p class="mute klein nk-roh">Material: VK ${e(n.soll.vk.material)} − EK ${e(n.soll.material)} = <b>${e(rohMaterial)}</b> Aufschlag · Arbeit: VK ${e(n.soll.vk.arbeit)}${n.kostenStunde ? ` − Lohn ${e(n.soll.lohn)} = <b>${e(Math.round((n.soll.vk.arbeit - n.soll.lohn) * 100) / 100)}</b>` : ''}</p>
+      ${hinweise.map((h) => `<p class="hinweis-band klein">${h}</p>`).join('')}
+      <p class="mute klein">≈ = noch aus der Kalkulation, bis Zeiten, Einkäufe bzw. die Rechnung erfasst sind.</p>
+      <div class="label" style="margin-top:12px"><span>Einkäufe & Kosten</span><span>${einkaeufe.length ? e(einkaeufe.reduce((x, y) => x + y.betrag, 0)) : ''}</span></div>
+      ${einkaeufe.map((x) => `
+        <button type="button" class="zeile" data-einkauf="${esc(x.id)}">
+          <span class="zeile-main"><span class="zeile-titel">${esc(x.text || NK_ART[x.art])}</span>
+          <span class="zeile-sub">${esc([formatDatum(x.datum), NK_ART[x.art], x.lieferant].filter(Boolean).join(' · '))}</span></span>
+          <span class="betrag">${e(x.betrag)}</span>
+        </button>`).join('')}
+      <button type="button" class="btn sekundaer block" id="einkauf-neu" style="margin-top:8px">＋ Einkauf / Kosten erfassen</button>
+    </div>`;
+}
+
+function bindeNachkalkulation(p) {
+  const bearbeite = (x) => {
+    const s = sheet(`
+      <h3>${x ? 'Einkauf bearbeiten' : 'Einkauf / Kosten erfassen'}</h3>
+      <p class="mute klein" style="margin-top:-8px">Was du für dieses Projekt wirklich eingekauft oder bezahlt hast – netto, ohne MwSt.</p>
+      <form id="ekf">
+        <div class="reihe">
+          <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(x?.datum || heuteIso())}" required></label>
+          <label class="feld"><span>Betrag netto (€)</span><input name="betrag" type="number" step="0.01" min="0.01" inputmode="decimal" value="${esc(x?.betrag ?? '')}" required></label>
+        </div>
+        <label class="feld"><span>Art</span><select name="art">${EINKAUF_ARTEN.map(([k, l]) => `<option value="${k}" ${(x?.art || 'material') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <label class="feld"><span>Lieferant (optional)</span><input name="lieferant" value="${esc(x?.lieferant || '')}" placeholder="z. B. Großhändler"></label>
+        <label class="feld"><span>Was (optional)</span><input name="text" value="${esc(x?.text || '')}" placeholder="z. B. Kabel, Wallbox, Subunternehmer"></label>
+        <button class="btn block" type="submit">Speichern</button>
+        ${x ? '<button type="button" class="btn gefahr block" id="ek-del" style="margin-top:10px">Löschen</button>' : ''}
+      </form>`);
+    s.querySelector('#ekf').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const d = formularDaten(ev.target);
+        const eintrag = einkaufEintrag({ ...d, betrag: String(d.betrag), id: x?.id || uid() });
+        const aktuell = await store.get('projekte', p.id) || p;
+        await speichereProjekt({ ...aktuell, einkaeufe: [...(aktuell.einkaeufe || []).filter((y) => y.id !== eintrag.id), eintrag] });
+        schliesseSheet();
+        route();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#ek-del')?.addEventListener('click', async () => {
+      if (!(await bestaetigen('Diesen Einkauf löschen?', { ja: 'Löschen' }))) return;
+      const aktuell = await store.get('projekte', p.id) || p;
+      await speichereProjekt({ ...aktuell, einkaeufe: (aktuell.einkaeufe || []).filter((y) => y.id !== x.id) });
+      schliesseSheet();
+      route();
+    });
+  };
+  view.querySelector('#einkauf-neu')?.addEventListener('click', () => bearbeite(null));
+  view.querySelectorAll('[data-einkauf]').forEach((b) => b.addEventListener('click', () => bearbeite((p.einkaeufe || []).find((x) => x.id === b.dataset.einkauf))));
 }
 
 function mitarbeiterListe(p) {
@@ -4597,6 +4692,7 @@ let auswertungJahr = new Date().getFullYear();
 async function renderAuswertung() {
   const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
   const a = auswertung(projekte, { jahr: auswertungJahr });
+  const pe = projektErgebnisse(projekte, betrieb, { jahr: auswertungJahr });
   const max = Math.max(...a.monate.map((m) => m.netto), 1);
   const kundeName = (id) => kundenName(kunden.find((k) => k.id === id)) || '(gelöscht)';
   view.innerHTML = `
@@ -4617,6 +4713,20 @@ async function renderAuswertung() {
       <div><span class="zahl">${a.quote === null ? '–' : `${a.quote} %`}</span><span>beauftragt (${a.angenommen})</span></div>
       <div><span class="zahl">${esc(formatEuro(a.angebotsvolumen))}</span><span>Volumen netto</span></div>
     </div>
+    <h2 class="h2">Ergebnis je Projekt <small>berechnete Projekte, netto</small></h2>
+    ${pe.liste.length ? `
+      <div class="kennzahlen">
+        <div><span class="zahl">${esc(formatEuro(pe.erloes))}</span><span>Erlös</span></div>
+        <div><span class="zahl">${esc(formatEuro(pe.kosten))}</span><span>Kosten (Lohn ${esc(formatEuro(pe.lohn))}, Material ${esc(formatEuro(pe.material))}, Sonstiges ${esc(formatEuro(pe.sonstiges))})</span></div>
+        <div><span class="zahl ${pe.ergebnis < 0 ? 'warn' : ''}">${esc(formatEuro(pe.ergebnis))}</span><span>Ergebnis · ${esc(prozent(pe.marge))}</span></div>
+      </div>
+      ${betrieb.stundenKosten ? '' : '<p class="hinweis-band klein">Ohne „Interne Kosten je Arbeitsstunde“ (Firmendaten) fehlen die Lohnkosten – das Ergebnis ist zu hoch.</p>'}
+      <p class="mute klein">Schwächste Marge zuerst. ≈ = Zeiten oder Einkäufe noch nicht erfasst, Werte aus der Kalkulation.</p>
+      <div class="karte">${pe.liste.slice(0, 15).map((x) => `
+        <a class="zeile" href="#/p/${encodeURIComponent(x.projekt.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(x.projekt))}</span><span class="zeile-sub">Erlös ${esc(formatEuro(x.erloes))} · Kosten ${esc(formatEuro(x.kosten))}${x.geschaetzt.stunden || x.geschaetzt.material ? ' ≈' : ''}</span></span>
+        <span class="nk-wert"><b class="${x.ergebnis < 0 ? 'nk-minus' : ''}">${esc(formatEuro(x.ergebnis))}</b><span class="marke ${(x.marge ?? 0) < 10 ? 'rot' : (x.marge ?? 0) >= 25 ? 'ok' : 'grau'}">${esc(prozent(x.marge))}</span></span></a>`).join('')}</div>
+      <button type="button" class="btn sekundaer block" id="pe-csv" style="margin-top:10px">CSV (Excel)</button>`
+      : '<p class="mute">Noch keine berechneten Projekte in diesem Jahr.</p>'}
     <h2 class="h2">Kalkulation vs. Ist <small>Arbeitsstunden</small></h2>
     ${a.genauigkeit.length ? `
       <p class="mute klein" style="margin-top:-6px">Im Schnitt ${a.mittlereAbweichung > 0 ? `${esc(formatMenge(a.mittlereAbweichung))} % mehr` : a.mittlereAbweichung < 0 ? `${esc(formatMenge(-a.mittlereAbweichung))} % weniger` : 'genau so viel'} Zeit als kalkuliert${Math.abs(a.mittlereAbweichung) >= 15 ? ' – Stundensatz oder Zeitansätze prüfen.' : '.'}</p>
@@ -4641,6 +4751,14 @@ async function renderAuswertung() {
       <div class="karte">${a.topKunden.map((k) => `
         <a class="zeile" href="#/k/${encodeURIComponent(k.kundeId)}"><span class="zeile-main"><span class="zeile-titel">${esc(kundeName(k.kundeId))}</span></span><span class="betrag">${esc(formatEuro(k.netto))}</span></a>`).join('')}</div>` : ''}`;
   view.querySelectorAll('[data-jahr]').forEach((b) => b.addEventListener('click', () => { auswertungJahr += Number(b.dataset.jahr); renderAuswertung(); }));
+  view.querySelector('#pe-csv')?.addEventListener('click', async () => {
+    const z = (x) => String(x).replace('.', ',');
+    const zelle = (t) => `"${String(t ?? '').replace(/"/g, '""')}"`;
+    const zeilen = [['Projekt', 'Kunde', 'Erlös netto', 'Stunden', 'Lohnkosten', 'Material EK', 'Fremd/Sonstiges', 'Kosten', 'Ergebnis', 'Marge %', 'geschätzt'].map(zelle).join(';'),
+      ...pe.liste.map((x) => [anzeigeTitel(x.projekt), kundenName(kunden.find((k) => k.id === x.projekt.kundeId)) || '', z(x.erloes), z(x.stunden), z(x.lohn), z(x.material), z(x.sonstiges), z(x.kosten), z(x.ergebnis), x.marge === null ? '' : z(x.marge),
+        [x.geschaetzt.stunden && 'Stunden', x.geschaetzt.material && 'Material'].filter(Boolean).join('+')].map(zelle).join(';'))];
+    try { await plattform.speichere(new Blob(['\ufeff' + zeilen.join('\r\n')], { type: 'text/csv;charset=utf-8' }), `Projektergebnisse_${auswertungJahr}.csv`); } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
+  });
   const szf = view.querySelector('#szf');
   const szDaten = () => {
     const [j, m] = szf.monat.value.split('-').map(Number);
@@ -4749,7 +4867,11 @@ function bearbeitePosition(p, index, vorbelegt = null) {
         <label class="feld"><span>Menge</span><input name="menge" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.menge)}"></label>
         <label class="feld"><span>Einheit</span><input name="einheit" value="${esc(pos.einheit)}"></label>
       </div>
-      <label class="feld"><span>Einzelpreis netto (€)</span><input name="einzelpreis" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.einzelpreis)}"></label>
+      <div class="reihe">
+        <label class="feld"><span>Einzelpreis netto (€)</span><input name="einzelpreis" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.einzelpreis)}"></label>
+        <label class="feld" id="ek-feld" ${pos.art === 'arbeit' ? 'hidden' : ''}><span>EK je Einheit (€)</span><input name="ek" type="number" step="any" min="0" inputmode="decimal" value="${esc(Number(pos.ek) > 0 ? pos.ek : '')}" placeholder="${esc(pos.art === 'material' && Number(pos.einzelpreis) > 0 ? formatMenge(positionsEk({ ...pos, ek: 0 }, betrieb).ek) : '')}"></label>
+      </div>
+      <p class="mute klein" id="ek-info" ${pos.art === 'arbeit' ? 'hidden' : ''} style="margin-top:-6px">EK nur für deine Nachkalkulation, erscheint nicht im Angebot.</p>
       <div class="stack">
         <button class="btn block" type="submit">Speichern</button>
         ${vorhanden ? `<button type="button" class="btn sekundaer block" id="aufmass">📏 Aufmaß${pos.aufmass?.length ? ` · ${pos.aufmass.length} Zeile${pos.aufmass.length === 1 ? '' : 'n'}` : ' – Menge aus Maßen berechnen'}</button>` : ''}
@@ -4758,6 +4880,8 @@ function bearbeitePosition(p, index, vorbelegt = null) {
       </div>
     </form>`);
   s.querySelector('[name="art"]').addEventListener('change', (e) => {
+    s.querySelector('#ek-feld').hidden = e.target.value === 'arbeit';
+    s.querySelector('#ek-info').hidden = e.target.value === 'arbeit';
     if (e.target.value === 'arbeit') {
       s.querySelector('[name="einheit"]').value = 'Std.';
       if (!vorhanden) s.querySelector('[name="einzelpreis"]').value = betrieb.stundensatz;
@@ -4767,7 +4891,10 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     e.preventDefault();
     const d = formularDaten(e.target);
     const { katalogAuto, ...bisher } = pos; // bearbeitet = geprüft
-    const neu = { ...bisher, ...d, id: pos.id || uid(), menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
+    const { ek: ekEingabe, ...rest } = d;
+    const { ek: ekAlt, ...ohneEk } = bisher;
+    const ek = rest.art === 'arbeit' ? 0 : Number(ekEingabe) || 0;
+    const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), id: pos.id || uid(), menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
     const positionen = p.ergebnis.positionen.slice();
     if (vorhanden) positionen[index] = neu; else positionen.push(neu);
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
@@ -5699,6 +5826,8 @@ function renderFirma() {
         <label class="feld"><span>Stundensatz netto (€) *</span><input name="stundensatz" type="number" step="0.5" min="1" required inputmode="decimal" value="${esc(b.stundensatz)}"></label>
         <label class="feld"><span>Materialaufschlag (%)</span><input name="materialaufschlag" type="number" step="1" min="0" max="100" inputmode="numeric" value="${esc(b.materialaufschlag)}"></label>
       </div>
+      <label class="feld"><span>Interne Kosten je Arbeitsstunde (€)</span><input name="stundenKosten" type="number" step="0.5" min="0" inputmode="decimal" value="${esc(b.stundenKosten ?? '')}" placeholder="z. B. 38"></label>
+      <p class="mute klein" style="margin-top:-6px">Was dich eine Stunde wirklich kostet (Lohn + Lohnnebenkosten + anteilige Fahrzeug- und Bürokosten). Nur für die Nachkalkulation: Ergebnis je Projekt und Auswertung.</p>
       <div class="reihe">
         <label class="feld"><span>MwSt. (%)</span><input name="steuersatz" type="number" step="0.5" min="0" inputmode="decimal" value="${esc(b.steuersatz)}"></label>
         <label class="feld"><span>Angebot gültig (Tage)</span><input name="angebotGueltigTage" type="number" step="1" min="1" inputmode="numeric" value="${esc(b.angebotGueltigTage)}"></label>
