@@ -34,6 +34,7 @@ import {
 import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, verschiebeKiTermin, tageZwischen, ohneMitarbeiter } from './plantafel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail } from './versand.js';
 import { mail } from './mail.js';
+import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes } from './postfach.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
@@ -225,6 +226,7 @@ function route({ scroll = 0 } = {}) {
     automatik: [renderAutomatik, ''],
     vertraege: [renderVertraege, ''],
     protokollvorlagen: [renderProtokollvorlagen, ''],
+    postfach: [renderPostfach, ''],
   };
   let render;
   let tab = '';
@@ -251,11 +253,173 @@ function route({ scroll = 0 } = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// Postfach (Gmail): lesen, antworten, Kunden und Projekte zuordnen
+// ---------------------------------------------------------------------------
+const POSTFACH_FILTER = [['eingang', 'Posteingang'], ['ungelesen', 'Ungelesen'], ['kunden', 'Von Kunden'], ['anhang', 'Mit Anhang'], ['gesendet', 'Gesendet']];
+const postfachStand = { filter: 'eingang', suche: '' };
+
+async function renderPostfach() {
+  const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
+  if (teile[1] === 'n' && teile[2]) return renderPostfachNachricht(decodeURIComponent(teile[2]));
+  const kundeFilter = teile[1] === 'kunde' && teile[2] ? await store.get('kunden', decodeURIComponent(teile[2])) : null;
+  view.innerHTML = `${kopf({ zurueck: kundeFilter ? `#/k/${encodeURIComponent(kundeFilter.id)}` : '#/profil' })}
+    <h1 class="h1">${kundeFilter ? `E-Mails · ${esc(kundenName(kundeFilter))}` : 'Postfach'}</h1>
+    <div id="pf"><p class="mute">Lade …</p></div>`;
+  const el = view.querySelector('#pf');
+  if (!mail.postfachBereit()) {
+    const geht = await mail.vorbereiten().catch(() => false);
+    el.innerHTML = `<div class="karte" style="padding:16px">
+        <p><b>Gmail-Postfach verbinden</b></p>
+        <p class="mute">Berger KI liest dein Gmail-Postfach direkt bei Google – die E-Mails werden nicht gespeichert, nur angezeigt. Du kannst Anfragen beantworten, Absender als Kunden anlegen, Anhänge in die Kundenakte legen und aus einer E-Mail ein neues Projekt machen.</p>
+        ${geht ? '<button type="button" class="btn block" id="pf-verbinden">Mit Google verbinden</button>' : '<p class="hinweis-band">Google ist noch nicht eingerichtet: Es fehlt die Google-Client-ID (Werkora › Einstellungen bzw. config.js).</p>'}
+      </div>`;
+    el.querySelector('#pf-verbinden')?.addEventListener('click', async () => {
+      try { await mail.verbinden({ lesen: true }); route(); } catch (err) { toast(err.message, 'fehler'); }
+    });
+    return;
+  }
+  const kunden = (await store.list('kunden')).filter((k) => !k._geloescht);
+  let weiter = '';
+  let eintraege = [];
+  const q = () => (kundeFilter
+    ? `{from:${kundeFilter.email} to:${kundeFilter.email}}${kundeFilter.rechnungEmail && kundeFilter.rechnungEmail !== kundeFilter.email ? ` OR {from:${kundeFilter.rechnungEmail} to:${kundeFilter.rechnungEmail}}` : ''}`
+    : postfachSuche(postfachStand.filter === 'kunden' ? 'eingang' : postfachStand.filter, postfachStand.suche));
+  const zeile = (e) => `<a class="zeile pf-zeile ${e.ungelesen ? 'ungelesen' : ''}" href="#/postfach/n/${encodeURIComponent(e.id)}">
+      <span class="zeile-main">
+        <span class="zeile-titel">${esc(e.gesendet ? `An: ${e.kunde ? kundenName(e.kunde) : e.an}` : e.vonName)}${e.kunde && !e.gesendet ? ' <span class="marke">Kunde</span>' : ''}</span>
+        <span class="pf-betreff">${esc(e.betreff)}</span>
+        <span class="zeile-sub">${esc(e.snippet.slice(0, 110))}</span>
+      </span>
+      <span class="pf-datum mute klein">${esc(relativesDatum(e.datum))}</span></a>`;
+  const zeichne = () => {
+    const sichtbar = postfachStand.filter === 'kunden' && !kundeFilter ? eintraege.filter((e) => e.kunde) : eintraege;
+    el.innerHTML = `
+      ${kundeFilter ? '' : `<div class="chips pf-filter">${POSTFACH_FILTER.map(([k, l]) => `<button type="button" class="chip ${postfachStand.filter === k ? 'aktiv' : 'grau'}" data-pf-filter="${k}">${l}</button>`).join('')}</div>
+      <form id="pf-suche" class="pf-suchzeile"><input class="eingabe" name="s" type="search" placeholder="Suchen (Name, Betreff, Text …)" value="${esc(postfachStand.suche)}" aria-label="Postfach durchsuchen"></form>`}
+      ${sichtbar.length ? `<div class="karte">${sichtbar.map(zeile).join('')}</div>` : '<div class="leer"><p>Keine E-Mails gefunden.</p></div>'}
+      ${weiter ? '<button type="button" class="btn sekundaer block" id="pf-mehr" style="margin-top:12px">Ältere laden</button>' : ''}
+      <p class="mute klein" style="margin-top:12px">Direkt aus Gmail, nichts wird in Berger KI gespeichert. <a href="https://mail.google.com" target="_blank" rel="noopener">Gmail öffnen</a></p>`;
+    el.querySelectorAll('[data-pf-filter]').forEach((b) => b.addEventListener('click', () => { postfachStand.filter = b.dataset.pfFilter; lade(true); }));
+    el.querySelector('#pf-suche')?.addEventListener('submit', (e) => { e.preventDefault(); postfachStand.suche = e.target.s.value; lade(true); });
+    el.querySelector('#pf-mehr')?.addEventListener('click', () => lade(false));
+  };
+  const lade = async (neu) => {
+    try {
+      if (neu) { weiter = ''; eintraege = []; el.querySelector('.karte, .leer')?.classList.add('beschaeftigt'); }
+      const r = await mail.liste({ q: q(), weiter });
+      eintraege = [...eintraege, ...r.nachrichten.map((n) => listenEintrag(n, kunden))];
+      weiter = r.weiter;
+      zeichne();
+    } catch (err) {
+      el.innerHTML = `<div class="leer"><p>${esc(err.message)}</p>${err.code === 'kein-token' ? '<button type="button" class="btn" id="pf-neu">Erneut verbinden</button>' : ''}</div>`;
+      el.querySelector('#pf-neu')?.addEventListener('click', async () => { try { await mail.vorbereiten(); await mail.verbinden({ lesen: true }); route(); } catch (e) { toast(e.message, 'fehler'); } });
+    }
+  };
+  await lade(true);
+}
+
+async function renderPostfachNachricht(id) {
+  view.innerHTML = `${kopf({ zurueck: '#/postfach' })}<p class="mute">Lade …</p>`;
+  if (!mail.postfachBereit()) { geheZu('#/postfach'); return; }
+  const [n, kunden] = await Promise.all([mail.nachricht(id), store.list('kunden')]);
+  const e = listenEintrag(n, kunden.filter((k) => !k._geloescht));
+  const text = nachrichtText(n);
+  const anhaenge = nachrichtAnhaenge(n);
+  const gegenueber = e.gesendet ? adresse(kopfWert(n, 'To')) : adresse(kopfWert(n, 'From'));
+  const kunde = kundeZuEmail(kunden, gegenueber.email);
+  const nachrichtId = kopfWert(n, 'Message-ID') || kopfWert(n, 'Message-Id');
+  if (e.ungelesen) mail.alsGelesen(id).catch(() => {});
+  const datum = e.datum ? new Date(e.datum).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  view.innerHTML = `${kopf({ zurueck: '#/postfach' })}
+    <h1 class="h1 h1-detail pf-titel">${esc(e.betreff)}</h1>
+    <div class="karte pf-kopf">
+      <div class="zeile"><span class="zeile-main"><span class="zeile-sub">${e.gesendet ? 'An' : 'Von'}</span><span class="zeile-titel">${esc(gegenueber.name || gegenueber.email)}</span><span class="zeile-sub">${esc(gegenueber.email)} · ${esc(datum)}</span></span></div>
+      ${kunde ? `<a class="zeile" href="#/k/${encodeURIComponent(kunde.id)}"><span class="zeile-main"><span class="zeile-sub">Kunde</span><span class="zeile-titel">👤 ${esc(kundenName(kunde))}${kunde.kundennummer ? ` · ${esc(kunde.kundennummer)}` : ''}</span></span><span class="pfeil">›</span></a>` : ''}
+    </div>
+    <div class="aktionen pf-aktionen">
+      <button type="button" class="btn" id="pf-antworten">↩ Antworten</button>
+      <button type="button" class="btn sekundaer" id="pf-projekt">＋ Projekt aus E-Mail</button>
+      ${kunde ? '' : '<button type="button" class="btn sekundaer" id="pf-kunde">👤 Als Kunde anlegen</button>'}
+      ${(n.labelIds || []).includes('INBOX') ? '<button type="button" class="btn sekundaer" id="pf-archiv">Archivieren</button>' : ''}
+    </div>
+    <div class="karte pf-text">${esc(text) || '<span class="mute">(kein Text)</span>'}</div>
+    ${anhaenge.length ? `<h2 class="h2">Anhänge <small>${anhaenge.length}</small></h2>
+      <div class="karte">${anhaenge.map((a, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">📎 ${esc(a.name)}</span><span class="zeile-sub">${esc(a.mime)}${a.groesse ? ` · ${Math.max(1, Math.round(a.groesse / 1024))} KB` : ''}</span></span>
+        <span class="pf-anhang-knoepfe"><button type="button" class="btn sekundaer klein" data-anhang-zeigen="${i}">Öffnen</button>${kunde && (/^image\//.test(a.mime) || a.mime === 'application/pdf') ? `<button type="button" class="btn sekundaer klein" data-anhang-akte="${i}">In Kundenakte</button>` : ''}</span></div>`).join('')}</div>` : ''}`;
+
+  const anhangBlob = async (a) => new Blob([base64urlBytes(a.daten || await mail.anhang(id, a.anhangId))], { type: a.mime });
+  view.querySelectorAll('[data-anhang-zeigen]').forEach((b) => b.addEventListener('click', async () => {
+    const a = anhaenge[Number(b.dataset.anhangZeigen)];
+    try { const url = URL.createObjectURL(await anhangBlob(a)); oeffneDatei(url); } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  view.querySelectorAll('[data-anhang-akte]').forEach((b) => b.addEventListener('click', async () => {
+    const a = anhaenge[Number(b.dataset.anhangAkte)];
+    try {
+      const blob = await anhangBlob(a);
+      const name = new File([blob], a.name, { type: a.mime });
+      if (await ladeDateienHoch([name], { kundeId: kunde.id })) { toast(`${a.name} liegt in der Kundenakte`, 'ok'); b.disabled = true; }
+    } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  view.querySelector('#pf-archiv')?.addEventListener('click', async () => {
+    try { await mail.archivieren(id); toast('Archiviert', 'ok'); geheZu('#/postfach'); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#pf-projekt').addEventListener('click', () => {
+    const beschreibung = `${e.betreff}\n\n${text}`.slice(0, 4000);
+    sichereEntwurf({ beschreibung, ort: kunde?.ort || '', bilder: [], ...(kunde ? { kundeId: kunde.id } : {}) });
+    toast(kunde ? `Neues Projekt für ${kundenName(kunde)}` : 'Neues Projekt – Kunde danach im Projekt wählen');
+    geheZu('#/neu');
+  });
+  view.querySelector('#pf-kunde')?.addEventListener('click', () => {
+    const [vorname, ...rest] = (gegenueber.name || '').split(/\s+/).filter(Boolean);
+    const s = sheet(`<h3>Neuer Kunde</h3>${kundenFormular({ vorname: rest.length ? vorname : '', nachname: rest.length ? rest.join(' ') : (vorname || ''), email: gegenueber.email })}`);
+    s.querySelector('#kf').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const k = await speichereKunde(kundeAusFormular(ev.target));
+        toast(`${kundenName(k)} angelegt${k.kundennummer ? ` (${k.kundennummer})` : ''}`, 'ok');
+        route();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+  });
+  view.querySelector('#pf-antworten').addEventListener('click', async () => {
+    await mail.vorbereiten().catch(() => {});
+    const anrede = kunde ? (kunde.anrede && kunde.nachname ? `Guten Tag ${kunde.anrede} ${kunde.nachname},` : `Hallo ${kunde.vorname || kundenName(kunde)},`) : 'Guten Tag,';
+    const gruss = `Mit freundlichen Grüßen\n${betrieb.inhaber || ''}\n${betrieb.firmenname || ''}`.trim();
+    const s = sheet(`<h3>Antworten an ${esc(gegenueber.name || gegenueber.email)}</h3>
+      <form id="pf-af">
+        <label class="feld"><span>Betreff</span><input name="betreff" value="${esc(antwortBetreff(e.betreff))}" required></label>
+        <label class="feld"><span>Nachricht</span><textarea name="text" rows="10" required>${esc(`${anrede}\n\n\n\n${gruss}`)}</textarea></label>
+        <label class="check"><input type="checkbox" name="zitat" checked> <span>Ursprüngliche Nachricht anhängen</span></label>
+        <button class="btn block" type="submit">Senden</button>
+      </form>`);
+    const ta = s.querySelector('textarea');
+    ta.focus(); ta.setSelectionRange(anrede.length + 2, anrede.length + 2);
+    s.querySelector('#pf-af').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      const knopf = f.querySelector('button[type="submit"]');
+      knopf.disabled = true;
+      try {
+        if (!mail.bereit()) await mail.verbinden();
+        await mail.sende({
+          an: gegenueber.email, betreff: f.betreff.value.trim(),
+          text: f.text.value + (f.zitat.checked ? zitat(text, gegenueber.name || gegenueber.email, e.datum) : ''),
+          antwortAn: betrieb.email || '', threadId: e.threadId, antwortAuf: nachrichtId,
+        });
+        toast('Antwort gesendet', 'ok');
+        schliesseSheet();
+      } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Menü: eine Liste für Menü-Seite, Seitenleiste (PC) und Wegweiser
 // ---------------------------------------------------------------------------
 function menue() {
   return [
     { titel: 'Arbeit', eintraege: [
+      mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
@@ -4927,6 +5091,7 @@ async function renderKunde(id) {
     adresse && `<a class="zeile" href="https://maps.apple.com/?q=${encodeURIComponent(adresse)}" target="_blank" rel="noopener"><span class="zeile-main"><span class="zeile-sub">Adresse</span><span class="zeile-titel">${esc(adresse)}</span></span><span class="pfeil">›</span></a>`,
     kunde.telefon && `<a class="zeile" href="tel:${esc(kunde.telefon.replace(/[^\d+]/g, ''))}"><span class="zeile-main"><span class="zeile-sub">Telefon</span><span class="zeile-titel">${esc(kunde.telefon)}</span></span><span class="pfeil">›</span></a>`,
     kunde.email && `<a class="zeile" href="mailto:${esc(kunde.email)}"><span class="zeile-main"><span class="zeile-sub">E-Mail</span><span class="zeile-titel">${esc(kunde.email)}</span></span><span class="pfeil">›</span></a>`,
+    kunde.email && mail.verfuegbar && `<a class="zeile" href="#/postfach/kunde/${encodeURIComponent(kunde.id)}"><span class="zeile-main"><span class="zeile-sub">Postfach</span><span class="zeile-titel">📥 E-Mails mit ${esc(kundenName(kunde) || kunde.email)}</span></span><span class="pfeil">›</span></a>`,
   ].filter(Boolean);
 
   view.innerHTML = `

@@ -82,12 +82,14 @@ const zeilen76 = (s) => s.replace(/(.{76})/g, '$1\r\n');
  * Baut die Nachricht. anhaenge: [{ name, mime, bytes: Uint8Array }].
  * Liefert die Bytes der fertigen Nachricht.
  */
-export function mimeNachricht({ an, betreff, text, anhaenge = [], von = '', antwortAn = '', grenze = `bk${Date.now().toString(36)}` }) {
-  if (/[\r\n]/.test(`${an}${betreff}${von}${antwortAn}`)) throw new Error('Ungültige Zeichen im E-Mail-Kopf.');
+export function mimeNachricht({ an, betreff, text, anhaenge = [], von = '', antwortAn = '', antwortAuf = '', grenze = `bk${Date.now().toString(36)}` }) {
+  if (/[\r\n]/.test(`${an}${betreff}${von}${antwortAn}${antwortAuf}`)) throw new Error('Ungültige Zeichen im E-Mail-Kopf.');
   const kopf = [
     von ? `From: ${von}` : '',
     `To: ${an}`,
     antwortAn ? `Reply-To: ${antwortAn}` : '',
+    antwortAuf ? `In-Reply-To: ${antwortAuf}` : '',
+    antwortAuf ? `References: ${antwortAuf}` : '',
     `Subject: ${kopfWort(betreff)}`,
     'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${grenze}"`,
