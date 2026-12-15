@@ -32,9 +32,9 @@ import {
   schlusstextFuerBeleg, schlusstextIdFuerBeleg, rechtstexte, anhangVorschlag, anhangSeiten,
 } from './texte.js';
 import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, verschiebeKiTermin, tageZwischen, ohneMitarbeiter } from './plantafel.js';
-import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail } from './versand.js';
+import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
 import { mail } from './mail.js';
-import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes } from './postfach.js';
+import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes, htmlZuText } from './postfach.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
@@ -383,7 +383,7 @@ async function renderPostfachNachricht(id) {
   view.querySelector('#pf-antworten').addEventListener('click', async () => {
     await mail.vorbereiten().catch(() => {});
     const anrede = kunde ? (kunde.anrede && kunde.nachname ? `Guten Tag ${kunde.anrede} ${kunde.nachname},` : `Hallo ${kunde.vorname || kundenName(kunde)},`) : 'Guten Tag,';
-    const gruss = `Mit freundlichen Grüßen\n${betrieb.inhaber || ''}\n${betrieb.firmenname || ''}`.trim();
+    const gruss = signaturAktiv() ? 'Mit freundlichen Grüßen' : `Mit freundlichen Grüßen\n${betrieb.inhaber || ''}\n${betrieb.firmenname || ''}`.trim();
     const wahl = kunde ? await anhangAuswahl(kunde) : [];
     const eigene = [];
     const s = sheet(`<h3>Antworten an ${esc(gegenueber.name || gegenueber.email)}</h3>
@@ -434,9 +434,9 @@ async function renderPostfachNachricht(id) {
         const summe = anhaenge.reduce((n, x) => n + x.blob.size, 0);
         if (summe > MAX_MAIL_ANHANG) throw new Error(`Anhänge zusammen ${dateiGroesse(summe)} – höchstens ${dateiGroesse(MAX_MAIL_ANHANG)} möglich.`);
         if (!mail.bereit()) await mail.verbinden();
-        await mail.sende({
+        await sendeMail({
           an: gegenueber.email, betreff: f.betreff.value.trim(),
-          text: f.text.value + (f.zitat.checked ? zitat(text, gegenueber.name || gegenueber.email, e.datum) : ''),
+          text: f.text.value, zitat: f.zitat.checked ? zitat(text, gegenueber.name || gegenueber.email, e.datum) : '',
           antwortAn: betrieb.email || '', threadId: e.threadId, antwortAuf: nachrichtId, anhaenge,
         });
         toast(anhaenge.length ? `Antwort mit ${anhaenge.length} ${anhaenge.length === 1 ? 'Anhang' : 'Anhängen'} gesendet` : 'Antwort gesendet', 'ok');
@@ -505,6 +505,34 @@ async function zeichneAnfragen(box, kunden) {
     b.disabled = true;
     try { await mail.alsGelesen(b.dataset.anfrageGelesen); postfachZaehler({ neu: true }); await zeichneAnfragen(box, kunden); } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
   }));
+}
+
+// ---------------------------------------------------------------------------
+// E-Mail-Signatur: Gmail-Signatur übernehmen, sonst aus Firmendaten / eigener Text
+// ---------------------------------------------------------------------------
+const signaturAktiv = () => (betrieb.mailSignatur || 'gmail') !== 'keine';
+
+/** Signatur für ausgehende Mails: { text, html, quelle } oder null. */
+async function mailSignatur() {
+  const quelle = SIGNATUR_QUELLEN[betrieb.mailSignatur] ? betrieb.mailSignatur : 'gmail';
+  if (quelle === 'keine') return null;
+  if (quelle === 'gmail') {
+    const html = await mail.gmailSignatur().catch(() => null);
+    if (html && html.trim()) return { html, text: htmlZuText(html).trim(), quelle: 'gmail' };
+  }
+  if (quelle === 'eigen') {
+    const s = signaturAusText(betrieb.mailSignaturText);
+    if (s) return { ...s, quelle: 'eigen' };
+  }
+  const s = signaturAusBetrieb(betrieb);
+  return s ? { ...s, quelle: 'firma' } : null;
+}
+
+/** Wie mail.sende, hängt aber die Signatur an (und das Zitat darunter). */
+async function sendeMail({ text, zitat: z = '', ...rest }) {
+  const signatur = await mailSignatur().catch(() => null);
+  const t = mitSignatur({ text, signatur, zitat: z });
+  return mail.sende({ ...rest, text: t.text, html: t.html });
 }
 
 /** Höchstgröße aller Anhänge einer Antwort (Gmail erlaubt 25 MB inkl. Kodierung). */
@@ -2887,8 +2915,8 @@ async function automatikPdf(p, beleg, kunde, { zugferd = false } = {}) {
 
 /** Schickt die Rechnung an den Kunden und vermerkt den Versand am Beleg. */
 async function sendeRechnungPerMail(p, dok, kunde, an, pdf) {
-  const { betreff, text } = rechnungsMail({ betrieb, kunde, beleg: dok, projekt: p });
-  await mail.sende({ an, betreff, text, antwortAn: betrieb.email || '', anhaenge: [{ name: pdf.dateiname, mime: 'application/pdf', blob: pdf.blob }] });
+  const { betreff, text } = rechnungsMail({ betrieb, kunde, beleg: dok, projekt: p, mitSignatur: signaturAktiv() });
+  await sendeMail({ an, betreff, text, antwortAn: betrieb.email || '', anhaenge: [{ name: pdf.dateiname, mime: 'application/pdf', blob: pdf.blob }] });
   return speichereProjekt(mitBelegFeldern(p, dok.nummer, { versendetAm: new Date().toISOString(), versendetAn: an, versandOffen: false }));
 }
 
@@ -2995,6 +3023,12 @@ function renderAutomatik() {
       <label class="feld"><span>Betreff</span><input name="mailBetreff" value="${esc(b.mailBetreff || '')}" placeholder="{belegart} {nummer}: {projekt} – {firma}"></label>
       <label class="feld"><span>Text</span><textarea name="mailText" rows="9" placeholder="${esc(MAIL_TEXT_STANDARD)}">${esc(b.mailText || '')}</textarea></label>
       <p class="mute klein">Platzhalter: {anrede}, {belegart}, {nummer}, {betrag}, {faellig}, {projekt}, {absender}, {firma}. Leer = Standardtext. Gesendet wird über das Google-Konto des Betriebs (Gmail); Antworten gehen an ${esc(b.email || 'deine E-Mail-Adresse')}. Die Rechnung kommt als PDF mit Schlusstext und den voreingestellten Anhängen.</p>
+      <div class="label">E-Mail-Signatur</div>
+      <label class="feld"><span>Signatur unter allen E-Mails</span><select name="mailSignatur">${Object.entries(SIGNATUR_QUELLEN).map(([k, v]) => `<option value="${k}" ${(b.mailSignatur || 'gmail') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <label class="feld" id="sig-eigen" ${(b.mailSignatur || 'gmail') === 'eigen' ? '' : 'hidden'}><span>Eigene Signatur</span><textarea name="mailSignaturText" rows="6" placeholder="${esc(signaturAusBetrieb(b)?.text || 'Name\nFirma\nTelefon')}">${esc(b.mailSignaturText || '')}</textarea></label>
+      <p class="mute klein">Gilt für Rechnungen und Antworten aus dem Postfach. Die Gmail-Signatur (mit Logo und Links) wird aus deinem Gmail-Konto gelesen, dafür muss das Postfach verbunden sein. Ändere sie in Gmail › Einstellungen › Signatur.</p>
+      <button type="button" class="btn sekundaer block" id="sig-vorschau" style="margin-bottom:6px">Signatur ansehen</button>
+      <div id="sig-box"></div>
       <div class="zahl-status ${mail.bereit() ? 'ok' : ''}" id="g-status"><span>${mail.bereit() ? '✓ Google verbunden' : 'Google nicht verbunden'}</span><b>${mail.bereit() ? 'Versand ohne Rückfrage möglich' : 'Wird beim ersten Senden abgefragt'}</b></div>
       ${mail.bereit() ? '' : '<button type="button" class="btn sekundaer block" id="g-verbinden" style="margin-bottom:14px">Mit Google verbinden</button>'}
       ${lexware.verfuegbar ? `<div class="label">Lexware Office</div>
@@ -3006,10 +3040,30 @@ function renderAutomatik() {
   view.querySelector('#g-verbinden')?.addEventListener('click', async () => {
     try { await mail.verbinden(); toast('Google verbunden', 'ok'); route(); } catch (err) { toast(err.message, 'fehler'); }
   });
+  const sigWahl = view.querySelector('[name="mailSignatur"]');
+  sigWahl.addEventListener('change', () => { view.querySelector('#sig-eigen').hidden = sigWahl.value !== 'eigen'; view.querySelector('#sig-box').innerHTML = ''; });
+  view.querySelector('#sig-vorschau').addEventListener('click', async (ev) => {
+    const box = view.querySelector('#sig-box');
+    const knopf = ev.currentTarget;
+    knopf.disabled = true;
+    const vorher = { mailSignatur: betrieb.mailSignatur, mailSignaturText: betrieb.mailSignaturText };
+    try {
+      Object.assign(betrieb, { mailSignatur: sigWahl.value, mailSignaturText: view.querySelector('[name="mailSignaturText"]').value });
+      if (sigWahl.value === 'gmail') await mail.gmailSignatur({ neu: true }).catch(() => null);
+      const sig = await mailSignatur();
+      const herkunft = { gmail: 'aus Gmail', firma: 'aus den Firmendaten', eigen: 'eigener Text' };
+      box.innerHTML = sig
+        ? `<p class="mute klein">Signatur ${esc(herkunft[sig.quelle] || '')}${sigWahl.value === 'gmail' && sig.quelle !== 'gmail' ? ' – die Gmail-Signatur war nicht lesbar (Postfach verbinden oder in Gmail eine Signatur anlegen)' : ''}:</p><iframe class="sig-vorschau" sandbox="" title="Signatur"></iframe>`
+        : '<p class="mute klein">Keine Signatur.</p>';
+      const fr = box.querySelector('iframe');
+      if (fr) fr.srcdoc = `<!doctype html><meta charset="utf-8"><body style="font:14px/1.4 Arial,sans-serif;margin:8px;color:#222">-- <br>${sig.html}</body>`;
+    } finally { Object.assign(betrieb, vorher); knopf.disabled = false; }
+  });
   view.querySelector('#amf').addEventListener('submit', async (e) => {
     e.preventDefault();
     const d = formularDaten(e.target);
     await speichereBetrieb({
+      mailSignatur: SIGNATUR_QUELLEN[d.mailSignatur] ? d.mailSignatur : 'gmail', mailSignaturText: d.mailSignaturText || '',
       autoMail: AUTO_MAIL[d.autoMail] ? d.autoMail : 'aus', autoMailZugferd: !!d.autoMailZugferd,
       mailBetreff: d.mailBetreff || '', mailText: d.mailText || '',
       ...(lexware.verfuegbar ? { autoLexware: !!d.autoLexware } : {}),

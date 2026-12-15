@@ -698,3 +698,5 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .pf-anhang-knoepfe { display: flex; gap: 6px; flex: none; }
 #anfragen:empty { display: none; }
 .aufgabe-anfrage .klein-rund { flex: none; }
+.sig-vorschau { width: 100%; min-height: 260px; border: 1px solid var(--linie); border-radius: 12px; background: #fff; margin-bottom: 14px; }
+.feld[hidden] { display: none; }

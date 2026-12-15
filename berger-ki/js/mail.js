@@ -86,12 +86,12 @@ export const mail = {
     });
   },
   /** Sendet eine E-Mail mit Anhängen [{ name, mime, blob }]. Liefert die Gmail-ID. */
-  async sende({ an, betreff, text, anhaenge = [], antwortAn = '', threadId = '', antwortAuf = '' }) {
+  async sende({ an, betreff, text, html = '', anhaenge = [], antwortAn = '', threadId = '', antwortAuf = '' }) {
     const teile = await Promise.all(anhaenge.map(async (a) => ({ name: a.name, mime: a.mime, bytes: new Uint8Array(await a.blob.arrayBuffer()) })));
-    const roh = mimeNachricht({ an, betreff, text, anhaenge: teile, antwortAn, antwortAuf });
+    const roh = mimeNachricht({ an, betreff, text, html, anhaenge: teile, antwortAn, antwortAuf });
     if (DEMO) {
       const log = JSON.parse(localStorage.getItem('kk-demo-mail') || '[]');
-      log.push({ an, betreff, text, anhaenge: teile.map((t) => `${t.name} (${t.bytes.length} B)`), groesse: roh.length, ...(threadId ? { threadId, antwortAuf } : {}) });
+      log.push({ an, betreff, text, ...(html ? { html } : {}), anhaenge: teile.map((t) => `${t.name} (${t.bytes.length} B)`), groesse: roh.length, ...(threadId ? { threadId, antwortAuf } : {}) });
       localStorage.setItem('kk-demo-mail', JSON.stringify(log));
       return `demo-${log.length}`;
     }
@@ -153,6 +153,29 @@ export const mail = {
   async anhang(id, anhangId) {
     if (DEMO) return '';
     return (await this.api(`/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(anhangId)}`)).data || '';
+  },
+
+  /**
+   * Signatur des Gmail-Absenders (HTML) aus den Gmail-Einstellungen; '' wenn keine.
+   * null, wenn sie nicht gelesen werden kann (Postfach nicht verbunden o. Ä.). 6 Stunden zwischengespeichert.
+   */
+  async gmailSignatur({ neu = false } = {}) {
+    if (DEMO) return localStorage.getItem('kk-demo-signatur');
+    const MERK = 'kk-gmail-signatur';
+    let alt = null;
+    try { alt = JSON.parse(localStorage.getItem(MERK) || 'null'); } catch { alt = null; }
+    if (!neu && alt && Date.now() - alt.zeit < 6 * 3600e3) return alt.html;
+    if (!gespeicherterToken({ lesen: true })) return alt ? alt.html : null;
+    try {
+      const r = await this.api('/settings/sendAs');
+      const liste = r.sendAs || [];
+      const eintrag = liste.find((x) => x.isDefault) || liste.find((x) => x.isPrimary) || liste[0];
+      const html = String(eintrag?.signature || '');
+      localStorage.setItem(MERK, JSON.stringify({ html, zeit: Date.now() }));
+      return html;
+    } catch {
+      return alt ? alt.html : null;
+    }
   },
 
   /** Anzahl ungelesener Nachrichten im Posteingang. */
