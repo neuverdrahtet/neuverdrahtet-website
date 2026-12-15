@@ -44,7 +44,7 @@ export function sollBuchen(betrieb = {}, { beleg } = {}) {
 }
 
 /** Betreff und Text der E-Mail aus der Vorlage. */
-export function rechnungsMail({ betrieb = {}, kunde = null, beleg, projekt = null }) {
+export function rechnungsMail({ betrieb = {}, kunde = null, beleg, projekt = null, mitSignatur = false }) {
   const art = NAMEN[belegArt(beleg)];
   const b = belegBetraege(beleg);
   const werte = {
@@ -58,7 +58,8 @@ export function rechnungsMail({ betrieb = {}, kunde = null, beleg, projekt = nul
     firma: betrieb.firmenname || '',
   };
   const fuelle = (t) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in werte ? werte[k] : m));
-  const vorlage = String(betrieb.mailText || '').trim() || MAIL_TEXT_STANDARD;
+  // Mit Signatur stehen Name und Firma schon darunter: im Standardtext nicht doppelt
+  const vorlage = String(betrieb.mailText || '').trim() || (mitSignatur ? MAIL_TEXT_STANDARD.replace(/\n\{absender\}\n\{firma\}$/, '') : MAIL_TEXT_STANDARD);
   return {
     betreff: fuelle(String(betrieb.mailBetreff || '').trim() || `${art} {nummer}${werte.projekt ? ': {projekt}' : ''} – {firma}`),
     text: fuelle(vorlage),
@@ -82,7 +83,7 @@ const zeilen76 = (s) => s.replace(/(.{76})/g, '$1\r\n');
  * Baut die Nachricht. anhaenge: [{ name, mime, bytes: Uint8Array }].
  * Liefert die Bytes der fertigen Nachricht.
  */
-export function mimeNachricht({ an, betreff, text, anhaenge = [], von = '', antwortAn = '', antwortAuf = '', grenze = `bk${Date.now().toString(36)}` }) {
+export function mimeNachricht({ an, betreff, text, html = '', anhaenge = [], von = '', antwortAn = '', antwortAuf = '', grenze = `bk${Date.now().toString(36)}` }) {
   if (/[\r\n]/.test(`${an}${betreff}${von}${antwortAn}${antwortAuf}`)) throw new Error('Ungültige Zeichen im E-Mail-Kopf.');
   const kopf = [
     von ? `From: ${von}` : '',
@@ -94,8 +95,13 @@ export function mimeNachricht({ an, betreff, text, anhaenge = [], von = '', antw
     'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${grenze}"`,
   ].filter(Boolean).join('\r\n');
+  const textTeil = `Content-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${zeilen76(b64(utf8(String(text).replace(/\r?\n/g, '\r\n'))))}\r\n`;
+  // Mit HTML (Signatur mit Logo): Text und HTML als Alternativen, Mailprogramm wählt
+  const inhalt = html
+    ? `Content-Type: multipart/alternative; boundary="${grenze}a"\r\n\r\n--${grenze}a\r\n${textTeil}--${grenze}a\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${zeilen76(b64(utf8(String(html))))}\r\n--${grenze}a--\r\n`
+    : textTeil;
   const teile = [
-    `--${grenze}\r\nContent-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${zeilen76(b64(utf8(String(text).replace(/\r?\n/g, '\r\n'))))}\r\n`,
+    `--${grenze}\r\n${inhalt}`,
     ...anhaenge.map((a) => {
       const name = String(a.name || 'anhang').replace(/["\r\n]/g, '');
       return `--${grenze}\r\nContent-Type: ${a.mime || 'application/octet-stream'}; name="${kopfWort(name)}"\r\nContent-Disposition: attachment; filename="${kopfWort(name)}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${zeilen76(b64(a.bytes))}\r\n`;
@@ -108,4 +114,52 @@ export function mimeNachricht({ an, betreff, text, anhaenge = [], von = '', antw
 /** base64url ohne Auffüllung (Gmail „raw“). */
 export function base64url(bytes) {
   return b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// ---------------------------------------------------------------------------
+// E-Mail-Signatur
+// ---------------------------------------------------------------------------
+export const SIGNATUR_QUELLEN = {
+  gmail: 'Gmail-Signatur übernehmen (sonst aus Firmendaten)',
+  firma: 'Aus den Firmendaten',
+  eigen: 'Eigener Text',
+  keine: 'Keine Signatur',
+};
+
+const escHtml = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** Klartext als HTML (Zeilenumbrüche bleiben, Links werden klickbar). */
+export function textAlsHtml(text) {
+  return escHtml(String(text || '')).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`).replace(/\r?\n/g, '<br>');
+}
+
+/** Signatur aus den Firmendaten: { text, html } oder null, wenn nichts eingetragen ist. */
+export function signaturAusBetrieb(b = {}) {
+  const ort = [b.plz, b.ort].filter(Boolean).join(' ');
+  const zeilen = [
+    b.inhaber, b.firmenname,
+    [b.strasse, ort].filter(Boolean).join(', '),
+    b.telefon ? `Tel.: ${b.telefon}` : '',
+    b.email ? `E-Mail: ${b.email}` : '',
+    b.website || '',
+  ].map((z) => String(z || '').trim()).filter(Boolean);
+  if (!zeilen.length) return null;
+  const text = zeilen.join('\n');
+  return { text, html: textAlsHtml(text) };
+}
+
+/** Eigener Signaturtext. */
+export function signaturAusText(t) {
+  const text = String(t || '').trim();
+  return text ? { text, html: textAlsHtml(text) } : null;
+}
+
+/** Mailtext mit Signatur (wie Gmail: „-- “ darüber) und ggf. Zitat darunter: { text, html }. */
+export function mitSignatur({ text, signatur = null, zitat = '' }) {
+  const t = String(text || '').replace(/\s+$/, '');
+  if (!signatur) return { text: t + zitat, html: '' };
+  return {
+    text: `${t}\n\n-- \n${signatur.text}${zitat}`,
+    html: `<div dir="ltr">${textAlsHtml(t)}<br><br><div class="gmail_signature">-- <br>${signatur.html}</div>${zitat ? `<br>${textAlsHtml(zitat.replace(/^\n+/, ''))}` : ''}</div>`,
+  };
 }
