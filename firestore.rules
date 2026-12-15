@@ -606,7 +606,8 @@ service cloud.firestore {
     //   bergerKi/{uid}/projekte|kunden|preise|akte|vorlagen|freigaben|vertraege|
     //                  mitarbeiter|termine|zeiten/{id}
     //   (vertraege: Verträge mit wiederkehrender Rechnung)
-    //   (termine/zeiten: nur ohne Werkora-Anbindung; mitarbeiter: Personalakte, mit Werkora unter Werkoras Mitarbeiter-ID)
+    //   (mitarbeiter/termine/zeiten: Team in Berger KI, IDs wie in Werkora;
+    //    mitarbeiter ist die Personalakte, nur Admin/Büro)
     //   (freigaben: Wochenfreigaben der Werkora-Zeiten, Team → Zeiten)
     //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
     //   bergerKiLinks/{token}          Angebot per Link (siehe unten)
@@ -652,6 +653,42 @@ service cloud.firestore {
           && request.resource.data.am is string && request.resource.data.am.size() <= 40
           && request.resource.data.projektId is string
           && myMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(request.resource.data.projektId)).data.mitarbeiterIds;
+      }
+
+      // Team in Berger KI (config werkora.team = 'bergerKi'): Plantafel-Termine
+      // und Zeiterfassung liegen im gemeinsamen Bestand. Mitarbeiter lesen nur
+      // ihre Termine und Wochenfreigaben, Zeiten nur für sich selbst und nicht
+      // in freigegebenen Wochen (wie ki-kalkulator/firestore.rules).
+      match /termine/{id} {
+        allow get, list: if teamKonto() && myMitarbeiterId() in resource.data.mitarbeiterIds;
+      }
+      match /freigaben/{id} {
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == myMitarbeiterId();
+      }
+      match /zeiten/{id} {
+        function offeneWoche(d) {
+          return !exists(/databases/$(database)/documents/bergerKi/gemeinsam/freigaben/$(d.woche + '_' + myMitarbeiterId()));
+        }
+        function zeitOk(d) {
+          return d.keys().hasOnly(['id', 'mitarbeiterId', 'datum', 'woche', 'startzeit', 'endzeit', 'pauseMinuten', 'dauerMinuten', 'projektId', 'taetigkeit', 'beschreibung', 'quelle', 'laeuft', 'startAm', 'uid', 'erstelltAm', 'aktualisiertAm', 'geaendertVon'])
+            && d.id == id
+            && d.mitarbeiterId == myMitarbeiterId()
+            && d.uid == request.auth.uid
+            && d.quelle in ['stempel', 'mitarbeiter', 'buero']
+            && d.datum is string && d.datum.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && d.woche is string && d.woche.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && d.dauerMinuten is int && d.dauerMinuten >= 0 && d.dauerMinuten <= 960
+            && d.pauseMinuten is int && d.pauseMinuten >= 0 && d.pauseMinuten <= 960
+            && d.laeuft is bool
+            && d.projektId is string && d.projektId.size() <= 64
+            && d.get('taetigkeit', '') is string && d.get('taetigkeit', '').size() <= 200
+            && d.get('beschreibung', '') is string && d.get('beschreibung', '').size() <= 1000;
+        }
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == myMitarbeiterId();
+        allow create: if teamKonto() && zeitOk(request.resource.data) && offeneWoche(request.resource.data);
+        allow update: if teamKonto() && resource.data.mitarbeiterId == myMitarbeiterId() && offeneWoche(resource.data)
+          && zeitOk(request.resource.data) && offeneWoche(request.resource.data);
+        allow delete: if teamKonto() && resource.data.mitarbeiterId == myMitarbeiterId() && offeneWoche(resource.data);
       }
     }
 

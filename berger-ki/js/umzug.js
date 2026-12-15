@@ -67,3 +67,40 @@ export function sicherungText(p) {
   const teile = Object.entries(p.anzahl).filter(([, n]) => n).map(([s, n]) => `${n} ${namen[s]}`);
   return `${p.betrieb ? 'Firmendaten, ' : ''}${teile.join(', ') || 'keine Einträge'}`;
 }
+
+const ZEIT_FELDER = ['id', 'mitarbeiterId', 'datum', 'woche', 'startzeit', 'endzeit', 'pauseMinuten', 'dauerMinuten', 'projektId', 'taetigkeit', 'beschreibung', 'quelle', 'laeuft', 'startAm', 'uid', 'erstelltAm', 'aktualisiertAm', 'geaendertVon'];
+const ganz = (n) => Math.max(0, Math.min(960, Math.round(Number(n) || 0)));
+
+/** Werkora-Zeiteintrag ins eigene Format (nur bekannte Felder, wie in den Regeln). */
+export function zeitFuerUmzug(z, wochenStart) {
+  if (!z?.id || !z.mitarbeiterId || !/^\d{4}-\d{2}-\d{2}$/.test(z.datum || '')) return null;
+  const d = {};
+  for (const k of ZEIT_FELDER) if (z[k] !== undefined && z[k] !== null) d[k] = z[k];
+  d.woche = /^\d{4}-\d{2}-\d{2}$/.test(d.woche || '') ? d.woche : wochenStart(d.datum);
+  d.dauerMinuten = ganz(d.dauerMinuten);
+  d.pauseMinuten = ganz(d.pauseMinuten);
+  d.laeuft = d.laeuft === true;
+  d.projektId = String(d.projektId || '').slice(0, 64);
+  d.quelle = ['stempel', 'mitarbeiter', 'buero'].includes(d.quelle) ? d.quelle : 'buero';
+  d.uid = String(d.uid || '');
+  return d;
+}
+
+/**
+ * Team aus Werkora in Berger KI übernehmen: Mitarbeiter (mit vorhandener
+ * Akte), Termine und Zeiten unter denselben IDs. Was es in Berger KI schon
+ * gibt, bleibt unangetastet (mehrfach ausführbar).
+ */
+export function werkoraTeamUebernahme({ mitarbeiter = [], termine = [], zeiten = [] }, vorhanden = {}, { wochenStart }) {
+  const akte = (vorhanden.mitarbeiter || []).filter((m) => m.nurAkte);
+  const da = (s) => new Set((vorhanden[s] || []).filter((x) => s !== 'mitarbeiter' || !x.nurAkte).map((x) => x.id));
+  const maDa = da('mitarbeiter');
+  const tDa = da('termine');
+  const zDa = da('zeiten');
+  const ma = mitarbeiterFuerUmzug(mitarbeiter, akte).filter((m) => !maDa.has(m.id));
+  return {
+    mitarbeiter: ma,
+    termine: termine.filter((t) => t?.id && !t._geloescht && !tDa.has(t.id)).map((t) => ({ ...t, ausWerkora: true })),
+    zeiten: zeiten.filter((z) => !z?._geloescht && !zDa.has(z?.id)).map((z) => zeitFuerUmzug(z, wochenStart)).filter(Boolean),
+  };
+}

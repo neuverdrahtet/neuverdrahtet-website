@@ -48,7 +48,7 @@ import {
   naechsteInventarNr, fruehereGeraetepruefungen, faelligeGeraetepruefungen, geraeteCsv,
 } from './geraete.js';
 import { vorlage as protokollVorlage, vorlageVon, vorlagenFuer, setzeEigeneVorlagen, editorAusVorlage, vorlageAusEditor, ABSCHNITT_ARTEN, VORLAGEN as PROTOKOLL_VORLAGEN, eigeneVorlagen, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle, vertragsIntervall, maengelUebernehmen, offeneUebernahme, protokollMaengel } from './protokolle.js';
-import { UMZUG_SAMMLUNGEN, SICHERUNG_FORMAT, sicherungPruefen, betriebFuerUmzug, mitarbeiterFuerUmzug, sicherungText } from './umzug.js';
+import { UMZUG_SAMMLUNGEN, SICHERUNG_FORMAT, sicherungPruefen, betriebFuerUmzug, mitarbeiterFuerUmzug, sicherungText, werkoraTeamUebernahme } from './umzug.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -59,23 +59,29 @@ const tabbar = document.getElementById('tabbar');
  * sonst aus Berger KIs eigenen Sammlungen "mitarbeiter" und "termine"
  * (gleiches Format, damit ein späterer Wechsel nichts umbaut).
  */
+/**
+ * Team aus Werkora (Mitarbeiter, Plantafel, Zeiterfassung, Wartungen) – oder,
+ * mit config.werkora.team = 'bergerKi', alles in Berger KI und Werkora nur
+ * noch für Login, Rollen und Einstellungen.
+ */
+const werkoraTeam = () => werkora.verfuegbar && CONFIG.werkora?.team !== 'bergerKi';
 const tafel = {
-  get eigen() { return !werkora.verfuegbar; },
-  get name() { return werkora.verfuegbar ? 'Werkora-Plantafel' : 'Plantafel'; },
+  get eigen() { return !werkoraTeam(); },
+  get name() { return werkoraTeam() ? 'Werkora-Plantafel' : 'Plantafel'; },
   async mitarbeiter() {
-    if (werkora.verfuegbar) return werkora.mitarbeiter();
+    if (werkoraTeam()) return werkora.mitarbeiter();
     const heute = heuteIso();
     return (await store.list('mitarbeiter')).filter((m) => !m._geloescht)
       .map((m) => ({ ...m, ausgeschieden: !!(m.austrittsdatum && m.austrittsdatum < heute) }));
   },
   async termine() {
-    return werkora.verfuegbar ? werkora.liste('termine') : (await store.list('termine')).filter((t) => !t._geloescht);
+    return werkoraTeam() ? werkora.liste('termine') : (await store.list('termine')).filter((t) => !t._geloescht);
   },
-  lies: (id) => (werkora.verfuegbar ? werkora.lies('termine', id) : store.get('termine', id)),
-  schreibe: (t) => (werkora.verfuegbar ? werkora.schreibe('termine', t, nutzer.uid)
+  lies: (id) => (werkoraTeam() ? werkora.lies('termine', id) : store.get('termine', id)),
+  schreibe: (t) => (werkoraTeam() ? werkora.schreibe('termine', t, nutzer.uid)
     : store.put('termine', { ...t, geaendertVon: meinName(), geaendertAm: new Date().toISOString() })),
-  loesche: (id) => (werkora.verfuegbar ? Promise.reject(new Error('Werkora-Termine bitte in Werkora löschen.')) : store.remove('termine', id)),
-  neueId: () => (werkora.verfuegbar ? werkora.neueId() : uid()),
+  loesche: (id) => (werkoraTeam() ? Promise.reject(new Error('Werkora-Termine bitte in Werkora löschen.')) : store.remove('termine', id)),
+  neueId: () => (werkoraTeam() ? werkora.neueId() : uid()),
 };
 const tafelRef = (t) => t?.tafelTerminId || t?.werkoraTerminId || '';
 const ENTWURF_KEY = 'kk-entwurf';
@@ -192,7 +198,7 @@ function route({ scroll = 0 } = {}) {
     document.body.dataset.seite = 'team-zugang';
     window.scrollTo(0, 0);
     return import('./team-zugang.js').then((m) => m.renderTeamZugang({
-      view, teile, nutzer, rolle, gemeinsam: gemeinsam(), eigen: !!rolle?.eigen,
+      view, teile, nutzer, rolle, gemeinsam: gemeinsam(), eigen: !!rolle?.eigen || !werkoraTeam(),
       abmelden: async () => { await auth.abmelden(); nutzer = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); },
     })).catch((err) => { console.error(err); view.innerHTML = `<div class="leer"><p>${esc(err.message || String(err))}</p></div>`; });
   }
@@ -253,8 +259,8 @@ function menue() {
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
-      { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkora.verfuegbar ? 'Kommen aus Werkora' : 'Team anlegen: Name, Farbe auf der Plantafel, Kontakt, Wochenstunden' },
-      { route: 'team', icon: '👷', titel: 'Team', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge ohne Termin einplanen' },
+      { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
+      { route: 'team', icon: '👷', titel: 'Team', sub: werkoraTeam() ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge einplanen, Zeiten freigeben' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist' },
     ] },
     { titel: 'Kalkulation', eintraege: [
@@ -5191,7 +5197,7 @@ async function renderProfil() {
     ${gemeinsam() ? '<p class="hinweis-band" style="margin:0 0 18px">👥 Gemeinsamer Datenbestand: Alle Admin- und Büro-Konten sehen und bearbeiten dieselben Projekte, Kunden und Belege. Rechnungsnummern werden fortlaufend für alle vergeben.</p>' : ''}
     <div class="label">Konto</div>
     <div class="karte">
-      <button type="button" class="zeile" id="export"><span class="zeile-main"><span class="zeile-titel">Alle Daten exportieren</span><span class="zeile-sub">Als JSON-Datei (DSGVO-Auskunft, Sicherung, Umzug${werkora.verfuegbar ? ' – mit Mitarbeitern, Terminen und Zeiten aus Werkora' : ''})</span></span></button>
+      <button type="button" class="zeile" id="export"><span class="zeile-main"><span class="zeile-titel">Alle Daten exportieren</span><span class="zeile-sub">Als JSON-Datei (DSGVO-Auskunft, Sicherung, Umzug${werkoraTeam() ? ' – mit Mitarbeitern, Terminen und Zeiten aus Werkora' : ''})</span></span></button>
       ${mitarbeiterModus ? '' : '<label class="zeile" id="import-zeile"><span class="zeile-main"><span class="zeile-titel">Daten aus Sicherung übernehmen</span><span class="zeile-sub">Export-Datei einlesen, z. B. beim Umzug in eine eigene Installation</span></span><input type="file" id="import" accept="application/json,.json" hidden></label>'}
       ${nutzer.demo || nutzer.ohneLogin ? '' : '<button type="button" class="zeile" id="logout"><span class="zeile-main"><span class="zeile-titel">Abmelden</span></span></button>'}
       ${gemeinsam() ? '' : `<button type="button" class="zeile" id="loeschen"><span class="zeile-main"><span class="zeile-titel rot">${nutzer.demo ? 'Demo-Daten löschen' : nurDatenLoeschen() ? 'Alle Daten löschen' : 'Konto und alle Daten löschen'}</span></span></button>`}
@@ -5221,10 +5227,10 @@ async function renderProfil() {
 
   view.querySelector('#export').addEventListener('click', async () => {
     toast('Export wird erstellt …');
-    const daten = { format: SICHERUNG_FORMAT, app: CONFIG.appName, quelle: werkora.verfuegbar ? 'werkora' : 'eigen', exportiertAm: new Date().toISOString(), betrieb: await store.getBetrieb() };
+    const daten = { format: SICHERUNG_FORMAT, app: CONFIG.appName, quelle: werkoraTeam() ? 'werkora' : 'eigen', exportiertAm: new Date().toISOString(), betrieb: await store.getBetrieb() };
     for (const s of UMZUG_SAMMLUNGEN.filter((x) => x !== 'projekte')) daten[s] = await store.list(s).catch(() => []);
     daten.projekte = await Promise.all((await store.list('projekte')).map((p) => store.get('projekte', p.id)));
-    if (werkora.verfuegbar) {
+    if (werkoraTeam()) {
       // Team aus Werkora mitnehmen, damit eine eigenständige Installation es übernehmen kann
       const [oeff, voll, termine, zeiten] = await Promise.all([werkora.listeOderLeer('mitarbeiterOeffentlich'), werkora.listeOderLeer('mitarbeiter'), werkora.listeOderLeer('termine'), werkora.listeOderLeer('zeiterfassung')]);
       const ma = [...voll, ...oeff.filter((o) => !voll.some((v) => v.id === o.id))].map((m) => ({ ...m, ...(oeff.find((o) => o.id === m.id) || {}) }));
@@ -5242,7 +5248,7 @@ async function renderProfil() {
     if (!datei) return;
     let p;
     try { p = sicherungPruefen(JSON.parse(await datei.text())); } catch (err) { toast(err instanceof SyntaxError ? 'Die Datei ist kein gültiges JSON.' : err.message, 'fehler'); return; }
-    const ok = await bestaetigen(`Aus der Sicherung übernehmen: ${sicherungText(p)}. Einträge mit gleicher ID werden überschrieben, alles andere bleibt. Nummernkreise laufen weiter, nie rückwärts.${p.quelle === 'werkora' && werkora.verfuegbar ? ' Hinweis: Diese Installation ist mit Werkora verbunden – Mitarbeiter, Termine und Zeiten werden erst genutzt, wenn Werkora aus ist.' : ''}`, { ja: 'Übernehmen', gefahr: false });
+    const ok = await bestaetigen(`Aus der Sicherung übernehmen: ${sicherungText(p)}. Einträge mit gleicher ID werden überschrieben, alles andere bleibt. Nummernkreise laufen weiter, nie rückwärts.${p.quelle === 'werkora' && werkoraTeam() ? ' Hinweis: Diese Installation ist mit Werkora verbunden – Mitarbeiter, Termine und Zeiten werden erst genutzt, wenn Werkora aus ist.' : ''}`, { ja: 'Übernehmen', gefahr: false });
     if (!ok) return;
     try {
       let n = 0;
@@ -5418,7 +5424,7 @@ async function renderTeam() {
   const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
   // Zeiten und Wartungen lesen Werkoras Zeiterfassung/Projekte; Einplanen geht auch ohne
   // ohne Werkora: Zeiten aus der eigenen Zeiterfassung, Wartungen brauchen Werkora
-  const reiterListe = werkora.verfuegbar ? TEAM_REITER : TEAM_REITER.filter(([id]) => id !== 'wartungen');
+  const reiterListe = werkoraTeam() ? TEAM_REITER : TEAM_REITER.filter(([id]) => id !== 'wartungen');
   const reiter = reiterListe.some(([id]) => id === teile[1]) ? teile[1] : 'planen';
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Team</h1>
@@ -5431,7 +5437,7 @@ async function renderTeam() {
     else await teamPlanen(el);
   } catch (err) {
     console.error(err);
-    el.innerHTML = `<div class="leer"><p>${werkora.verfuegbar ? 'Werkora-Daten' : 'Daten'} konnten nicht geladen werden: ${esc(err.message || String(err))}</p></div>`;
+    el.innerHTML = `<div class="leer"><p>${werkoraTeam() ? 'Werkora-Daten' : 'Daten'} konnten nicht geladen werden: ${esc(err.message || String(err))}</p></div>`;
   }
 }
 
@@ -5475,7 +5481,7 @@ async function zeichnePlantafel(box) {
           ${raster.tage[i] >= heute ? `<button type="button" class="pt-plus" aria-label="Am ${esc(formatDatum(raster.tage[i]))}${z.id === OHNE ? '' : ` für ${esc(z.name)}`} einplanen">＋</button>` : ''}
         </div>`).join('')}`).join('')}
     </div></div>
-    <p class="mute klein pt-hilfe">${werkora.verfuegbar ? 'Termine kommen aus der Werkora-Plantafel und deinen Projekten.' : ma.length ? 'Termine aus der Plantafel und deinen Projekten.' : 'Lege unter <a href="#/mitarbeiter">Menü › Mitarbeiter</a> dein Team an, dann bekommt jeder eine eigene Zeile.'} ＋ plant einen Auftrag ein; am PC lassen sich Termine auf einen anderen Tag oder Mitarbeiter ziehen.</p>`;
+    <p class="mute klein pt-hilfe">${werkoraTeam() ? 'Termine kommen aus der Werkora-Plantafel und deinen Projekten.' : ma.length ? 'Termine aus der Plantafel und deinen Projekten.' : 'Lege unter <a href="#/mitarbeiter">Menü › Mitarbeiter</a> dein Team an, dann bekommt jeder eine eigene Zeile.'} ＋ plant einen Auftrag ein; am PC lassen sich Termine auf einen anderen Tag oder Mitarbeiter ziehen.</p>`;
 
   // Schmaler Bildschirm: zum heutigen Tag scrollen
   const karte = box.querySelector('.pt-karte');
@@ -5548,7 +5554,7 @@ async function verschiebeEintrag(e, { nachTag, vonZeile, nachZeile }) {
 /** ＋ in einer Zelle: Auftrag wählen (ohne Termin zuerst) oder freien Termin anlegen. */
 async function plantafelPlanen(tag, zeile, { ma, termine, kiP, kk }) {
   const heute = heuteIso();
-  const [wp, wk] = werkora.verfuegbar ? await Promise.all([werkora.liste('projekte').catch(() => []), werkora.kunden().catch(() => [])]) : [[], []];
+  const [wp, wk] = werkoraTeam() ? await Promise.all([werkora.liste('projekte').catch(() => []), werkora.kunden().catch(() => [])]) : [[], []];
   const tafelTermine = termine;
   const ohneTermin = new Set(warteschlange({ werkoraProjekte: wp, termine, kiProjekte: kiP, werkoraKunden: wk, kiKunden: kk, heute }).map((a) => `${a.quelle}:${a.id}`));
   const alle = warteschlange({ werkoraProjekte: wp, termine: [], kiProjekte: kiP.map((p) => ({ ...p, termine: [] })), werkoraKunden: wk, kiKunden: kk, heute })
@@ -5619,7 +5625,7 @@ async function renderMitarbeiter() {
   const alle = (await tafel.mitarbeiter()).sort((a, b) => Number(!!a.ausgeschieden) - Number(!!b.ausgeschieden) || String(a.name).localeCompare(String(b.name), 'de'));
   const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
   if (teile[1]) return renderMitarbeiterAkte(decodeURIComponent(teile[1]));
-  const zeile = (m) => `<a href="#/mitarbeiter/${encodeURIComponent(m.id)}" class="zeile ${m.ausgeschieden ? 'vergangen' : ''}">
+  const zeile = (m) => `<a href="#/mitarbeiter/${encodeURIComponent(m.id)}" class="zeile ${m.ausgeschieden ? 'vergangen' : ''}" data-ma="${esc(m.id)}">
       <span class="ma-punkt gross" style="background:${esc(m.farbe || '#94a3b8')}"></span>
       <span class="zeile-main"><span class="zeile-titel">${esc(m.name)}${m.ausgeschieden ? ' <span class="marke grau">ausgeschieden</span>' : ''}</span>
       <span class="zeile-sub">${esc([m.funktion, m.telefon, m.wochenstunden !== '' && m.wochenstunden != null ? `${String(m.wochenstunden).replace('.', ',')} Std./Woche` : ''].filter(Boolean).join(' · ') || ' ')}</span></span>
@@ -5628,8 +5634,11 @@ async function renderMitarbeiter() {
     <h1 class="h1">Mitarbeiter</h1>
     ${tafel.eigen ? '<p class="mute">Tippe auf einen Mitarbeiter für die Akte: Vertrag, persönliche Daten, Urlaub, Krankheit, Stunden je Monat und Dokumente. Jeder Mitarbeiter bekommt eine Zeile auf der Plantafel.</p>' : '<p class="hinweis-band">Berger KI ist mit Werkora verbunden: Name, Farbe und Login kommen aus Werkora. Vertrag, Personaldaten, Urlaub und Dokumente pflegst du hier in der Akte.</p>'}
     ${alle.length ? `<div class="karte">${alle.map(zeile).join('')}</div>` : '<div class="leer"><div class="leer-icon">🧑‍🔧</div><p>Noch keine Mitarbeiter.</p></div>'}
-    ${tafel.eigen ? '<button type="button" class="btn block" id="ma-neu" style="margin-top:14px">＋ Mitarbeiter anlegen</button>' : ''}`;
+    ${tafel.eigen ? '<button type="button" class="btn block" id="ma-neu" style="margin-top:14px">＋ Mitarbeiter anlegen</button>' : ''}
+    ${tafel.eigen && werkora.verfuegbar ? `<button type="button" class="btn sekundaer block" id="ma-werkora" style="margin-top:10px">⇄ Mitarbeiter, Termine und Zeiten aus Werkora übernehmen</button>
+      <p class="mute klein">Einmalig beim Umstieg (mehrfach möglich, schon Übernommenes bleibt unverändert). Anmelden in der Mitarbeiter-App weiter mit dem Werkora-Konto: Wer die App nutzen soll, wird in Werkora angelegt und mit seinem Konto verknüpft und dann hier übernommen.</p>` : ''}`;
   if (!tafel.eigen) return;
+  view.querySelector('#ma-werkora')?.addEventListener('click', werkoraTeamHolen);
   view.querySelector('#ma-neu').addEventListener('click', () => mitarbeiterSheet(null, alle, { danach: (neu) => geheZu(`#/mitarbeiter/${encodeURIComponent(neu.id)}`) }));
 }
 
@@ -5638,6 +5647,31 @@ const tageText = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')} ${
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
 /** Mitarbeiter mit Akte: mit Werkora Stammdaten von dort, Akte aus Berger KI (gleiche ID). */
+/** Umstieg: Werkoras Mitarbeiter, Plantafel-Termine und Zeiterfassung nach Berger KI kopieren. */
+async function werkoraTeamHolen() {
+  try {
+    toast('Lade aus Werkora …');
+    const [oeff, voll, termine, zeiten, eigenMa, eigenT, eigenZ] = await Promise.all([
+      werkora.listeOderLeer('mitarbeiterOeffentlich'), werkora.listeOderLeer('mitarbeiter'), werkora.listeOderLeer('termine'), werkora.listeOderLeer('zeiterfassung'),
+      store.list('mitarbeiter'), store.list('termine'), store.list('zeiten'),
+    ]);
+    const ma = [...voll, ...oeff.filter((o) => !voll.some((v) => v.id === o.id))].map((m) => ({ ...m, ...(oeff.find((o) => o.id === m.id) || {}) }));
+    const neu = werkoraTeamUebernahme({ mitarbeiter: ma, termine, zeiten }, { mitarbeiter: eigenMa, termine: eigenT, zeiten: eigenZ }, { wochenStart });
+    const zahl = neu.mitarbeiter.length + neu.termine.length + neu.zeiten.length;
+    if (!zahl) { toast('Alles aus Werkora ist schon übernommen.', 'ok'); return; }
+    if (!(await bestaetigen(`Aus Werkora übernehmen: ${neu.mitarbeiter.length} Mitarbeiter, ${neu.termine.length} Termine, ${neu.zeiten.length} Zeiteinträge. In Werkora bleibt alles unverändert.`, { ja: 'Übernehmen', gefahr: false }))) return;
+    let n = 0;
+    for (const [samm, liste] of [['mitarbeiter', neu.mitarbeiter], ['termine', neu.termine], ['zeiten', neu.zeiten]]) {
+      for (const d of liste) {
+        await store.put(samm, d);
+        if (++n % 25 === 0) toast(`Wird übernommen … ${n} von ${zahl}`);
+      }
+    }
+    toast(`Übernommen: ${neu.mitarbeiter.length} Mitarbeiter, ${neu.termine.length} Termine, ${neu.zeiten.length} Zeiten`, 'ok');
+    route();
+  } catch (err) { toast(err.message || String(err), 'fehler'); }
+}
+
 async function ladeMitarbeiter(id) {
   const [alle, eigen] = await Promise.all([tafel.mitarbeiter(), store.get('mitarbeiter', id)]);
   const basis = alle.find((m) => m.id === id);
@@ -5899,7 +5933,7 @@ async function zeichneZugang(box, m) {
 async function teamPlanen(el) {
   const heute = heuteIso();
   const [wp, termine, kiP, wk, kk, ma] = await Promise.all([
-    werkora.verfuegbar ? werkora.liste('projekte') : [], tafel.termine(), store.list('projekte'), werkora.verfuegbar ? werkora.kunden() : [], store.list('kunden'), tafel.mitarbeiter(),
+    werkoraTeam() ? werkora.liste('projekte') : [], tafel.termine(), store.list('projekte'), werkoraTeam() ? werkora.kunden() : [], store.list('kunden'), tafel.mitarbeiter(),
   ]);
   const liste = warteschlange({ werkoraProjekte: wp, termine, kiProjekte: kiP, werkoraKunden: wk, kiKunden: kk, heute });
   const bis = plusTageIso(heute, 13);
@@ -5974,10 +6008,10 @@ function einplanenDialog(a, { ma, auslastung, kk, vorgabe = {} }) {
  * KIs eigene Sammlung "zeiten" (Büro, Mitarbeiter-App, Stempeluhr).
  */
 const zeitQuelle = {
-  get eigen() { return !werkora.verfuegbar; },
-  liste: async () => (werkora.verfuegbar ? werkora.liste('zeiterfassung') : (await store.list('zeiten')).filter((z) => !z._geloescht)),
+  get eigen() { return !werkoraTeam(); },
+  liste: async () => (werkoraTeam() ? werkora.liste('zeiterfassung') : (await store.list('zeiten')).filter((z) => !z._geloescht)),
   async projekte() {
-    if (werkora.verfuegbar) return (await werkora.liste('projekte')).map((p) => ({ id: p.id, titel: p.titel || 'Projekt' }));
+    if (werkoraTeam()) return (await werkora.liste('projekte')).map((p) => ({ id: p.id, titel: p.titel || 'Projekt' }));
     return (await store.list('projekte')).filter((p) => !p.archiviert || p.mitarbeiterIds?.length).map((p) => ({ id: p.id, titel: anzeigeTitel(p), geaendertAm: p.geaendertAm || '' }));
   },
 };

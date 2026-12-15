@@ -25,7 +25,8 @@ export const CONFIG = {
   linkSammlung: 'bergerKiLinks',
   // false: keine Registrierung in der App (nur vorhandene Konten)
   // Werkora: Kunden übernehmen, Angebote übergeben (gleiche Datenbank)
-  werkora: { aktiv: true },
+  // team: 'bergerKi' = Mitarbeiter, Plantafel und Zeiten in Berger KI, Werkora nur für Login
+  werkora: { aktiv: true, team: 'bergerKi' },
   // Lexware über den Werkora-Lexware-Worker (Adresse/App-Secret aus den Werkora-Einstellungen)
   lexware: { pfad: 'einstellungen/global', urlFeld: 'lexofficeWorkerUrl', secretFeld: 'lexofficeAppSecret' },
   registrierungOffen: false,
