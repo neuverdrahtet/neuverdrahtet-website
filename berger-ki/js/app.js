@@ -47,7 +47,7 @@ import {
   G_ARTEN, SCHUTZKLASSEN, URTEILE, INTERVALLE as G_INTERVALLE, grenzwerte, bewerteGeraet, bewerteGeraetepruefung, neuesGeraet, neueGeraetepruefung,
   naechsteInventarNr, fruehereGeraetepruefungen, faelligeGeraetepruefungen, geraeteCsv,
 } from './geraete.js';
-import { vorlage as protokollVorlage, vorlagenFuer, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle, vertragsIntervall } from './protokolle.js';
+import { vorlage as protokollVorlage, vorlagenFuer, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle, vertragsIntervall, maengelUebernehmen, offeneUebernahme, protokollMaengel } from './protokolle.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
 
 const view = document.getElementById('view');
@@ -3671,6 +3671,14 @@ async function renderProtokoll(id, prId) {
       <p class="mute" style="margin-top:-12px">${esc(v.gewerk)} · ${esc(anzeigeTitel(p))}${kunde ? ` · ${esc(kundenName(kunde))}` : ''}</p>
       ${zu ? `<div class="karte pr-zu"><p>✍ Abgeschlossen am ${esc(formatDatum(u.firma?.datum || x.datum))}${u.kunde ? ` · unterschrieben von ${esc(u.kunde.name)}` : ''}. Zum Ändern wieder öffnen.</p>
         <label class="feld"><span>🔁 Folgetermin${v.wiederkehr ? ` (${esc(v.wiederkehr.label)})` : ''}${naechsterProtokollTermin(x) ? `: <b>${esc(formatDatum(naechsterProtokollTermin(x)))}</b>` : ''}</span><select id="prot-folge">${WIEDERHOLUNGEN.map(([m, t]) => `<option value="${m}" ${Number(x.wiederholung || 0) === m ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+        ${(() => {
+          const alle = protokollMaengel(x).length;
+          const offen = offeneUebernahme(p, x).length;
+          if (!alle) return '';
+          return offen
+            ? `<button type="button" class="btn sekundaer block" id="prot-maengel" style="margin-bottom:10px">🔧 ${offen} ${offen === 1 ? 'Mangel' : 'Mängel'} in die Mängelliste übernehmen</button>`
+            : `<button type="button" class="link-btn" id="prot-maengel-liste" style="color:inherit;margin-bottom:8px">✓ Mängel stehen in der Mängelliste des Projekts ›</button>`;
+        })()}
         <div class="stack"><button type="button" class="btn block" id="prot-pdf">📄 Protokoll als PDF</button>
         ${u.kunde ? '' : `<button type="button" class="btn sekundaer block" id="prot-kunde">✍ ${esc(v.unterschriften[1][1])} unterschreiben lassen</button>`}
         <button type="button" class="btn sekundaer block" id="prot-oeffnen">Wieder öffnen</button></div></div>` : ''}
@@ -3719,6 +3727,8 @@ async function renderProtokoll(id, prId) {
         aendere((alt) => ({ ...alt, wiederholung }), { neuZeichnen: true }).then(() => toast(wiederholung ? `Folgetermin ${formatDatum(naechsterProtokollTermin(pr()))}` : 'Kein Folgetermin', 'ok'));
       });
       view.querySelector('#prot-pdf').addEventListener('click', pdfAnzeigen);
+      view.querySelector('#prot-maengel')?.addEventListener('click', maengelSheetProt);
+      view.querySelector('#prot-maengel-liste')?.addEventListener('click', () => maengelSheet(p));
       view.querySelector('#prot-kunde')?.addEventListener('click', kundeUnterschreibt);
       view.querySelector('#prot-oeffnen').addEventListener('click', async () => {
         if (!(await bestaetigen('Protokoll wieder öffnen? Die Unterschriften werden dabei entfernt.', { ja: 'Öffnen', gefahr: false }))) return;
@@ -3766,6 +3776,33 @@ async function renderProtokoll(id, prId) {
       toast('Protokoll abgeschlossen', 'ok');
       if (await bestaetigen(`Soll auch ${v.unterschriften[1][1]} jetzt unterschreiben?`, { ja: 'Ja, unterschreiben', nein: 'Später', gefahr: false })) await kundeUnterschreibt();
       else pdfAnzeigen();
+    });
+  }
+
+  function maengelSheetProt() {
+    const liste = offeneUebernahme(p, pr());
+    if (!liste.length) return;
+    const vorschlag = (() => { const d = new Date(`${heuteIso()}T12:00:00`); d.setDate(d.getDate() + 14); return d.toISOString().slice(0, 10); })();
+    const s = sheet(`
+      <h3>Mängel übernehmen</h3>
+      <p class="mute" style="margin-top:-8px">In der Mängelliste des Projekts verfolgst du Frist und Erledigung. Ist die Frist bald erreicht, steht der Mangel in der Übersicht.</p>
+      <form id="pmf">
+        <div class="karte">${liste.map((m) => `<label class="zeile check-zeile"><input type="checkbox" name="m" value="${esc(m.schluessel)}" checked><span class="zeile-main"><span class="zeile-titel">${esc(m.text)}</span><span class="zeile-sub">${esc([m.ort, m.frist ? `bis ${formatDatum(m.frist)}` : '', m.fotoId ? '📷' : ''].filter(Boolean).join(' · '))}</span></span></label>`).join('')}</div>
+        <label class="feld" style="margin-top:12px"><span>Frist für Mängel ohne eigene Frist</span><input type="date" name="frist" value="${esc(vorschlag)}"></label>
+        <button class="btn block" type="submit">Übernehmen</button>
+      </form>`);
+    s.querySelector('#pmf').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const auswahl = [...e.target.querySelectorAll('[name=m]:checked')].map((c) => c.value);
+      const frist = e.target.frist.value;
+      if (!auswahl.length) { schliesseSheet(); return; }
+      kette = kette.then(async () => {
+        const r = maengelUebernehmen(p, pr(), { uidFn: uid, frist, auswahl });
+        p = await speichereProjekt(r.projekt);
+        schliesseSheet();
+        zeichne();
+        toast(`${r.neu.length} ${r.neu.length === 1 ? 'Mangel' : 'Mängel'} in die Mängelliste übernommen`, 'ok');
+      }).catch((err) => { if (err.code !== 'konflikt') toast(err.message, 'fehler'); });
     });
   }
 
