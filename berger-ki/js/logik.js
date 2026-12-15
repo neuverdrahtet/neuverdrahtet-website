@@ -1430,6 +1430,12 @@ export function startUebersicht(projekte, { heute = isoDatum(new Date()) } = {})
     const ueberfaelligeMaengel = (p.maengel || []).filter((m) => m.status !== 'erledigt' && m.frist && m.frist < heute);
     if (ueberfaelligeMaengel.length) {
       add({ art: 'mangel', prio: 3, projekt: p, titel: `${ueberfaelligeMaengel.length} ${ueberfaelligeMaengel.length === 1 ? 'Mangel' : 'Mängel'} über der Frist`, sub: ueberfaelligeMaengel[0].text.slice(0, 60) });
+    } else {
+      // bald fällig (nächste 7 Tage, heute eingeschlossen)
+      const bis = plusTage(heute, 7);
+      const bald = (p.maengel || []).filter((m) => m.status !== 'erledigt' && m.frist && m.frist >= heute && m.frist <= bis)
+        .sort((a, b) => a.frist.localeCompare(b.frist));
+      if (bald.length) add({ art: 'mangel', prio: 4, projekt: p, titel: `${bald.length} ${bald.length === 1 ? 'Mangel' : 'Mängel'} bis ${formatDatum(bald[0].frist)} beseitigen`, sub: bald[0].text.slice(0, 60) });
     }
     if (p.status === 'angenommen' && !p.rechnung && p.abnahme) {
       add({ art: 'rechnung', prio: 4, projekt: p, titel: 'Abgenommen – Rechnung stellen', sub: `Abnahme vom ${formatDatum(p.abnahme.datum)}` });

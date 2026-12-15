@@ -831,3 +831,59 @@ export function faelligeProtokolle(projekte, { heute, tage = 30 } = {}) {
 export function vertragsIntervall(monate) {
   return { 1: 'monatlich', 3: 'quartal', 6: 'halbjahr', 12: 'jaehrlich' }[Number(monate)] || 'jaehrlich';
 }
+
+/**
+ * Mängel eines Protokolls einzeln, mit festem Schlüssel (für die Übernahme in
+ * die Mängelliste des Projekts ohne Doppelte).
+ */
+export function protokollMaengel(pr) {
+  const v = vorlage(pr?.vorlage);
+  if (!v) return [];
+  const w = pr.werte || {};
+  const tab = pr.tabellen || {};
+  const objekt = protokollObjekt(pr);
+  const foto = (bezug) => (pr.fotos || []).find((f) => f.bezug === bezug)?.id || '';
+  const liste = [];
+  for (const a of v.abschnitte) {
+    if (a.typ === 'check') {
+      for (const [k, t] of a.punkte) if (w[`${a.k}.${k}`] === 'mangel') liste.push({ schluessel: `w:${a.k}.${k}`, text: `${t} – nicht in Ordnung`, ort: objekt || a.titel, frist: '', fotoId: foto(`w:${a.k}.${k}`) });
+    } else if (a.typ === 'felder') {
+      for (const f of a.felder) {
+        if (f.typ !== 'zahl') continue;
+        const n = zahl(w[`${a.k}.${f.k}`]);
+        if (n === null) continue;
+        const e = f.einheit ? ` ${f.einheit}` : '';
+        if ((f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) {
+          liste.push({ schluessel: `w:${a.k}.${f.k}`, text: `${f.l} ${fmt(n)}${e} (${f.min !== undefined && n < f.min ? `mind. ${fmt(f.min)}` : `max. ${fmt(f.max)}`}${e})`, ort: objekt || a.titel, frist: '', fotoId: foto(`w:${a.k}.${f.k}`) });
+        }
+      }
+    } else if (a.typ === 'tabelle') {
+      for (const z of tab[a.k] || []) {
+        const bezug = `t:${a.k}:${z.id}`;
+        const name = String(z[a.spalten[0].k] || '').trim();
+        if (a.mangelZeilen) {
+          if (String(z.text || '').trim() && z.erledigt !== 'ja') liste.push({ schluessel: bezug, text: String(z.text).trim(), ort: String(z.ort || '').trim() || objekt, frist: /^\d{4}-\d{2}-\d{2}$/.test(z.frist || '') ? z.frist : '', fotoId: foto(bezug) });
+        } else if (a.spalten.some((s) => s.typ === 'zustand' && z[s.k] === 'mangel')) {
+          liste.push({ schluessel: bezug, text: String(z.bemerkung || '').trim() || `${a.titel}: Mangel`, ort: [objekt, name].filter(Boolean).join(' · '), frist: '', fotoId: foto(bezug) });
+        }
+      }
+    }
+  }
+  return liste;
+}
+
+/** Übernimmt Protokollmängel in projekt.maengel (Schema wie logik.mangel), ohne Doppelte. */
+export function maengelUebernehmen(projekt, pr, { uidFn, frist = '', auswahl = null } = {}) {
+  const vorhanden = new Set((projekt.maengel || []).map((m) => m.quelle).filter(Boolean));
+  const neu = protokollMaengel(pr)
+    .filter((m) => !vorhanden.has(`prot:${pr.id}:${m.schluessel}`))
+    .filter((m) => !auswahl || auswahl.includes(m.schluessel))
+    .map((m) => ({ id: uidFn(), text: m.text.slice(0, 300), ort: m.ort.slice(0, 120), frist: m.frist || frist || '', zustaendig: '', status: 'offen', erledigtAm: '', fotoId: m.fotoId || '', quelle: `prot:${pr.id}:${m.schluessel}` }));
+  return { projekt: neu.length ? { ...projekt, maengel: [...(projekt.maengel || []), ...neu] } : projekt, neu };
+}
+
+/** Wie viele Protokollmängel noch nicht in der Mängelliste stehen. */
+export function offeneUebernahme(projekt, pr) {
+  const vorhanden = new Set((projekt.maengel || []).map((m) => m.quelle).filter(Boolean));
+  return protokollMaengel(pr).filter((m) => !vorhanden.has(`prot:${pr.id}:${m.schluessel}`));
+}
