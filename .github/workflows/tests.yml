@@ -25,7 +25,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Node 22+ (nicht mehr 20) - selfhost-server/ nutzt node:sqlite, das es
       # erst ab Node 22 gibt. Mit Node 20 schlugen 3 selfhost-server-Tests mit
       # "ERR_UNKNOWN_BUILTIN_MODULE: node:sqlite" fehl, was HIER zwar als
@@ -33,12 +33,12 @@ jobs:
       # beabsichtigten Deploy-Stopp für JEDEN Worker ausgelöst hat (gefunden
       # Dezember 2026, nachdem dadurch der Jarvis/ki-check-Modellwechsel auf
       # Sonnet nie tatsächlich deployt wurde - siehe Git-Historie).
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       # Der Firestore-Emulator (für "npm run test:rules" und
       # "npm run test:rechnungsnummer-concurrency") braucht eine JRE.
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
