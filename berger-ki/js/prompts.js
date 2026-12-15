@@ -123,3 +123,28 @@ export function normalisiereBericht(r) {
   if (!text) throw new Error('Die KI hat keinen Bericht geliefert – bitte erneut versuchen.');
   return { bericht: text.slice(0, 3000) };
 }
+
+// ---- Antwortvorschlag für eine Kunden-E-Mail (Postfach) ----
+export function antwortSystem({ gewerke, betrieb }) {
+  const name = String(betrieb || '').trim().slice(0, 120);
+  return `Du schreibst für einen deutschen Betrieb aus Bau, Handwerk oder Dienstleistung einen Antwortvorschlag auf eine E-Mail eines Kunden. ${betriebsText(gewerke)}${name ? ` Der Betrieb heißt "${name}".` : ''}
+
+Regeln:
+- Höflich, klar und kurz, in der Sie-Form (außer der Kunde duzt), mit passender Anrede und kurzem Gruß ohne Namen (der Betrieb ergänzt die Signatur selbst).
+- Auf die Anliegen des Kunden eingehen, Fragen beantworten, soweit die Angaben reichen. Nichts erfinden: keine Preise, Termine oder Zusagen, die nicht in den Stichworten des Betriebs stehen - stattdessen Rückmeldung oder einen Vor-Ort-Termin anbieten.
+- Stichworte des Betriebs haben Vorrang und gehören hinein.
+- Kein Betreff, keine Platzhalter in eckigen Klammern, nur der Text der Antwort.`;
+}
+
+export function antwortText({ beschreibung, stichworte }) {
+  return [
+    `E-Mail des Kunden:\n${String(beschreibung || '').trim().slice(0, 8000)}`,
+    String(stichworte || '').trim() ? `\nStichworte des Betriebs für die Antwort:\n${String(stichworte).trim().slice(0, 2000)}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function normalisiereAntwort(r) {
+  const text = typeof r?.antwort === 'string' ? r.antwort.trim() : '';
+  if (!text) throw new Error('Die KI hat keinen Antwortvorschlag geliefert – bitte erneut versuchen.');
+  return { antwort: text.slice(0, 6000) };
+}

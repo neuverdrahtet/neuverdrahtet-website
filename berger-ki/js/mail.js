@@ -155,6 +155,12 @@ export const mail = {
     return (await this.api(`/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(anhangId)}`)).data || '';
   },
 
+  /** Anzahl ungelesener Nachrichten im Posteingang. */
+  async ungelesen() {
+    if (DEMO) return demoPost().filter((n) => (n.labelIds || []).includes('INBOX') && (n.labelIds || []).includes('UNREAD')).length;
+    return Number((await this.api('/labels/INBOX')).messagesUnread) || 0;
+  },
+
   async alsGelesen(id) {
     if (DEMO) { demoPostSchreiben(demoPost().map((n) => (n.id === id ? { ...n, labelIds: (n.labelIds || []).filter((l) => l !== 'UNREAD') } : n))); return; }
     await this.api(`/messages/${encodeURIComponent(id)}/modify`, { methode: 'POST', body: { removeLabelIds: ['UNREAD'] } });

@@ -25,6 +25,7 @@
 import {
   auftragstext, fragenSystem, normalisiereFragen, katalogText, kalkulationsSystem, normalisierePositionen,
   berichtSystem, berichtText, normalisiereBericht,
+  antwortSystem, antwortText, normalisiereAntwort,
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
@@ -364,6 +365,28 @@ export async function erzeugeBericht({ apiKey, model, beschreibung, positionen, 
   return normalisiereBericht(jsonAusAntwort(data));
 }
 
+const ANTWORT_SCHEMA = {
+  type: 'object',
+  properties: { antwort: { type: 'string' } },
+  required: ['antwort'],
+  additionalProperties: false,
+};
+
+export async function erzeugeAntwort({ apiKey, model, beschreibung, stichworte, gewerke, betrieb, fetchFn }) {
+  const data = await anthropic({
+    apiKey,
+    fetchFn,
+    body: {
+      model,
+      max_tokens: 2000,
+      system: antwortSystem({ gewerke, betrieb }),
+      messages: [{ role: 'user', content: [{ type: 'text', text: antwortText({ beschreibung, stichworte }) }] }],
+      output_config: { format: { type: 'json_schema', schema: ANTWORT_SCHEMA } },
+    },
+  });
+  return normalisiereAntwort(jsonAusAntwort(data));
+}
+
 export async function erzeugeKalkulation({ apiKey, model, beschreibung, antworten, ort, bilder, katalog, stundensatz, gewerke, kleinunternehmer, materialaufschlag, fetchFn }) {
   const katalog_ = katalogText(katalog);
   const content = [
@@ -455,7 +478,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       try { body = JSON.parse((await request.text()).slice(0, 4096) || '{}'); } catch { body = {}; }
       return json(200, await (pfad === '/api/abo/checkout' ? aboCheckout : aboPortal)(env, nutzer, body, fetchFn), headers);
     }
-    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht'].includes(pfad)) {
+    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort'].includes(pfad)) {
       return json(404, { error: 'Nicht gefunden.' }, headers);
     }
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BODY_BYTES) return json(413, { error: 'Anfrage zu groß (Fotos verkleinern).' }, headers);
@@ -483,6 +506,14 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
         ...gemeinsam,
         positionen: Array.isArray(body.positionen) ? body.positionen : [],
         stichworte: typeof body.stichworte === 'string' ? body.stichworte : '',
+      }), headers);
+    }
+    if (pfad === '/api/antwort') {
+      await pruefeFragenLimit(env, nutzer.uid);
+      return json(200, await erzeugeAntwort({
+        ...gemeinsam,
+        stichworte: typeof body.stichworte === 'string' ? body.stichworte : '',
+        betrieb: typeof body.betrieb === 'string' ? body.betrieb : '',
       }), headers);
     }
     if (pfad === '/api/fragen') {
