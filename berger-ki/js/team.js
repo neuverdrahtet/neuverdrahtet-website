@@ -379,3 +379,121 @@ export function wartungPositionen(w, { stundensatz = 0, id = 'w' } = {}) {
   }
   return pos;
 }
+
+// ---------------------------------------------------------------------------
+// Mitarbeiterakte: Vertrag, Personaldaten, Abwesenheiten, Stunden je Monat
+// ---------------------------------------------------------------------------
+export const VERTRAGSARTEN = [['unbefristet', 'Unbefristet'], ['befristet', 'Befristet'], ['minijob', 'Minijob'], ['ausbildung', 'Ausbildung'], ['werkstudent', 'Werkstudent'], ['aushilfe', 'Aushilfe']];
+export const LOHNARTEN = [['stunde', 'Stundenlohn'], ['monat', 'Monatsgehalt']];
+export const ABWESENHEITEN = [['urlaub', 'Urlaub'], ['krank', 'Krank'], ['sonder', 'Sonderurlaub'], ['schule', 'Berufsschule'], ['unbezahlt', 'Unbezahlt frei']];
+
+const AKTE_TEXT = ['personalnummer', 'strasse', 'plz', 'ort', 'notfallName', 'notfallTelefon', 'fuehrerschein', 'qualifikationen', 'kuendigungsfrist',
+  'steuerId', 'steuerklasse', 'svNummer', 'krankenkasse', 'iban', 'notizen'];
+const AKTE_DATUM = ['geburtsdatum', 'eintrittsdatum', 'befristetBis', 'probezeitBis', 'austrittsdatum'];
+
+/** Vertrags- und Personaldaten eines Mitarbeiters (ergänzt mitarbeiterDatensatz). */
+export function mitarbeiterAkte(d, { alt = {}, jetzt = new Date().toISOString() } = {}) {
+  const neu = { ...alt };
+  for (const k of AKTE_TEXT) if (k in d) neu[k] = String(d[k] ?? '').trim().slice(0, k === 'notizen' || k === 'qualifikationen' ? 2000 : 120);
+  for (const k of AKTE_DATUM) if (k in d) neu[k] = /^\d{4}-\d{2}-\d{2}$/.test(d[k] || '') ? d[k] : '';
+  if ('vertragsart' in d) neu.vertragsart = VERTRAGSARTEN.some(([k]) => k === d.vertragsart) ? d.vertragsart : '';
+  if ('lohnart' in d) neu.lohnart = LOHNARTEN.some(([k]) => k === d.lohnart) ? d.lohnart : '';
+  const zahlFeld = (k, max) => {
+    if (!(k in d)) return;
+    const roh = String(d[k] ?? '').trim().replace(',', '.');
+    if (roh === '') { neu[k] = ''; return; }
+    const n = Number(roh);
+    if (!(n >= 0 && n <= max)) throw new Error(`Ungültiger Wert bei ${k === 'lohn' ? 'Lohn' : k === 'urlaubstage' ? 'Urlaubstage' : k === 'arbeitstage' ? 'Arbeitstage pro Woche' : 'Wochenstunden'}.`);
+    neu[k] = n;
+  };
+  zahlFeld('wochenstunden', 80);
+  zahlFeld('arbeitstage', 7);
+  zahlFeld('urlaubstage', 60);
+  zahlFeld('lohn', 100000);
+  if (neu.iban) neu.iban = neu.iban.replace(/\s+/g, '').toUpperCase();
+  if (neu.befristetBis && neu.eintrittsdatum && neu.befristetBis < neu.eintrittsdatum) throw new Error('„Befristet bis“ liegt vor dem Eintritt.');
+  neu.aktualisiertAm = jetzt;
+  return neu;
+}
+
+/** Werktage Mo–Fr (bzw. die ersten `tageProWoche` Wochentage) zwischen zwei Daten einschließlich. */
+export function werktage(von, bis, tageProWoche = 5) {
+  if (!von || !bis || bis < von) return 0;
+  const n = Math.min(7, Math.max(1, Math.round(Number(tageProWoche) || 5)));
+  let tage = 0;
+  for (let t = von; t <= bis; t = plusTageIso(t, 1)) {
+    const wt = (new Date(`${t}T12:00:00Z`).getUTCDay() + 6) % 7; // 0 = Montag
+    if (wt < n) tage++;
+  }
+  return tage;
+}
+
+/** Abwesenheit (Urlaub, Krank …) als Datensatz im Mitarbeiter (Liste abwesenheiten). */
+export function abwesenheit(d, { id }) {
+  const art = ABWESENHEITEN.some(([k]) => k === d.art) ? d.art : '';
+  if (!art) throw new Error('Bitte die Art wählen.');
+  const iso = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : '');
+  const von = iso(d.von);
+  const bis = iso(d.bis) || von;
+  if (!von) throw new Error('Bitte das Datum eingeben.');
+  if (bis < von) throw new Error('„Bis“ liegt vor „von“.');
+  const halb = !!d.halb && von === bis;
+  return { id, art, von, bis, halb, notiz: String(d.notiz || '').trim().slice(0, 200) };
+}
+
+const tageIn = (a, von, bis, tageProWoche) => {
+  const v = a.von > von ? a.von : von;
+  const b = a.bis < bis ? a.bis : bis;
+  const n = werktage(v, b, tageProWoche);
+  return a.halb && n ? 0.5 : n;
+};
+
+/** Urlaubskonto eines Jahres: Anspruch (anteilig bei Ein-/Austritt), genommen, geplant, Rest. */
+export function urlaubskonto(m, jahr, { heute = isoTag() } = {}) {
+  const anspruchJahr = Number(m.urlaubstage) || 0;
+  const start = `${jahr}-01-01`;
+  const ende = `${jahr}-12-31`;
+  // anteilig: je voller Monat der Beschäftigung 1/12 (vereinfacht, § 5 BUrlG)
+  const ab = m.eintrittsdatum && m.eintrittsdatum > start ? m.eintrittsdatum : start;
+  const bis = m.austrittsdatum && m.austrittsdatum < ende ? m.austrittsdatum : ende;
+  // volle Beschäftigungsmonate (je Monat 1/12 des Jahresurlaubs)
+  let monate = 0;
+  for (let i = 1; i <= 12; i++) {
+    const mStart = `${jahr}-${String(i).padStart(2, '0')}-01`;
+    const mEnde = `${jahr}-${String(i).padStart(2, '0')}-${String(new Date(Date.UTC(jahr, i, 0)).getUTCDate()).padStart(2, '0')}`;
+    if (ab <= mStart && bis >= mEnde) monate++;
+  }
+  const anspruch = monate === 12 ? anspruchJahr : Math.round((anspruchJahr * monate) / 12 * 2) / 2;
+  const tpw = Number(m.arbeitstage) || 5;
+  const urlaub = (m.abwesenheiten || []).filter((a) => a.art === 'urlaub' && a.bis >= start && a.von <= ende);
+  const genommen = urlaub.filter((a) => a.von <= heute).reduce((s, a) => s + tageIn(a, start, a.bis < heute ? a.bis : heute, tpw), 0);
+  const gesamt = urlaub.reduce((s, a) => s + tageIn(a, start, ende, tpw), 0);
+  return { anspruch, genommen, geplant: gesamt - genommen, rest: anspruch - gesamt };
+}
+
+/**
+ * Stunden je Monat: Ist aus den Zeiteinträgen, Soll aus Wochenstunden und
+ * Arbeitstagen (bis heute, ab Eintritt, bis Austritt), Abwesenheiten
+ * (Urlaub, Krank …) zählen als erfüllt. Feiertage sind nicht berücksichtigt.
+ */
+export function monatsStunden(m, zeiten = [], { monat, heute = isoTag() } = {}) {
+  const von0 = `${monat}-01`;
+  const [j, mo] = monat.split('-').map(Number);
+  const ende = `${monat}-${String(new Date(Date.UTC(j, mo, 0)).getUTCDate()).padStart(2, '0')}`;
+  const von = m.eintrittsdatum && m.eintrittsdatum > von0 ? m.eintrittsdatum : von0;
+  let bis = ende < heute ? ende : heute;
+  if (m.austrittsdatum && m.austrittsdatum < bis) bis = m.austrittsdatum;
+  const tpw = Number(m.arbeitstage) || 5;
+  const ws = m.wochenstunden === '' || m.wochenstunden == null ? null : Number(m.wochenstunden);
+  const proTag = ws === null || !Number.isFinite(ws) ? 0 : (ws * 60) / tpw;
+  const abw = {};
+  for (const a of m.abwesenheiten || []) {
+    if (a.bis < von || a.von > bis) continue;
+    abw[a.art] = (abw[a.art] || 0) + tageIn(a, von, bis, tpw);
+  }
+  const abwTage = Object.entries(abw).filter(([k]) => k !== 'unbezahlt').reduce((s, [, n]) => s + n, 0);
+  const sollTage = Math.max(0, werktage(von, bis, tpw) - abwTage - (abw.unbezahlt || 0));
+  const ist = zeiten.filter((z) => lebt(z) && z.mitarbeiterId === m.id && z.datum >= von0 && z.datum <= ende).reduce((s, z) => s + minuten(z), 0);
+  const soll = Math.round(sollTage * proTag);
+  return { monat, ist, soll, saldo: ist - soll, abwesenheit: abw, mitSoll: ws !== null };
+}

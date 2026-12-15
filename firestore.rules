@@ -606,7 +606,7 @@ service cloud.firestore {
     //   bergerKi/{uid}/projekte|kunden|preise|akte|vorlagen|freigaben|vertraege|
     //                  mitarbeiter|termine|zeiten/{id}
     //   (vertraege: Verträge mit wiederkehrender Rechnung)
-    //   (mitarbeiter/termine/zeiten: nur ohne Werkora-Anbindung genutzt)
+    //   (termine/zeiten: nur ohne Werkora-Anbindung; mitarbeiter: Personalakte, mit Werkora unter Werkoras Mitarbeiter-ID)
     //   (freigaben: Wochenfreigaben der Werkora-Zeiten, Team → Zeiten)
     //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
     //   bergerKiLinks/{token}          Angebot per Link (siehe unten)

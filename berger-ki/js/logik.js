@@ -86,6 +86,10 @@ export const STANDARD_BETRIEB = {
   angebotSchlusstext: 'Wir freuen uns auf Ihren Auftrag. Bei Fragen sind wir gerne für Sie da.',
   rechnungPrefix: 'RE-',
   rechnungZaehler: 0,
+  kundePrefix: 'KD-',
+  kundeZaehler: 0,
+  // Nummernformat für Angebote, Rechnungen und Kunden (siehe NUMMERN_FORMATE)
+  nummernFormat: 'datum',
   zahlungszielTage: 14,
   rechnungSchlusstext: 'Vielen Dank für Ihren Auftrag und das entgegengebrachte Vertrauen.',
   // Mahnwesen
@@ -199,6 +203,35 @@ export function positionsBetrag(pos) {
 }
 
 /** Summen eines Angebots. Kleinunternehmer (§ 19 UStG): keine MwSt. */
+/** Steuerarten je Projekt; '' = Regelsteuersatz aus den Firmendaten. */
+export const STEUERARTEN = [
+  ['', 'Regelsteuersatz'],
+  ['ermaessigt', '7 % ermäßigt'],
+  ['pv', '0 % Photovoltaik (§ 12 Abs. 3 UStG)'],
+  ['13b', 'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)'],
+];
+
+/** Pflicht-/Erklärtext zur Steuerart auf Angebot und Rechnung. */
+export function steuerHinweis(steuerart) {
+  if (steuerart === 'pv') return 'Nullsteuersatz gemäß § 12 Abs. 3 UStG für die Lieferung und Installation einer Photovoltaikanlage einschließlich Stromspeicher.';
+  if (steuerart === '13b') return 'Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b UStG: Die Umsatzsteuer schuldet der Leistungsempfänger.';
+  return '';
+}
+
+/**
+ * Steuer eines Projekts: Steuersatz, Kleinunternehmer und Steuerart. Für
+ * Kleinunternehmer (§ 19 UStG) gilt die Steuerart nicht.
+ */
+export function steuerFuer(betrieb = {}, projekt = null) {
+  const klein = !!betrieb.kleinunternehmer;
+  const art = klein ? '' : (STEUERARTEN.some(([k]) => k === projekt?.steuerart) ? projekt.steuerart : '');
+  const steuersatz = klein || art === 'pv' || art === '13b' ? 0 : art === 'ermaessigt' ? 7 : Number(betrieb.steuersatz) || 0;
+  return { steuersatz, kleinunternehmer: klein, steuerart: art };
+}
+
+/** Steuer eines Belegs (Rechnung, Abschlag, Storno) mit Steuerart. */
+export const belegSteuer = (b = {}) => ({ steuersatz: Number(b.steuersatz) || 0, kleinunternehmer: !!b.kleinunternehmer, steuerart: b.steuerart || '' });
+
 export function summen(positionen, { steuersatz = 19, kleinunternehmer = false } = {}) {
   const netto = rundeCent((positionen || []).reduce((n, pos) => n + positionsBetrag(pos), 0));
   const steuer = kleinunternehmer ? 0 : rundeCent(netto * ((Number(steuersatz) || 0) / 100));
@@ -221,17 +254,44 @@ function isoDatum(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** Nummernformate für Angebote, Rechnungen und Kunden. */
+export const NUMMERN_FORMATE = [
+  ['datum', 'Datum + fortlaufende Nummer', 'RE-20261215-0001'],
+  ['tag', 'Datum + Nummer je Tag', 'RE-20261215-01'],
+  ['jahr', 'Jahr + fortlaufende Nummer', 'RE-2026-0001'],
+];
+
 /**
- * Vergibt die nächste Angebotsnummer (Präfix + Jahr + laufende Nummer,
- * z.B. AN-2026-0007). Der Zähler beginnt jedes Jahr neu.
+ * Vergibt die nächste Nummer eines Nummernkreises (angebot, rechnung, kunde):
+ *   datum: Präfix + JJJJMMTT + Zähler, der durchgehend weiterläuft (Standard)
+ *   tag:   Präfix + JJJJMMTT + Zähler, der jeden Tag bei 1 beginnt
+ *   jahr:  Präfix + JJJJ + Zähler, der jedes Jahr bei 1 beginnt
+ * Durch das Datum in der Nummer kann ein Wechsel des Formats keine Nummer
+ * doppelt vergeben.
  */
-export function naechsteAngebotsnummer(betrieb, jetzt = new Date()) {
+export function naechsteNummer(betrieb, kreis, praefix, jetzt = new Date()) {
+  const format = NUMMERN_FORMATE.some(([k]) => k === betrieb.nummernFormat) ? betrieb.nummernFormat : 'datum';
   const jahr = jetzt.getFullYear();
-  const zaehler = betrieb.angebotJahr === jahr ? (Number(betrieb.angebotZaehler) || 0) + 1 : 1;
-  return {
-    nummer: `${betrieb.angebotPrefix || ''}${jahr}-${String(zaehler).padStart(4, '0')}`,
-    betriebUpdate: { angebotJahr: jahr, angebotZaehler: zaehler },
-  };
+  const tag = isoDatum(jetzt);
+  const alt = Number(betrieb[`${kreis}Zaehler`]) || 0;
+  const zaehler = format === 'jahr' ? (betrieb[`${kreis}Jahr`] === jahr ? alt + 1 : 1)
+    : format === 'tag' ? (betrieb[`${kreis}Tag`] === tag ? alt + 1 : 1)
+      : alt + 1;
+  const datum = tag.replace(/-/g, '');
+  const nummer = format === 'jahr' ? `${praefix}${jahr}-${String(zaehler).padStart(4, '0')}`
+    : format === 'tag' ? `${praefix}${datum}-${String(zaehler).padStart(2, '0')}`
+      : `${praefix}${datum}-${String(zaehler).padStart(4, '0')}`;
+  return { nummer, betriebUpdate: { [`${kreis}Jahr`]: jahr, [`${kreis}Tag`]: tag, [`${kreis}Zaehler`]: zaehler } };
+}
+
+/** Nächste Angebotsnummer, z. B. AN-20261215-0007. */
+export function naechsteAngebotsnummer(betrieb, jetzt = new Date()) {
+  return naechsteNummer(betrieb, 'angebot', betrieb.angebotPrefix ?? 'AN-', jetzt);
+}
+
+/** Nächste Kundennummer, z. B. KD-20261215-0003. */
+export function naechsteKundennummer(betrieb, jetzt = new Date()) {
+  return naechsteNummer(betrieb, 'kunde', betrieb.kundePrefix ?? 'KD-', jetzt);
 }
 
 /** Legt die Angebotsdaten (Nummer, Datum, Gültigkeit) für ein Projekt an. */
@@ -246,16 +306,11 @@ export function erstelleAngebot(projekt, betrieb, jetzt = new Date()) {
 }
 
 /**
- * Vergibt die nächste Rechnungsnummer (z. B. RE-2026-0003), lückenlos
- * fortlaufend je Jahr - unabhängig von den Angebotsnummern.
+ * Nächste Rechnungsnummer (z. B. RE-20261215-0003), lückenlos fortlaufend -
+ * unabhängig von den Angebotsnummern. Auch Stornos bekommen eine.
  */
 export function naechsteRechnungsnummer(betrieb, jetzt = new Date()) {
-  const jahr = jetzt.getFullYear();
-  const zaehler = betrieb.rechnungJahr === jahr ? (Number(betrieb.rechnungZaehler) || 0) + 1 : 1;
-  return {
-    nummer: `${betrieb.rechnungPrefix ?? 'RE-'}${jahr}-${String(zaehler).padStart(4, '0')}`,
-    betriebUpdate: { rechnungJahr: jahr, rechnungZaehler: zaehler },
-  };
+  return naechsteNummer(betrieb, 'rechnung', betrieb.rechnungPrefix ?? 'RE-', jetzt);
 }
 
 /**
@@ -292,8 +347,7 @@ export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, z
         bericht: String(bericht || '').trim(),
         betreff: projekt.ergebnis?.betreff || '',
         positionen: JSON.parse(JSON.stringify(positionen)),
-        steuersatz: Number(betrieb.steuersatz) || 0,
-        kleinunternehmer: !!betrieb.kleinunternehmer,
+        ...steuerFuer(betrieb, projekt),
         stundenAusZeiterfassung: uebernehmen,
         zeiten: JSON.parse(JSON.stringify(zeiten)),
         // Schlussrechnung: bereits gestellte Abschlagsrechnungen werden abgezogen (§ 14 Abs. 5 UStG)
@@ -328,6 +382,7 @@ export function storniereRechnung(projekt, betrieb, { grund = '' } = {}, jetzt =
     positionen: JSON.parse(JSON.stringify(re.positionen || [])),
     steuersatz: re.steuersatz,
     kleinunternehmer: !!re.kleinunternehmer,
+    steuerart: re.steuerart || '',
     abschlaege: JSON.parse(JSON.stringify(re.abschlaege || [])),
   };
   return {
@@ -486,13 +541,14 @@ export function briefAnrede(k) {
 export const AKTE_ARTEN = { foto: 'Foto', dokument: 'Dokument', notiz: 'Notiz' };
 
 /** Neuen Akte-Eintrag anlegen (Datei-Angaben oder Notiztext). */
-export function akteEintrag({ id, art, kundeId = '', projektId = '', name = '', mime = '', groesse = 0, pfad = '', url = '', text = '', vorschau = '', jetzt = new Date().toISOString() }) {
+export function akteEintrag({ id, art, kundeId = '', projektId = '', mitarbeiterId = '', name = '', mime = '', groesse = 0, pfad = '', url = '', text = '', vorschau = '', jetzt = new Date().toISOString() }) {
   if (!AKTE_ARTEN[art]) throw new Error('Unbekannte Art.');
   if (art === 'notiz' && !String(text).trim()) throw new Error('Bitte einen Text eingeben.');
   if (art !== 'notiz' && !url) throw new Error('Datei fehlt.');
-  if (!kundeId && !projektId) throw new Error('Kein Kunde oder Projekt angegeben.');
+  if (!kundeId && !projektId && !mitarbeiterId) throw new Error('Kein Kunde, Projekt oder Mitarbeiter angegeben.');
   return {
     id, art, kundeId: kundeId || '', projektId: projektId || '',
+    ...(mitarbeiterId ? { mitarbeiterId } : {}),
     name: String(name).slice(0, 120), mime, groesse: Number(groesse) || 0, pfad, url,
     text: String(text).trim(), erstelltAm: jetzt,
     // kleines JPEG für PDFs (Cloud-Dateien sind dort nicht direkt ladbar)
@@ -501,6 +557,11 @@ export function akteEintrag({ id, art, kundeId = '', projektId = '', name = '', 
 }
 
 const neuesteZuerst = (a, b) => String(b.erstelltAm || '').localeCompare(String(a.erstelltAm || ''));
+
+/** Ablage eines Mitarbeiters (Arbeitsvertrag, Zeugnisse, Nachweise). */
+export function akteFuerMitarbeiter(eintraege, mitarbeiterId) {
+  return (eintraege || []).filter((e) => e.mitarbeiterId === mitarbeiterId).sort(neuesteZuerst);
+}
 
 export function akteFuerProjekt(eintraege, projektId) {
   return (eintraege || []).filter((e) => e.projektId === projektId).sort(neuesteZuerst);
@@ -521,7 +582,7 @@ export function kundenUebersicht(kundeId, projekte, betrieb = {}, heute = isoDat
   let umsatz = 0;
   for (const p of eigene) {
     if (p.angebot) {
-      belege.push({ projekt: p, typ: 'angebot', beleg: p.angebot, nummer: p.angebot.nummer, datum: p.angebot.datum, betrag: summen(p.ergebnis?.positionen, betrieb).brutto, unterschrieben: !!p.angebot.unterschrift });
+      belege.push({ projekt: p, typ: 'angebot', beleg: p.angebot, nummer: p.angebot.nummer, datum: p.angebot.datum, betrag: summen(p.ergebnis?.positionen, steuerFuer(betrieb, p)).brutto, unterschrieben: !!p.angebot.unterschrift });
     }
     for (const a of p.abschlaege || []) {
       const b = belegBetraege(a);
@@ -624,8 +685,7 @@ export function erstelleAbschlag(projekt, betrieb, { prozent, betrag, text = '',
     text: String(text || '').trim(),
     auftragNetto: auftrag,
     positionen: [{ art: 'sonstiges', bezeichnung: `${lfd}. Abschlagszahlung${angebot}`, beschreibung: [String(text || '').trim(), anteil.trim()].filter(Boolean).join(' – '), menge: 1, einheit: 'pauschal', einzelpreis: netto }],
-    steuersatz: Number(betrieb.steuersatz) || 0,
-    kleinunternehmer: !!betrieb.kleinunternehmer,
+    ...steuerFuer(betrieb, projekt),
     bezahlt: false,
     mahnungen: [],
   };
@@ -641,7 +701,7 @@ export function storniereAbschlag(projekt, betrieb, index, { grund = '' } = {}, 
   const storno = {
     storno: true, abschlag: true, nummer, datum: isoDatum(jetzt), grund: String(grund || '').trim(),
     bezug: { nummer: a.nummer, datum: a.datum }, betreff: a.betreff,
-    positionen: JSON.parse(JSON.stringify(a.positionen)), steuersatz: a.steuersatz, kleinunternehmer: !!a.kleinunternehmer,
+    positionen: JSON.parse(JSON.stringify(a.positionen)), steuersatz: a.steuersatz, kleinunternehmer: !!a.kleinunternehmer, steuerart: a.steuerart || '',
   };
   const abschlaege = projekt.abschlaege.slice();
   abschlaege[index] = { ...a, storno };
@@ -1033,7 +1093,7 @@ export function linkInhalt(projekt, betrieb, kunde, { detailgrad = 'einzelpreise
 /** Text, den der Kunde mit seiner Unterschrift bestätigt. */
 export function auftragsText(projekt, betrieb) {
   const a = projekt.angebot;
-  const sum = summen(a.positionen || projekt.ergebnis?.positionen || [], betrieb);
+  const sum = summen(a.positionen || projekt.ergebnis?.positionen || [], steuerFuer(betrieb, projekt));
   return `Hiermit erteile ich den Auftrag gemäß Angebot ${a.nummer} vom ${formatDatum(a.datum)} über ${formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto)}${betrieb.kleinunternehmer ? '' : ' (brutto)'}.`;
 }
 
@@ -1116,7 +1176,7 @@ function werkoraStatus(p) {
 /** Werkora-Angebot (Sammlung angebote) aus dem Angebot eines Projekts. */
 export function werkoraAngebot(p, betrieb, { id, kundeId, alt = {}, jetzt = new Date().toISOString() }) {
   if (!p.angebot) throw new Error('Bitte zuerst das Angebot erstellen.');
-  const satz = betrieb.kleinunternehmer ? 0 : Number(betrieb.steuersatz) || 0;
+  const satz = steuerFuer(betrieb, p).steuersatz;
   const positionen = [];
   for (const g of gruppiereNachArt(p.ergebnis?.positionen || [])) {
     positionen.push({ id: `${id}-g${positionen.length}`, typ: 'ueberschrift', bezeichnung: g.titel });
@@ -1127,7 +1187,7 @@ export function werkoraAngebot(p, betrieb, { id, kundeId, alt = {}, jetzt = new 
       });
     }
   }
-  const s = summen(p.ergebnis?.positionen || [], betrieb);
+  const s = summen(p.ergebnis?.positionen || [], steuerFuer(betrieb, p));
   const u = p.angebot.unterschrift;
   return {
     ...alt,
@@ -1179,7 +1239,8 @@ const lexZeit = (datum) => `${datum}T12:00:00.000+01:00`;
 /** Lexware-Angebot (Entwurf) aus dem Angebot eines Projekts. */
 export function lexwareAngebot(p, betrieb, contactId) {
   if (!p.angebot) throw new Error('Bitte zuerst das Angebot erstellen.');
-  const satz = betrieb.kleinunternehmer ? 0 : Number(betrieb.steuersatz) || 0;
+  const st = steuerFuer(betrieb, p);
+  const satz = st.steuersatz;
   const lineItems = (p.ergebnis?.positionen || []).filter((pos) => Number(pos.menge) > 0).map((pos) => ({
     type: 'custom',
     name: kuerze(pos.bezeichnung || 'Position', 255),
@@ -1196,14 +1257,18 @@ export function lexwareAngebot(p, betrieb, contactId) {
     address: { contactId },
     lineItems,
     totalPrice: { currency: 'EUR' },
-    taxConditions: { taxType: betrieb.kleinunternehmer ? 'vatfree' : 'net' },
+    taxConditions: { taxType: LEXWARE_STEUERART[st.kleinunternehmer ? 'klein' : st.steuerart] || 'net' },
     title: 'Angebot',
     introduction: kuerze([p.ergebnis?.betreff, p.ergebnis?.einleitung].filter(Boolean).join('\n\n'), 2000),
     remark: kuerze([`Unsere Angebotsnummer: ${p.angebot.nummer}`, schlusstextFuerBeleg(betrieb, 'angebot', p.angebot)].filter(Boolean).join('\n\n'), 2000),
   };
   if (betrieb.kleinunternehmer) q.taxConditions.taxTypeNote = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.';
+  else if (steuerHinweis(st.steuerart)) q.taxConditions.taxTypeNote = steuerHinweis(st.steuerart);
   return q;
 }
+
+// Lexware-Steuerart (taxConditions.taxType) je Steuerart
+const LEXWARE_STEUERART = { klein: 'vatfree', pv: 'photovoltaicEquipment', '13b': 'constructionService13b' };
 
 // Lexware-Buchungskategorien (feste IDs, für alle Lexware-Konten gleich)
 export const LEXWARE_KATEGORIE = {
@@ -1235,7 +1300,7 @@ export function lexwareBeleg(beleg, contactId) {
     totalGrossAmount: rundeCent(netto + steuer),
     totalTaxAmount: steuer,
     voucherItems: [{ amount: netto, taxAmount: steuer, taxRatePercent: satz, categoryId: beleg.kleinunternehmer ? LEXWARE_KATEGORIE.kleinunternehmer : LEXWARE_KATEGORIE.einnahmen }],
-    remark: kuerze(`Berger KI: ${beleg.storno ? `Storno zu ${beleg.bezug?.nummer || ''}` : beleg.betreff || beleg.text || ''}`, 1000),
+    remark: kuerze([`Berger KI: ${beleg.storno ? `Storno zu ${beleg.bezug?.nummer || ''}` : beleg.betreff || beleg.text || ''}`, steuerHinweis(beleg.steuerart)].filter(Boolean).join(' – '), 1000),
   };
 }
 
@@ -1685,12 +1750,12 @@ export function stundenzettelCsv(sz) {
 // ---------------------------------------------------------------------------
 // Gemeinsamer Datenbestand: Nummernzähler
 // ---------------------------------------------------------------------------
-const ZAEHLER = [['angebotJahr', 'angebotZaehler'], ['rechnungJahr', 'rechnungZaehler']];
+const ZAEHLER = ['angebot', 'rechnung', 'kunde'].map((k) => [`${k}Jahr`, `${k}Zaehler`, `${k}Tag`]);
 
 /** Nur die Nummernzähler aus (frisch gelesenen) Firmendaten. */
 export function zaehlerAus(b = {}) {
   const z = {};
-  for (const [j, n] of ZAEHLER) { if (b[j] !== undefined) z[j] = b[j]; if (b[n] !== undefined) z[n] = b[n]; }
+  for (const felder of ZAEHLER) for (const f of felder) if (b[f] !== undefined) z[f] = b[f];
   return z;
 }
 
@@ -1700,11 +1765,17 @@ export function zaehlerAus(b = {}) {
  */
 export function zaehlerZusammen(a = {}, b = {}) {
   const z = {};
-  for (const [j, n] of ZAEHLER) {
+  for (const [j, n, t] of ZAEHLER) {
     const ja = Number(a[j]) || 0;
     const jb = Number(b[j]) || 0;
     if (!ja && !jb) continue;
-    if (ja === jb) { z[j] = ja; z[n] = Math.max(Number(a[n]) || 0, Number(b[n]) || 0); } else if (ja > jb) { z[j] = ja; z[n] = Number(a[n]) || 0; } else { z[j] = jb; z[n] = Number(b[n]) || 0; }
+    // Stand: Jahr, dann Tag (Format „je Tag“); gleicher Stand = höherer Zähler
+    const sa = `${String(ja).padStart(4, '0')}|${a[t] || ''}`;
+    const sb = `${String(jb).padStart(4, '0')}|${b[t] || ''}`;
+    const quelle = sa >= sb ? a : b;
+    z[j] = Number(quelle[j]) || 0;
+    if (quelle[t]) z[t] = quelle[t];
+    z[n] = sa === sb ? Math.max(Number(a[n]) || 0, Number(b[n]) || 0) : Number(quelle[n]) || 0;
   }
   return z;
 }
