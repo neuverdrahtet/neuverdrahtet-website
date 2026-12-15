@@ -366,23 +366,7 @@ async function renderPostfachNachricht(id) {
   });
   view.querySelector('#pf-projekt').addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true;
-    const beschreibung = `${e.betreff}\n\n${text}`.slice(0, 4000);
-    // Fotos aus der E-Mail gleich mitnehmen (wie beim Hochladen verkleinert), damit die KI sie sieht
-    const bilder = [];
-    let zuViel = 0;
-    for (const a of anhaenge.filter((x) => /^image\/(jpeg|png|webp|heic|heif|gif)$/i.test(x.mime))) {
-      if (bilder.length >= MAX_BILDER) { zuViel++; continue; }
-      try {
-        const datei = new File([await anhangBlob(a)], a.name, { type: a.mime });
-        const gross = await bildAlsDataUrl(datei, { maxSeite: 1024, qualitaet: 0.65 });
-        const bild = bildPasstNoch(bilder, gross) && gross.length <= MAX_BILD_ZEICHEN ? gross : await bildAlsDataUrl(datei, { maxSeite: 720, qualitaet: 0.5 });
-        if (bildPasstNoch(bilder, bild) && bild.length <= MAX_BILD_ZEICHEN) bilder.push(bild); else zuViel++;
-      } catch { zuViel++; }
-    }
-    sichereEntwurf({ beschreibung, ort: kunde?.ort || '', bilder, ...(kunde ? { kundeId: kunde.id } : {}) });
-    const fotos = bilder.length ? ` mit ${bilder.length} ${bilder.length === 1 ? 'Foto' : 'Fotos'}` : '';
-    toast(`${kunde ? `Neues Projekt für ${kundenName(kunde)}` : 'Neues Projekt – Kunde danach im Projekt wählen'}${fotos}${zuViel ? ` (${zuViel} Foto${zuViel === 1 ? '' : 's'} passte${zuViel === 1 ? '' : 'n'} nicht mehr)` : ''}`);
-    geheZu('#/neu');
+    await projektAusEmail(n, kunde);
   });
   view.querySelector('#pf-kunde')?.addEventListener('click', () => {
     const [vorname, ...rest] = (gegenueber.name || '').split(/\s+/).filter(Boolean);
@@ -460,6 +444,67 @@ async function renderPostfachNachricht(id) {
       } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
     });
   });
+}
+
+/** Neues Projekt aus einer E-Mail: Betreff und Text als Auftrag, Kunde gesetzt, Fotos (verkleinert) gleich mit. */
+async function projektAusEmail(n, kunde) {
+  const e = listenEintrag(n, kunde ? [kunde] : []);
+  const text = nachrichtText(n);
+  const beschreibung = `${e.betreff}\n\n${text}`.slice(0, 4000);
+  const bilder = [];
+  let zuViel = 0;
+  for (const a of nachrichtAnhaenge(n).filter((x) => /^image\/(jpeg|png|webp|heic|heif|gif)$/i.test(x.mime))) {
+    if (bilder.length >= MAX_BILDER) { zuViel++; continue; }
+    try {
+      const blob = new Blob([base64urlBytes(a.daten || await mail.anhang(n.id, a.anhangId))], { type: a.mime });
+      const datei = new File([blob], a.name, { type: a.mime });
+      const gross = await bildAlsDataUrl(datei, { maxSeite: 1024, qualitaet: 0.65 });
+      const bild = bildPasstNoch(bilder, gross) && gross.length <= MAX_BILD_ZEICHEN ? gross : await bildAlsDataUrl(datei, { maxSeite: 720, qualitaet: 0.5 });
+      if (bildPasstNoch(bilder, bild) && bild.length <= MAX_BILD_ZEICHEN) bilder.push(bild); else zuViel++;
+    } catch { zuViel++; }
+  }
+  if ((n.labelIds || []).includes('UNREAD')) mail.alsGelesen(n.id).then(() => postfachZaehler({ neu: true })).catch(() => {});
+  sichereEntwurf({ beschreibung, ort: kunde?.ort || '', bilder, ...(kunde ? { kundeId: kunde.id } : {}) });
+  const fotos = bilder.length ? ` mit ${bilder.length} ${bilder.length === 1 ? 'Foto' : 'Fotos'}` : '';
+  toast(`${kunde ? `Neues Projekt für ${kundenName(kunde)}` : 'Neues Projekt – Kunde danach im Projekt wählen'}${fotos}${zuViel ? ` (${zuViel} Foto${zuViel === 1 ? '' : 's'} passte${zuViel === 1 ? '' : 'n'} nicht mehr)` : ''}`);
+  geheZu('#/neu');
+}
+
+/** Übersicht: ungelesene E-Mails im Posteingang als „Neue Anfragen“ (nur wenn das Postfach verbunden ist). */
+async function zeichneAnfragen(box, kunden) {
+  if (!box || !mail.verfuegbar || !mail.postfachBereit()) return;
+  let r;
+  try { r = await mail.liste({ q: 'in:inbox is:unread category:primary', max: 6 }); } catch { return; }
+  if (!box.isConnected) return;
+  const liste = r.nachrichten.map((n) => ({ n, e: listenEintrag(n, kunden) }));
+  if (!liste.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `
+    <div class="label"><span>📥 Neue Anfragen</span><span>${liste.length}${r.weiter ? '+' : ''}</span></div>
+    <div class="karte" style="margin-bottom:22px">
+      ${liste.slice(0, 5).map(({ e }) => `
+        <div class="zeile aufgabe aufgabe-anfrage">
+          <a class="zeile-link" href="#/postfach/n/${encodeURIComponent(e.id)}">
+            <span class="aufgabe-icon" aria-hidden="true">✉️</span>
+            <span class="zeile-main"><span class="zeile-titel">${esc(e.kunde ? kundenName(e.kunde) : e.vonName)}${e.kunde ? ' <span class="marke">Kunde</span>' : ''}</span>
+            <span class="zeile-sub">${esc(e.betreff)} · ${esc(relativesDatum(e.datum))}</span></span>
+          </a>
+          <button type="button" class="btn sekundaer klein-btn" data-anfrage-projekt="${esc(e.id)}" title="Projekt aus dieser Anfrage anlegen">＋ Projekt</button>
+          <button type="button" class="rund klein-rund" data-anfrage-gelesen="${esc(e.id)}" aria-label="Als gelesen markieren" title="Als gelesen markieren">✓</button>
+        </div>`).join('')}
+      <a class="zeile" href="#/postfach"><span class="zeile-main"><span class="zeile-sub">Alle im Postfach ansehen</span></span><span class="pfeil">›</span></a>
+    </div>`;
+  box.querySelectorAll('[data-anfrage-projekt]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const n = await mail.nachricht(b.dataset.anfrageProjekt);
+      const von = adresse(kopfWert(n, 'From'));
+      await projektAusEmail(n, kundeZuEmail(kunden, von.email));
+    } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
+  }));
+  box.querySelectorAll('[data-anfrage-gelesen]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await mail.alsGelesen(b.dataset.anfrageGelesen); postfachZaehler({ neu: true }); await zeichneAnfragen(box, kunden); } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
+  }));
 }
 
 /** Höchstgröße aller Anhänge einer Antwort (Gmail erlaubt 25 MB inkl. Kodierung). */
@@ -764,6 +809,7 @@ async function renderProjekte() {
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
   setTimeout(() => { const box = view.querySelector('#plantafel'); if (box) zeichnePlantafel(box).catch((err) => { console.error(err); box.innerHTML = ''; }); }, 0);
+  setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
   const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
@@ -779,6 +825,7 @@ async function renderProjekte() {
       ${kz.einbehalte ? kachel('Einbehalte', formatEuro(kz.einbehalte), 'noch auszuzahlen') : kachel('Annahmequote', kz.quote === null ? '–' : `${kz.quote} %`, 'angenommene Angebote')}
     </div>` : ''}
     <div class="uebersicht-kopf">
+    <div id="anfragen"></div>
     ${aufgaben.length || vHinweis || versandOffen.length ? `<div>
       <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0)}</span></div>
       <div class="karte" style="margin-bottom:22px">
