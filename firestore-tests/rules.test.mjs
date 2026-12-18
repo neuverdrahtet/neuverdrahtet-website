@@ -968,6 +968,17 @@ await pruefe('R87: Terminvorschläge: „keiner passt“ ohne Wahl, abgelaufen u
   await assertSucceeds(getDoc(doc(bergerDb('buero-1'), 'bergerKiTermine', alt)));
 });
 
+await pruefe('R88: Lager, Werkzeug und Fahrzeuge nur für Admin/Büro', async () => {
+  const artikel = { id: 'i1', art: 'lager', name: 'NYM-J 3x1,5', bestand: 100, einheit: 'm' };
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'inventar', 'i1'), artikel));
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'inventar', 'i1')));
+  await assertFails(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'gemeinsam', 'inventar', 'i1')), 'Mitarbeiter sieht kein Inventar');
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'gemeinsam', 'inventar', 'i2'), { ...artikel, id: 'i2' }));
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'bergerKi', 'gemeinsam', 'inventar', 'i1')), 'nicht öffentlich');
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'inventar', 'i3'), artikel), 'id muss passen');
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'inventar', 'i1')));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

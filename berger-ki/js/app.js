@@ -32,6 +32,7 @@ import { BELEG_ARTEN, BELEG_STEUERSAETZE, belegAusEingabe, belegDoppelt, projekt
 import { leseKontoauszug, zuordnen, abgleichUebersicht } from './bank.js';
 import { BEWERTUNG_STANDARD, bewertungLink, bewertungNachricht, bewertungFaellig, whatsappNummer } from './bewertung.js';
 import { KONTEN, KONTENRAHMEN, datevEinstellungen, datevPruefen, zeitraum, datevBuchungen, datevUebersicht, datevStapel, debitorNummern, cp1252, datevDateiname } from './datev.js';
+import { INVENTAR_ARTEN, LAGER_EINHEITEN, inventarAusEingabe, lagerBuchung, entnahmeAlsEinkauf, werkzeugUmsetzen, pruefungErledigt, inventarFaellig, inventarUebersicht, inventarSuche, lagerCsv } from './inventar.js';
 import { ANFRAGE_QUELLEN, offeneAnfragen, kundeZuAnfrage, kundeAusAnfrage, anfrageTermin, beschreibungAusAnfrage } from './anfragen.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -292,6 +293,7 @@ function route({ scroll = 0 } = {}) {
     bank: [renderBank, ''],
     datev: [renderDatev, ''],
     kalender: [renderKalender, ''],
+    inventar: [renderInventar, ''],
   };
   let render;
   let tab = '';
@@ -742,6 +744,7 @@ function menue() {
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'eingang', icon: '🧾', titel: 'Eingangsrechnungen', sub: 'Lieferantenrechnungen per Foto oder PDF mit KI erfassen, Projekten zuordnen' },
       { route: 'bank', icon: '🏦', titel: 'Zahlungsabgleich', sub: 'Kontoauszug laden, Zahlungen Rechnungen zuordnen und als bezahlt buchen' },
+      { route: 'inventar', icon: '📦', titel: 'Lager, Werkzeug & Fahrzeuge', kurz: 'Lager & Fahrzeuge', sub: 'Bestand, Entnahmen fürs Projekt, wer hat welches Gerät, Prüfungen, HU' },
       { route: 'datev', icon: '📤', titel: 'DATEV-Export', sub: 'Ausgangs- und Eingangsrechnungen als Buchungsstapel fürs Steuerbüro' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
@@ -965,7 +968,7 @@ async function renderProjekte() {
   if (uebernahmeHinweis) { toast(uebernahmeHinweis, 'ok'); uebernahmeHinweis = null; }
   if (gemeinsam() && eigeneDatenGeprueft === null) eigeneDatenGeprueft = (await persoenlicheDaten().catch(() => null)) || false;
   const eigeneDaten = eigeneDatenGeprueft;
-  const [projekte, preise, kunden] = await Promise.all([store.list('projekte'), store.list('preise'), store.list('kunden')]);
+  const [projekte, preise, kunden, inventar] = await Promise.all([store.list('projekte'), store.list('preise'), store.list('kunden'), store.list('inventar').catch(() => [])]);
   projekte.sort((a, b) => (b.geaendertAm || '').localeCompare(a.geaendertAm || ''));
   const kundenById = Object.fromEntries(kunden.map((k) => [k.id, k]));
 
@@ -995,6 +998,7 @@ async function renderProjekte() {
   const termineBald = naechsteTermine(projekte);
   const versandOffen = offeneVersaende(projekte);
   const kalOffen = kalEinst().auto && kalEinst().offen && !kalender.bereit();
+  const invFaellig = inventarFaellig(inventar, heuteIso());
   if (kalEinst().auto && kalender.bereit() && Date.now() - (kalEinst().letzter?.zeit || 0) > 10 * 60000) planeKalenderAbgleich(500);
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
@@ -1019,11 +1023,12 @@ async function renderProjekte() {
     <div class="uebersicht-kopf">
     <div id="web-anfragen"></div>
     <div id="anfragen"></div>
-    ${aufgaben.length || vHinweis || versandOffen.length || kalOffen ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (kalOffen ? 1 : 0)}</span></div>
+    ${aufgaben.length || vHinweis || versandOffen.length || kalOffen || invFaellig.length ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0)}</span></div>
       <div class="karte" style="margin-bottom:22px">
         ${kalOffen ? '<div class="zeile aufgabe aufgabe-kalender"><button type="button" class="zeile-link" id="kalender-offen"><span class="aufgabe-icon" aria-hidden="true">🗓</span><span class="zeile-main"><span class="zeile-titel">Termine in den Google-Kalender übertragen</span><span class="zeile-sub">Termine wurden geändert · Google-Verbindung abgelaufen</span></span></button><span class="pfeil">›</span></div>' : ''}
         ${versandOffen.length ? `<div class="zeile aufgabe aufgabe-versand"><button type="button" class="zeile-link" id="versand-offen"><span class="aufgabe-icon" aria-hidden="true">✉️</span><span class="zeile-main"><span class="zeile-titel">${versandOffen.length} Rechnung${versandOffen.length === 1 ? '' : 'en'} per E-Mail senden</span><span class="zeile-sub">${esc(versandOffen.map((x) => x.beleg.nummer).slice(0, 4).join(', '))} · Google-Verbindung fehlte</span></span></button><span class="pfeil">›</span></div>` : ''}
+        ${invFaellig.length ? `<div class="zeile aufgabe aufgabe-inventar"><a class="zeile-link" href="#/inventar"><span class="aufgabe-icon" aria-hidden="true">📦</span><span class="zeile-main"><span class="zeile-titel">${invFaellig.length === 1 ? esc(invFaellig[0].titel) : `${invFaellig.length} Punkte bei Lager, Werkzeug & Fahrzeugen`}</span><span class="zeile-sub">${esc(invFaellig.slice(0, 3).map((f) => (f.art === 'nachbestellen' ? `${f.eintrag.name}: Bestand niedrig` : `${f.titel} ${f.ueberfaellig ? 'überfällig' : `am ${formatDatum(f.datum)}`}`)).join(' · '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${vHinweis ? `<div class="zeile aufgabe aufgabe-vertrag"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${vHinweis.anzahlFaellig} Vertragsrechnung${vHinweis.anzahlFaellig === 1 ? '' : 'en'} fällig</span><span class="zeile-sub">${esc(vHinweis.faellig.map((x) => x.v.titel).slice(0, 3).join(', '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${aufgaben.slice(0, 8).map((a) => `
           <div class="zeile aufgabe aufgabe-${esc(a.art)}">
@@ -1967,6 +1972,7 @@ function nachkalkulationAbschnitt(p, belege = []) {
         <label class="btn sekundaer block" style="margin:0">📷 Rechnung mit KI<input type="file" id="nk-beleg-datei" hidden accept="image/*,application/pdf"></label>
         <button type="button" class="btn sekundaer block" id="einkauf-neu" style="margin:0">＋ Kosten von Hand</button>
       </div>
+      <button type="button" class="btn sekundaer block" id="nk-lager" style="margin-top:8px">📦 Material aus dem Lager</button>
       <p class="mute klein" style="margin-top:6px">Lieferantenrechnung fotografieren oder als PDF wählen – die KI liest sie aus, sie landet unter <a href="#/eingang">Eingangsrechnungen</a> und zählt hier mit.</p>
     </div>`;
 }
@@ -2016,6 +2022,11 @@ function bindeNachkalkulation(p, belege = []) {
     });
   };
   view.querySelector('#einkauf-neu')?.addEventListener('click', () => bearbeite(null));
+  view.querySelector('#nk-lager')?.addEventListener('click', async () => {
+    const lager = (await store.list('inventar').catch(() => [])).filter((x) => x.art === 'lager' && !x._geloescht && !x.ausgemustert);
+    if (!lager.length) { toast('Noch keine Lagerartikel – lege sie unter „Lager, Werkzeug & Fahrzeuge“ an.'); return; }
+    lagerBuchungSheet(null, 'entnahme', { lager, projekt: p });
+  });
   view.querySelectorAll('[data-einkauf]').forEach((b) => b.addEventListener('click', () => bearbeite((p.einkaeufe || []).find((x) => x.id === b.dataset.einkauf))));
 }
 
@@ -8520,4 +8531,317 @@ function vertragSheet(v, kunden, { kundeId = '', vorgabe = {} } = {}) {
     route();
   });
   sheetZuRoute(s);
+}
+
+// ---------------------------------------------------------------------------
+// Lager, Werkzeug & Fahrzeuge
+// ---------------------------------------------------------------------------
+let inventarTab = 'lager';
+let inventarSuchText = '';
+const INV_NAME = Object.fromEntries(INVENTAR_ARTEN.map(([k, l]) => [k, l]));
+const INV_ICON = Object.fromEntries(INVENTAR_ARTEN.map(([k, , i]) => [k, i]));
+const mengeText = (n) => String(Math.round((Number(n) || 0) * 1000) / 1000).replace('.', ',');
+const VERLAUF_NAME = { zugang: 'Zugang', entnahme: 'Entnahme', inventur: 'Inventur', ausgabe: 'Ausgegeben an', zurueck: 'Zurück ins Lager', pruefung: 'Prüfung erledigt', hu: 'HU erledigt', inspektion: 'Inspektion erledigt' };
+
+function inventarZeileSub(x, heute) {
+  if (x.art === 'lager') {
+    const niedrig = x.mindestbestand !== '' && x.mindestbestand != null && Number(x.bestand) <= Number(x.mindestbestand);
+    return { sub: [x.artikelnummer, x.lagerort, x.ek !== '' && x.ek != null ? `EK ${formatEuro(x.ek)}/${x.einheit}` : ''].filter(Boolean).join(' · '), rechts: `<span class="betrag">${esc(mengeText(x.bestand))} ${esc(x.einheit)}</span>${niedrig ? '<span class="marke rot">nachbestellen</span>' : ''}` };
+  }
+  if (x.art === 'werkzeug') {
+    const s = x.standort || { typ: 'lager', name: 'Lager' };
+    const faellig = x.naechstePruefung && x.naechstePruefung <= plusTageIso(heute, 30);
+    return { sub: [x.inventarnummer, s.typ === 'lager' ? 'im Lager' : `bei ${s.name}${s.seit ? ` seit ${formatDatum(s.seit)}` : ''}`, x.naechstePruefung ? `Prüfung ${formatDatum(x.naechstePruefung)}` : ''].filter(Boolean).join(' · '), rechts: faellig ? `<span class="marke ${x.naechstePruefung < heute ? 'rot' : 'grau'}">Prüfung</span>` : (s.typ !== 'lager' ? '<span class="marke grau">ausgegeben</span>' : '') };
+  }
+  const bald = (d) => d && d <= plusTageIso(heute, 30);
+  return { sub: [x.modell, x.fahrerName ? `Fahrer: ${x.fahrerName}` : '', x.km !== '' && x.km != null ? `${Number(x.km).toLocaleString('de-DE')} km` : '', x.hu ? `HU ${formatDatum(x.hu).slice(3)}` : ''].filter(Boolean).join(' · '), rechts: `${bald(x.hu) ? `<span class="marke ${x.hu < heute ? 'rot' : 'grau'}">HU</span>` : ''}${bald(x.inspektion) ? `<span class="marke ${x.inspektion < heute ? 'rot' : 'grau'}">Inspektion</span>` : ''}` };
+}
+
+async function renderInventar() {
+  const heute = heuteIso();
+  const alle = (await store.list('inventar')).filter((x) => !x._geloescht);
+  const u = inventarUebersicht(alle);
+  const faellig = inventarFaellig(alle, heute);
+  const ausgemustert = alle.filter((x) => x.art === inventarTab && x.ausgemustert);
+  const liste = alle.filter((x) => x.art === inventarTab && !x.ausgemustert).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const anzahl = { lager: u.lager, werkzeug: u.werkzeug, fahrzeug: u.fahrzeuge };
+  const neuName = inventarTab === 'lager' ? 'Neuer Artikel' : inventarTab === 'werkzeug' ? 'Neues Gerät' : 'Neues Fahrzeug';
+  view.innerHTML = `${kopf({ zurueck: '#/profil', rechts: `<button type="button" class="rund primaer" id="inv-neu" aria-label="${neuName}" title="${neuName}">＋</button>` })}
+    <h1 class="h1">Lager, Werkzeug & Fahrzeuge</h1>
+    <p class="mute">Was im Lager liegt, wer welches Gerät hat und wann Prüfung, HU oder Inspektion fällig sind. Entnahmen für ein Projekt zählen in dessen Nachkalkulation.</p>
+    <div class="kacheln">
+      <div class="kachel"><span class="kachel-titel">Lagerwert</span><b>${esc(formatEuro(u.lagerwert))}</b><span class="kachel-sub">${u.lager} Artikel · EK netto</span></div>
+      <div class="kachel"><span class="kachel-titel">Werkzeug & Geräte</span><b>${u.werkzeug}</b><span class="kachel-sub">${u.ausgegeben} ausgegeben</span></div>
+      <div class="kachel ${faellig.some((f) => f.ueberfaellig) ? 'warn' : ''}"><span class="kachel-titel">Fällig</span><b>${faellig.length}</b><span class="kachel-sub">Nachbestellen, Prüfung, HU</span></div>
+    </div>
+    ${faellig.length ? `<div class="label"><span>Braucht dich</span><span>${faellig.length}</span></div><div class="karte" style="margin-bottom:16px">${faellig.slice(0, 10).map((f) => `
+      <button type="button" class="zeile" data-inv="${esc(f.eintrag.id)}"><span class="aufgabe-icon" aria-hidden="true">${INV_ICON[f.eintrag.art]}</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(f.titel)}</span><span class="zeile-sub">${f.art === 'nachbestellen' ? `Bestand ${esc(mengeText(f.eintrag.bestand))} ${esc(f.eintrag.einheit)} · Mindestbestand ${esc(mengeText(f.eintrag.mindestbestand))}` : `${f.ueberfaellig ? 'überfällig seit' : 'am'} ${esc(formatDatum(f.datum))}`}</span></span>
+        ${f.ueberfaellig ? '<span class="marke rot">überfällig</span>' : ''}</button>`).join('')}</div>` : ''}
+    <div class="segment inv-tabs" role="radiogroup" aria-label="Bereich">
+      ${INVENTAR_ARTEN.map(([k, l, i]) => `<label><input type="radio" name="inv-tab" value="${k}" ${inventarTab === k ? 'checked' : ''}><span>${i} ${esc(k === 'werkzeug' ? 'Werkzeug' : l)}${anzahl[k] ? ` <small class="mute">${anzahl[k]}</small>` : ''}</span></label>`).join('')}
+    </div>
+    <label class="suche" style="margin-bottom:12px"><span aria-hidden="true">🔍</span><input id="inv-suche" type="search" placeholder="Suchen: Name, Nummer, Ort, Person …" value="${esc(inventarSuchText)}" autocomplete="off" aria-label="Inventar durchsuchen"></label>
+    <div id="inv-liste">${liste.length ? `<div class="karte">${liste.map((x) => {
+      const z = inventarZeileSub(x, heute);
+      return `<button type="button" class="zeile" data-inv="${esc(x.id)}" data-inv-zeile><span class="aufgabe-icon" aria-hidden="true">${INV_ICON[x.art]}</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(x.name)}</span><span class="zeile-sub">${esc(z.sub)}</span></span>${z.rechts}</button>`;
+    }).join('')}</div>` : `<div class="leer"><div class="leer-icon">${INV_ICON[inventarTab]}</div><p>${inventarTab === 'lager' ? 'Noch keine Lagerartikel. Lege an, was du auf Lager oder im Wagen hast – mit Mindestbestand erinnert die App ans Nachbestellen.' : inventarTab === 'werkzeug' ? 'Noch kein Werkzeug. Erfasse Messgeräte, Maschinen und Leitern – mit Prüfintervall (z. B. DGUV V3) erinnert die App an die Prüfung.' : 'Noch keine Fahrzeuge. Mit HU- und Inspektionstermin erinnert die App rechtzeitig.'}</p></div>`}</div>
+    ${inventarTab === 'lager' ? `<div class="reihe" style="margin-top:14px">
+      ${u.lager ? '<button type="button" class="btn sekundaer block" id="inv-entnahme" style="margin:0">➖ Entnahme buchen</button><button type="button" class="btn sekundaer block" id="inv-zugang" style="margin:0">➕ Wareneingang</button>' : ''}
+    </div>${u.lager ? '<button type="button" class="btn sekundaer block" id="inv-csv" style="margin-top:8px">⬇ Lagerliste als CSV (Inventur)</button>' : ''}` : ''}
+    ${ausgemustert.length ? `<details style="margin-top:16px"><summary class="label" style="cursor:pointer"><span>Ausgemustert</span><span>${ausgemustert.length}</span></summary><div class="karte">${ausgemustert.map((x) => `<button type="button" class="zeile" data-inv="${esc(x.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(x.name)}</span></span></button>`).join('')}</div></details>` : ''}`;
+  view.querySelectorAll('[name="inv-tab"]').forEach((r) => r.addEventListener('change', () => { inventarTab = r.value; route(); }));
+  const suche = view.querySelector('#inv-suche');
+  const filtere = () => {
+    const treffer = new Set(inventarSuche(liste, inventarSuchText).map((x) => x.id));
+    view.querySelectorAll('[data-inv-zeile]').forEach((z) => { z.style.display = treffer.has(z.dataset.inv) ? '' : 'none'; });
+  };
+  suche.addEventListener('input', () => { inventarSuchText = suche.value; filtere(); });
+  filtere();
+  view.querySelector('#inv-neu').addEventListener('click', () => inventarSheet(null, inventarTab));
+  view.querySelectorAll('[data-inv]').forEach((b) => b.addEventListener('click', () => {
+    const x = alle.find((y) => y.id === b.dataset.inv);
+    if (x) inventarDetail(x);
+  }));
+  const lager = alle.filter((x) => x.art === 'lager' && !x.ausgemustert);
+  view.querySelector('#inv-entnahme')?.addEventListener('click', () => lagerBuchungSheet(null, 'entnahme', { lager }));
+  view.querySelector('#inv-zugang')?.addEventListener('click', () => lagerBuchungSheet(null, 'zugang', { lager }));
+  view.querySelector('#inv-csv')?.addEventListener('click', async () => {
+    try { await plattform.speichere(new Blob([lagerCsv(alle)], { type: 'text/csv;charset=utf-8' }), `Lagerliste_${heute}.csv`); } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
+  });
+}
+
+/** Neu anlegen oder Stammdaten bearbeiten. */
+function inventarSheet(x, art) {
+  const a = x?.art || art;
+  const d = x || {};
+  const f = (name, label, attrs = '', wert = d[name]) => `<label class="feld"><span>${label}</span><input name="${name}" value="${esc(wert ?? '')}" ${attrs}></label>`;
+  const felder = a === 'lager' ? `
+      ${f('name', 'Bezeichnung', 'required placeholder="z. B. NYM-J 3x1,5"')}
+      <div class="reihe">${f('artikelnummer', 'Artikelnummer (optional)')}
+        <label class="feld"><span>Einheit</span><select name="einheit">${[...new Set([...LAGER_EINHEITEN, d.einheit].filter(Boolean))].map((e) => `<option ${e === (d.einheit || 'Stk.') ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label></div>
+      <div class="reihe">${x ? '' : f('bestand', 'Anfangsbestand', 'inputmode="decimal" placeholder="0"')}${f('mindestbestand', 'Mindestbestand', 'inputmode="decimal" placeholder="optional"', d.mindestbestand === '' ? '' : (d.mindestbestand != null ? mengeText(d.mindestbestand) : ''))}</div>
+      <div class="reihe">${f('ek', 'EK netto je Einheit (€)', 'inputmode="decimal" placeholder="optional"', d.ek === '' || d.ek == null ? '' : String(d.ek).replace('.', ','))}${f('lagerort', 'Lagerort', 'placeholder="z. B. Regal 3, Wagen 1"')}</div>
+      ${f('lieferant', 'Lieferant (optional)')}`
+    : a === 'werkzeug' ? `
+      ${f('name', 'Bezeichnung', 'required placeholder="z. B. Installationstester, Bohrhammer"')}
+      <div class="reihe">${f('inventarnummer', 'Inventarnummer')}${f('seriennummer', 'Seriennummer')}</div>
+      <div class="reihe">${f('hersteller', 'Hersteller / Modell')}${f('kaufdatum', 'Kaufdatum', 'type="date"')}</div>
+      <div class="reihe">${f('kaufpreis', 'Kaufpreis netto (€)', 'inputmode="decimal"', d.kaufpreis === '' || d.kaufpreis == null ? '' : String(d.kaufpreis).replace('.', ','))}${f('pruefIntervall', 'Prüfintervall (Monate)', 'inputmode="numeric" placeholder="z. B. 12"')}</div>
+      <div class="reihe">${f('letztePruefung', 'Letzte Prüfung', 'type="date"')}${f('naechstePruefung', 'Nächste Prüfung', 'type="date"')}</div>
+      <p class="mute klein" style="margin-top:-6px">Nächste Prüfung leer lassen: sie wird aus letzter Prüfung + Intervall berechnet.</p>`
+    : `
+      ${f('name', 'Kennzeichen / Name', 'required placeholder="z. B. E-NV 123"')}
+      <div class="reihe">${f('modell', 'Modell', 'placeholder="z. B. VW Caddy"')}<label class="feld"><span>Fahrer</span><select name="fahrerId"><option value="">–</option></select></label></div>
+      <div class="reihe">${f('km', 'Kilometerstand', 'inputmode="numeric"')}${f('versicherung', 'Versicherung / Vertrag')}</div>
+      <div class="reihe">${f('hu', 'Nächste HU', 'type="date"')}${f('inspektion', 'Nächste Inspektion', 'type="date"')}</div>
+      ${f('inspektionKm', 'Inspektion spätestens bei km (optional)', 'inputmode="numeric"')}`;
+  const s = sheet(`
+    <h3>${x ? `${esc(x.name)} bearbeiten` : `Neu: ${esc(INV_NAME[a])}`}</h3>
+    <form id="invf">
+      ${felder}
+      <label class="feld"><span>Notiz</span><textarea name="notiz" rows="2">${esc(d.notiz || '')}</textarea></label>
+      <button class="btn block" type="submit">Speichern</button>
+      ${x ? `<button type="button" class="btn sekundaer block" id="inv-aus" style="margin-top:10px">${x.ausgemustert ? 'Wieder aktiv' : 'Ausmustern'}</button>
+      <button type="button" class="btn gefahr block" id="inv-del" style="margin-top:10px">Löschen</button>` : ''}
+    </form>`);
+  if (a === 'fahrzeug') {
+    tafel.mitarbeiter().then((ma) => {
+      const sel = s.querySelector('[name="fahrerId"]');
+      if (!sel) return;
+      const liste = ma.filter((m) => !m.ausgeschieden);
+      sel.innerHTML = `<option value="">–</option>${liste.map((m) => `<option value="${esc(m.id)}" ${m.id === d.fahrerId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}${d.fahrerId && !liste.some((m) => m.id === d.fahrerId) ? `<option value="${esc(d.fahrerId)}" selected>${esc(d.fahrerName || 'bisheriger Fahrer')}</option>` : ''}`;
+    }).catch(() => {});
+  }
+  s.querySelector('#invf').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const e = formularDaten(ev.target);
+      if (a === 'fahrzeug') { const sel = ev.target.fahrerId; e.fahrerName = sel.value ? sel.options[sel.selectedIndex].text : ''; }
+      const eintrag = inventarAusEingabe({ ...e, art: a, id: x?.id || uid(), datum: heuteIso() }, x || {});
+      await store.put('inventar', eintrag);
+      schliesseSheet();
+      toast('Gespeichert', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#inv-aus')?.addEventListener('click', async () => {
+    await store.put('inventar', { ...x, ausgemustert: !x.ausgemustert });
+    schliesseSheet();
+    route({ scroll: window.scrollY });
+  });
+  s.querySelector('#inv-del')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`„${x.name}“ endgültig löschen? Der Verlauf geht verloren. Ausmustern behält ihn.`, { ja: 'Löschen' }))) return;
+    await store.remove('inventar', x.id);
+    schliesseSheet();
+    route({ scroll: window.scrollY });
+  });
+}
+
+function verlaufHtml(x) {
+  const v = (x.verlauf || []).slice(0, 30);
+  if (!v.length) return '';
+  return `<div class="label" style="margin-top:14px"><span>Verlauf</span><span>${(x.verlauf || []).length}</span></div><div class="karte">${v.map((b) => {
+    const was = b.art === 'ausgabe' ? `${VERLAUF_NAME.ausgabe} ${b.an}` : VERLAUF_NAME[b.art] || b.art;
+    const menge = x.art === 'lager' && b.menge !== undefined ? `${b.art === 'entnahme' ? '−' : b.menge > 0 ? '+' : ''}${mengeText(b.art === 'entnahme' ? b.menge : b.menge)} ${x.einheit}` : '';
+    return `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(was)}${b.projektName ? ` · ${esc(b.projektName)}` : ''}</span>
+      <span class="zeile-sub">${esc([b.datum ? formatDatum(b.datum) : '', b.km ? `${Number(b.km).toLocaleString('de-DE')} km` : '', b.wer, b.notiz].filter(Boolean).join(' · '))}</span></span>${menge ? `<span class="betrag">${esc(menge)}</span>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+
+/** Detailansicht mit den Aktionen je Art. */
+function inventarDetail(x) {
+  const heute = heuteIso();
+  const info = (l, w) => (w === '' || w == null ? '' : `<div class="zeile"><span class="zeile-main"><span class="zeile-sub">${esc(l)}</span><span class="zeile-titel">${esc(w)}</span></span></div>`);
+  let infos = '';
+  let aktionen = '';
+  if (x.art === 'lager') {
+    infos = [info('Bestand', `${mengeText(x.bestand)} ${x.einheit}`), info('Mindestbestand', x.mindestbestand === '' ? '' : `${mengeText(x.mindestbestand)} ${x.einheit}`), info('Artikelnummer', x.artikelnummer), info('Lagerort', x.lagerort),
+      info('EK netto', x.ek === '' || x.ek == null ? '' : `${formatEuro(x.ek)} je ${x.einheit} · Wert ${formatEuro((Number(x.bestand) || 0) * x.ek)}`), info('Lieferant', x.lieferant)].join('');
+    aktionen = `<div class="reihe"><button type="button" class="btn block" data-akt="entnahme" style="margin:0">➖ Entnahme</button><button type="button" class="btn sekundaer block" data-akt="zugang" style="margin:0">➕ Zugang</button></div>
+      <button type="button" class="btn sekundaer block" data-akt="inventur" style="margin-top:8px">🔢 Inventur: Bestand gezählt</button>`;
+  } else if (x.art === 'werkzeug') {
+    const s = x.standort || { typ: 'lager', name: 'Lager' };
+    infos = [info('Wo', s.typ === 'lager' ? 'im Lager' : `bei ${s.name}${s.seit ? ` seit ${formatDatum(s.seit)}` : ''}`), info('Inventarnummer', x.inventarnummer), info('Seriennummer', x.seriennummer), info('Hersteller / Modell', x.hersteller),
+      info('Kauf', [x.kaufdatum ? formatDatum(x.kaufdatum) : '', x.kaufpreis !== '' && x.kaufpreis != null ? formatEuro(x.kaufpreis) : ''].filter(Boolean).join(' · ')),
+      info('Prüfung', [x.letztePruefung ? `zuletzt ${formatDatum(x.letztePruefung)}` : '', x.naechstePruefung ? `nächste ${formatDatum(x.naechstePruefung)}${x.naechstePruefung < heute ? ' (überfällig)' : ''}` : '', x.pruefIntervall ? `alle ${x.pruefIntervall} Monate` : ''].filter(Boolean).join(' · '))].join('');
+    aktionen = `${s.typ === 'lager' ? '<button type="button" class="btn block" data-akt="ausgeben">👷 Ausgeben an …</button>' : '<button type="button" class="btn block" data-akt="zurueck">↩ Zurück ins Lager</button><button type="button" class="btn sekundaer block" data-akt="ausgeben" style="margin-top:8px">👷 Weitergeben an …</button>'}
+      <button type="button" class="btn sekundaer block" data-akt="pruefung" style="margin-top:8px">✅ Prüfung erledigt</button>`;
+  } else {
+    infos = [info('Modell', x.modell), info('Fahrer', x.fahrerName), info('Kilometerstand', x.km === '' || x.km == null ? '' : `${Number(x.km).toLocaleString('de-DE')} km`),
+      info('Nächste HU', x.hu ? `${formatDatum(x.hu)}${x.hu < heute ? ' (überfällig)' : ''}` : ''), info('Nächste Inspektion', [x.inspektion ? formatDatum(x.inspektion) : '', x.inspektionKm ? `bei ${Number(x.inspektionKm).toLocaleString('de-DE')} km` : ''].filter(Boolean).join(' oder ')), info('Versicherung', x.versicherung)].join('');
+    aktionen = `<button type="button" class="btn block" data-akt="km">🔢 Kilometerstand eintragen</button>
+      <div class="reihe" style="margin-top:8px"><button type="button" class="btn sekundaer block" data-akt="hu" style="margin:0">✅ HU erledigt</button><button type="button" class="btn sekundaer block" data-akt="inspektion" style="margin:0">✅ Inspektion erledigt</button></div>`;
+  }
+  const s = sheet(`
+    <h3>${INV_ICON[x.art]} ${esc(x.name)}${x.ausgemustert ? ' <small class="mute">ausgemustert</small>' : ''}</h3>
+    <div class="karte">${infos}</div>
+    ${x.notiz ? `<p class="mute klein">${esc(x.notiz)}</p>` : ''}
+    ${x.ausgemustert ? '' : `<div style="margin-top:12px">${aktionen}</div>`}
+    <button type="button" class="btn sekundaer block" id="inv-bearb" style="margin-top:8px">✎ Stammdaten bearbeiten</button>
+    ${verlaufHtml(x)}`);
+  s.querySelector('#inv-bearb').addEventListener('click', () => { schliesseSheet(); inventarSheet(x); });
+  s.querySelectorAll('[data-akt]').forEach((b) => b.addEventListener('click', async () => {
+    const akt = b.dataset.akt;
+    schliesseSheet();
+    if (['entnahme', 'zugang', 'inventur'].includes(akt)) return lagerBuchungSheet(x, akt, {});
+    if (akt === 'ausgeben') return werkzeugAusgabeSheet(x);
+    if (akt === 'zurueck') return inventarSpeichern(werkzeugUmsetzen(x, { typ: 'lager' }, { datum: heuteIso(), wer: meinName() }), `${x.name} ist zurück im Lager`);
+    return pruefungSheet(x, akt);
+  }));
+}
+
+async function inventarSpeichern(neu, meldung) {
+  try {
+    await store.put('inventar', neu);
+    if (meldung) toast(meldung, 'ok');
+    route({ scroll: window.scrollY });
+  } catch (err) { toast(err.message, 'fehler'); }
+}
+
+async function projektAuswahl(vorgabe = '') {
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const offen = projekte.filter((p) => !p._geloescht && !p.archiviert && p.status !== 'verloren')
+    .sort((a, b) => (b.geaendertAm || '').localeCompare(a.geaendertAm || '')).slice(0, 80);
+  return { projekte, kunden, html: `<option value="">– ohne Projekt –</option>${offen.map((p) => `<option value="${esc(p.id)}" ${p.id === vorgabe ? 'selected' : ''}>${esc(projektTitel(p, kunden))}</option>`).join('')}` };
+}
+
+/** Zugang, Entnahme (optional für ein Projekt) oder Inventur. artikel=null: Artikel im Formular wählen. */
+async function lagerBuchungSheet(artikel, art, { lager = [], projekt = null }) {
+  const titel = { zugang: 'Wareneingang buchen', entnahme: 'Entnahme buchen', inventur: 'Inventur: gezählter Bestand' }[art];
+  const auswahl = art === 'entnahme' ? await projektAuswahl(projekt?.id || '') : null;
+  const artikelListe = artikel ? [artikel] : lager.slice().sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const s = sheet(`
+    <h3>${titel}</h3>
+    ${projekt ? `<p class="mute klein" style="margin-top:-8px">Für ${esc(projektTitel(projekt, auswahl.kunden))} – mit EK zählt die Entnahme in der Nachkalkulation.</p>` : ''}
+    <form id="lbf">
+      ${artikel ? `<p><b>${esc(artikel.name)}</b> <span class="mute">· Bestand ${esc(mengeText(artikel.bestand))} ${esc(artikel.einheit)}</span></p>`
+        : `<label class="feld"><span>Artikel</span><select name="artikelId" required><option value="">Bitte wählen</option>${artikelListe.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(mengeText(a.bestand))} ${esc(a.einheit)})</option>`).join('')}</select></label>`}
+      <div class="reihe">
+        <label class="feld"><span>${art === 'inventur' ? 'Gezählter Bestand' : 'Menge'}</span><input name="menge" inputmode="decimal" required ${art === 'inventur' ? `value="${esc(mengeText(artikel?.bestand))}"` : ''}></label>
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(heuteIso())}" required></label>
+      </div>
+      ${auswahl && !projekt ? `<label class="feld"><span>Für Projekt</span><select name="projektId">${auswahl.html}</select></label>` : ''}
+      <label class="feld"><span>Notiz (optional)</span><input name="notiz" placeholder="${art === 'zugang' ? 'z. B. Lieferschein-Nr.' : ''}"></label>
+      <button class="btn block" type="submit">Buchen</button>
+    </form>`);
+  s.querySelector('#lbf').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      const id = artikel?.id || f.artikelId.value;
+      const aktuell = await store.get('inventar', id) || artikelListe.find((a) => a.id === id);
+      if (!aktuell) throw new Error('Bitte einen Artikel wählen.');
+      const projektId = projekt?.id || f.projektId?.value || '';
+      const p = projektId ? (projekt || auswahl.projekte.find((x) => x.id === projektId)) : null;
+      const { artikel: neu, buchung } = lagerBuchung(aktuell, {
+        art, menge: f.menge.value, datum: f.datum.value, notiz: f.notiz.value, wer: meinName(), id: uid(),
+        projektId, projektName: p ? projektTitel(p, auswahl?.kunden || []) : '',
+      });
+      await store.put('inventar', neu);
+      const einkauf = p ? entnahmeAlsEinkauf(neu, buchung) : null;
+      if (einkauf) {
+        const pa = await store.get('projekte', p.id) || p;
+        await speichereProjekt({ ...pa, einkaeufe: [...(pa.einkaeufe || []), einkauf] });
+      }
+      schliesseSheet();
+      toast(`${mengeText(Math.abs(buchung.menge))} ${neu.einheit} ${neu.name} ${art === 'zugang' ? 'eingebucht' : art === 'entnahme' ? 'entnommen' : 'gezählt'}${einkauf ? ` · ${formatEuro(einkauf.betrag)} in der Nachkalkulation` : ''}`, 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function werkzeugAusgabeSheet(w) {
+  const [ma, auswahl] = await Promise.all([tafel.mitarbeiter().catch(() => []), projektAuswahl()]);
+  const aktiv = ma.filter((m) => !m.ausgeschieden);
+  const s = sheet(`
+    <h3>${esc(w.name)} ausgeben</h3>
+    <form id="wgf">
+      <label class="feld"><span>An Mitarbeiter</span><select name="maId"><option value="">–</option>${aktiv.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select></label>
+      <label class="feld"><span>oder auf die Baustelle (Projekt)</span><select name="projektId">${auswahl.html}</select></label>
+      <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(heuteIso())}" required></label>
+      <button class="btn block" type="submit">Ausgeben</button>
+    </form>`);
+  s.querySelector('#wgf').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    const m = aktiv.find((x) => x.id === f.maId.value);
+    const p = auswahl.projekte.find((x) => x.id === f.projektId.value);
+    if (!m && !p) { toast('Bitte einen Mitarbeiter oder ein Projekt wählen.', 'fehler'); return; }
+    const an = m ? { typ: 'mitarbeiter', id: m.id, name: m.name } : { typ: 'projekt', id: p.id, name: projektTitel(p, auswahl.kunden) };
+    try {
+      const aktuell = await store.get('inventar', w.id) || w;
+      schliesseSheet();
+      await inventarSpeichern(werkzeugUmsetzen(aktuell, an, { datum: f.datum.value, wer: meinName() }), `${w.name} ist jetzt bei ${an.name}`);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+function pruefungSheet(x, was) {
+  const titel = { pruefung: 'Prüfung erledigt', hu: 'HU erledigt', inspektion: 'Inspektion erledigt', km: 'Kilometerstand' }[was];
+  const vorschlag = was === 'km' ? '' : x.art === 'werkzeug' ? (x.pruefIntervall ? `alle ${x.pruefIntervall} Monate` : 'kein Intervall hinterlegt') : was === 'hu' ? 'Vorgabe: in 24 Monaten' : 'Vorgabe: in 12 Monaten';
+  const s = sheet(`
+    <h3>${esc(x.name)}: ${titel}</h3>
+    <form id="pef">
+      ${was === 'km' ? '' : `<div class="reihe">
+        <label class="feld"><span>Erledigt am</span><input name="datum" type="date" value="${esc(heuteIso())}" required></label>
+        <label class="feld"><span>Nächste fällig</span><input name="naechste" type="date"></label>
+      </div><p class="mute klein" style="margin-top:-6px">Nächste leer lassen: ${esc(vorschlag)}.</p>`}
+      ${x.art === 'fahrzeug' ? `<label class="feld"><span>Kilometerstand</span><input name="km" inputmode="numeric" value="${esc(x.km ?? '')}" ${was === 'km' ? 'required' : ''}></label>` : ''}
+      ${was === 'km' ? '' : '<label class="feld"><span>Notiz (optional)</span><input name="notiz" placeholder="z. B. Prüfprotokoll-Nr., Werkstatt"></label>'}
+      <button class="btn block" type="submit">Speichern</button>
+    </form>`);
+  s.querySelector('#pef').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      const aktuell = await store.get('inventar', x.id) || x;
+      let neu;
+      if (was === 'km') neu = inventarAusEingabe({ ...aktuell, km: f.km.value }, aktuell);
+      else neu = pruefungErledigt(aktuell, { datum: f.datum.value, was, naechste: f.naechste.value, km: f.km?.value || '', notiz: f.notiz.value });
+      schliesseSheet();
+      await inventarSpeichern(neu, was === 'km' ? 'Kilometerstand gespeichert' : `${titel} – gespeichert`);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
 }
