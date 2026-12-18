@@ -1,6 +1,7 @@
 // Berger KI Software - App-Start, Routing und alle Ansichten.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten } from './store.js';
+import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN } from './store.js';
+import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
 import { ki } from './ki.js';
 import {
@@ -146,14 +147,57 @@ async function eigenesTeamKonto() {
   return konto ? { role: 'mitarbeiter', eigen: true, betrieb: konto.betrieb, mitarbeiterId: konto.mitarbeiterId, name: konto.name } : null;
 }
 
-/** Mitarbeiter-Login per Einladung (nur ohne Werkora und nicht in der Claude-Variante). */
-const eigenerTeamLogin = () => !werkora.verfuegbar && teamKonten.verfuegbar;
+/** Eigene Benutzer und Rollen in Berger KI (CONFIG.eigeneKonten). */
+const eigeneKonten = () => !!CONFIG.eigeneKonten;
+const istAdmin = () => !eigeneKonten() || rolle?.role === 'admin';
+
+/** Mitarbeiter-Login per Einladung (ohne Werkora oder mit eigenen Konten; nicht in der Claude-Variante). */
+const eigenerTeamLogin = () => (eigeneKonten() || !werkora.verfuegbar) && teamKonten.verfuegbar;
+
+/**
+ * Eigene Konten: Rolle aus dem Berger-KI-Konto. Fehlt es, wird ein
+ * Einladungscode eingelöst oder - solange erlaubt - das Werkora-Konto mit
+ * derselben Rolle übernommen. Ohne beides: { role: 'keiner' }.
+ */
+async function bergerKiKonto() {
+  let konto = await teamKonten.lies(nutzer.uid).catch(() => null);
+  const code = sessionStorage.getItem(EINLADUNG_KEY);
+  if (code) {
+    sessionStorage.removeItem(EINLADUNG_KEY);
+    if (!konto) {
+      try { konto = await teamKonten.einloesen(nutzer, code); toast(`Willkommen, ${konto.name || 'schön dass du da bist'}!`, 'ok'); } catch (err) { einladungFehler = err.message; }
+    }
+  }
+  if (!konto && werkora.verfuegbar) {
+    const w = await werkora.meineRolle(nutzer.uid).catch(() => null);
+    const r = ['admin', 'buero'].includes(w?.role) ? w.role : (['mitarbeiter', 'techniker'].includes(w?.role) && w.mitarbeiterId ? 'mitarbeiter' : '');
+    if (r) {
+      try { konto = await teamKonten.uebernimmWerkora(nutzer, { rolle: r, mitarbeiterId: w.mitarbeiterId, name: w.name || nutzer.name || '' }); } catch (err) { console.warn('Werkora-Konto übernehmen:', err?.message || err); }
+    }
+  }
+  if (!konto?.rolle) return { role: 'keiner' };
+  return { role: konto.rolle, mitarbeiterId: konto.mitarbeiterId || '', name: konto.name || '', betrieb: konto.betrieb, eigen: konto.rolle === 'mitarbeiter', konto };
+}
+
+/** Eigene Konten: Verbindungen laden; beim ersten Admin-Login aus Werkora übernehmen. */
+async function ladeVerbindungen() {
+  let v = await teamKonten.einstellung('verbindungen');
+  if (!v && rolle?.role === 'admin' && werkora.verfuegbar) {
+    const aus = verbindungenAusWerkora(await werkora.einstellungen(), { kiAnhang: CONFIG.kiApiUrlAusFirestore?.anhang || '' });
+    if (Object.keys(aus).length) {
+      try { v = await teamKonten.setzeEinstellung('verbindungen', { ...aus, uebernommenAm: new Date().toISOString() }); } catch (err) { console.warn('Verbindungen übernehmen:', err?.message || err); v = aus; }
+    }
+  }
+  setzeVerbindungen(v);
+}
 
 async function ladeBetrieb() {
-  rolle = werkora.verfuegbar ? await werkora.meineRolle(nutzer.uid) : await eigenesTeamKonto();
+  rolle = eigeneKonten() ? await bergerKiKonto() : werkora.verfuegbar ? await werkora.meineRolle(nutzer.uid) : await eigenesTeamKonto();
+  if (rolle?.role === 'keiner') { betrieb = null; mitarbeiterModus = false; return; }
   mitarbeiterModus = istMitarbeiterRolle(rolle);
   await initStore(nutzer.uid, { bestand: rolle?.eigen ? rolle.betrieb : null });
   if (mitarbeiterModus) { betrieb = null; return; }
+  if (eigeneKonten()) await ladeVerbindungen().catch((err) => console.warn('Verbindungen:', err?.message || err));
   // Gemeinsamer Bestand noch leer, aber eigene Daten vorhanden (erster Start
   // nach der Umstellung): automatisch übernehmen.
   if (gemeinsam()) {
@@ -194,6 +238,12 @@ function route({ scroll = 0 } = {}) {
     document.body.classList.remove('angemeldet');
     return renderLogin();
   }
+  if (rolle?.role === 'keiner') {
+    tabbar.hidden = true;
+    document.body.classList.add('ohne-tabs');
+    document.body.classList.remove('angemeldet');
+    return renderKeinZugang();
+  }
   if (mitarbeiterModus) {
     tabbar.hidden = true;
     document.body.classList.add('ohne-tabs');
@@ -230,6 +280,7 @@ function route({ scroll = 0 } = {}) {
     protokollvorlagen: [renderProtokollvorlagen, ''],
     postfach: [renderPostfach, ''],
     import: [renderImport, ''],
+    benutzer: [renderBenutzer, ''],
   };
   let render;
   let tab = '';
@@ -608,6 +659,7 @@ function menue() {
       { route: 'automatik', icon: '✉️', titel: 'Automatik: Versand & Buchhaltung', kurz: 'Automatik', sub: `Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}` },
     ] },
     { titel: 'Einstellungen', eintraege: [
+      eigeneKonten() && rolle?.role === 'admin' && { route: 'benutzer', icon: '🔑', titel: 'Benutzer & Rollen', kurz: 'Benutzer', sub: 'Wer Berger KI nutzen darf, Einladungen, Verbindungen' },
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
       { route: 'felder', icon: '🧩', titel: 'Eigene Datenfelder', kurz: 'Datenfelder', sub: 'Zusätzliche Angaben bei Projekten und Kunden' },
       (werkora.verfuegbar || lexware.verfuegbar) && { route: 'import', icon: '⇄', titel: 'Daten übernehmen', sub: 'Kunden, Artikel, Angebote und Rechnungen aus Werkora oder Lexware' },
@@ -688,7 +740,7 @@ function renderLogin(modus = 'login') {
         <button class="btn block" type="submit">${titel}</button>
         <p class="fehler" id="login-fehler" hidden></p>
         <div class="login-links">
-          ${modus === 'login' ? `${CONFIG.registrierungOffen === false ? '' : '<a href="#" data-modus="registrieren">Neu hier? Kostenlos registrieren</a>'}<a href="#" data-modus="vergessen">Passwort vergessen?</a>` : '<a href="#" data-modus="login">Zurück zur Anmeldung</a>'}
+          ${modus === 'login' ? `${CONFIG.registrierungOffen === false && !sessionStorage.getItem(EINLADUNG_KEY) ? '' : `<a href="#" data-modus="registrieren">${sessionStorage.getItem(EINLADUNG_KEY) ? 'Neu hier? Konto anlegen' : 'Neu hier? Kostenlos registrieren'}</a>`}<a href="#" data-modus="vergessen">Passwort vergessen?</a>` : '<a href="#" data-modus="login">Zurück zur Anmeldung</a>'}
         </div>
       </form>
       <p class="mute klein" style="text-align:center;margin-top:20px">
@@ -5413,6 +5465,154 @@ async function werkoraImport(kunden) {
   s.querySelector('#alle')?.addEventListener('click', async () => {
     if (await bestaetigen(`Alle ${neu.length} Kunden aus Werkora übernehmen?`, { ja: 'Übernehmen', gefahr: false })) uebernimm(neu);
     else werkoraImport(kunden);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Eigene Konten: kein Zugang, Benutzer & Rollen
+// ---------------------------------------------------------------------------
+function renderKeinZugang() {
+  document.body.dataset.seite = 'kein-zugang';
+  view.innerHTML = `
+    <div class="login">
+      <div class="login-logo">B</div>
+      <h1 class="h1" style="margin:12px 0 6px">Noch nicht freigeschaltet</h1>
+      <p class="mute">Du bist als <strong>${esc(nutzer?.email || '')}</strong> angemeldet, aber dieses Konto hat noch keinen Zugang zu ${esc(CONFIG.appName)}.</p>
+      <form id="code-form" class="karte" style="padding:16px;text-align:left">
+        <p class="mute klein" style="margin-top:0">Hast du einen Einladungscode vom Büro? Dann hier eintragen.</p>
+        ${einladungFehler ? `<p class="fehler">${esc(einladungFehler)}</p>` : ''}
+        <label class="feld"><span>Einladungscode</span><input name="code" placeholder="ABCD-EFGH-JKMN" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+        <button class="btn block" type="submit">Einlösen</button>
+      </form>
+      <button type="button" class="btn sekundaer block" id="abmelden" style="margin-top:12px">Abmelden</button>
+    </div>`;
+  view.querySelector('#code-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const code = normalisiereCode(formularDaten(e.target).code);
+    if (code.length !== 12) { einladungFehler = 'Der Code hat 12 Zeichen (Buchstaben und Ziffern).'; route(); return; }
+    einladungFehler = '';
+    sessionStorage.setItem(EINLADUNG_KEY, code);
+    e.target.querySelector('button').disabled = true;
+    await ladeBetrieb();
+    geheZu('#/');
+    route();
+  });
+  view.querySelector('#abmelden').addEventListener('click', async () => { await auth.abmelden(); nutzer = null; rolle = null; geheZu('#/'); route(); });
+}
+
+async function renderBenutzer() {
+  if (!eigeneKonten() || !istAdmin()) { view.innerHTML = `${kopf({ zurueck: '#/profil' })}<p class="mute">Nur für Admins.</p>`; return; }
+  const [konten, einladungen, zugang, verb] = await Promise.all([
+    teamKonten.konten().catch(() => []), teamKonten.einladungen().catch(() => []),
+    teamKonten.einstellung('zugang'), teamKonten.einstellung('verbindungen'),
+  ]);
+  const werkoraAn = zugang?.werkoraLogin !== false;
+  const jetzt = new Date().toISOString();
+  const ich = nutzer.uid;
+  const sortiert = [...konten].sort((a, b) => ['admin', 'buero', 'mitarbeiter'].indexOf(a.rolle) - ['admin', 'buero', 'mitarbeiter'].indexOf(b.rolle) || String(a.name || a.email).localeCompare(String(b.name || b.email), 'de'));
+  const offen = einladungen.filter((e) => !e.eingeloestVon && String(e.ablaufAm) > jetzt && e.rolle && e.rolle !== 'mitarbeiter');
+  const admins = konten.filter((k) => k.rolle === 'admin').length;
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Benutzer & Rollen</h1>
+    <p class="mute" style="margin-top:-12px">Wer ${esc(CONFIG.appName)} nutzen darf, steht hier – unabhängig von Werkora. <strong>Admin</strong>: alles inkl. Benutzer und Verbindungen. <strong>Büro</strong>: alles außer Benutzer und Verbindungen. <strong>Mitarbeiter</strong>: nur zugeteilte Baustellen, Termine und eigene Zeiten (Einladung unter Mitarbeiter › Name › App-Zugang).</p>
+    <div class="karte">${sortiert.map((k) => `
+      <div class="zeile">
+        <span class="zeile-main"><span class="zeile-titel">${esc(k.name || k.email || k.uid)}${k.uid === ich ? ' <small class="mute">(du)</small>' : ''}</span>
+          <span class="zeile-sub">${esc([k.name ? k.email : '', k.quelle === 'werkora' ? 'aus Werkora übernommen' : 'per Einladung', `seit ${formatDatum(String(k.seit || '').slice(0, 10))}`].filter(Boolean).join(' · '))}</span></span>
+        ${k.rolle === 'mitarbeiter' || k.uid === ich ? `<span class="chip">${esc(KONTO_ROLLEN[k.rolle] || k.rolle)}</span>` : `<select data-rolle="${esc(k.uid)}" aria-label="Rolle von ${esc(k.name || k.email)}">${['admin', 'buero'].map((r) => `<option value="${r}" ${k.rolle === r ? 'selected' : ''}>${KONTO_ROLLEN[r]}</option>`).join('')}</select>`}
+        ${k.uid === ich ? '' : `<button type="button" class="rund" data-konto-weg="${esc(k.uid)}" aria-label="Zugang von ${esc(k.name || k.email)} entfernen">✕</button>`}
+      </div>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine Konten.</p>'}</div>
+
+    <h2 class="h2">Einladen</h2>
+    ${offen.length ? `<div class="karte">${offen.map((e) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(e.name || 'Einladung')} · ${esc(KONTO_ROLLEN[e.rolle])}</span><span class="zeile-sub einladung-code">${esc(codeAnzeige(e.code))} · gültig bis ${esc(formatDatum(String(e.ablaufAm).slice(0, 10)))}</span></span>
+      <button type="button" class="btn klein" data-teilen="${esc(e.code)}" data-name="${esc(e.name || '')}">Senden</button><button type="button" class="rund" data-einl-weg="${esc(e.code)}" aria-label="Einladung zurückziehen">✕</button></div>`).join('')}</div>` : ''}
+    <form id="einl-form" class="karte" style="padding:14px">
+      <div class="reihe">
+        <label class="feld"><span>Name</span><input name="name" required maxlength="80" placeholder="z. B. Sabine (Büro)"></label>
+        <label class="feld"><span>Rolle</span><select name="rolle"><option value="buero">Büro</option><option value="admin">Admin</option></select></label>
+      </div>
+      <button class="btn block" type="submit">✉ Einladung erstellen</button>
+      <p class="mute klein" style="margin-bottom:0">Die Person öffnet den Link, legt mit ihrer E-Mail ein Konto an (oder meldet sich an) und ist freigeschaltet. Der Code gilt ${EINLADUNG_TAGE} Tage und nur einmal.</p>
+    </form>
+
+    <h2 class="h2">Anmeldung über Werkora</h2>
+    <div class="karte" style="padding:14px">
+      <label class="check"><input type="checkbox" id="werkora-login" ${werkoraAn ? 'checked' : ''} ${werkora.verfuegbar || !werkoraAn ? '' : 'disabled'}> <span>Werkora-Konten (Admin, Büro, Mitarbeiter) dürfen sich weiter anmelden und werden dabei als Konto übernommen</span></label>
+      <p class="mute klein" style="margin-bottom:0">${werkoraAn
+        ? 'Zum Abkoppeln von Werkora ausschalten – danach zählen nur noch die Konten oben. Wer noch fehlt, vorher einmal anmelden lassen oder einladen.'
+        : 'Ausgeschaltet: Werkora-Rollen haben keinen Einfluss mehr auf den Zugang. Die Daten-Übernahme aus Werkora funktioniert weiter, solange dein Werkora-Konto lesen darf.'}</p>
+    </div>
+
+    <h2 class="h2">Verbindungen</h2>
+    <form id="verb-form" class="karte" style="padding:14px">
+      <p class="mute klein" style="margin-top:0">${verb?.uebernommenAm ? `Aus Werkora übernommen am ${esc(formatDatum(String(verb.uebernommenAm).slice(0, 10)))}. ` : ''}Diese Angaben nutzt ${esc(CONFIG.appName)} statt der Werkora-Einstellungen.</p>
+      ${VERBINDUNG_FELDER.map(([feld, label, ph]) => feld === 'lexwareSecret'
+        ? `<label class="feld"><span>${label}</span><input name="${feld}" type="password" autocomplete="new-password" placeholder="${verb?.lexwareSecret ? '•••••• (gespeichert – leer lassen zum Behalten)' : ''}"></label>`
+        : `<label class="feld"><span>${label}</span><input name="${feld}" value="${esc(verb?.[feld] || '')}" placeholder="${esc(ph)}" ${feld.endsWith('Url') ? 'inputmode="url"' : ''}></label>`).join('')}
+      <div class="reihe">
+        <button class="btn" type="submit">Speichern</button>
+        ${werkora.verfuegbar ? '<button type="button" class="btn sekundaer" id="verb-werkora">Aus Werkora übernehmen</button>' : ''}
+      </div>
+    </form>`;
+
+  const fehler = (err) => toast(err.message || String(err), 'fehler');
+  view.querySelectorAll('[data-rolle]').forEach((sel) => sel.addEventListener('change', async () => {
+    const k = konten.find((x) => x.uid === sel.dataset.rolle);
+    if (k.rolle === 'admin' && sel.value !== 'admin' && admins <= 1) { toast('Es muss mindestens einen Admin geben.', 'fehler'); sel.value = 'admin'; return; }
+    try { await teamKonten.aendereKonto(k.uid, { rolle: sel.value }); toast(`${k.name || k.email} ist jetzt ${KONTO_ROLLEN[sel.value]}`, 'ok'); route(); } catch (err) { fehler(err); route(); }
+  }));
+  view.querySelectorAll('[data-konto-weg]').forEach((b) => b.addEventListener('click', async () => {
+    const k = konten.find((x) => x.uid === b.dataset.kontoWeg);
+    const hinweis = werkoraAn && k.quelle === 'werkora' ? ' Solange die Anmeldung über Werkora an ist, wird das Konto beim nächsten Login wieder übernommen – dafür in Werkora die Rolle entziehen oder die Werkora-Anmeldung ausschalten.' : '';
+    if (!(await bestaetigen(`Zugang von ${k.name || k.email} entfernen?${hinweis}`, { ja: 'Entfernen' }))) return;
+    try { await teamKonten.entferneKonto(k.uid); toast('Zugang entfernt', 'ok'); route(); } catch (err) { fehler(err); }
+  }));
+  const teilen = async (code, name) => {
+    const link = `${location.origin}${location.pathname}?einladung=${code}`;
+    const text = `Hallo ${name || ''}, hier ist dein Zugang zu ${CONFIG.appName} von ${betrieb.firmenname || 'uns'}: ${link}\nKonto mit deiner E-Mail anlegen oder anmelden – fertig. Falls nach dem Code gefragt wird: ${codeAnzeige(code)}. Er gilt ${EINLADUNG_TAGE} Tage und nur einmal.`;
+    if (navigator.share) { try { await navigator.share({ title: 'Einladung', text }); return; } catch (err) { if (err?.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(text); toast('Einladung kopiert – jetzt per WhatsApp oder E-Mail schicken', 'ok'); } catch { toast(`Code: ${codeAnzeige(code)}`, 'ok'); }
+  };
+  view.querySelectorAll('[data-teilen]').forEach((b) => b.addEventListener('click', () => teilen(b.dataset.teilen, b.dataset.name)));
+  view.querySelectorAll('[data-einl-weg]').forEach((b) => b.addEventListener('click', async () => {
+    try { await teamKonten.entferneEinladung(b.dataset.einlWeg); route(); } catch (err) { fehler(err); }
+  }));
+  view.querySelector('#einl-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { name, rolle: r } = formularDaten(e.target);
+    e.target.querySelector('button').disabled = true;
+    try {
+      const code = einladungsCode();
+      await teamKonten.einladen({ code, name, rolle: r, tage: EINLADUNG_TAGE });
+      await teilen(code, name);
+      route();
+    } catch (err) { fehler(err); e.target.querySelector('button').disabled = false; }
+  });
+  view.querySelector('#werkora-login').addEventListener('change', async (e) => {
+    const an = e.target.checked;
+    if (!an && !(await bestaetigen(`Anmeldung über Werkora ausschalten? Danach haben nur noch die ${konten.length} Konten oben Zugang (${admins} Admin${admins === 1 ? '' : 's'}). Werkora-Konten ohne eigenes Konto werden ausgesperrt.`, { ja: 'Ausschalten' }))) { e.target.checked = true; return; }
+    try { await teamKonten.setzeEinstellung('zugang', { werkoraLogin: an }); toast(an ? 'Werkora-Anmeldung wieder an' : 'Berger KI ist jetzt von Werkora-Rollen unabhängig', 'ok'); route(); } catch (err) { fehler(err); route(); }
+  });
+  const verbForm = view.querySelector('#verb-form');
+  verbForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const v = verbindungenAusFormular(formularDaten(verbForm), verb || {});
+      const gespeichert = await teamKonten.setzeEinstellung('verbindungen', { ...v, ...(verb?.uebernommenAm ? { uebernommenAm: verb.uebernommenAm } : {}) });
+      setzeVerbindungen(gespeichert);
+      toast('Verbindungen gespeichert', 'ok');
+      route();
+    } catch (err) { fehler(err); }
+  });
+  view.querySelector('#verb-werkora')?.addEventListener('click', async () => {
+    const aus = verbindungenAusWerkora(await werkora.einstellungen(), { kiAnhang: CONFIG.kiApiUrlAusFirestore?.anhang || '' });
+    if (!Object.keys(aus).length) { toast('In Werkora sind keine Verbindungen lesbar.', 'fehler'); return; }
+    try {
+      const gespeichert = await teamKonten.setzeEinstellung('verbindungen', { ...(verb || {}), ...aus, uebernommenAm: new Date().toISOString() });
+      setzeVerbindungen(gespeichert);
+      toast('Aus Werkora übernommen', 'ok');
+      route();
+    } catch (err) { fehler(err); }
   });
 }
 

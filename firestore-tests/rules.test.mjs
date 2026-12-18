@@ -829,6 +829,91 @@ await pruefe('R74: Büro schreibt Baustellenblätter, liest und löscht Meldunge
   await assertFails(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'admin-1', 'baustellen', 'p1')));
 });
 
+// --- Berger KI: eigene Konten (bergerKiKonten), Einladungen, Werkora abschalten ---
+const ab = (tage) => Timestamp.fromMillis(Date.now() + tage * 86400000);
+const konto = (uid, extra = {}) => ({ uid, email: `${uid}@test.de`, name: uid, betrieb: 'gemeinsam', rolle: 'admin', mitarbeiterId: '', quelle: 'werkora', seit: '2026-12-18', ...extra });
+
+await pruefe('R80: Übernahme aus Werkora nur mit derselben Rolle, nur für sich selbst', async () => {
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'admin-1'), konto('admin-1')));
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKiKonten', 'buero-1'), konto('buero-1', { rolle: 'buero' })));
+  await assertFails(setDoc(doc(bergerDb('admin-2'), 'bergerKiKonten', 'admin-2'), konto('admin-2', { rolle: 'buero' })), 'andere Rolle als in Werkora');
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKiKonten', 'mitarbeiter-2'), konto('mitarbeiter-2', { rolle: 'admin' })), 'Mitarbeiter wird nicht Admin');
+  await assertSucceeds(setDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKiKonten', 'mitarbeiter-2'), konto('mitarbeiter-2', { rolle: 'mitarbeiter', mitarbeiterId: 'ma-2' })));
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-3'), 'bergerKiKonten', 'mitarbeiter-3'), konto('mitarbeiter-3', { rolle: 'mitarbeiter', mitarbeiterId: 'ma-2' })), 'fremde mitarbeiterId');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'kunde-1'), konto('kunde-1')), 'nicht für andere');
+  await assertFails(setDoc(doc(bergerDb('kunde-1'), 'bergerKiKonten', 'kunde-1'), konto('kunde-1', { rolle: 'buero' })));
+  await assertFails(setDoc(doc(bergerDb('neu-1'), 'bergerKiKonten', 'neu-1'), konto('neu-1')), 'ohne Werkora-Rolle keine Übernahme');
+  await assertSucceeds(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKiKonten', 'mitarbeiter-2')));
+  await assertFails(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKiKonten', 'admin-1')));
+  await assertSucceeds(getDocs(collection(bergerDb('buero-1'), 'bergerKiKonten')));
+  await assertFails(getDocs(collection(bergerDb('mitarbeiter-2'), 'bergerKiKonten')));
+});
+
+await pruefe('R81: Einladung mit Rolle: Admin lädt Büro ein, Büro nur Mitarbeiter, einmal einlösbar', async () => {
+  const e = (code, extra = {}) => ({ code, betrieb: 'gemeinsam', rolle: 'buero', mitarbeiterId: '', name: 'Neu', erstelltVon: 'admin-1', erstelltAm: '2026-12-18', ablaufAm: ab(14), eingeloestVon: null, ...extra });
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiEinladungen', 'CODEBUERO001'), e('CODEBUERO001')));
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKiEinladungen', 'CODEADMIN001'), e('CODEADMIN001', { rolle: 'admin', erstelltVon: 'buero-1' })), 'Büro darf keine Admins einladen');
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKiEinladungen', 'CODEMA000001'), e('CODEMA000001', { rolle: 'mitarbeiter', mitarbeiterId: 'ma-9', erstelltVon: 'buero-1' })));
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiEinladungen', 'CODEMA000002'), e('CODEMA000002', { rolle: 'mitarbeiter' })), 'Mitarbeiter-Einladung braucht mitarbeiterId');
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKiEinladungen', 'CODEMA000003'), e('CODEMA000003', { erstelltVon: 'mitarbeiter-2' })));
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiEinladungen', 'CODELANG0001'), e('CODELANG0001', { ablaufAm: ab(60) })));
+  // Einlösen: neues Konto ohne Werkora-Rolle
+  const { writeBatch } = await import('firebase/firestore');
+  const einloesen = async (uid, code, rolle, mitarbeiterId = '') => {
+    const db = bergerDb(uid);
+    const b = writeBatch(db);
+    b.set(doc(db, 'bergerKiKonten', uid), konto(uid, { rolle, mitarbeiterId, quelle: 'einladung', einladung: code }));
+    b.update(doc(db, 'bergerKiEinladungen', code), { eingeloestVon: uid, eingeloestAm: '2026-12-18' });
+    return b.commit();
+  };
+  await assertFails(einloesen('neu-1', 'CODEBUERO001', 'admin'), 'Rolle aus der Einladung');
+  await assertSucceeds(einloesen('neu-1', 'CODEBUERO001', 'buero'));
+  await assertFails(einloesen('neu-2', 'CODEBUERO001', 'buero'), 'nur einmal');
+  await assertSucceeds(einloesen('neu-ma', 'CODEMA000001', 'mitarbeiter', 'ma-9'));
+  // Das eingeladene Büro-Konto (ohne Werkora-Rolle) arbeitet im gemeinsamen Bestand
+  await assertSucceeds(getDoc(doc(bergerDb('neu-1'), 'bergerKi', 'gemeinsam')));
+  await assertFails(getDoc(doc(bergerDb('neu-ma'), 'bergerKi', 'gemeinsam')));
+});
+
+await pruefe('R82: Admin ändert Rollen anderer, nie die eigene; Büro entfernt nur Mitarbeiter', async () => {
+  await assertSucceeds(updateDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'neu-1'), { rolle: 'admin' }));
+  await assertSucceeds(updateDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'neu-1'), { rolle: 'buero' }));
+  await assertFails(updateDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'admin-1'), { rolle: 'buero' }), 'eigene Rolle');
+  await assertFails(updateDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'neu-1'), { rolle: 'chef' }));
+  await assertFails(updateDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'neu-1'), { uid: 'x' }));
+  await assertFails(updateDoc(doc(bergerDb('buero-1'), 'bergerKiKonten', 'neu-1'), { rolle: 'admin' }), 'Büro vergibt keine Rollen');
+  await assertFails(deleteDoc(doc(bergerDb('buero-1'), 'bergerKiKonten', 'neu-1')), 'Büro entfernt kein Büro');
+  await assertSucceeds(deleteDoc(doc(bergerDb('buero-1'), 'bergerKiKonten', 'neu-ma')));
+  await assertFails(deleteDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'admin-1')), 'sich selbst nicht');
+});
+
+await pruefe('R83: Verbindungen nur für Büro lesbar, nur Admin schreibt', async () => {
+  const v = { kiApiUrl: 'https://ki.example', lexwareUrl: 'https://lex.example', lexwareSecret: 'geheim', googleClientId: 'abc' };
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiEinstellungen', 'verbindungen'), v));
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKiEinstellungen', 'verbindungen'), v));
+  await assertSucceeds(getDoc(doc(bergerDb('neu-1'), 'bergerKiEinstellungen', 'verbindungen')));
+  await assertFails(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKiEinstellungen', 'verbindungen')));
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiEinstellungen', 'verbindungen'), { ...v, fremd: 1 }));
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiEinstellungen', 'sonstwas'), { a: 1 }));
+});
+
+await pruefe('R84: Werkora-Login abschalten: nur Berger-KI-Konten zählen noch', async () => {
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKiEinstellungen', 'zugang'), { werkoraLogin: false }), 'nur Admin');
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiEinstellungen', 'zugang'), { werkoraLogin: false }));
+  // admin-2 hat nur die Werkora-Rolle, kein eigenes Konto
+  await assertFails(getDoc(doc(bergerDb('admin-2'), 'bergerKi', 'gemeinsam')));
+  await assertFails(setDoc(doc(bergerDb('admin-2'), 'bergerKiKonten', 'admin-2'), konto('admin-2')), 'keine Übernahme mehr');
+  // mitarbeiter-3 (nur Werkora) verliert den Baustellenzugang, mitarbeiter-2 (eigenes Konto) nicht
+  await assertFails(getDoc(doc(bergerDb('mitarbeiter-3'), 'bergerKi', 'gemeinsam', 'baustellen', 'p1')));
+  await assertSucceeds(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'gemeinsam', 'baustellen', 'p1')));
+  // Eigene Konten arbeiten weiter
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam')));
+  await assertSucceeds(getDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'projekte', 'p1')));
+  // Wieder einschalten
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiEinstellungen', 'zugang'), { werkoraLogin: true }));
+  await assertSucceeds(getDoc(doc(bergerDb('admin-2'), 'bergerKi', 'gemeinsam')));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

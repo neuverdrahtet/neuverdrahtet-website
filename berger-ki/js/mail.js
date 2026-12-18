@@ -7,6 +7,7 @@
 import { CONFIG, DEMO_MODUS } from './config.js';
 import { werkora } from './anbindung.js';
 import { mimeNachricht, base64url } from './versand.js';
+import { verbindung } from './verbindungen.js';
 
 const DEMO = DEMO_MODUS && new URLSearchParams(globalThis.location?.search || '').get('anbindung') === 'demo';
 const SCOPE = 'https://www.googleapis.com/auth/gmail.send';
@@ -55,13 +56,13 @@ function ladeGis() {
 
 export const mail = {
   /** Ob Versand grundsätzlich möglich ist (Demo, Token oder Client-ID). */
-  get verfuegbar() { return DEMO || !!gespeicherterToken() || !!clientId || !!CONFIG.googleClientId || werkora.verfuegbar; },
+  get verfuegbar() { return DEMO || !!gespeicherterToken() || !!clientId || !!verbindung('googleClientId') || !!CONFIG.googleClientId || werkora.verfuegbar; },
   /** Ob jetzt ohne Rückfrage gesendet werden kann. */
   bereit() { return DEMO || !!gespeicherterToken(); },
   /** Vorbereiten (vor einem Klick aufrufen, damit das Popup nicht blockiert wird). */
   async vorbereiten() {
     if (DEMO || gespeicherterToken()) return true;
-    if (!clientId) clientId = CONFIG.googleClientId || (werkora.verfuegbar ? (await werkora.einstellungen())?.googleClientId : '') || '';
+    if (!clientId) clientId = verbindung('googleClientId') || CONFIG.googleClientId || (werkora.verfuegbar ? (await werkora.einstellungen())?.googleClientId : '') || '';
     if (!clientId) return false;
     await ladeGis();
     return true;

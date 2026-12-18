@@ -15,3 +15,17 @@ export function rollenPruefung(leseRolle, erlaubt = ERLAUBTE_ROLLEN) {
     }
   };
 }
+
+/**
+ * Rolle für Berger KI: zuerst das eigene Konto (bergerKiKonten/{uid}.rolle),
+ * sonst die Werkora-Rolle (users/{uid}.role) - die aber nur, solange
+ * bergerKiEinstellungen/zugang.werkoraLogin nicht false ist (wie firestore.rules).
+ * Quellen sind Funktionen, damit nur gelesen wird, was nötig ist.
+ */
+export async function bergerKiRolle(uid, { leseKonto, leseWerkoraRolle, leseZugang }) {
+  const konto = await leseKonto(uid);
+  if (konto?.rolle) return konto.rolle;
+  const zugang = await leseZugang();
+  if (zugang?.werkoraLogin === false) return null;
+  return leseWerkoraRolle(uid);
+}
