@@ -124,7 +124,10 @@ export function gobdAbschnitte(betrieb = {}, { appName = 'Berger KI Software', h
 
 /** Ein Projekt mit (auch stornierter) Rechnung oder Abschlag darf wegen der Aufbewahrungspflicht nicht gelöscht werden. */
 export function loeschbar(p) {
-  return !(p?.rechnung || (p?.abschlaege || []).length || (p?.archiv || []).length);
+  // Aus Werkora/Lexware übernommene Rechnungen sind nur Kopien – das Original
+  // bleibt dort aufbewahrt. Solche Projekte dürfen wieder entfernt werden.
+  const nurKopie = p?.rechnung?.importiert && !(p.rechnung.storno);
+  return !((p?.rechnung && !nurKopie) || (p?.abschlaege || []).length || (p?.archiv || []).length);
 }
 
 // ---------------------------------------------------------------------------

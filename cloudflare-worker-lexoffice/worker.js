@@ -136,6 +136,39 @@ async function fetchAlleArtikel(env) {
   return all;
 }
 
+
+// --- Datenübernahme nach Berger KI (nur lesen) ---
+// Lexware erlaubt etwa 2 Anfragen pro Sekunde; zwischen Seiten und Belegen
+// wird deshalb kurz gewartet. Je Aufruf höchstens 10 Belege, damit ein
+// Worker-Aufruf weit unter dem Subrequest-Limit bleibt.
+const IMPORT_PAUSE_MS = 550;
+const pause = (env) => new Promise((r) => setTimeout(r, Number(env.LEX_PAUSE_MS ?? IMPORT_PAUSE_MS)));
+const LEX_ID = /^[0-9a-f-]{36}$/i;
+
+/** Alle Kontakte mit Kundenrolle, paginiert (je Seite 250). */
+async function fetchAlleKunden(env, { maxSeiten = 40 } = {}) {
+  const all = [];
+  for (let page = 0; page < maxSeiten; page++) {
+    if (page) await pause(env);
+    const data = await lexofficeFetch(env, `/contacts?customer=true&page=${page}&size=250`);
+    all.push(...(data.content || []));
+    if (data.last !== false || !data.content?.length) break;
+  }
+  return all;
+}
+
+/** Belegliste (Angebote oder Rechnungen) aller Status, paginiert. */
+async function fetchBelegliste(env, voucherType, { maxSeiten = 40 } = {}) {
+  const all = [];
+  for (let page = 0; page < maxSeiten; page++) {
+    if (page) await pause(env);
+    const data = await lexofficeFetch(env, `/voucherlist?voucherType=${voucherType}&voucherStatus=any&page=${page}&size=250`);
+    all.push(...(data.content || []));
+    if (data.last !== false || !data.content?.length) break;
+  }
+  return all;
+}
+
 // --- Beleg-Upload (Files-API) + Einkaufs-Beleg anlegen (Vouchers-API) ---
 // Zwei getrennte Aufrufe, wie von lexoffice vorgegeben: erst die Datei
 // hochladen (liefert eine fileId), dann den Voucher mit dieser fileId
@@ -291,6 +324,34 @@ export default {
       if (body.action === 'articles') {
         const artikel = await fetchAlleArtikel(env);
         return new Response(JSON.stringify({ artikel }), { status: 200, headers: { ...headers, 'Content-Type': 'application/json' } });
+      }
+
+      if (body.action === 'contacts-all') {
+        const contacts = await fetchAlleKunden(env);
+        return new Response(JSON.stringify({ contacts }), { status: 200, headers: { ...headers, 'Content-Type': 'application/json' } });
+      }
+
+      if (body.action === 'voucherlist') {
+        if (!['quotation', 'invoice'].includes(body.voucherType)) {
+          return new Response(JSON.stringify({ error: 'voucherType muss quotation oder invoice sein.' }), { status: 400, headers: { ...headers, 'Content-Type': 'application/json' } });
+        }
+        const vouchers = await fetchBelegliste(env, body.voucherType);
+        return new Response(JSON.stringify({ vouchers }), { status: 200, headers: { ...headers, 'Content-Type': 'application/json' } });
+      }
+
+      if (body.action === 'voucher-details') {
+        const pfad = { quotation: 'quotations', invoice: 'invoices' }[body.voucherType];
+        const ids = Array.isArray(body.ids) ? body.ids : [];
+        if (!pfad || !ids.length || ids.length > 10 || !ids.every((id) => typeof id === 'string' && LEX_ID.test(id))) {
+          return new Response(JSON.stringify({ error: 'voucherType (quotation/invoice) und 1–10 gültige ids nötig.' }), { status: 400, headers: { ...headers, 'Content-Type': 'application/json' } });
+        }
+        const belege = [];
+        const fehler = [];
+        for (const [i, id] of ids.entries()) {
+          if (i) await pause(env);
+          try { belege.push(await lexofficeFetch(env, `/${pfad}/${id}`)); } catch (e) { fehler.push({ id, error: e.message }); }
+        }
+        return new Response(JSON.stringify({ belege, fehler }), { status: 200, headers: { ...headers, 'Content-Type': 'application/json' } });
       }
 
       if (body.action === 'contacts') {

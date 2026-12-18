@@ -716,3 +716,10 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .nk-roh { margin: 8px 0; }
 .nk-wert { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .nk-tabelle td { white-space: nowrap; }
+
+/* Daten übernehmen */
+.imp-wahl{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 12px;margin:8px 0}
+.imp-ergebnis{margin:10px 0}
+.imp-tabelle{display:grid;gap:6px;margin-bottom:10px}
+.imp-tabelle>div{display:flex;gap:10px;align-items:baseline;padding:8px 10px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--linie)}
+.imp-tabelle>div span{flex:1}

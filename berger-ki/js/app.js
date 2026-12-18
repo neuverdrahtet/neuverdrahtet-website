@@ -24,6 +24,7 @@ import {
 import { unterschreibenLassen } from './unterschrift.js';
 import { links } from './links.js';
 import { werkora, lexware } from './anbindung.js';
+import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
 import { tafelTermin, mitarbeiterDatensatz, freieFarbe, MA_FARBEN, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso, zeitDatensatz, laufMinuten, zeitenFuerStundennachweis, einladungsCode, normalisiereCode, codeAnzeige, EINLADUNG_TAGE, nettoMinuten, BUNDESLAENDER, mitarbeiterAkte, abwesenheit, urlaubskonto, monatsStunden, VERTRAGSARTEN, LOHNARTEN, ABWESENHEITEN } from './team.js';
@@ -228,6 +229,7 @@ function route({ scroll = 0 } = {}) {
     vertraege: [renderVertraege, ''],
     protokollvorlagen: [renderProtokollvorlagen, ''],
     postfach: [renderPostfach, ''],
+    import: [renderImport, ''],
   };
   let render;
   let tab = '';
@@ -608,6 +610,7 @@ function menue() {
     { titel: 'Einstellungen', eintraege: [
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
       { route: 'felder', icon: '🧩', titel: 'Eigene Datenfelder', kurz: 'Datenfelder', sub: 'Zusätzliche Angaben bei Projekten und Kunden' },
+      (werkora.verfuegbar || lexware.verfuegbar) && { route: 'import', icon: '⇄', titel: 'Daten übernehmen', sub: 'Kunden, Artikel, Angebote und Rechnungen aus Werkora oder Lexware' },
       { route: 'gobd', icon: '📘', titel: 'GoBD-Verfahrensdokumentation', kurz: 'GoBD-Dokumentation', sub: 'Für Finanzamt und Steuerbüro als PDF' },
     ] },
   ].map((g) => ({ ...g, eintraege: g.eintraege.filter(Boolean) }));
@@ -5411,6 +5414,183 @@ async function werkoraImport(kunden) {
     if (await bestaetigen(`Alle ${neu.length} Kunden aus Werkora übernehmen?`, { ja: 'Übernehmen', gefahr: false })) uebernimm(neu);
     else werkoraImport(kunden);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Daten übernehmen: Kunden, Artikel/Leistungen, Angebote, Rechnungen aus
+// Werkora oder Lexware Office (nur lesend; nichts wird dort geändert)
+// ---------------------------------------------------------------------------
+const IMPORT_TEILE = [['kunden', 'Kunden'], ['preise', 'Artikel & Leistungen'], ['angebote', 'Angebote'], ['rechnungen', 'Rechnungen']];
+let importPlan = null;
+
+function renderImport() {
+  const quellen = [werkora.verfuegbar && ['werkora', 'Werkora', 'Kunden, Katalog (Artikel, Leistungen, Geräte), Angebote und Rechnungen aus der Werkora-Datenbank.'],
+    lexware.verfuegbar && ['lexware', 'Lexware Office', 'Kunden, Artikel, Angebote und Rechnungen über die Lexware-Verbindung. Lexware erlaubt nur etwa zwei Abrufe pro Sekunde – viele Belege dauern ein paar Minuten.']].filter(Boolean);
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Daten übernehmen</h1>
+    <p class="mute">Holt bestehende Daten einmalig nach Berger KI. In Werkora und Lexware wird nichts geändert. Schon übernommene Einträge werden erkannt und nicht doppelt angelegt – du kannst die Übernahme also jederzeit wiederholen.</p>
+    ${quellen.length ? quellen.map(([id, name, text]) => `
+      <form class="karte imp-quelle" data-quelle="${id}" style="padding:14px;margin-bottom:14px">
+        <h2 class="h2" style="margin-top:0">${name}</h2>
+        <p class="mute klein">${text}</p>
+        <div class="imp-wahl">${IMPORT_TEILE.map(([k, t]) => `<label class="check"><input type="checkbox" name="${k}" checked> <span>${t}</span></label>`).join('')}</div>
+        <label class="check"><input type="checkbox" name="entwuerfe"> <span>Auch Entwürfe übernehmen</span></label>
+        <div class="imp-ergebnis" aria-live="polite"></div>
+        <button class="btn block" type="submit">Prüfen</button>
+      </form>`).join('') : '<p class="hinweis-band">Weder Werkora noch Lexware ist in dieser Installation verbunden.</p>'}
+    <p class="mute klein">Angebote und Rechnungen werden als Projekte mit ihrer bisherigen Nummer angelegt (Status, Positionen, Steuerart, bezahlt/offen). Dein eigener Nummernkreis läuft unverändert weiter. Stornierte Rechnungen werden nicht übernommen.</p>`;
+  view.querySelectorAll('.imp-quelle').forEach((form) => form.addEventListener('submit', (e) => { e.preventDefault(); importPruefen(form); }));
+}
+
+async function importPruefen(form) {
+  const quelle = form.dataset.quelle;
+  const teile = Object.fromEntries([...IMPORT_TEILE.map(([k]) => k), 'entwuerfe'].map((k) => [k, form[k].checked]));
+  const ausgabe = form.querySelector('.imp-ergebnis');
+  const knopf = form.querySelector('button[type=submit]');
+  if (!IMPORT_TEILE.some(([k]) => teile[k])) { toast('Bitte mindestens einen Bereich auswählen.', 'fehler'); return; }
+  knopf.disabled = true;
+  ausgabe.innerHTML = '<p class="mute">Wird geladen …</p>';
+  try {
+    const [kunden, preise, projekte] = await Promise.all([store.list('kunden'), store.list('preise'), store.list('projekte')]);
+    const plan = quelle === 'werkora' ? await werkoraPlan(teile, { kunden, preise, projekte }) : await lexwarePlan(teile, { kunden, preise, projekte }, ausgabe);
+    importPlan = { quelle, teile, ...plan };
+    const zeilen = [
+      teile.kunden && [plan.kundenNeu.length, plan.kundenGesamt, 'Kunden'],
+      teile.preise && [plan.preiseNeu.length, plan.preiseGesamt, 'Artikel & Leistungen'],
+      teile.angebote && [plan.angeboteNeu, plan.angeboteGesamt, 'Angebote'],
+      teile.rechnungen && [plan.rechnungenNeu, plan.rechnungenGesamt, 'Rechnungen'],
+    ].filter(Boolean);
+    const summe = zeilen.reduce((n, [neu]) => n + neu, 0);
+    ausgabe.innerHTML = `<div class="imp-tabelle">${zeilen.map(([neu, ges, t]) => `<div><span>${t}</span><strong>${neu} neu</strong><small class="mute">von ${ges}</small></div>`).join('')}</div>
+      ${plan.hinweise.map((h) => `<p class="hinweis-band klein">${esc(h)}</p>`).join('')}
+      ${summe ? `<button type="button" class="btn block" id="imp-los-${quelle}">${summe} Einträge übernehmen</button>` : '<p class="mute">Alles schon da – nichts zu übernehmen.</p>'}`;
+    ausgabe.querySelector(`#imp-los-${quelle}`)?.addEventListener('click', () => importAusfuehren(form));
+  } catch (err) {
+    ausgabe.innerHTML = `<p class="hinweis-band klein">${esc(err.message || String(err))}</p>`;
+  } finally { knopf.disabled = false; }
+}
+
+async function werkoraPlan(teile, { kunden, preise, projekte }) {
+  const brauchtBelege = teile.angebote || teile.rechnungen;
+  const [wKunden, katalog, angebote, rechnungen] = await Promise.all([
+    teile.kunden || brauchtBelege ? werkora.kunden() : [],
+    teile.preise ? werkora.listeOderLeer('katalog') : [],
+    teile.angebote ? werkora.listeOderLeer('angebote') : [],
+    teile.rechnungen ? werkora.listeOderLeer('rechnungen') : [],
+  ]);
+  const hinweise = [];
+  if (teile.preise && !katalog.length) hinweise.push('Katalog leer oder für dein Konto nicht lesbar (nur Admin/Büro).');
+  if (teile.rechnungen && !rechnungen.length) hinweise.push('Keine Rechnungen gefunden oder für dein Konto nicht lesbar (nur Admin/Büro).');
+  const belege = [...angebote.map((b) => belegAusWerkora(b, 'angebot', uid)), ...rechnungen.map((b) => belegAusWerkora(b, 'rechnung', uid))];
+  return importPlanAus({
+    teile, kunden, preise, projekte, hinweise, belege,
+    quellKunden: wKunden.map((w) => ({ roh: w, ref: { werkoraId: w.id, name: w.firma || '' }, neu: () => kundeAusWerkora(w, { id: uid() }) })),
+    quellPreise: katalog.map((k) => preisAusWerkora(k, { id: uid() })).filter((p) => p.bezeichnung),
+  });
+}
+
+async function lexwarePlan(teile, { kunden, preise, projekte }, ausgabe) {
+  const brauchtBelege = teile.angebote || teile.rechnungen;
+  const kontakte = teile.kunden || brauchtBelege ? await lexware.alleKunden() : [];
+  const artikel = teile.preise ? await lexware.alleArtikel() : [];
+  const listen = {};
+  for (const [teil, typ] of [['angebote', 'quotation'], ['rechnungen', 'invoice']]) {
+    if (!teile[teil]) continue;
+    ausgabe.innerHTML = `<p class="mute">${teil === 'angebote' ? 'Angebote' : 'Rechnungen'} werden gelistet …</p>`;
+    listen[typ] = await lexware.belegliste(typ);
+  }
+  // Schon übernommene oder stornierte Belege gar nicht erst einzeln abrufen
+  const offen = (typ, art) => (listen[typ] || []).filter((v) => !['voided', ...(teile.entwuerfe ? [] : ['draft'])].includes(v.voucherStatus)
+    && !belegVorhanden(projekte, { quelle: 'lexware', art, fremdId: v.id, nummer: v.voucherNumber || '' }));
+  return importPlanAus({
+    teile, kunden, preise, projekte, hinweise: [], belege: null,
+    lexwareListen: { quotation: offen('quotation', 'angebot'), invoice: offen('invoice', 'rechnung') },
+    gesamt: { angebote: (listen.quotation || []).length, rechnungen: (listen.invoice || []).length },
+    quellKunden: kontakte.map((c) => ({ roh: c, ref: { lexwareId: c.id, name: lexwareKontaktName(c) }, neu: () => kundeAusLexware(c, { id: uid() }) })),
+    quellPreise: artikel.map((a) => preisAusLexware(a, { id: uid() })).filter((p) => p.bezeichnung),
+  });
+}
+
+function importPlanAus({ teile, kunden, preise, projekte, hinweise, belege, quellKunden, quellPreise, lexwareListen = null, gesamt = {} }) {
+  const kundenNeu = teile.kunden ? quellKunden.filter((q) => !vorhandenerKunde(kunden, q.ref)) : [];
+  const preiseNeu = [];
+  for (const p of quellPreise) if (!preisVorhanden([...preise, ...preiseNeu], p)) preiseNeu.push(p);
+  const gruppen = belege ? belegGruppen(belege, projekte, { mitEntwuerfen: teile.entwuerfe }) : null;
+  const zaehle = (art) => (gruppen ? gruppen.filter((g) => g[art]).length : lexwareListen[art === 'angebot' ? 'quotation' : 'invoice'].length);
+  return {
+    hinweise, quellKunden, kundenNeu, kundenGesamt: quellKunden.length, preiseNeu, preiseGesamt: quellPreise.length,
+    gruppen, lexwareListen,
+    angeboteNeu: teile.angebote ? zaehle('angebot') : 0, angeboteGesamt: gesamt.angebote ?? (belege || []).filter((b) => b.art === 'angebot').length,
+    rechnungenNeu: teile.rechnungen ? zaehle('rechnung') : 0, rechnungenGesamt: gesamt.rechnungen ?? (belege || []).filter((b) => b.art === 'rechnung').length,
+  };
+}
+
+async function importAusfuehren(form) {
+  const plan = importPlan;
+  if (!plan || plan.quelle !== form.dataset.quelle) return;
+  const ausgabe = form.querySelector('.imp-ergebnis');
+  form.querySelectorAll('button, input').forEach((el) => { el.disabled = true; });
+  const stand = (t) => { ausgabe.innerHTML = `<p class="mute">${esc(t)}</p>`; };
+  const ergebnis = { kunden: 0, preise: 0, angebote: 0, rechnungen: 0, fehler: [] };
+  try {
+    const kunden = await store.list('kunden');
+    for (const [i, q] of plan.kundenNeu.entries()) {
+      stand(`Kunden: ${i + 1} von ${plan.kundenNeu.length}`);
+      kunden.push(await speichereKunde(q.neu()));
+      ergebnis.kunden++;
+    }
+    for (const [i, p] of plan.preiseNeu.entries()) {
+      if (i % 20 === 0) stand(`Artikel & Leistungen: ${i + 1} von ${plan.preiseNeu.length}`);
+      await store.put('preise', p);
+      ergebnis.preise++;
+    }
+    let gruppen = plan.gruppen;
+    if (!gruppen) {
+      // Lexware: Belege jetzt einzeln abrufen (je 10 pro Aufruf)
+      const belege = [];
+      for (const [typ, art] of [['quotation', 'angebot'], ['invoice', 'rechnung']]) {
+        const ids = plan.lexwareListen[typ].map((v) => v.id);
+        for (let i = 0; i < ids.length; i += 10) {
+          stand(`${art === 'angebot' ? 'Angebote' : 'Rechnungen'} aus Lexware: ${Math.min(i + 10, ids.length)} von ${ids.length}`);
+          const r = await lexware.belegdetails(typ, ids.slice(i, i + 10));
+          belege.push(...(r.belege || []).map((b) => belegAusLexware(b, art, uid)));
+          ergebnis.fehler.push(...(r.fehler || []).map((f) => `${art} ${f.id}: ${f.error}`));
+        }
+      }
+      gruppen = belegGruppen(belege, await store.list('projekte'), { mitEntwuerfen: plan.teile.entwuerfe });
+    }
+    // Kunden der Belege: vorhandene zuordnen, fehlende aus der Quelle anlegen
+    const kundeFuer = async (ref) => {
+      if (!ref.werkoraId && !ref.lexwareId && !ref.name) return '';
+      const q = plan.quellKunden.find((x) => (ref.werkoraId && x.ref.werkoraId === ref.werkoraId) || (ref.lexwareId && x.ref.lexwareId === ref.lexwareId));
+      const da = vorhandenerKunde(kunden, { ...ref, name: q?.ref.name || ref.name });
+      if (da) return da.id;
+      const neu = q ? q.neu() : { id: uid(), firma: ref.name, erstelltAm: new Date().toISOString() };
+      const k = await speichereKunde(neu);
+      kunden.push(k);
+      ergebnis.kunden++;
+      return k.id;
+    };
+    for (const [i, g] of gruppen.entries()) {
+      stand(`Projekte anlegen: ${i + 1} von ${gruppen.length}`);
+      const haupt = g.rechnung || g.angebot;
+      try {
+        const kundeId = await kundeFuer(haupt.kunde);
+        await store.put('projekte', { ...projektAusBelegen(g, { id: uid(), kundeId }), geaendertVon: meinName() });
+        if (g.angebot) ergebnis.angebote++;
+        if (g.rechnung) ergebnis.rechnungen++;
+      } catch (err) { ergebnis.fehler.push(`${haupt.nummer || haupt.fremdId}: ${err.message}`); }
+    }
+    ansichtVeraltet = true;
+    ausgabe.innerHTML = `<p class="hinweis-band klein ok">Übernommen: ${ergebnis.kunden} Kunden, ${ergebnis.preise} Artikel & Leistungen, ${ergebnis.angebote} Angebote, ${ergebnis.rechnungen} Rechnungen.</p>
+      ${ergebnis.fehler.length ? `<details><summary>${ergebnis.fehler.length} Fehler</summary><ul>${ergebnis.fehler.slice(0, 50).map((f) => `<li>${esc(f)}</li>`).join('')}</ul></details>` : ''}`;
+    toast('Übernahme abgeschlossen', 'ok');
+  } catch (err) {
+    ausgabe.innerHTML = `<p class="hinweis-band klein">Abgebrochen: ${esc(err.message || String(err))}. Bereits Übernommenes bleibt erhalten; ein neuer Lauf macht dort weiter.</p>`;
+  } finally {
+    importPlan = null;
+    form.querySelectorAll('button, input').forEach((el) => { el.disabled = false; });
+  }
 }
 
 // ---------------------------------------------------------------------------
