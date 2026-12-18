@@ -38,11 +38,25 @@ async function idToken(uid, payload = {}) {
 // Werkora-Benutzer mit Rollen (users/{uid}.role)
 const ROLLEN = { 'admin-1': 'admin', 'buero-1': 'buero', 'mitarbeiter-1': 'mitarbeiter', 'kunde-1': 'kunde' };
 const protokoll = [];
+const intern = new Map();
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   protokoll.push(u);
   if (u.includes('securetoken@system.gserviceaccount.com')) return new Response(JSON.stringify({ keys: [jwk] }));
   if (u === 'https://oauth2.googleapis.com/token') return new Response(JSON.stringify({ access_token: 'sa-token', expires_in: 3600 }));
+  // Push-Ablage des Workers (bergerKiIntern/…) als kleiner Speicher
+  if (u.startsWith('https://firestore.googleapis.com/') && u.includes('/bergerKiIntern/')) {
+    const pfad = decodeURIComponent(new URL(u).pathname.split('/documents/')[1]);
+    const m = init.method || 'GET';
+    if (m === 'PATCH') {
+      if (u.includes('currentDocument.exists=false') && intern.has(pfad)) return new Response('{}', { status: 409 });
+      intern.set(pfad, JSON.parse(init.body).fields); return new Response('{}');
+    }
+    if (m === 'DELETE') { intern.delete(pfad); return new Response('{}'); }
+    if (intern.has(pfad)) return new Response(JSON.stringify({ fields: intern.get(pfad) }));
+    const kinder = [...intern.entries()].filter(([k]) => k.startsWith(`${pfad}/`) && k.split('/').length === pfad.split('/').length + 1);
+    return kinder.length ? new Response(JSON.stringify({ documents: kinder.map(([, f]) => ({ fields: f })) })) : new Response('{}', { status: 404 });
+  }
   if (u.startsWith('https://firestore.googleapis.com/')) {
     const uid = decodeURIComponent(u.split('/users/')[1] || '');
     if (!ROLLEN[uid]) return new Response('{}', { status: 404 });
@@ -199,6 +213,23 @@ await pruefe('B12: IDS-Connect-Rücksprung vom Shop ohne Login, nur an neuverdra
   assert(/script-src 'nonce-/.test(res.headers.get('Content-Security-Policy')), 'CSP');
   const boese = await worker.fetch(new Request(url.replace('neuverdrahtet.com', 'boese.example'), { method: 'POST', body: fd }), ENV);
   assert(!(await boese.text()).includes('boese.example'), 'keine fremde Weiterleitung');
+});
+
+await pruefe('B13: Push - Mitarbeiter darf Benachrichtigungen (nur Einplanung), Kunde nicht; Ablage in bergerKiIntern', async () => {
+  const schl = await worker.fetch(anfrage('/berger-ki/api/push/schluessel', { method: 'GET' }), ENV);
+  assert(schl.status === 200, `Schlüssel ${schl.status}`);
+  assert(Buffer.from((await schl.json()).publicKey, 'base64url').length === 65, 'VAPID-Schlüssel');
+  assert(intern.has('bergerKiIntern/_schluessel'), 'Schlüssel liegt in bergerKiIntern');
+  const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/test-1', keys: { p256dh: ('BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'), auth: 'BTBZMqHH6r4Tts7J_aSIgg' } };
+  const ma = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('mitarbeiter-1'), body: { subscription } }), ENV);
+  assert(ma.status === 200, `Mitarbeiter ${ma.status} ${await ma.clone().text()}`);
+  const d = await ma.json();
+  assert(JSON.stringify(d.ereignisse) === '["einplanung"]', `Ereignisse ${JSON.stringify(d.ereignisse)}`);
+  assert([...intern.keys()].some((k) => k.startsWith('bergerKiIntern/gemeinsam/abos/')), 'Abo im gemeinsamen Bestand');
+  const kd = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('kunde-1'), body: { subscription } }), ENV);
+  assert(kd.status === 403, `Kunde erwartet 403, war ${kd.status}`);
+  const fremd = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('admin-1'), body: { subscription: { ...subscription, endpoint: 'https://boese.example/x' } } }), ENV);
+  assert(fremd.status === 400, `fremder Push-Dienst erwartet 400, war ${fremd.status}`);
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

@@ -50,7 +50,8 @@ import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, versch
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
 import { mail } from './mail.js';
 import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes, htmlZuText } from './postfach.js';
-import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung } from './baustelle.js';
+import { pushMelde, pushMeldeUrl, pushEmpfang, oeffnePushEinstellungen } from './push.js';
+import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
   einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv,
@@ -210,6 +211,7 @@ async function ladeBetrieb() {
   mitarbeiterModus = istMitarbeiterRolle(rolle);
   await initStore(nutzer.uid, { bestand: rolle?.eigen ? rolle.betrieb : null });
   starteOffline();
+  pushEmpfang();
   if (mitarbeiterModus) { betrieb = null; return; }
   if (eigeneKonten()) await ladeVerbindungen().catch((err) => console.warn('Verbindungen:', err?.message || err));
   // Gemeinsamer Bestand noch leer, aber eigene Daten vorhanden (erster Start
@@ -1516,6 +1518,8 @@ async function bindeTeamAbschnitt(p) {
       const neu = Object.entries(formularDaten(e.target)).filter(([k, v]) => k.startsWith('ma_') && v).map(([k]) => k.slice(3));
       try {
         await speichereProjekt({ ...p, mitarbeiterIds: neu });
+        const dazu = neu.filter((m) => !ids.includes(m));
+        if (dazu.length && teamZugangMoeglich()) pushMelde('einplanung', { titel: `👷 Neue Baustelle: ${anzeigeTitel(p)}`, text: p.ort || '', url: '#/', mitarbeiterIds: dazu });
         toast(neu.length ? `Baustellenblatt für ${neu.length} Mitarbeiter freigegeben` : 'Kein Mitarbeiter mehr zugeteilt', 'ok');
         route();
       } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
@@ -2779,7 +2783,7 @@ function bindeLinkBlock(s, holeP, kunde, detailgrad, texteVorbereiten) {
         const inhalt = { ...linkInhalt(p, linkBetrieb, kunde, { detailgrad: detailgrad() }), anhaenge: t.wahl?.anhaenge || anhangVorschlag({ betrieb, kunde, typ: 'angebot', beleg: p.angebot }) };
         if (!inhalt.anhaenge.agb) delete inhalt.betrieb.agbText;
         if (!inhalt.anhaenge.widerruf) delete inhalt.betrieb.widerrufText;
-        await links.erstelle(token, nutzer.uid, inhalt);
+        await links.erstelle(token, nutzer.uid, { ...inhalt, meldeUrl: await pushMeldeUrl() });
         const neu = await speichereProjekt({
           ...p,
           status: ['kalkuliert', 'entwurf', 'fragen'].includes(p.status) ? 'versendet' : p.status,
@@ -5134,7 +5138,7 @@ async function terminLinkDialog(p) {
       const frisch = (await store.get('projekte', p.id)) || p;
       if (frisch.terminLink?.status === 'offen') await terminLinks.loesche(frisch.terminLink.token).catch(() => {});
       const token = terminLinks.neuerToken();
-      await terminLinks.erstelle(token, nutzer.uid, inhalt);
+      await terminLinks.erstelle(token, nutzer.uid, { ...inhalt, meldeUrl: await pushMeldeUrl() });
       if (form.von.value !== (betrieb.terminVon || '08:00') || form.bis.value !== (betrieb.terminBis || '16:00')) await speichereBetrieb({ terminVon: form.von.value, terminBis: form.bis.value });
       const neu = await speichereProjekt({ ...frisch, terminLink: { token, status: 'offen', art: inhalt.art, slots: inhalt.slots, ablaufAm: inhalt.ablaufAm, erstelltAm: new Date().toISOString() } });
       schliesseSheet();
@@ -6718,6 +6722,7 @@ async function renderProfil() {
     <div class="karte">
       <button type="button" class="zeile" id="export"><span class="zeile-main"><span class="zeile-titel">Alle Daten exportieren</span><span class="zeile-sub">Als JSON-Datei (DSGVO-Auskunft, Sicherung, Umzug${werkoraTeam() ? ' – mit Mitarbeitern, Terminen und Zeiten aus Werkora' : ''})</span></span></button>
       ${mitarbeiterModus ? '' : '<label class="zeile" id="import-zeile"><span class="zeile-main"><span class="zeile-titel">Daten aus Sicherung übernehmen</span><span class="zeile-sub">Export-Datei einlesen, z. B. beim Umzug in eine eigene Installation</span></span><input type="file" id="import" accept="application/json,.json" hidden></label>'}
+      ${nutzer.demo || nutzer.ohneLogin ? '' : '<button type="button" class="zeile" id="push-einstellungen"><span class="zeile-main"><span class="zeile-titel">🔔 Benachrichtigungen aufs Handy</span><span class="zeile-sub">Meldungen von der Baustelle, Kunde hat reagiert, neue Anfragen</span></span><span class="pfeil">›</span></button>'}
       ${nutzer.demo || nutzer.ohneLogin ? '' : '<button type="button" class="zeile" id="logout"><span class="zeile-main"><span class="zeile-titel">Abmelden</span></span></button>'}
       ${gemeinsam() ? '' : `<button type="button" class="zeile" id="loeschen"><span class="zeile-main"><span class="zeile-titel rot">${nutzer.demo ? 'Demo-Daten löschen' : nurDatenLoeschen() ? 'Alle Daten löschen' : 'Konto und alle Daten löschen'}</span></span></button>`}
     </div>
@@ -6782,6 +6787,7 @@ async function renderProfil() {
       route();
     } catch (err) { toast(`Abgebrochen: ${err.message}`, 'fehler'); }
   });
+  view.querySelector('#push-einstellungen')?.addEventListener('click', () => oeffnePushEinstellungen());
   view.querySelector('#logout')?.addEventListener('click', async () => { if (!(await abmeldenSicher())) return; nutzer = null; betrieb = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); });
   view.querySelector('#loeschen')?.addEventListener('click', async () => {
     if (!(await bestaetigen(`Wirklich ALLE Daten (Projekte, Kunden, Preise, Firmendaten)${nurDatenLoeschen() ? '' : ' und das Konto'} endgültig löschen? Das kann nicht rückgängig gemacht werden.`, { ja: 'Alles löschen' }))) return;
@@ -7144,6 +7150,8 @@ function plantafelTerminSheet(e, { ma }) {
       const verschoben = verschiebeTafelTermin(aktuell, { nachTag: d.datum });
       const neu = { ...verschoben, titel: String(d.titel || '').trim() || aktuell.titel, start: `${d.datum}T${d.uhrzeit || String(aktuell.start).slice(11, 16) || '08:00'}`, mitarbeiterIds: [...ev.target.querySelectorAll('input[name="ma"]:checked')].map((c) => c.value) };
       await tafel.schreibe(neu);
+      const geaendert = String(aktuell.start) !== neu.start;
+      meldeEinplanung(neu.mitarbeiterIds.filter((m) => geaendert || !(aktuell.mitarbeiterIds || []).includes(m)), { datum: d.datum, von: neu.start.slice(11, 16), titel: neu.titel, ort: neu.ort || aktuell.ort });
       toast('Termin gespeichert', 'ok');
       route();
     } catch (err) { toast(err.message, 'fehler'); }
@@ -7524,6 +7532,7 @@ function einplanenDialog(a, { ma, auslastung, kk, vorgabe = {} }) {
         ? tafelTermin({ ...daten, kundeId: kiKunde?.id || '', kiProjektId: a.quelle === 'ki' ? a.id : '' })
         : werkoraTermin({ ...daten, kundeId: a.quelle === 'werkora' ? a.kundeId : kiKunde?.werkoraId || '', projektId: a.quelle === 'werkora' ? a.id : '' });
       await tafel.schreibe(t);
+      meldeEinplanung(mitarbeiterIds, { datum: d.datum, von: d.uhrzeit, titel: d.titel, ort: d.ort });
       if (a.quelle === 'ki') {
         const p = await store.get('projekte', a.id);
         const neu = termin({ id: uid(), datum: d.datum, von: d.uhrzeit, titel: d.titel, notiz: d.notizen });
@@ -9219,6 +9228,12 @@ async function gaebExport(p) {
 let fotoQueue = null;
 let offlineGestartet = false;
 
+/** Eingeplante Mitarbeiter per Push benachrichtigen (nur mit Mitarbeiter-App). */
+function meldeEinplanung(ids, termin) {
+  if (!ids?.length || !teamZugangMoeglich()) return;
+  pushMelde('einplanung', { ...einplanungPush(termin), mitarbeiterIds: ids });
+}
+
 function starteOffline() {
   if (offlineGestartet) return;
   offlineGestartet = true;
@@ -9226,7 +9241,11 @@ function starteOffline() {
     fotoQueue = fotoWarteschlange({
       speicher: idbSpeicher(),
       hochladen: (id, name, blob, mime) => dateien.hochladen(id, name, blob, mime),
-      speichern: (m) => store.put('meldungen', baustelleMeldung({ ...m, jetzt: m.am })),
+      speichern: async (m) => {
+        const gespeichert = baustelleMeldung({ ...m, jetzt: m.am });
+        await store.put('meldungen', gespeichert);
+        pushMelde('meldung', meldungPush(gespeichert, { text: m.daten?.name || 'Foto' }));
+      },
       besitzer: () => nutzer?.uid || '',
     });
     fotoQueue.zaehle().then((n) => { if (n && online()) fotoQueue.nachholen(); }).catch(() => {});

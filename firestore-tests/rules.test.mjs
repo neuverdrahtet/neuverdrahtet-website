@@ -979,6 +979,21 @@ await pruefe('R88: Lager, Werkzeug und Fahrzeuge nur für Admin/Büro', async ()
   await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'inventar', 'i1')));
 });
 
+await pruefe('R89: Push-Ablage bergerKiIntern ist für alle Apps gesperrt (nur der Worker per Service-Account)', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'bergerKiIntern', '_schluessel'), { publicKey: 'x', privateJwk: '{}' });
+    await setDoc(doc(ctx.firestore(), 'bergerKiIntern', 'gemeinsam', 'abos', 'a1'), { uid: 'buero-1', endpoint: 'https://fcm.googleapis.com/x' });
+  });
+  for (const db of [bergerDb('admin-1'), bergerDb('buero-1'), bergerDb('mitarbeiter-1'), testEnv.unauthenticatedContext().firestore()]) {
+    await assertFails(getDoc(doc(db, 'bergerKiIntern', '_schluessel')), 'VAPID-Schlüssel');
+    await assertFails(getDocs(collection(db, 'bergerKiIntern', 'gemeinsam', 'abos')), 'Abos auflisten');
+    await assertFails(setDoc(doc(db, 'bergerKiIntern', 'gemeinsam', 'abos', 'a2'), { uid: 'x' }), 'Abo schreiben');
+  }
+  // Link mit Melde-Adresse für den Push darf das Büro anlegen
+  const tok = 'M'.repeat(32);
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKiTermine', tok), { token: tok, uid: 'buero-1', status: 'offen', slots: [{ datum: '2027-01-04', von: '08:00' }], ablaufAm: Timestamp.fromMillis(Date.now() + 86400000), meldeUrl: 'https://worker.example/berger-ki/api/push/kunde' }));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

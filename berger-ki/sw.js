@@ -2,7 +2,7 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v50';
+const CACHE = 'kk-v51';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg',
@@ -10,7 +10,7 @@ const DATEIEN = [
   './js/config.js', './js/datanorm.js', './js/datev.js', './js/eingang.js', './js/erechnung.js', './js/gaeb.js', './js/geraete.js', './js/girocode.js',
   './js/gobd.js', './js/ids.js', './js/import.js', './js/inventar.js', './js/kalender.js', './js/ki.js', './js/kunde-angebot.js',
   './js/kunde-termin.js', './js/links.js', './js/logik.js', './js/mail.js', './js/offline.js', './js/pdf.js', './js/plantafel.js',
-  './js/plattform.js', './js/postfach.js', './js/prompts.js', './js/protokolle.js', './js/pruefung.js', './js/store.js',
+  './js/plattform.js', './js/postfach.js', './js/push.js', './js/prompts.js', './js/protokolle.js', './js/pruefung.js', './js/store.js',
   './js/team-zugang.js', './js/team.js', './js/terminwahl.js', './js/texte.js', './js/ui.js', './js/umzug.js', './js/unterschrift.js',
   './js/verbindungen.js', './js/versand.js', './js/vertraege.js', './js/zugferd.js',
   './vendor/firebase/firebase-app.js', './vendor/firebase/firebase-auth.js', './vendor/firebase/firebase-firestore.js', './vendor/firebase/firebase-storage.js',
@@ -47,4 +47,33 @@ self.addEventListener('fetch', (e) => {
       })
       .catch(() => ausSpeicher(e.request)),
   );
+});
+
+// Push-Benachrichtigungen (siehe js/push.js und worker/push.js)
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { text: e.data ? e.data.text() : '' }; }
+  const url = new URL(typeof d.url === 'string' && d.url.startsWith('#/') ? d.url : '#/', self.registration.scope).href;
+  e.waitUntil(self.registration.showNotification(String(d.titel || 'Neue Benachrichtigung').slice(0, 120), {
+    body: String(d.text || '').slice(0, 300),
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: d.tag || undefined,
+    renotify: !!d.tag,
+    data: { url },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || self.registration.scope;
+  e.waitUntil((async () => {
+    const fenster = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const app = fenster.find((c) => c.url.startsWith(self.registration.scope) && !/\/(angebot|termin)\.html/.test(c.url));
+    if (app) {
+      app.postMessage({ typ: 'kk-oeffne', url });
+      return app.focus();
+    }
+    return self.clients.openWindow(url);
+  })());
 });

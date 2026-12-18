@@ -6986,12 +6986,35 @@ async function handleBergerKi(request, env) {
       leseWerkoraRolle: async (u) => (await lies('users', u))?.role || null,
     });
   });
+  // Push-Benachrichtigungen: Rolle/Mitarbeiter wie oben, Bestand ist immer der gemeinsame
+  const pushKonto = async (uid) => {
+    if (!serviceAccount || !uid) return null;
+    const lies = (collection, id) => firestoreGetDoc({ serviceAccount, collection, id: encodeURIComponent(id) });
+    const konto = await lies('bergerKiKonten', uid);
+    let werkora = null;
+    const rolle = await bergerKiRolle(uid, {
+      leseKonto: async () => konto,
+      leseZugang: () => lies('bergerKiEinstellungen', 'zugang'),
+      leseWerkoraRolle: async (u) => (werkora = await lies('users', u))?.role || null,
+    });
+    if (!rolle) return null;
+    return { bestand: 'gemeinsam', rolle, mitarbeiterId: konto?.mitarbeiterId || werkora?.mitarbeiterId || '' };
+  };
   return handleBergerKiApi(request, {
     ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
     ALLOWED_ORIGINS: env.ALLOWED_ORIGINS,
     MODEL_ID: env.BERGER_KI_MODEL_ID || env.MODEL_ID,
     FIREBASE_PROJECT_ID: serviceAccount?.project_id || 'neuverdrahtet-verwaltung',
-  }, { pruefeZugang, praefix: '/berger-ki' });
+    FIREBASE_SERVICE_ACCOUNT_JSON: env.FIREBASE_SERVICE_ACCOUNT_JSON,
+    // Abos + VAPID-Schlüssel: Sammlung ohne Regel in firestore.rules -> für Apps gesperrt
+    PUSH_SAMMLUNG: 'bergerKiIntern',
+    PUSH_KONTAKT: 'https://neuverdrahtet.com',
+    FIRESTORE_SAMMLUNG: 'bergerKi',
+    GEMEINSAMER_BESTAND: 'gemeinsam',
+    KONTEN_SAMMLUNG: 'bergerKiKonten',
+    LINK_SAMMLUNG: 'bergerKiLinks',
+    TERMIN_SAMMLUNG: 'bergerKiTermine',
+  }, { pruefeZugang, praefix: '/berger-ki', pushKonto });
 }
 
 export default {

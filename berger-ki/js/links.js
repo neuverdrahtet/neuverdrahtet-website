@@ -12,9 +12,22 @@ const iso = (t) => (t?.toDate ? t.toDate().toISOString() : t || '');
 const sauber = (o) => JSON.parse(JSON.stringify(o));
 
 /**
+ * Kundenseite meldet dem KI-Server "beantwortet" (Push ans Büro). Der Server
+ * prüft am Link-Dokument selbst, ob die Antwort frisch ist - hier nur
+ * Best-Effort ohne Rückmeldung an den Kunden.
+ */
+export function meldeAntwort(meldeUrl, art, token) {
+  if (DEMO_MODUS || !meldeUrl) return;
+  let u;
+  try { u = new URL(meldeUrl); } catch { return; }
+  if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) return;
+  fetch(u.href, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ art, token }), keepalive: true }).catch(() => {});
+}
+
+/**
  * Öffentliche Links einer Sammlung; seite = Kundenseite neben der App.
  */
-function linkSpeicher({ SAMMLUNG, DEMO_KEY, seite }) {
+function linkSpeicher({ SAMMLUNG, DEMO_KEY, seite, art }) {
   const ref = (token) => doc(db(), SAMMLUNG, token);
   const demoAlle = () => { try { return JSON.parse(localStorage.getItem(DEMO_KEY) || '{}'); } catch { return {}; } };
   const demoSchreib = (alle) => localStorage.setItem(DEMO_KEY, JSON.stringify(alle));
@@ -55,8 +68,16 @@ function linkSpeicher({ SAMMLUNG, DEMO_KEY, seite }) {
       }
     },
 
-    /** Antwort des Kunden, z. B. status 'angenommen' (mit Unterschrift) oder 'abgelehnt'. */
-    async antworte(token, status, antwort) {
+    /**
+     * Antwort des Kunden, z. B. status 'angenommen' (mit Unterschrift) oder 'abgelehnt'.
+     * meldeUrl (aus dem Link): danach den Betrieb per Push benachrichtigen.
+     */
+    async antworte(token, status, antwort, { meldeUrl = '' } = {}) {
+      await this.speichereAntwort(token, status, antwort);
+      meldeAntwort(meldeUrl, art, token);
+    },
+
+    async speichereAntwort(token, status, antwort) {
       if (DEMO_MODUS) {
         const alle = demoAlle();
         const l = alle[token];
@@ -80,7 +101,7 @@ function linkSpeicher({ SAMMLUNG, DEMO_KEY, seite }) {
   };
 }
 
-export const links = linkSpeicher({ SAMMLUNG: CONFIG.linkSammlung || 'angebotLinks', DEMO_KEY: 'kk-demo-links', seite: 'angebot.html' });
+export const links = linkSpeicher({ SAMMLUNG: CONFIG.linkSammlung || 'angebotLinks', DEMO_KEY: 'kk-demo-links', seite: 'angebot.html', art: 'angebot' });
 
 /** Terminvorschläge per Link (Kunde wählt einen Termin), siehe firestore.rules. */
-export const terminLinks = linkSpeicher({ SAMMLUNG: CONFIG.terminSammlung || 'terminLinks', DEMO_KEY: 'kk-demo-terminlinks', seite: 'termin.html' });
+export const terminLinks = linkSpeicher({ SAMMLUNG: CONFIG.terminSammlung || 'terminLinks', DEMO_KEY: 'kk-demo-terminlinks', seite: 'termin.html', art: 'termin' });

@@ -2,7 +2,7 @@
 // Werkora-Beschreibung und als eigener Datensatz (bergerKi/gemeinsam/anfragen).
 //
 // Ausführen: node cloudflare-worker-kostenschaetzer/tests/test_berger_ki_anfrage.mjs
-import { buildKontaktBeschreibung, anfrageFuerBergerKi } from '../worker.js';
+import { buildKontaktBeschreibung, anfrageFuerBergerKi, meldeAnfragePush } from '../worker.js';
 
 let bestanden = 0, fehlgeschlagen = 0;
 async function pruefe(name, fn) {
@@ -53,6 +53,15 @@ await pruefe('A4: Kostenrechner -> Name aus Vor-/Nachname, Ort aus kontakt bzw. 
 await pruefe('A5: überlange und ungültige Eingaben werden gekürzt bzw. verworfen', async () => {
   const a = anfrageFuerBergerKi({ id: 'x4', quelle: 'kontakt', payload: { name: 'N'.repeat(500), nachricht: 'x'.repeat(20000), terminDatum: '12.01.2027', plz: '1234567890123' } });
   assert(a.name.length === 120 && a.nachricht.length === 5000 && a.terminDatum === '' && a.plz.length === 10);
+});
+
+await pruefe('A6: Push "Neue Anfrage" geht über die Service-Bindung, Fehler bleiben folgenlos', async () => {
+  const aufrufe = [];
+  const env = { KI_ANGEBOTE: { fetch: async (url, init) => { aufrufe.push({ url, init }); return new Response('{"gesendet":1}'); } } };
+  assert(await meldeAnfragePush(env, 'abc123') === true);
+  assert(aufrufe[0].url === 'https://ki-angebote.internal/berger-ki/api/push/anfrage' && JSON.parse(aufrufe[0].init.body).id === 'abc123');
+  assert(await meldeAnfragePush({}, 'abc123') === false, 'ohne Bindung nichts');
+  assert(await meldeAnfragePush({ KI_ANGEBOTE: { fetch: async () => { throw new Error('weg'); } } }, 'x') === false, 'Fehler wird geschluckt');
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
