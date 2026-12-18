@@ -50,6 +50,7 @@ import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, versch
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
 import { mail } from './mail.js';
 import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes, htmlZuText } from './postfach.js';
+import { lohnMonat, lohnUebersichtCsv, lohnEinzelnachweisCsv, lohnStundenzettel, lodasDatei, LOHN_ARTEN } from './lohn.js';
 import { pushMelde, pushMeldeUrl, pushEmpfang, oeffnePushEinstellungen } from './push.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
 import {
@@ -6956,7 +6957,7 @@ start();
 // ---------------------------------------------------------------------------
 // Team (über Werkora): Plantafel-Warteschlange, Zeiten freigeben, Wartungen
 // ---------------------------------------------------------------------------
-const TEAM_REITER = [['planen', '📅 Einplanen'], ['zeiten', '⏱ Zeiten'], ['wartungen', '🔧 Wartungen']];
+const TEAM_REITER = [['planen', '📅 Einplanen'], ['zeiten', '⏱ Zeiten'], ['lohn', '💶 Lohn'], ['wartungen', '🔧 Wartungen']];
 
 async function renderTeam() {
   const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
@@ -6971,6 +6972,7 @@ async function renderTeam() {
   const el = view.querySelector('#team-inhalt');
   try {
     if (reiter === 'zeiten') await teamZeiten(el, teile[2]);
+    else if (reiter === 'lohn') await teamLohn(el, teile[2]);
     else if (reiter === 'wartungen') await teamWartungen(el);
     else await teamPlanen(el);
   } catch (err) {
@@ -7623,6 +7625,110 @@ async function teamZeiten(el, wocheRoh) {
     const e = eintraege.find((x) => x.id === b.dataset.zeitId);
     if (e) zeitSheet(e, { ma: ma.filter((m) => !m.ausgeschieden || m.id === e.mitarbeiterId), projekte, woche });
   }));
+}
+
+/** Stunden für die Lohnabrechnung: Monatswerte je Mitarbeiter und Exporte fürs Lohnbüro. */
+async function teamLohn(el, monatRoh) {
+  const heute = heuteIso();
+  const vormonat = () => { const d = new Date(Date.UTC(Number(heute.slice(0, 4)), Number(heute.slice(5, 7)) - 2, 1)); return d.toISOString().slice(0, 7); };
+  const monat = /^\d{4}-\d{2}$/.test(monatRoh || '') ? monatRoh : vormonat();
+  const verschiebe = (n) => { const [j, m] = monat.split('-').map(Number); return new Date(Date.UTC(j, m - 1 + n, 1)).toISOString().slice(0, 7); };
+  const [eintraege, alle, akten, freigaben, projekte] = await Promise.all([zeitQuelle.liste(), tafel.mitarbeiter(), store.list('mitarbeiter').catch(() => []), store.list('freigaben').catch(() => []), zeitQuelle.projekte().catch(() => [])]);
+  // Akte-Daten (Wochenstunden, Abwesenheiten, Personal-Nr.) wie in der Mitarbeiterakte zusammenführen
+  const akteVon = Object.fromEntries(akten.map((a) => [a.id, a]));
+  const mitarbeiter = [...alle.map((b) => ({ ...(akteVon[b.id] || {}), ...b, ...(!tafel.eigen && akteVon[b.id]?.wochenstunden !== undefined && akteVon[b.id]?.wochenstunden !== '' ? { wochenstunden: akteVon[b.id].wochenstunden } : {}) })),
+    ...akten.filter((a) => !alle.some((b) => b.id === a.id) && !a.nurAkte)];
+  const land = betrieb.bundesland || 'NW';
+  const lm = lohnMonat({ monat, eintraege, mitarbeiter, freigaben, land, projekte });
+  const monatName = new Date(`${monat}-15T12:00:00`).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+  const offen = lm.zeilen.filter((z) => z.offeneWochen.length);
+  const ohneNr = lm.zeilen.filter((z) => !z.personalnummer);
+  const h = (min) => (min === null ? '–' : stundenText(min));
+  const zeile = (titel, wert, extra = '') => (wert ? `<div class="lohn-zeile"><span>${titel}</span><b>${wert}</b>${extra}</div>` : '');
+  el.innerHTML = `
+    <div class="woche-nav">
+      <a class="rund" href="#/team/lohn/${verschiebe(-1)}" aria-label="Voriger Monat">‹</a>
+      <div><strong>${esc(monatName)}</strong><span class="mute">Stunden für die Lohnabrechnung</span></div>
+      <a class="rund" href="#/team/lohn/${verschiebe(1)}" aria-label="Nächster Monat">›</a>
+    </div>
+    ${lm.bis >= heute ? '<p class="hinweis-band">Der Monat läuft noch – die Werte sind vorläufig.</p>' : ''}
+    ${offen.length ? `<p class="hinweis-band">⚠️ Nicht alle Wochen sind freigegeben: ${offen.map((z) => `${esc(z.name)} (${z.offeneWochen.map((w) => `<a href="#/team/zeiten/${w}">KW ${kalenderwoche(w).kw}</a>`).join(', ')})`).join('; ')}. Bitte erst prüfen und freigeben.</p>` : ''}
+    <div class="stack" style="margin-bottom:16px">
+      <button type="button" class="btn block" data-lohn="uebersicht">⬇ Monatsübersicht fürs Lohnbüro (Excel/CSV)</button>
+      <div class="reihe">
+        <button type="button" class="btn sekundaer" data-lohn="einzeln">⬇ Einzelnachweis</button>
+        <button type="button" class="btn sekundaer" data-lohn="pdf">⬇ Stundenzettel</button>
+      </div>
+      <button type="button" class="btn sekundaer block" data-lohn="lodas">DATEV LODAS …</button>
+    </div>
+    ${lm.zeilen.length ? lm.zeilen.map((z) => `
+      <div class="karte lohn-karte">
+        <div class="zk-kopf"><strong>${esc(z.name)}</strong><span class="mute klein">${esc([z.personalnummer ? `Pers.-Nr. ${z.personalnummer}` : 'ohne Personal-Nr.', LOHNARTEN.find(([k]) => k === z.lohnart)?.[1] || ''].filter(Boolean).join(' · '))}</span>
+          ${z.offeneWochen.length ? '<span class="marke warn">nicht freigegeben</span>' : z.eintraege.length ? '<span class="marke ok">freigegeben</span>' : ''}</div>
+        <div class="zk-summen">
+          <span>Gearbeitet <b>${h(z.minuten.arbeit)}</b></span><span>Soll <b>${h(z.soll)}</b></span>
+          <span>Saldo <b class="${z.saldo < 0 ? 'rot' : ''}">${z.saldo === null ? '–' : esc(stundenText(z.saldo, { vorzeichen: true }))}</b></span>
+        </div>
+        ${zeile('Nachtarbeit 20–6 Uhr', z.minuten.nacht && h(z.minuten.nacht), z.minuten.nacht0 ? `<small class="mute">davon 0–4 Uhr ${h(z.minuten.nacht0)}</small>` : '')}
+        ${zeile('Sonntagsarbeit', z.minuten.sonntag && h(z.minuten.sonntag))}
+        ${zeile('Feiertagsarbeit', z.minuten.feiertag && h(z.minuten.feiertag))}
+        ${[['urlaub', 'Urlaub'], ['krank', 'Krank'], ['feiertagFrei', 'Feiertag (frei)'], ['sonder', 'Sonderurlaub'], ['schule', 'Berufsschule'], ['unbezahlt', 'Unbezahlt frei']].map(([k, t]) => zeile(t, z.tage[k] && `${formatMenge(z.tage[k])} ${z.tage[k] === 1 ? 'Tag' : 'Tage'}${z.minuten[k] ? ` · ${h(z.minuten[k])}` : ''}`)).join('')}
+      </div>`).join('') : '<div class="leer"><p>Keine Mitarbeiter und keine Zeiten in diesem Monat.</p></div>'}
+    ${lm.feiertage.length ? `<p class="mute klein">Feiertage (${esc(BUNDESLAENDER.find(([k]) => k === land)?.[1] || land)}): ${lm.feiertage.map(([d, n]) => `${esc(formatDatum(d))} ${esc(n)}`).join(', ')}.</p>` : ''}
+    <p class="mute klein">Soll = Wochenstunden aus der Mitarbeiterakte auf die Arbeitstage verteilt, ohne Feiertage. Urlaub, Krank usw. kommen aus der Akte (Abwesenheiten)${zeitQuelle.eigen ? ' oder' : ' bzw.'} aus Zeiten mit der Tätigkeit „Urlaub“, „Krank“, „Feiertag“, „Schule“. Zuschlagsstunden nach § 3b EStG: Nacht 20–6 Uhr (davon 0–4 Uhr), Sonntag, Feiertag sowie 24.12./31.12. ab 14 Uhr; die Pause wird anteilig abgezogen. Prozentsätze und Abrechnung macht das Lohnbüro.</p>`;
+  const speichere = (inhalt, name, typ) => plattform.speichere(new Blob([inhalt], { type: typ }), name);
+  el.querySelectorAll('[data-lohn]').forEach((b) => b.addEventListener('click', async () => {
+    const art = b.dataset.lohn;
+    if (art === 'lodas') return lodasSheet(lm, ohneNr);
+    b.disabled = true;
+    try {
+      if (art === 'uebersicht') await speichere(lohnUebersichtCsv(lm), `Lohn_Stunden_${monat}.csv`, 'text/csv;charset=utf-8');
+      else if (art === 'einzeln') {
+        if (!lm.zeilen.some((z) => z.eintraege.length)) throw new Error('In diesem Monat sind keine Zeiten erfasst.');
+        await speichere(lohnEinzelnachweisCsv(lm), `Lohn_Einzelnachweis_${monat}.csv`, 'text/csv;charset=utf-8');
+      } else {
+        const sz = lohnStundenzettel(lm);
+        if (!sz.zeilen.length) throw new Error('In diesem Monat sind keine Zeiten erfasst.');
+        const { blob } = await (await import('./pdf.js')).stundenzettelPdf({ sz, betrieb });
+        await plattform.speichere(blob, `Stundenzettel_${monat}.pdf`);
+      }
+    } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); } finally { b.disabled = false; }
+  }));
+}
+
+/** DATEV LODAS: Nummern vom Steuerbüro eintragen (bleiben gespeichert) und Datei erzeugen. */
+function lodasSheet(lm, ohneNr) {
+  const e = betrieb.lohnExport || {};
+  const la = e.lohnarten || {};
+  const s = sheet(`
+    <h3>DATEV LODAS</h3>
+    <p class="mute" style="margin-top:-8px">Erzeugt eine Importdatei mit den Stunden je Lohnart für LODAS. Die Nummern bekommst du vom Steuerbüro bzw. Lohnbüro; Arten ohne Nummer werden weggelassen. Bitte den ersten Import gemeinsam mit dem Steuerbüro prüfen – LODAS hängt importierte Werte an, also jede Datei nur einmal einlesen.</p>
+    ${ohneNr.length ? `<p class="hinweis-band">Ohne Personalnummer: ${ohneNr.map((z) => esc(z.name)).join(', ')} – in der Mitarbeiterakte eintragen.</p>` : ''}
+    <form id="lodas">
+      <div class="reihe">
+        <label class="feld"><span>Beraternummer</span><input name="beraterNr" inputmode="numeric" value="${esc(e.beraterNr || '')}" autocomplete="off"></label>
+        <label class="feld"><span>Mandantennummer</span><input name="mandantenNr" inputmode="numeric" value="${esc(e.mandantenNr || '')}" autocomplete="off"></label>
+      </div>
+      <div class="label">Lohnart-Nummern</div>
+      ${LOHN_ARTEN.map(([k, t]) => `<label class="feld feld-zeile"><span>${esc(t)}</span><input name="la_${k}" inputmode="numeric" maxlength="4" style="max-width:90px" value="${esc(la[k] || '')}"></label>`).join('')}
+      <label class="feld"><span>Bearbeitungsschlüssel</span><input name="bs" inputmode="numeric" maxlength="2" style="max-width:90px" value="${esc(e.bearbeitungsschluessel || '1')}"></label>
+      <button class="btn block" type="submit">Speichern und Datei erzeugen</button>
+    </form>`);
+  s.querySelector('#lodas').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    const einst = {
+      beraterNr: String(d.beraterNr || '').trim(), mandantenNr: String(d.mandantenNr || '').trim(), bearbeitungsschluessel: String(d.bs || '1').trim(),
+      lohnarten: Object.fromEntries(LOHN_ARTEN.map(([k]) => [k, String(d[`la_${k}`] || '').trim()]).filter(([, v]) => v)),
+    };
+    try {
+      for (const [k, v] of Object.entries(einst.lohnarten)) if (!/^\d{1,4}$/.test(v)) throw new Error(`Lohnart „${LOHN_ARTEN.find(([x]) => x === k)[1]}“: nur Ziffern (höchstens 4).`);
+      await speichereBetrieb({ lohnExport: einst });
+      const datei = lodasDatei(lm, einst);
+      await plattform.speichere(new Blob([datei], { type: 'text/plain' }), `LODAS_Bewegungsdaten_${lm.monat}.txt`);
+      schliesseSheet();
+    } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
+  });
 }
 
 /** Zeit erfassen/bearbeiten (Büro, eigene Zeiterfassung). Laufende Stempelzeit: hier beenden. */

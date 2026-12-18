@@ -504,7 +504,8 @@ export function abwesenheit(d, { id }) {
   return { id, art, von, bis, halb, notiz: String(d.notiz || '').trim().slice(0, 200) };
 }
 
-const tageIn = (a, von, bis, tageProWoche, frei = null) => {
+/** Arbeitstage einer Abwesenheit im Zeitraum (halbe Tage als 0,5). */
+export const tageIn = (a, von, bis, tageProWoche, frei = null) => {
   const v = a.von > von ? a.von : von;
   const b = a.bis < bis ? a.bis : bis;
   const n = werktage(v, b, tageProWoche, frei);
