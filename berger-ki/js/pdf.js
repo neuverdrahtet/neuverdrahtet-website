@@ -8,6 +8,7 @@ import {
   steuerFuer, belegSteuer, steuerHinweis,
 } from './logik.js';
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
+import { girocodeFuerBeleg, qrMatrix } from './girocode.js';
 
 function ladeSkript(src) {
   return new Promise((resolve, reject) => {
@@ -380,6 +381,16 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     y += 6;
     if (unter) { doc.setFontSize(8).setTextColor(...grau).text(unter, 110, y - 2.2); y += 2.5; }
   });
+  // QR-Code zum Bezahlen (GiroCode) links neben den Summen, wenn Platz ist
+  const epc = istRechnung && !istStorno && bb?.zahlbetrag > 0
+    ? girocodeFuerBeleg({ betrieb, betrag: bb.zahlbetrag, nummer: re.nummer, kundennummer: kunde?.kundennummer }) : null;
+  let epcGezeichnet = false;
+  let epcEnde = 0;
+  const epcSeite = doc.getNumberOfPages();
+  if (epc && y + 30 <= 262) {
+    epcEnde = zeichneGirocode(doc, epc, { x: RAND, y: y - 5, betrag: bb.zahlbetrag, dunkel, grau, breite: 84, mm: 26 });
+    epcGezeichnet = true;
+  }
   zeichneZeilen(sumZeilen, { fettLetzte: !abzugZeilen.length });
   if (abzugZeilen.length) {
     if (y > 245) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
@@ -389,6 +400,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     rest.push([istStorno ? 'Gutschrift' : 'Noch zu zahlen', formatEuro(bb.zahlbetrag)]);
     zeichneZeilen(rest);
   }
+  if (epcGezeichnet && doc.getNumberOfPages() === epcSeite) y = Math.max(y, epcEnde - 2);
   y += 6;
 
   // Schlusstext
@@ -425,6 +437,12 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   if (y + schlussZeilen.length * 4.4 > 265) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
   doc.text(schlussZeilen, RAND, y);
   y += schlussZeilen.length * 4.4 + 8;
+
+  // GiroCode, falls neben den Summen kein Platz mehr war
+  if (epc && !epcGezeichnet) {
+    if (y > 236) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
+    y = zeichneGirocode(doc, epc, { x: RAND, y, betrag: bb.zahlbetrag, dunkel, grau });
+  }
 
   // Angebot: Auftragserteilung (mit Unterschrift, falls schon unterschrieben)
   if (istNachtrag) {
@@ -635,7 +653,14 @@ export async function mahnungPdf({ projekt, betrieb, kunde, beleg, mahnung }) {
     '', 'Mit freundlichen Grüßen', betrieb.inhaber || betrieb.firmenname || '',
   ].filter((z, i) => z !== '' || i > 2);
   doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
-  doc.text(doc.splitTextToSize(schluss.join('\n'), BREITE), RAND, y);
+  const schlussZeilen = doc.splitTextToSize(schluss.join('\n'), BREITE);
+  doc.text(schlussZeilen, RAND, y);
+  y += schlussZeilen.length * 4.6 + 8;
+  const epc = mahnung.gesamt > 0 ? girocodeFuerBeleg({ betrieb, betrag: mahnung.gesamt, nummer: beleg.nummer, kundennummer: kunde?.kundennummer }) : null;
+  if (epc) {
+    if (y > 236) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
+    zeichneGirocode(doc, epc, { x: RAND, y, betrag: mahnung.gesamt, dunkel, grau });
+  }
   seitenzahlen(doc, RAND, grau);
   const dateiname = `${dateiTeil(mahnung.titel)}_${dateiTeil(beleg.nummer)}_${mahnung.datum}.pdf`;
   return { blob: doc.output('blob'), dateiname };
@@ -1266,4 +1291,39 @@ export async function protokollPdf({ projekt, pr, betrieb, kunde, fotos = [], bl
   }
   seitenzahlen(doc, RAND, grau);
   return { blob: doc.output('blob'), dateiname: `${dateiTeil(v.titel).slice(0, 40)}_${dateiTeil(anzeigeTitel(projekt)).slice(0, 30)}_${pr.datum}.pdf` };
+}
+
+/**
+ * GiroCode zeichnen (Kasten mit QR-Code und kurzer Erklärung). Liefert das
+ * neue y. Der Code ist 28 mm groß; Banking-Apps lesen ihn ab etwa 2 cm.
+ */
+function zeichneGirocode(doc, text, { x, y, betrag, dunkel, grau, mm = 28, breite = 170 }) {
+  const { groesse, dunkel: istDunkel } = qrMatrix(text);
+  const ruhe = 2; // Ruhezone in Modulen (innerhalb des weißen Kastens)
+  const m = mm / (groesse + 2 * ruhe);
+  doc.setDrawColor(220).setLineWidth(0.3).roundedRect(x, y, breite, mm + 4, 2, 2);
+  doc.setFillColor(0, 0, 0);
+  const x0 = x + 2 + ruhe * m;
+  const y0 = y + 2 + ruhe * m;
+  for (let r = 0; r < groesse; r++) {
+    // Nebeneinanderliegende dunkle Module als ein Rechteck (kleineres PDF)
+    let c = 0;
+    while (c < groesse) {
+      if (!istDunkel(r, c)) { c++; continue; }
+      let ende = c;
+      while (ende + 1 < groesse && istDunkel(r, ende + 1)) ende++;
+      doc.rect(x0 + c * m, y0 + r * m, (ende - c + 1) * m + 0.01, m + 0.01, 'F');
+      c = ende + 1;
+    }
+  }
+  const tx = x + mm + 7;
+  const schmal = breite < 120;
+  doc.setFont('helvetica', 'bold').setFontSize(schmal ? 9 : 10).setTextColor(...dunkel).text(schmal ? ['Bequem bezahlen', 'per QR-Code'] : 'Bequem bezahlen per QR-Code', tx, y + 7);
+  doc.setFont('helvetica', 'normal').setFontSize(schmal ? 7.5 : 8.5).setTextColor(...grau);
+  const erkl = schmal
+    ? `Mit der Banking-App scannen – Empfänger, IBAN, Betrag (${formatEuro(betrag)}) und Verwendungszweck sind dann ausgefüllt.`
+    : `Scannen Sie den Code mit Ihrer Banking-App (Funktion „Fotoüberweisung“ bzw. „QR-Code scannen“). Empfänger, IBAN, Betrag (${formatEuro(betrag)}) und Verwendungszweck werden automatisch übernommen.`;
+  doc.text(doc.splitTextToSize(erkl, breite - mm - 10), tx, y + (schmal ? 16.5 : 13.5));
+  doc.setTextColor(0);
+  return y + mm + 10;
 }
