@@ -33,6 +33,7 @@ import { leseKontoauszug, zuordnen, abgleichUebersicht } from './bank.js';
 import { BEWERTUNG_STANDARD, bewertungLink, bewertungNachricht, bewertungFaellig, whatsappNummer } from './bewertung.js';
 import { KONTEN, KONTENRAHMEN, datevEinstellungen, datevPruefen, zeitraum, datevBuchungen, datevUebersicht, datevStapel, debitorNummern, cp1252, datevDateiname } from './datev.js';
 import { IDS_VERSIONEN, idsEinstellungen, idsBereit, idsFormular, idsHookUrl, warenkorbXml, leseWarenkorb, positionenAusWarenkorb, einkaufAusWarenkorb, lagerZuordnung, positionenFuerShop, textAusBase64url } from './ids.js';
+import { gaebText, leseGaeb, gaebProjektInfo, gaebX84, gaebPruefen, gaebDateiname, phaseName, gaebKuerzen } from './gaeb.js';
 import { INVENTAR_ARTEN, LAGER_EINHEITEN, inventarAusEingabe, lagerBuchung, entnahmeAlsEinkauf, werkzeugUmsetzen, pruefungErledigt, inventarFaellig, inventarUebersicht, inventarSuche, lagerCsv } from './inventar.js';
 import { ANFRAGE_QUELLEN, offeneAnfragen, kundeZuAnfrage, kundeAusAnfrage, anfrageTermin, beschreibungAusAnfrage } from './anfragen.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
@@ -1245,11 +1246,13 @@ function renderNeu() {
         <button type="button" class="chip" id="ort-btn">📍 <span id="ort-label" class="ellipsis">${esc(entwurf.ort || 'Standort')}</span></button>
         <button type="button" class="chip grau" id="mic" hidden>🎙️ Diktieren</button>
         <button type="button" class="chip" id="vorlage-btn">📋 Aus Vorlage</button>
+        <label class="chip">📄 LV (GAEB)<input type="file" id="gaeb-datei" accept=".x81,.x83,.x84,.x86,.X81,.X83,.X84,.X86,.xml,application/xml,text/xml" hidden></label>
       </div>
     </div>`;
   const text = view.querySelector('#text');
   const bilderHost = view.querySelector('#bilder');
   view.querySelector('#vorlage-btn').addEventListener('click', () => waehleVorlage(entwurf));
+  view.querySelector('#gaeb-datei').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) gaebEinlesen(f, { ort: entwurf.ort }); });
   const sichern = () => sichereEntwurf(entwurf);
   text.addEventListener('input', () => { entwurf.beschreibung = text.value; sichern(); });
   if (!entwurf.beschreibung) setTimeout(() => text.focus(), 50);
@@ -1700,7 +1703,8 @@ async function renderProjekt(id) {
     ${p.ergebnis ? `
       ${pos.some((x) => x.katalogAuto) ? `<div class="karte katalog-hinweis"><p>🏬 <b>${pos.filter((x) => x.katalogAuto).length} Materialpreis${pos.filter((x) => x.katalogAuto).length === 1 ? '' : 'e'}</b> hat die App aus deinem Großhandelskatalog eingesetzt (EK + ${esc(formatMenge(betrieb.materialaufschlag || 0))} %). Bitte kurz prüfen.</p><button type="button" class="btn sekundaer block" id="katalog-pruefen">Zuordnung prüfen</button></div>` : ''}
       ${pos.length ? '<p class="hinweis-bearbeiten">✎ Tippe auf eine Position, um Bezeichnung, Menge, Einheit oder Preis zu ändern oder sie zu löschen.</p>' : ''}
-      ${gruppen.map((g) => `
+      ${p.gaeb ? gaebKarte(p) : ''}
+      ${p.gaeb ? gaebPositionenHtml(pos) : gruppen.map((g) => `
         <h2 class="h2">${esc(g.kurz)} <small>${g.id === 'arbeit' ? `${esc(formatMenge(g.stunden))} Std. · ` : ''}${esc(formatEuro(g.netto))}</small></h2>
         <div class="karte">
           ${g.positionen.map(({ pos: ps, index }) => `
@@ -1811,6 +1815,7 @@ async function renderProjekt(id) {
   view.querySelector('#menue').addEventListener('click', () => projektMenue(p));
   view.querySelectorAll('.pos').forEach((el) => el.addEventListener('click', () => bearbeitePosition(p, Number(el.dataset.i))));
   view.querySelector('#pos-neu')?.addEventListener('click', () => bearbeitePosition(p, -1));
+  view.querySelector('#gaeb-x84')?.addEventListener('click', () => gaebExport(p));
   view.querySelector('#steuerart')?.addEventListener('change', async (e) => {
     try {
       await speichereProjekt({ ...p, steuerart: e.target.value });
@@ -9102,4 +9107,102 @@ async function warenkorbEmpfangen(xml, info = {}) {
       toast(err.message, 'fehler');
     }
   });
+}
+
+// ---------------------------------------------------------------------------
+// GAEB: Leistungsverzeichnis einlesen, Angebot als X84 zurückgeben
+// ---------------------------------------------------------------------------
+function gaebKarte(p) {
+  const g = p.gaeb;
+  const pr = gaebPruefen(p);
+  return `<div class="karte" style="padding:12px 14px;margin:14px 0">
+    <p style="margin:0"><b>📄 ${esc(phaseName(g.phase))}</b>${g.datei ? ` <span class="mute klein">· ${esc(g.datei)}</span>` : ''}</p>
+    <p class="mute klein" style="margin:4px 0 10px">${pr.anzahl} LV-Positionen${pr.ohnePreis.length ? ` · <b style="color:var(--rot, #b91c1c)">${pr.ohnePreis.length} ohne Preis</b>` : ' · alle bepreist'}${pr.eigene.length ? ` · ${pr.eigene.length} eigene (nicht im X84)` : ''}</p>
+    ${(g.hinweise || []).length ? `<details style="margin-bottom:10px"><summary class="klein" style="cursor:pointer">Vorbemerkungen und Hinweise (${g.hinweise.length})</summary>${g.hinweise.map((h) => `<p class="klein" style="white-space:pre-line">${h.pfad ? `<b>${esc(h.pfad)}</b> ` : ''}${esc(h.text)}</p>`).join('')}</details>` : ''}
+    <button type="button" class="btn block" id="gaeb-x84">⬇ Angebot als GAEB X84 exportieren</button>
+    <p class="mute klein" style="margin:6px 0 0">Tippe auf eine Position und trage den Einheitspreis ein. Die X84-Datei lädst du im Vergabeportal hoch oder schickst sie dem Planer.</p>
+  </div>`;
+}
+
+function gaebPositionenHtml(pos) {
+  let bereich = null;
+  return `<div class="karte">${pos.map((ps, index) => {
+    const b = ps.gaeb ? ps.bereich || '' : 'Zusätzliche Leistungen';
+    const kopf = b !== bereich ? `<div class="label" style="padding:10px 14px 4px;margin:0">${esc(b || 'Positionen')}</div>` : '';
+    bereich = b;
+    const ohnePreis = ps.gaeb && !(Number(ps.einzelpreis) > 0) && ps.gaeb.art !== 'entfaellt';
+    const gp = ps.ohneGb ? (ps.gaeb?.art === 'alternativ' ? 'Alternative' : ps.gaeb?.art === 'entfaellt' ? 'entfällt' : 'nur EP') : formatEuro(positionsBetrag(ps));
+    return `${kopf}<button type="button" class="pos" data-i="${index}">
+      <span class="pos-kopf"><span>${ps.oz ? `<b>${esc(ps.oz)}</b> ` : ''}${esc(ps.bezeichnung)}</span><span>${esc(gp)} <span class="pos-stift" aria-hidden="true">✎</span></span></span>
+      <span class="pos-sub">${ps.gaeb?.mengeOffen && !(Number(ps.menge) > 0) ? 'Menge vom Bieter · ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${ps.gaeb?.art === 'bedarf' || ps.gaeb?.art === 'bedarfMitGb' ? ' · Bedarfsposition' : ''}${ps.gaeb?.art === 'pauschal' ? ' · Pauschal' : ''}</span>
+      ${ohnePreis ? '<span class="marke rot" style="align-self:flex-start">Preis fehlt</span>' : ''}${ps.gaeb?.mengeOffen && !(Number(ps.menge) > 0) ? '<span class="marke grau" style="align-self:flex-start">Menge eintragen</span>' : ''}
+      ${ps.beschreibung ? `<span class="pos-sub" style="white-space:pre-line">${esc(ps.beschreibung.length > 400 ? `${ps.beschreibung.slice(0, 400)} …` : ps.beschreibung)}</span>` : ''}
+    </button>`;
+  }).join('')}</div>`;
+}
+
+async function gaebEinlesen(datei, { ort = '' } = {}) {
+  let lv;
+  try {
+    lv = leseGaeb(gaebText(new Uint8Array(await datei.arrayBuffer())));
+  } catch (err) { toast(err.message, 'fehler'); return; }
+  const kunden = (await store.list('kunden')).filter((k) => !k._geloescht).sort((a, b) => kundenName(a).localeCompare(kundenName(b), 'de'));
+  const ag = lv.auftraggeber;
+  const vorhanden = ag.name ? kunden.find((k) => kundenName(k).toLowerCase() === ag.name.toLowerCase()) : null;
+  const zaehl = (art) => lv.positionen.filter((x) => x.gaeb.art === art).length;
+  const s = sheet(`
+    <h3>📄 Leistungsverzeichnis einlesen</h3>
+    <p class="mute" style="margin-top:-8px">${esc(phaseName(lv.phase))} · GAEB DA XML ${esc(lv.version)}</p>
+    <div class="karte" style="padding:10px 14px;margin-bottom:12px">
+      <p style="margin:0"><b>${esc(lv.projekt || datei.name)}</b>${lv.lblPrj ? `<br><span class="mute">${esc(lv.lblPrj)}</span>` : ''}</p>
+      <p class="klein" style="margin:6px 0 0">${lv.positionen.length} Position${lv.positionen.length === 1 ? '' : 'en'} in ${lv.bereiche.length} Bereich${lv.bereiche.length === 1 ? '' : 'en'}${zaehl('bedarf') ? ` · ${zaehl('bedarf')} Bedarfsposition${zaehl('bedarf') === 1 ? '' : 'en'}` : ''}${zaehl('alternativ') ? ` · ${zaehl('alternativ')} Alternativposition${zaehl('alternativ') === 1 ? '' : 'en'}` : ''}${zaehl('pauschal') ? ` · ${zaehl('pauschal')} pauschal` : ''}${lv.mitPreisen ? ' · mit Preisen' : ''}</p>
+      ${ag.name ? `<p class="mute klein" style="margin:4px 0 0">Auftraggeber: ${esc([ag.name, [ag.plz, ag.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</p>` : ''}
+    </div>
+    <form id="gaebf">
+      <label class="feld"><span>Kunde</span><select name="kundeId">
+        <option value="">– ohne Kunde –</option>
+        ${ag.name && !vorhanden ? `<option value="#neu" selected>Neu anlegen: ${esc(ag.name)}</option>` : ''}
+        ${kunden.map((k) => `<option value="${esc(k.id)}" ${k.id === vorhanden?.id ? 'selected' : ''}>${esc(kundenName(k))}</option>`).join('')}
+      </select></label>
+      <button class="btn block" type="submit">Als neues Projekt anlegen</button>
+    </form>`);
+  s.querySelector('#gaebf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      let kundeId = e.target.kundeId.value;
+      if (kundeId === '#neu') {
+        const k = await speichereKunde({ id: uid(), firma: ag.name.slice(0, 200), vorname: '', nachname: '', strasse: ag.strasse, plz: ag.plz, ort: ag.ort, email: ag.email, telefon: ag.telefon, quelle: 'gaeb', erstelltAm: new Date().toISOString() });
+        kundeId = k.id;
+      }
+      const id = uid();
+      const { positionen, gekuerzt } = gaebKuerzen(lv.positionen.map((x, i) => ({ ...x, id: `${id}-${i}` })));
+      const titel = (lv.projekt || datei.name.replace(/\.[^.]+$/, '')).slice(0, 120);
+      const p = {
+        ...neuesProjekt({ id, beschreibung: [lv.projekt, lv.lblPrj].filter(Boolean).join(' – ') || titel, ort }),
+        titel, kundeId, status: 'kalkuliert',
+        ergebnis: { betreff: [lv.projekt, lv.lblPrj].filter(Boolean).join(' – ') || titel, einleitung: '', positionen },
+        gaeb: gaebProjektInfo(lv, { datei: datei.name }),
+      };
+      await speichereProjekt(p);
+      schliesseSheet();
+      toast(`${positionen.length} LV-Positionen übernommen${gekuerzt ? ` · ${gekuerzt} sehr lange Langtexte gekürzt` : ''}`, 'ok');
+      plattform.geheZu(`#/p/${encodeURIComponent(id)}`);
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message, 'fehler');
+    }
+  });
+}
+
+async function gaebExport(p) {
+  const aktuell = await store.get('projekte', p.id) || p;
+  const pr = gaebPruefen(aktuell);
+  if (pr.ohnePreis.length && !(await bestaetigen(`${pr.ohnePreis.length} Position${pr.ohnePreis.length === 1 ? ' hat' : 'en haben'} noch keinen Preis (z. B. ${pr.ohnePreis.slice(0, 3).map((x) => x.oz).join(', ')}). Trotzdem exportieren?`, { ja: 'Exportieren', gefahr: false }))) return;
+  try {
+    const xml = gaebX84(aktuell, betrieb);
+    await plattform.speichere(new Blob([xml], { type: 'application/xml' }), gaebDateiname(aktuell));
+    if (pr.eigene.length) toast(`${pr.eigene.length} eigene Position${pr.eigene.length === 1 ? ' steht' : 'en stehen'} nicht im LV und fehlen in der X84-Datei.`);
+  } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
 }

@@ -301,7 +301,20 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   // Positionen
   const gruppen = gruppiereNachArt(positionen);
   const body = [];
-  if (istAbschlag) {
+  const gpText = (pos) => (pos.ohneGb ? (pos.gaeb?.art === 'alternativ' ? 'Alternative' : pos.gaeb?.art === 'entfaellt' ? 'entfällt' : 'nur EP') : formatEuro(positionsBetrag(pos)));
+  if (projekt.gaeb && !istAbschlag && detailgrad !== 'abschnitte') {
+    // Leistungsverzeichnis (GAEB): Reihenfolge und Ordnungszahlen wie im LV
+    let bereich = null;
+    positionen.forEach((pos) => {
+      const b = pos.gaeb ? pos.bereich || '' : 'Zusätzliche Leistungen';
+      if (b !== bereich) {
+        bereich = b;
+        if (b) body.push([{ content: b, colSpan: 5, styles: { fontStyle: 'bold', fillColor: [243, 244, 246] } }]);
+      }
+      const text = pos.beschreibung ? `${pos.bezeichnung}\n${pos.beschreibung}` : pos.bezeichnung;
+      body.push([pos.oz ? `${pos.oz}  ${text}` : text, formatMenge(pos.menge), pos.einheit, formatEuro(pos.einzelpreis), gpText(pos)]);
+    });
+  } else if (istAbschlag) {
     positionen.forEach((pos, pi) => {
       const text = pos.beschreibung ? `${pos.bezeichnung}\n${pos.beschreibung}` : pos.bezeichnung;
       body.push([positionen.length > 1 ? `${pi + 1}  ${text}` : text, formatMenge(pos.menge), pos.einheit, formatEuro(pos.einzelpreis), formatEuro(positionsBetrag(pos))]);
@@ -315,7 +328,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     body.push([{ content: kopf, colSpan: 5, styles: { fontStyle: 'bold', fillColor: [243, 244, 246] } }]);
     g.positionen.forEach(({ pos }, pi) => {
       const text = pos.beschreibung ? `${pos.bezeichnung}\n${pos.beschreibung}` : pos.bezeichnung;
-      body.push([`${gi + 1}.${pi + 1}  ${text}`, formatMenge(pos.menge), pos.einheit, formatEuro(pos.einzelpreis), formatEuro(positionsBetrag(pos))]);
+      body.push([`${gi + 1}.${pi + 1}  ${text}`, formatMenge(pos.menge), pos.einheit, formatEuro(pos.einzelpreis), gpText(pos)]);
     });
     body.push([{ content: `Summe ${g.titel}`, colSpan: 4, styles: { halign: 'right', textColor: grau } }, { content: formatEuro(g.netto), styles: { textColor: grau } }]);
   });
