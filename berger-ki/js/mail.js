@@ -67,6 +67,13 @@ export const mail = {
     await ladeGis();
     return true;
   },
+  /** Client-ID für die Google-Anmeldung (lädt GIS); '' wenn keine eingerichtet ist. */
+  async googleClientId() {
+    if (DEMO) return 'demo';
+    if (!clientId) clientId = verbindung('googleClientId') || CONFIG.googleClientId || (werkora.verfuegbar ? (await werkora.einstellungen())?.googleClientId : '') || '';
+    if (clientId) await ladeGis();
+    return clientId;
+  },
   /** Fragt das Google-Konto nach der Sendeberechtigung (nur nach einem Klick). */
   verbinden({ lesen = false } = {}) {
     if (DEMO || gespeicherterToken({ lesen })) return Promise.resolve(true);
