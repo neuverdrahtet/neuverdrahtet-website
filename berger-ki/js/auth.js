@@ -5,6 +5,7 @@ import { CONFIG, DEMO_MODUS } from './config.js';
 // Safari auf iOS ein Modul ohne initializeApp.
 import { initializeApp, getApps } from '../vendor/firebase/firebase-app.js';
 import * as firebaseAuth from '../vendor/firebase/firebase-auth.js';
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, terminate, clearIndexedDbPersistence } from '../vendor/firebase/firebase-firestore.js';
 
 let firebaseApp = null;
 let authMod = null;
@@ -15,9 +16,19 @@ export function app() { return firebaseApp; }
 async function init() {
   if (auth || DEMO_MODUS) return;
   authMod = firebaseAuth;
-  firebaseApp = getApps()[0] || initializeApp(CONFIG.firebase);
+  // Eigener App-Name (CONFIG.firebaseAppName): eigene Anmeldung und eigener
+  // Gerätespeicher, getrennt von einer anderen App auf derselben Domain mit
+  // demselben Firebase-Projekt (z. B. Werkora unter /verwaltung/).
+  const name = CONFIG.firebaseAppName || '';
+  firebaseApp = name ? (getApps().find((a) => a.name === name) || initializeApp(CONFIG.firebase, name)) : (getApps()[0] || initializeApp(CONFIG.firebase));
   auth = authMod.getAuth(firebaseApp);
   auth.languageCode = 'de';
+  // Offline-Modus: Daten zusätzlich im Gerätespeicher (IndexedDB), damit
+  // die App auf der Baustelle ohne Netz weiterläuft. Geht das nicht (z. B.
+  // privates Fenster), arbeitet Firestore wie bisher nur im Arbeitsspeicher.
+  try {
+    initializeFirestore(firebaseApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  } catch (err) { console.warn('Offline-Speicher nicht verfügbar:', err?.message || err); }
 }
 
 /** Liefert den angemeldeten Nutzer ({ uid, email }) oder null. */
@@ -29,6 +40,7 @@ export async function aktuellerNutzer() {
   }
   await init();
   await auth.authStateReady();
+  if (!auth.currentUser) await uebernimmAnmeldung();
   const u = auth.currentUser;
   return u ? { uid: u.uid, email: u.email, verifiziert: u.emailVerified } : null;
 }
@@ -46,6 +58,23 @@ const FEHLER = {
 };
 function uebersetze(err) {
   return new Error(FEHLER[err.code] || err.message || 'Unbekannter Fehler');
+}
+
+const UEBERNOMMEN_KEY = 'kk-anmeldung-uebernommen';
+/**
+ * Einmalig nach der Umstellung auf CONFIG.firebaseAppName: eine bestehende
+ * Anmeldung der Standard-App übernehmen, damit sich niemand neu anmelden
+ * muss. Danach nie wieder (sonst wäre Abmelden wirkungslos).
+ */
+async function uebernimmAnmeldung() {
+  if (!CONFIG.firebaseAppName || localStorage.getItem(UEBERNOMMEN_KEY)) return;
+  localStorage.setItem(UEBERNOMMEN_KEY, new Date().toISOString());
+  try {
+    const standard = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(CONFIG.firebase);
+    const alt = authMod.getAuth(standard);
+    await alt.authStateReady();
+    if (alt.currentUser) await authMod.updateCurrentUser(auth, alt.currentUser);
+  } catch (err) { console.warn('Anmeldung übernehmen:', err?.message || err); }
 }
 
 export async function anmelden(email, passwort) {
@@ -71,6 +100,12 @@ export async function abmelden() {
   if (DEMO_MODUS) return;
   await init();
   await authMod.signOut(auth);
+  // Firmendaten nicht auf dem Gerät lassen (geteilte Tablets, verlorene Handys)
+  try {
+    const db = getFirestore(firebaseApp);
+    await terminate(db);
+    await clearIndexedDbPersistence(db);
+  } catch (err) { console.warn('Gerätespeicher leeren:', err?.message || err); }
 }
 
 export async function kontoLoeschen() {
