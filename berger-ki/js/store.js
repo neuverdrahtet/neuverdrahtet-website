@@ -1,9 +1,13 @@
 // Datenzugriff: Firestore (betriebe/{uid} + Unter-Collections) oder im
 // Demo-Modus localStorage. Beide mit derselben Schnittstelle.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch, runTransaction, query, where, onSnapshot, Timestamp } from '../vendor/firebase/firebase-firestore.js';
+import {
+  getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch, runTransaction, query, where, onSnapshot, Timestamp,
+  getDocFromCache, getDocsFromCache, waitForPendingWrites,
+} from '../vendor/firebase/firebase-firestore.js';
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from '../vendor/firebase/firebase-storage.js';
 import { app } from './auth.js';
+import { schreibeMitFrist, leseMitFrist, online, mitFrist, AUSSTEHEND, OHNE_NETZ } from './offline.js';
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
 // Angaben; die Dateien selbst liegen im Datei-Speicher, siehe dateien).
@@ -103,7 +107,11 @@ async function firestoreStore(uid) {
       if (blob.size > this.maxBytes) throw new Error('Datei zu groß (max. 25 MB).');
       const sauberName = String(name || 'datei').replace(/[^\w.\-äöüÄÖÜß]+/g, '_').slice(-80) || 'datei';
       const pfad = `${sammlung}/${uid}/${id}/${sauberName}`;
-      const r = ref(getStorage(app()), pfad);
+      if (!online()) { const e = new Error('Kein Netz – Dateien lassen sich erst mit Internet hochladen.'); e.code = 'offline'; throw e; }
+      const speicher = getStorage(app());
+      // Bei Funkloch nicht 10 Minuten warten (Standard), sondern abbrechen und vormerken
+      speicher.maxUploadRetryTime = 20000;
+      const r = ref(speicher, pfad);
       await uploadBytes(r, blob, { contentType: mime || blob.type || 'application/octet-stream' });
       return { pfad, url: await getDownloadURL(r) };
     },
@@ -119,13 +127,21 @@ async function firestoreStore(uid) {
   };
   // Firestore kennt kein undefined - vor dem Speichern entfernen.
   const sauber = (o) => JSON.parse(JSON.stringify(o));
+  // Offline: Lesen aus dem Gerätespeicher, Schreiben lokal und später
+  // übertragen (siehe offline.js). Einträge mit noch nicht übertragener
+  // Änderung tragen AUSSTEHEND.
+  const daten = (d) => { const o = d.data(); if (o && d.metadata?.hasPendingWrites) Object.defineProperty(o, AUSSTEHEND, { value: true }); return o; };
+  const einzeln = (r) => leseMitFrist(() => getDoc(r), () => getDocFromCache(r)).then((s) => (s.exists() ? daten(s) : null));
+  const mehrere = (q) => leseMitFrist(() => getDocs(q), () => getDocsFromCache(q)).then((s) => s.docs.map(daten));
   return {
-    async getBetrieb() { const s = await getDoc(betriebRef); return s.exists() ? s.data() : null; },
-    async setBetrieb(daten) { await setDoc(betriebRef, sauber(daten), { merge: true }); },
-    async list(samm) { const s = await getDocs(collection(betriebRef, samm)); return s.docs.map((d) => d.data()); },
-    async get(samm, id) { const s = await getDoc(doc(betriebRef, samm, id)); return s.exists() ? s.data() : null; },
-    async put(samm, obj) { await setDoc(doc(betriebRef, samm, obj.id), sauber(obj)); return obj; },
-    async remove(samm, id) { await deleteDoc(doc(betriebRef, samm, id)); },
+    async getBetrieb() { return einzeln(betriebRef); },
+    async setBetrieb(d) { await schreibeMitFrist(setDoc(betriebRef, sauber(d), { merge: true })); },
+    async list(samm) { return mehrere(collection(betriebRef, samm)); },
+    async get(samm, id) { return einzeln(doc(betriebRef, samm, id)); },
+    async put(samm, obj) { await schreibeMitFrist(setDoc(doc(betriebRef, samm, obj.id), sauber(obj))); return obj; },
+    async remove(samm, id) { await schreibeMitFrist(deleteDoc(doc(betriebRef, samm, id))); },
+    /** Ob alle Änderungen beim Server sind (wartet höchstens ms). */
+    async allesUebertragen(ms = 1500) { return (await mitFrist(waitForPendingWrites(db), ms)).fertig; },
     /**
      * Live: meldet Änderungen anderer Konten an einer Sammlung (eigene,
      * noch nicht bestätigte Schreibvorgänge und den Anfangsstand nicht).
@@ -140,8 +156,7 @@ async function firestoreStore(uid) {
     },
     /** Gefilterte Liste (nötig, wo die Regeln nur einen Teil freigeben, z. B. Mitarbeiter). */
     async abfrage(samm, feld, op, wert) {
-      const s = await getDocs(query(collection(betriebRef, samm), where(feld, op, wert)));
-      return s.docs.map((d) => d.data());
+      return mehrere(query(collection(betriebRef, samm), where(feld, op, wert)));
     },
     /**
      * Atomar: liest Firmendaten + die angegebenen Dokumente, fn berechnet
@@ -149,6 +164,8 @@ async function firestoreStore(uid) {
      * Nebenwirkungen sein, Firestore wiederholt sie bei Konflikten).
      */
     async transaktion(lesen, fn) {
+      // Transaktionen (fortlaufende Nummern) gehen nur mit Netz
+      if (!online()) throw new Error(OHNE_NETZ);
       return runTransaction(db, async (tx) => {
         const b = await tx.get(betriebRef);
         const docs = [];
@@ -251,6 +268,8 @@ export const store = {
   beobachte: (s, fn) => (impl.beobachte ? impl.beobachte(s, fn) : () => {}),
   transaktion: (lesen, fn) => impl.transaktion(lesen, fn),
   loescheAlles: () => impl.loescheAlles(),
+  /** Ob alle Änderungen beim Server sind (Demo: immer). */
+  allesUebertragen: (ms) => (impl?.allesUebertragen ? impl.allesUebertragen(ms) : Promise.resolve(true)),
 };
 
 // ---------------------------------------------------------------------------
@@ -285,7 +304,8 @@ export const teamKonten = {
   /** Verknüpfung eines angemeldeten Kontos mit einem Betrieb (oder null). */
   async lies(uidKonto) {
     if (DEMO_MODUS) return demoGlobal(KONTEN).lies()[uidKonto] || null;
-    const s = await getDoc(doc(getFirestore(app()), KONTEN, uidKonto));
+    const r = doc(getFirestore(app()), KONTEN, uidKonto);
+    const s = await leseMitFrist(() => getDoc(r), () => getDocFromCache(r));
     return s.exists() ? s.data() : null;
   },
 

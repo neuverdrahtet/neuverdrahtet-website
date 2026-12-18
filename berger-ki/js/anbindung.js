@@ -6,7 +6,8 @@
 // Im Demo-Modus lässt sich beides mit ?anbindung=demo simulieren (für Tests):
 // Werkora liegt dann in localStorage, Lexware-Aufrufe werden nur protokolliert.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { getFirestore, doc, getDoc, getDocs, setDoc, collection } from '../vendor/firebase/firebase-firestore.js';
+import { getFirestore, doc, getDoc, getDocs, setDoc, collection, getDocFromCache } from '../vendor/firebase/firebase-firestore.js';
+import { leseMitFrist } from './offline.js';
 import { app } from './auth.js';
 import { verbindung } from './verbindungen.js';
 
@@ -39,7 +40,7 @@ function firestoreWerkora() {
   const sauber = (o) => JSON.parse(JSON.stringify(o));
   return {
     async liste(s) { return (await getDocs(collection(db(), s))).docs.map((d) => ({ ...d.data(), id: d.id })); },
-    async lies(s, id) { const d = await getDoc(doc(db(), s, id)); return d.exists() ? { ...d.data(), id: d.id } : null; },
+    async lies(s, id) { const r = doc(db(), s, id); const d = await leseMitFrist(() => getDoc(r), () => getDocFromCache(r)); return d.exists() ? { ...d.data(), id: d.id } : null; },
     // Werkora-Regeln verlangen bei kunden/angebote eine echte Wer-Zuordnung
     // (geaendertVon = eigenes Konto, erstelltVon unverändert).
     async schreibe(s, obj, uid) {

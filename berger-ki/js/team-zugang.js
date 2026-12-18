@@ -7,6 +7,7 @@ import { store, dateien, uid } from './store.js';
 import { esc, toast, sheet, schliesseSheet, formularDaten, bildAlsBlob, bestaetigen } from './ui.js';
 import { formatDatum, formatMenge, heuteIso, WETTER } from './logik.js';
 import { meldung, MELDUNG_ARTEN } from './baustelle.js';
+import { online, istAusstehend, istNetzFehler } from './offline.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
   wochenStart, plusTageIso, kalenderwoche, freigabeId, zeitkonto,
@@ -20,7 +21,7 @@ function naechsterTermin(b, heute = heuteIso()) {
 
 const terminText = (t) => `${formatDatum(t.datum)}${t.von ? `, ${t.von}${t.bis ? `–${t.bis}` : ''} Uhr` : ''}${t.titel && t.titel !== 'Termin' ? ` · ${t.titel}` : ''}`;
 
-export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, eigen = false, abmelden }) {
+export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, eigen = false, abmelden, fotoQueue = null }) {
   const maId = rolle?.mitarbeiterId;
   const name = rolle?.name || nutzer.email;
   if (!gemeinsam || !maId) {
@@ -30,7 +31,7 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
     view.querySelector('#abmelden').addEventListener('click', abmelden);
     return;
   }
-  const ctx = { view, nutzer, maId, name, eigen, abmelden };
+  const ctx = { view, nutzer, maId, name, eigen, abmelden, fotoQueue };
   if (teile[0] === 'b' && teile[1]) return renderBaustelle({ ...ctx, id: teile[1] });
   if (eigen && teile[0] === 'zeiten') return renderZeiten({ ...ctx, wocheRoh: teile[1] });
   return renderListe(ctx);
@@ -163,7 +164,7 @@ async function renderZeiten({ view, nutzer, maId, name, abmelden, wocheRoh }) {
       return `<div class="label"><span>${WT[new Date(`${tag}T12:00:00`).getDay()]} ${esc(formatDatum(tag))}</span><span>${esc(stundenText(liste.reduce((n, z) => n + (Number(z.dauerMinuten) || 0), 0)))}</span></div>
         <div class="karte">${liste.map((z) => `<button type="button" class="zeile" data-z="${esc(z.id)}" ${z.laeuft ? 'disabled' : ''}>
           <span class="zeile-main"><span class="zeile-titel">${z.laeuft ? `ab ${esc(z.startzeit)} – läuft` : `${esc(z.startzeit)}–${esc(z.endzeit)}`}${z.pauseMinuten ? ` <small class="mute">(${esc(z.pauseMinuten)} min Pause)</small>` : ''}</span>
-          <span class="zeile-sub">${esc([bName[z.projektId] || (z.projektId ? 'Baustelle' : ''), z.taetigkeit, z.beschreibung].filter(Boolean).join(' · ') || '–')}</span></span>
+          <span class="zeile-sub">${esc([bName[z.projektId] || (z.projektId ? 'Baustelle' : ''), z.taetigkeit, z.beschreibung].filter(Boolean).join(' · ') || '–')}${istAusstehend(z) ? ' · 📴 noch nicht übertragen' : ''}</span></span>
           <span class="betrag">${z.laeuft ? '…' : esc(stundenText(Number(z.dauerMinuten) || 0))}</span></button>`).join('')}</div>`;
     }).join('') : '<div class="leer"><p>Keine Zeiten in dieser Woche.</p></div>'}
     ${fw ? '<p class="mute klein">Diese Woche ist freigegeben. Änderungen bitte im Büro melden.</p>' : '<button type="button" class="btn sekundaer block" id="nachtragen" style="margin-top:14px">＋ Zeit nachtragen</button>'}`;
@@ -245,7 +246,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   if (eigen) bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten: zeitDaten.zeiten, neu: () => { schliesseSheet(); return renderListe({ view, nutzer, maId, name, eigen, abmelden }); } });
 }
 
-async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden }) {
+async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue }) {
   let b;
   try { b = await store.get('baustellen', id); } catch { b = null; }
   if (!b || !(b.mitarbeiterIds || []).includes(maId)) {
@@ -255,6 +256,8 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden }
   }
   const offen = (await store.abfrage('meldungen', 'mitarbeiterId', '==', maId).catch(() => [])).filter((m) => m.projektId === id)
     .sort((x, y) => String(y.am).localeCompare(String(x.am)));
+  // Fotos, die auf Netz warten (noch nicht hochgeladen)
+  const fotosWartend = fotoQueue ? (await fotoQueue.meine().catch(() => [])).filter((e) => e.meldung?.projektId === id) : [];
   // Haken, die noch beim Büro liegen, schon anzeigen
   const checkOffen = {};
   for (const m of [...offen].reverse()) if (m.art === 'check') checkOffen[m.daten.punktId] = m.daten.an;
@@ -281,8 +284,8 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden }
       </div>
     </div>
 
-    ${offen.length ? `<h2 class="h2">Gemeldet <small>${offen.length}</small></h2>
-      <div class="karte">${offen.map((m) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(MELDUNG_ARTEN[m.art])}</span><span class="zeile-sub">${esc(meldungKurz(m, b))} · wartet auf Übernahme im Büro</span></span></div>`).join('')}</div>` : ''}
+    ${offen.length || fotosWartend.length ? `<h2 class="h2">Gemeldet <small>${offen.length + fotosWartend.length}</small></h2>
+      <div class="karte">${fotosWartend.map((e) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">📴 Foto</span><span class="zeile-sub">${esc(e.name)} · auf dem Gerät, wird hochgeladen, sobald Netz da ist</span></span></div>`).join('')}${offen.map((m) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${istAusstehend(m) ? '📴 ' : ''}${esc(MELDUNG_ARTEN[m.art])}</span><span class="zeile-sub">${esc(meldungKurz(m, b))} · ${istAusstehend(m) ? 'noch nicht übertragen (kein Netz)' : 'wartet auf Übernahme im Büro'}</span></span></div>`).join('')}</div>` : ''}
 
     <h2 class="h2">Termine</h2>
     ${termine.length ? `<div class="karte">${termine.map((t) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(terminText(t))}</span>${t.notiz ? `<span class="zeile-sub">${esc(t.notiz)}</span>` : ''}</span></div>`).join('')}</div>` : '<p class="mute">Keine kommenden Termine.</p>'}
@@ -305,9 +308,9 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden }
   const melde = async (art, daten, erfolg) => {
     const m = meldung({ id: uid(), projektId: id, mitarbeiterId: maId, uid: nutzer.uid, name, art, daten });
     await store.put('meldungen', m);
-    toast(erfolg || 'Ans Büro gemeldet', 'ok');
+    toast(online() ? (erfolg || 'Ans Büro gemeldet') : `${erfolg || 'Gespeichert'} – wird gesendet, sobald wieder Netz da ist`, 'ok');
   };
-  const neu = () => { schliesseSheet(); return renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden }); };
+  const neu = () => { schliesseSheet(); return renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue }); };
   view.querySelector('#abmelden').addEventListener('click', abmelden);
   if (eigen) {
     meineZeiten(maId).then(async ({ zeiten }) => {
@@ -346,15 +349,27 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden }
   view.querySelector('#foto').addEventListener('change', async (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
+    let vormerken = null;
     try {
-      toast('Foto wird hochgeladen …');
       const blob = await bildAlsBlob(f, dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.82 });
       const dateiId = uid();
       const dateiname = `Baustelle ${new Date().toISOString().slice(0, 16).replace('T', ' ')}.jpg`;
+      // Ohne Netz: Foto auf dem Gerät ablegen und später hochladen
+      vormerken = fotoQueue && !dateien.inline ? async () => {
+        const vorlage = { id: uid(), projektId: id, mitarbeiterId: maId, uid: nutzer.uid, name, art: 'foto', daten: { name: dateiname, mime: 'image/jpeg', groesse: blob.size }, am: new Date().toISOString() };
+        await fotoQueue.vormerken({ dateiId, name: dateiname, blob, mime: 'image/jpeg', meldung: vorlage });
+        toast('Kein Netz – das Foto ist auf dem Gerät gespeichert und wird hochgeladen, sobald wieder Netz da ist.', 'ok');
+        neu();
+      } : null;
+      if (vormerken && !online()) { await vormerken(); return; }
+      toast('Foto wird hochgeladen …');
       const { pfad, url } = await dateien.hochladen(dateiId, dateiname, blob, 'image/jpeg');
       await melde('foto', { url, pfad, name: dateiname, mime: 'image/jpeg', groesse: blob.size }, 'Foto ans Büro geschickt');
       neu();
-    } catch (err) { toast(err.message || 'Foto fehlgeschlagen', 'fehler'); }
+    } catch (err) {
+      if (vormerken && istNetzFehler(err)) { try { await vormerken(); return; } catch (e2) { err = e2; } }
+      toast(err.message || 'Foto fehlgeschlagen', 'fehler');
+    } finally { e.target.value = ''; }
   });
 }
 

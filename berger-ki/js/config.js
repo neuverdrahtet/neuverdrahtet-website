@@ -11,6 +11,10 @@ export const CONFIG = {
     appId: '1:1007747718563:web:fbf274c25ae8cf9ccf0e16',
     storageBucket: 'neuverdrahtet-verwaltung.firebasestorage.app',
   },
+  // Eigene Firebase-App neben Werkora (/verwaltung/ auf derselben Domain):
+  // getrennte Anmeldung und getrennter Offline-Speicher (Gerätespeicher).
+  // Eine bestehende Anmeldung wird beim ersten Start einmalig übernommen.
+  firebaseAppName: 'berger-ki',
   // Adresse des Workers (worker/), z.B. https://berger-ki-api.<konto>.workers.dev
   kiApiUrl: '',
   // Alternativ: Worker-Adresse nach dem Login aus einem Firestore-Dokument

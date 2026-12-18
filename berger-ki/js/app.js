@@ -3,6 +3,7 @@ import { CONFIG, DEMO_MODUS } from './config.js';
 import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN } from './store.js';
 import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
+import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
 import { ki, kiServerBasis } from './ki.js';
 import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
@@ -48,7 +49,7 @@ import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, versch
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
 import { mail } from './mail.js';
 import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes, htmlZuText } from './postfach.js';
-import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden } from './baustelle.js';
+import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
   einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv,
@@ -207,6 +208,7 @@ async function ladeBetrieb() {
   if (rolle?.role === 'keiner') { betrieb = null; mitarbeiterModus = false; return; }
   mitarbeiterModus = istMitarbeiterRolle(rolle);
   await initStore(nutzer.uid, { bestand: rolle?.eigen ? rolle.betrieb : null });
+  starteOffline();
   if (mitarbeiterModus) { betrieb = null; return; }
   if (eigeneKonten()) await ladeVerbindungen().catch((err) => console.warn('Verbindungen:', err?.message || err));
   // Gemeinsamer Bestand noch leer, aber eigene Daten vorhanden (erster Start
@@ -263,7 +265,7 @@ function route({ scroll = 0 } = {}) {
     window.scrollTo(0, 0);
     return import('./team-zugang.js').then((m) => m.renderTeamZugang({
       view, teile, nutzer, rolle, gemeinsam: gemeinsam(), eigen: !!rolle?.eigen || !werkoraTeam(),
-      abmelden: async () => { await auth.abmelden(); nutzer = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); },
+      fotoQueue, abmelden: async () => { if (!(await abmeldenSicher())) return; nutzer = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); },
     })).catch((err) => { console.error(err); view.innerHTML = `<div class="leer"><p>${esc(err.message || String(err))}</p></div>`; });
   }
   if (!betrieb.eingerichtet && teile[0] !== 'einrichten') {
@@ -6127,7 +6129,7 @@ function renderKeinZugang() {
     geheZu('#/');
     route();
   });
-  view.querySelector('#abmelden').addEventListener('click', async () => { await auth.abmelden(); nutzer = null; rolle = null; geheZu('#/'); route(); });
+  view.querySelector('#abmelden').addEventListener('click', async () => { if (!(await abmeldenSicher())) return; nutzer = null; rolle = null; geheZu('#/'); route(); });
 }
 
 async function renderBenutzer() {
@@ -6779,7 +6781,7 @@ async function renderProfil() {
       route();
     } catch (err) { toast(`Abgebrochen: ${err.message}`, 'fehler'); }
   });
-  view.querySelector('#logout')?.addEventListener('click', async () => { stoppeLive(); await auth.abmelden(); nutzer = null; betrieb = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); });
+  view.querySelector('#logout')?.addEventListener('click', async () => { if (!(await abmeldenSicher())) return; nutzer = null; betrieb = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); });
   view.querySelector('#loeschen')?.addEventListener('click', async () => {
     if (!(await bestaetigen(`Wirklich ALLE Daten (Projekte, Kunden, Preise, Firmendaten)${nurDatenLoeschen() ? '' : ' und das Konto'} endgültig löschen? Das kann nicht rückgängig gemacht werden.`, { ja: 'Alles löschen' }))) return;
     try {
@@ -9205,4 +9207,100 @@ async function gaebExport(p) {
     await plattform.speichere(new Blob([xml], { type: 'application/xml' }), gaebDateiname(aktuell));
     if (pr.eigene.length) toast(`${pr.eigene.length} eigene Position${pr.eigene.length === 1 ? ' steht' : 'en stehen'} nicht im LV und fehlen in der X84-Datei.`);
   } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
+}
+
+// ---------------------------------------------------------------------------
+// Offline-Modus: Hinweis oben, Fotos nachladen, sicher abmelden
+// ---------------------------------------------------------------------------
+let fotoQueue = null;
+let offlineGestartet = false;
+
+function starteOffline() {
+  if (offlineGestartet) return;
+  offlineGestartet = true;
+  if (!DEMO_MODUS && globalThis.indexedDB && !dateien.inline) {
+    fotoQueue = fotoWarteschlange({
+      speicher: idbSpeicher(),
+      hochladen: (id, name, blob, mime) => dateien.hochladen(id, name, blob, mime),
+      speichern: (m) => store.put('meldungen', baustelleMeldung({ ...m, jetzt: m.am })),
+      besitzer: () => nutzer?.uid || '',
+    });
+    fotoQueue.zaehle().then((n) => { if (n && online()) fotoQueue.nachholen(); }).catch(() => {});
+    setInterval(() => { if (online() && sync.fotos) fotoQueue.nachholen(); }, 60000);
+  }
+  let warOffline = !online();
+  let uebertragen = null;
+  const nachOnline = () => {
+    if (uebertragen) return;
+    netzHinweis();
+    uebertragen = Promise.all([
+      store.allesUebertragen(120000).catch(() => false),
+      fotoQueue ? fotoQueue.nachholen().then(() => fotoQueue.zaehle()).catch(() => 1) : 0,
+    ]).then(([alles, fotos]) => {
+      uebertragen = null;
+      if (alles && !fotos && online()) { warOffline = false; toast('Wieder online – alle Änderungen sind übertragen.', 'ok'); }
+      netzHinweis();
+    });
+  };
+  window.addEventListener('offline', () => { warOffline = true; netzHinweis(); });
+  window.addEventListener('online', () => { if (warOffline || sync.offen) nachOnline(); else netzHinweis(); });
+  let haengt = null;
+  sync.abo((e) => {
+    if (e.fehler) {
+      const code = String(e.fehler.code || '');
+      toast(code === 'permission-denied' ? 'Eine Änderung wurde vom Server abgelehnt (keine Berechtigung).' : `Eine Änderung konnte nicht übertragen werden: ${e.fehler.message || e.fehler}`, 'fehler');
+    }
+    // Kurze Wartezeiten beim normalen Speichern nicht anzeigen
+    clearTimeout(haengt);
+    if (sync.offen && online()) haengt = setTimeout(netzHinweis, 2500); else netzHinweis();
+  });
+  netzHinweis();
+}
+
+/** Kleiner Hinweis oben: offline bzw. Änderungen, die noch übertragen werden. */
+function netzHinweis() {
+  let el = document.getElementById('netz-hinweis');
+  const offen = sync.offen;
+  const text = !online()
+    ? `📴 Offline – wird auf dem Gerät gespeichert${offen ? ` · ${offen} ${offen === 1 ? 'Änderung wartet' : 'Änderungen warten'}` : ''}`
+    : offen ? `⏳ Übertrage ${offen} ${offen === 1 ? 'Änderung' : 'Änderungen'} …` : '';
+  if (!text) { el?.remove(); document.body.classList.remove('mit-netz-hinweis'); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'netz-hinweis';
+    el.className = 'netz-hinweis';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  el.classList.toggle('offline', !online());
+  el.textContent = text;
+  el.title = !online() ? 'Ohne Netz bleiben Änderungen und Fotos auf diesem Gerät und werden automatisch übertragen, sobald wieder Netz da ist. Nummern für Angebote und Rechnungen gibt es nur mit Netz.' : '';
+  document.body.classList.add('mit-netz-hinweis');
+}
+
+/**
+ * Abmelden: Hängen noch Änderungen oder Fotos auf dem Gerät, erst fragen -
+ * beim Abmelden wird der Gerätespeicher geleert. Liefert false bei Abbruch.
+ */
+async function abmeldenSicher() {
+  const [alles, fotos] = await Promise.all([
+    store.allesUebertragen(1500).catch(() => true),
+    fotoQueue ? fotoQueue.zaehle().catch(() => 0) : 0,
+  ]);
+  if (!alles || fotos) {
+    const was = [!alles ? 'Änderungen' : '', fotos ? `${fotos} Foto${fotos === 1 ? '' : 's'}` : ''].filter(Boolean).join(' und ');
+    const ok = await bestaetigen(`Auf diesem Gerät liegen noch ${was}, die nicht übertragen sind${online() ? '' : ' (kein Netz)'}. Beim Abmelden gehen sie verloren. Besser warten, bis wieder Netz da ist.`, { ja: 'Trotzdem abmelden' });
+    if (!ok) return false;
+  }
+  stoppeLive();
+  if (fotoQueue) await fotoQueue.leeren().catch(() => {});
+  await auth.abmelden();
+  if (!DEMO_MODUS) {
+    // Firestore ist beendet und der Gerätespeicher geleert: neu laden
+    location.replace(`${location.pathname}${location.search}#/`);
+    location.reload();
+    return new Promise(() => {});
+  }
+  return true;
 }
