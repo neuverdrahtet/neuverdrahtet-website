@@ -4,6 +4,7 @@ import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimm
 import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
 import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
+import { ibanGueltig } from './girocode.js';
 import { ki, kiServerBasis } from './ki.js';
 import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
@@ -6833,6 +6834,8 @@ function renderFirma() {
       <div class="reihe">${feld('ustId', 'USt-IdNr.')}${feld('steuernummer', 'Steuernummer')}</div>
       <div class="reihe">${feld('kontoinhaber', 'Kontoinhaber')}${feld('bank', 'Bank')}</div>
       <div class="reihe">${feld('iban', 'IBAN')}${feld('bic', 'BIC')}</div>
+      <label class="check"><input type="checkbox" name="girocode" ${b.girocode !== false ? 'checked' : ''}> <span>QR-Code zum Bezahlen (GiroCode) auf Rechnungen und Mahnungen</span></label>
+      <p class="mute klein" style="margin-top:-6px">Der Kunde scannt ihn mit der Banking-App – Empfänger (Kontoinhaber bzw. Firmenname), IBAN, Betrag und Rechnungsnummer sind dann ausgefüllt.</p>
       <div class="label">Kalkulation</div>
       <div class="reihe">
         <label class="feld"><span>Stundensatz netto (€) *</span><input name="stundensatz" type="number" step="0.5" min="1" required inputmode="decimal" value="${esc(b.stundensatz)}"></label>
@@ -6936,7 +6939,8 @@ function renderFirma() {
     const d = formularDaten(form);
     delete d.gewerk;
     await speichereBetrieb({ ...d, logoGroesse: Number(d.logoGroesse) || 22, gewerke: leseGewerke(form), logoDataUrl: logo, eingerichtet: true });
-    toast('Gespeichert', 'ok');
+    if (d.iban && !ibanGueltig(d.iban)) toast('Gespeichert – aber die IBAN stimmt nicht (Prüfziffer). Bitte prüfen; ohne gültige IBAN gibt es keinen QR-Code zum Bezahlen.', 'fehler');
+    else toast('Gespeichert', 'ok');
     geheZu('#/profil');
   });
 }
