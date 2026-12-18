@@ -498,6 +498,12 @@ a.chip { text-decoration: none; }
 .zk-tage b { font-size: 14px; }
 .zk-summen { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; margin-bottom: 8px; }
 .zk-summen b.rot { color: var(--rot); }
+.lohn-karte { padding: 14px; margin-bottom: 14px; }
+.lohn-zeile { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 14px; padding: 4px 0; border-top: 1px solid var(--linie, #eef0f3); }
+.lohn-zeile span { flex: 1; }
+.lohn-zeile small { flex-basis: 100%; text-align: right; }
+.feld-zeile { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.feld-zeile span { flex: 1; margin: 0; }
 .zk-details summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 4px 0; }
 .zk-eintrag { display: grid; grid-template-columns: 9.5em 1fr auto; gap: 8px; font-size: 13px; padding: 5px 0; border-top: 1px solid var(--linie); }
 .zk-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
