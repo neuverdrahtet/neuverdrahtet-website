@@ -3,7 +3,7 @@ import { CONFIG, DEMO_MODUS } from './config.js';
 import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN } from './store.js';
 import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
-import { ki } from './ki.js';
+import { ki, kiServerBasis } from './ki.js';
 import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
   bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
@@ -32,6 +32,7 @@ import { BELEG_ARTEN, BELEG_STEUERSAETZE, belegAusEingabe, belegDoppelt, projekt
 import { leseKontoauszug, zuordnen, abgleichUebersicht } from './bank.js';
 import { BEWERTUNG_STANDARD, bewertungLink, bewertungNachricht, bewertungFaellig, whatsappNummer } from './bewertung.js';
 import { KONTEN, KONTENRAHMEN, datevEinstellungen, datevPruefen, zeitraum, datevBuchungen, datevUebersicht, datevStapel, debitorNummern, cp1252, datevDateiname } from './datev.js';
+import { IDS_VERSIONEN, idsEinstellungen, idsBereit, idsFormular, idsHookUrl, warenkorbXml, leseWarenkorb, positionenAusWarenkorb, einkaufAusWarenkorb, lagerZuordnung, positionenFuerShop, textAusBase64url } from './ids.js';
 import { INVENTAR_ARTEN, LAGER_EINHEITEN, inventarAusEingabe, lagerBuchung, entnahmeAlsEinkauf, werkzeugUmsetzen, pruefungErledigt, inventarFaellig, inventarUebersicht, inventarSuche, lagerCsv } from './inventar.js';
 import { ANFRAGE_QUELLEN, offeneAnfragen, kundeZuAnfrage, kundeAusAnfrage, anfrageTermin, beschreibungAusAnfrage } from './anfragen.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
@@ -132,6 +133,7 @@ async function start() {
     return;
   }
   if (nutzer) await ladeBetrieb();
+  window.addEventListener('message', idsNachricht);
   plattform.beiWechsel(route);
   route();
   plattform.start();
@@ -294,6 +296,7 @@ function route({ scroll = 0 } = {}) {
     datev: [renderDatev, ''],
     kalender: [renderKalender, ''],
     inventar: [renderInventar, ''],
+    ids: [renderIdsRueckweg, ''],
   };
   let render;
   let tab = '';
@@ -754,7 +757,7 @@ function menue() {
     ] },
     { titel: 'Kalkulation', eintraege: [
       { route: 'preise', icon: '€', titel: 'Eigene Preise', sub: 'Haben bei der Kalkulation Vorrang' },
-      { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm)', sub: 'Artikel und Einkaufspreise deiner Großhändler' },
+      { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
       { route: 'vorlagen', icon: '★', titel: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
     ] },
     { titel: 'Angebote & Rechnungen', eintraege: [
@@ -4957,7 +4960,23 @@ function materialSheet(p) {
       ${bestellung.some((g) => g.lieferantId) ? `<div class="label" style="margin-top:18px">Beim Großhändler bestellen</div>
         <div class="karte">${bestellung.map((g, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(g.lieferant)}</span><span class="zeile-sub">${g.zeilen.length} Artikel${g.lieferantId ? '' : ' ohne Artikelnummer'}</span></span>
           <button type="button" class="btn klein" data-b="${i}">Bestelltext</button>${g.lieferantId ? `<button type="button" class="btn klein sekundaer" data-csv="${i}">CSV</button>` : ''}</div>`).join('')}</div>
-        <p class="mute klein">CSV (Artikelnummer;Menge;Einheit;Bezeichnung) passt in die Schnellerfassung der meisten Webshops. Es zählt die Auswahl „nur noch nicht besorgtes Material“.</p>` : ''}`);
+        <p class="mute klein">CSV (Artikelnummer;Menge;Einheit;Bezeichnung) passt in die Schnellerfassung der meisten Webshops. Es zählt die Auswahl „nur noch nicht besorgtes Material“.</p>` : ''}
+      <div id="ids-bereich"></div>`);
+    katalogDaten().then(({ lieferanten }) => {
+      const mitIds = lieferanten.filter(idsBereit);
+      const box = s.querySelector('#ids-bereich');
+      if (!mitIds.length || !box) return;
+      box.innerHTML = `<div class="label" style="margin-top:18px">Online im Shop bestellen (IDS-Connect)</div>
+        <div class="karte">${mitIds.map((l) => { const n = positionenFuerShop(materialPos(), l.id).passend.length; return `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(l.name)}</span><span class="zeile-sub">${n ? `${n} Artikel mit Artikelnummer` : 'keine Artikel mit Artikelnummer'}</span></span>
+          ${n ? `<button type="button" class="btn klein" data-ids-wks="${esc(l.id)}">In den Shop</button>` : ''}<button type="button" class="btn klein sekundaer" data-ids-hol="${esc(l.id)}">Warenkorb holen</button></div>`; }).join('')}</div>
+        <p class="mute klein">„In den Shop“ legt das Material in den Warenkorb des Großhändlers – dort prüfen und bestellen. „Warenkorb holen“ übernimmt, was du im Shop zusammenstellst, in dieses Projekt.</p>`;
+      box.querySelectorAll('[data-ids-wks]').forEach((b) => b.addEventListener('click', () => {
+        const l = mitIds.find((x) => x.id === b.dataset.idsWks);
+        const ids = offeneIds();
+        idsWarenkorbSenden(l, projekt, materialPos().filter((pos) => !ids || ids.has(pos.id)));
+      }));
+      box.querySelectorAll('[data-ids-hol]').forEach((b) => b.addEventListener('click', () => idsOeffnen(mitIds.find((x) => x.id === b.dataset.idsHol), 'WKE', { projektId: projekt.id })));
+    }).catch(() => {});
     s.querySelectorAll('[data-m]').forEach((c) => c.addEventListener('change', async () => {
       projekt = await speichereProjekt({ ...projekt, materialAbgehakt: { ...(projekt.materialAbgehakt || {}), [c.dataset.m]: c.checked } });
       c.closest('.zeile').classList.toggle('erledigt', c.checked);
@@ -5711,14 +5730,18 @@ async function renderGrosshandel() {
       <button type="button" class="zeile" data-l="${esc(l.id)}">
         <span class="menue-icon" aria-hidden="true">🏬</span>
         <span class="zeile-main"><span class="zeile-titel">${esc(l.name)}</span>
-        <span class="zeile-sub">${esc((l.anzahl || 0).toLocaleString('de-DE'))} Artikel · ${esc(l.format || '')}${l.stand ? ` · Stand ${esc(formatDatum(l.stand))}` : ''} · ${Object.keys(l.rabatte || {}).length} Rabattgruppen</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
+        <span class="zeile-sub">${l.anzahl ? `${esc((l.anzahl || 0).toLocaleString('de-DE'))} Artikel · ${esc(l.format || '')}${l.stand ? ` · Stand ${esc(formatDatum(l.stand))}` : ''} · ${Object.keys(l.rabatte || {}).length} Rabattgruppen` : 'ohne Katalog'}${idsBereit(l) ? ' · 🛒 IDS-Connect' : ''}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
+    ${lieferanten.some(idsBereit) ? `<div class="label" style="margin-top:14px"><span>Im Shop einkaufen (IDS-Connect)</span></div><div class="karte">${lieferanten.filter(idsBereit).map((l) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(l.name)}</span><span class="zeile-sub">Warenkorb im Shop zusammenstellen und hierher holen</span></span><button type="button" class="btn klein" data-ids-wke="${esc(l.id)}">🛒 Shop öffnen</button></div>`).join('')}</div>` : ''}
     <label class="btn block" style="margin-top:14px">⬆ Katalog einlesen (Datanorm, ZIP oder CSV)<input type="file" id="dn-datei" multiple hidden accept=".zip,.csv,.txt,.rab,.wrg,.RAB,.WRG,.001,.002,.003,.004,.005,.006,.007,.008,.009,.010,application/zip,text/csv,text/plain"></label>
+    <button type="button" class="btn sekundaer block" id="gh-ohne">＋ Großhändler nur mit Shop (IDS-Connect)</button>
     <p class="mute klein">Alle Dateien der Lieferung auf einmal auswählen (z. B. DATANORM.001, DATANORM.RAB, DATANORM.WRG, DATPREIS.001) oder die ZIP-Datei. Datanorm 4 wird gelesen; Datanorm 5 bitte als Datanorm 4 beim Großhändler anfordern.</p>
     ${anzahl ? `<h2 class="h2">Artikel suchen</h2>
       <input class="eingabe" id="gs" type="search" placeholder="Bezeichnung, Artikelnummer oder EAN" autocomplete="off">
       <div class="karte treffer-liste" id="gt" style="margin-top:10px"></div>` : ''}`;
   view.querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => lieferantSheet(lieferanten.find((l) => l.id === b.dataset.l))));
   view.querySelector('#dn-datei').addEventListener('change', (e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) katalogImport(f, lieferanten); });
+  view.querySelector('#gh-ohne')?.addEventListener('click', () => lieferantOhneKatalog());
+  view.querySelectorAll('[data-ids-wke]').forEach((b) => b.addEventListener('click', () => idsOeffnen(lieferanten.find((l) => l.id === b.dataset.idsWke), 'WKE')));
   const feld = view.querySelector('#gs');
   if (feld) {
     let t = null;
@@ -5796,14 +5819,24 @@ async function katalogImport(dateien, lieferanten) {
 function lieferantSheet(l) {
   const gruppen = Object.keys(l.rabatte || {}).sort();
   const s = sheet(`<h3>${esc(l.name)}</h3>
-    <p class="mute" style="margin-top:-8px">${esc((l.anzahl || 0).toLocaleString('de-DE'))} Artikel · ${esc(l.format || '')}${l.stand ? ` · Stand ${esc(formatDatum(l.stand))}` : ''} · eingelesen am ${esc(formatDatum(String(l.importiertAm).slice(0, 10)))}</p>
+    <p class="mute" style="margin-top:-8px">${l.anzahl ? `${esc((l.anzahl || 0).toLocaleString('de-DE'))} Artikel · ${esc(l.format || '')}${l.stand ? ` · Stand ${esc(formatDatum(l.stand))}` : ''} · eingelesen am ${esc(formatDatum(String(l.importiertAm).slice(0, 10)))}` : 'Ohne Katalog – Artikel kommen über den Shop (IDS-Connect).'}</p>
     <form id="lf">
       <label class="feld"><span>Name</span><input name="name" value="${esc(l.name)}" required></label>
       <label class="feld"><span>Standardrabatt auf Listenpreise (%)</span><input name="standardRabatt" inputmode="decimal" value="${esc(String(l.standardRabatt ?? 0).replace('.', ','))}"></label>
       <p class="mute klein">Gilt für Artikel mit Listenpreis, deren Rabattgruppe unten nicht steht. Artikel mit Nettopreis bleiben unverändert.</p>
+      <details class="karte" style="padding:10px 14px;margin-bottom:12px" ${idsBereit(l) || !l.anzahl ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">🛒 Shop-Anbindung (IDS-Connect)${idsBereit(l) ? ' · eingerichtet' : ''}</summary>
+        <p class="mute klein">Die IDS-Adresse und die Zugangsdaten bekommst du vom Großhändler (Shop-Kundenkonto oder Außendienst; oft „IDS-Connect-Schnittstelle für Handwerkersoftware“ freischalten lassen).</p>
+        <label class="feld"><span>IDS-Adresse des Shops</span><input name="ids_url" type="url" inputmode="url" value="${esc(l.ids?.url || '')}" placeholder="https://…"></label>
+        <div class="reihe"><label class="feld"><span>Kundennummer</span><input name="ids_kundennummer" value="${esc(l.ids?.kundennummer || '')}" autocomplete="off"></label>
+          <label class="feld"><span>Benutzername</span><input name="ids_benutzer" value="${esc(l.ids?.benutzer || '')}" autocomplete="off"></label></div>
+        <div class="reihe"><label class="feld"><span>Passwort</span><input name="ids_passwort" type="password" value="${esc(idsPasswort(l.id))}" autocomplete="new-password"></label>
+          <label class="feld"><span>Version</span><select name="ids_version">${IDS_VERSIONEN.map((v) => `<option ${v === (l.ids?.version || '2.5') ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+        <p class="mute klein">Das Passwort bleibt nur auf diesem Gerät gespeichert, nicht in der Datenbank.</p>
+        ${idsBereit(l) ? '<button type="button" class="btn sekundaer block" id="lf-ids-wke">🛒 Shop öffnen und Warenkorb holen</button>' : ''}
+      </details>
       ${gruppen.length ? `<div class="label">Rabattgruppen (%)</div><div class="rabatt-raster">${gruppen.map((g) => `<label class="feld"><span>${esc(g)}${l.rabattTexte?.[g] ? ` · ${esc(l.rabattTexte[g])}` : ''}</span><input name="r_${esc(g)}" inputmode="decimal" value="${esc(String(l.rabatte[g]).replace('.', ','))}"></label>`).join('')}</div>` : ''}
       <button class="btn block" type="submit">Speichern</button>
-      <button type="button" class="btn gefahr block" id="lf-weg" style="margin-top:10px">Katalog löschen</button>
+      <button type="button" class="btn gefahr block" id="lf-weg" style="margin-top:10px">${l.anzahl ? 'Katalog löschen' : 'Großhändler löschen'}</button>
     </form>`);
   const prozent = (v) => {
     const n = Number(String(v ?? '').replace(',', '.'));
@@ -5816,13 +5849,16 @@ function lieferantSheet(l) {
       const d = formularDaten(e.target);
       const rabatte = Object.fromEntries(gruppen.map((g) => [g, prozent(d[`r_${g}`])]));
       if (!String(d.name || '').trim()) throw new Error('Bitte einen Namen eingeben.');
-      await store.put('lieferanten', { ...l, name: d.name.trim().slice(0, 80), standardRabatt: prozent(d.standardRabatt), rabatte });
+      const ids = idsEinstellungen({ url: d.ids_url, kundennummer: d.ids_kundennummer, benutzer: d.ids_benutzer, version: d.ids_version });
+      idsPasswort(l.id, d.ids_passwort);
+      await store.put('lieferanten', { ...l, name: d.name.trim().slice(0, 80), standardRabatt: prozent(d.standardRabatt), rabatte, ids });
       katalogNeu();
       toast('Gespeichert – neue Einkaufspreise gelten ab sofort für neu gewählte Artikel', 'ok');
       schliesseSheet();
       route();
     } catch (err) { toast(err.message, 'fehler'); }
   });
+  s.querySelector('#lf-ids-wke')?.addEventListener('click', () => idsOeffnen(l, 'WKE'));
   s.querySelector('#lf-weg').addEventListener('click', async () => {
     if (!(await bestaetigen(`Katalog von ${l.name} löschen? Angebote und Rechnungen bleiben unverändert.`, { ja: 'Löschen' }))) return;
     try {
@@ -8843,5 +8879,227 @@ function pruefungSheet(x, was) {
       schliesseSheet();
       await inventarSpeichern(neu, was === 'km' ? 'Kilometerstand gespeichert' : `${titel} – gespeichert`);
     } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// IDS-Connect: Warenkorb mit dem Shop des Großhändlers austauschen
+// ---------------------------------------------------------------------------
+const IDS_PW_KEY = 'kk-ids-pw:';
+const IDS_SITZUNG_KEY = 'kk-ids-sitzungen';
+const IDS_FENSTER = 'berger-ki-shop';
+
+/** Passwort nur auf diesem Gerät (lesen bzw. mit wert setzen). */
+function idsPasswort(lieferantId, wert) {
+  const k = IDS_PW_KEY + lieferantId;
+  if (wert === undefined) return localStorage.getItem(k) || '';
+  if (wert) localStorage.setItem(k, wert); else localStorage.removeItem(k);
+  return wert;
+}
+
+function idsSitzungen() {
+  try {
+    const alle = JSON.parse(localStorage.getItem(IDS_SITZUNG_KEY) || '{}');
+    const grenze = Date.now() - 2 * 86400000;
+    return Object.fromEntries(Object.entries(alle).filter(([, v]) => v.zeit > grenze));
+  } catch { return {}; }
+}
+
+function idsSitzungMerken(sitzung, info) {
+  const alle = Object.entries({ ...idsSitzungen(), [sitzung]: { ...info, zeit: Date.now() } }).sort((a, b) => b[1].zeit - a[1].zeit).slice(0, 10);
+  localStorage.setItem(IDS_SITZUNG_KEY, JSON.stringify(Object.fromEntries(alle)));
+}
+
+function idsSitzungErledigt(sitzung) {
+  const alle = idsSitzungen();
+  if (!alle[sitzung]) return false;
+  delete alle[sitzung];
+  localStorage.setItem(IDS_SITZUNG_KEY, JSON.stringify(alle));
+  return true;
+}
+
+function lieferantOhneKatalog() {
+  const s = sheet(`<h3>Großhändler ohne Katalog</h3>
+    <p class="mute" style="margin-top:-8px">Für den Einkauf über den Webshop per IDS-Connect. Einen Datanorm-Katalog kannst du später trotzdem einlesen.</p>
+    <form id="lok"><label class="feld"><span>Name des Großhändlers</span><input name="name" required placeholder="z. B. Elektro-Großhandel Muster"></label>
+    <button class="btn block" type="submit">Weiter</button></form>`);
+  s.querySelector('#lok').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const l = lieferantDatensatz({ id: uid(), name: e.target.name.value, anzahl: 0, pakete: 0 });
+      await store.put('lieferanten', l);
+      katalogNeu();
+      schliesseSheet();
+      await route();
+      lieferantSheet(l);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/**
+ * Shop öffnen (WKE: Warenkorb holen, WKS: Warenkorb senden). Das Fenster wird
+ * sofort geöffnet (sonst blockt der Browser es), dann das Formular hineingeschickt.
+ */
+async function idsOeffnen(l, aktion, { projektId = '', warenkorb = '' } = {}) {
+  if (!l) return;
+  const fenster = window.open('', IDS_FENSTER);
+  try {
+    const basis = await kiServerBasis().catch(() => '');
+    if (!basis) throw new Error('Der Berger-KI-Server ist nicht eingerichtet – ohne ihn kann der Shop den Warenkorb nicht zurückschicken.');
+    const sitzung = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join('');
+    const hookurl = idsHookUrl(basis, { sitzung, ziel: location.origin + location.pathname });
+    const f = idsFormular({ lieferant: l, passwort: idsPasswort(l.id), aktion, hookurl, warenkorb });
+    idsSitzungMerken(sitzung, { lieferantId: l.id, lieferant: l.name, projektId, aktion, server: new URL(basis).origin });
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.enctype = 'multipart/form-data';
+    form.acceptCharset = 'utf-8';
+    form.action = f.url;
+    form.target = fenster ? IDS_FENSTER : '_self';
+    form.hidden = true;
+    for (const [name, wert] of f.felder) {
+      const feld = document.createElement(name === 'warenkorb' ? 'textarea' : 'input');
+      if (name !== 'warenkorb') feld.type = 'hidden';
+      feld.name = name;
+      feld.value = wert;
+      form.appendChild(feld);
+    }
+    document.body.appendChild(form);
+    form.submit();
+    form.remove();
+    if (!idsPasswort(l.id) && l.ids?.benutzer) toast('Kein Passwort auf diesem Gerät gespeichert – ggf. im Shop anmelden.');
+    else if (fenster) toast(aktion === 'WKS' ? `Warenkorb an ${l.name} übergeben – im Shop prüfen und bestellen` : `Shop von ${l.name} geöffnet – Warenkorb dort zusammenstellen und an Berger KI zurückgeben`, 'ok');
+  } catch (err) {
+    fenster?.close();
+    toast(err.message, 'fehler');
+  }
+}
+
+async function idsWarenkorbSenden(l, projekt, positionen) {
+  const { passend, ohneNummer, andere } = positionenFuerShop(positionen, l.id);
+  try {
+    const kunde = projekt.kundeId ? await store.get('kunden', projekt.kundeId).catch(() => null) : null;
+    const kommission = [kundenName(kunde), projekt.ort].filter(Boolean).join(', ') || anzeigeTitel(projekt);
+    const { xml, anzahl, langeNummern } = warenkorbXml({ positionen: passend, version: l.ids?.version, kommission });
+    const hinweise = [
+      ohneNummer.length ? `${ohneNummer.length} Position${ohneNummer.length === 1 ? ' ohne Artikelnummer bleibt' : 'en ohne Artikelnummer bleiben'} draußen` : '',
+      andere.length ? `${andere.length} von einem anderen Großhändler` : '',
+      langeNummern.length ? 'Artikelnummern über 15 Zeichen akzeptiert nicht jeder Shop' : '',
+    ].filter(Boolean);
+    if (hinweise.length) toast(`${anzahl} Artikel gehen in den Shop · ${hinweise.join(' · ')}`);
+    await idsOeffnen(l, 'WKS', { projektId: projekt.id, warenkorb: xml });
+  } catch (err) { toast(err.message, 'fehler'); }
+}
+
+/** Nachricht vom Rücksprung-Fenster (Shop → Server → hier). */
+function idsNachricht(e) {
+  const d = e.data;
+  if (!d || d.typ !== 'berger-ki-ids' || typeof d.xml !== 'string' || typeof d.sitzung !== 'string') return;
+  const info = idsSitzungen()[d.sitzung];
+  if (!info || info.server !== e.origin) return; // nur eigene, offene Sitzungen vom eigenen Server
+  try { e.source?.postMessage({ typ: 'berger-ki-ids-ok', sitzung: d.sitzung }, e.origin); } catch { /* Fenster schon zu */ }
+  idsSitzungErledigt(d.sitzung);
+  warenkorbEmpfangen(d.xml, info);
+}
+
+/** Rücksprung per Adresse: #/ids/<sitzung>/<warenkorb base64url>. */
+async function renderIdsRueckweg() {
+  const [, sitzung = '', daten = ''] = plattform.pfad().replace(/^#\/?/, '').split('/');
+  const info = idsSitzungen()[sitzung] || null;
+  let xml = '';
+  try { xml = textAusBase64url(daten); } catch { /* kaputt */ }
+  idsSitzungErledigt(sitzung);
+  plattform.ersetze(info?.projektId ? `#/p/${encodeURIComponent(info.projektId)}` : '#/grosshandel', { ohneRoute: true });
+  route();
+  if (!xml) { toast('Der Warenkorb ist unterwegs verloren gegangen – bitte erneut holen.', 'fehler'); return; }
+  setTimeout(() => warenkorbEmpfangen(xml, info || {}), 400);
+}
+
+/** Warenkorb aus dem Shop: zeigen und übernehmen (Angebot, Nachkalkulation oder Lager). */
+async function warenkorbEmpfangen(xml, info = {}) {
+  let wk;
+  try { wk = leseWarenkorb(xml); } catch (err) { toast(`Warenkorb nicht lesbar: ${err.message}`, 'fehler'); return; }
+  const [projekte, kunden, lager] = await Promise.all([store.list('projekte'), store.list('kunden'), store.list('inventar').catch(() => [])]);
+  const offen = projekte.filter((p) => !p._geloescht && !p.archiviert).sort((a, b) => (b.geaendertAm || '').localeCompare(a.geaendertAm || '')).slice(0, 80);
+  const vorgabeProjekt = projekte.find((p) => p.id === info.projektId);
+  if (vorgabeProjekt && !offen.includes(vorgabeProjekt)) offen.unshift(vorgabeProjekt);
+  const lieferantName = info.lieferant || 'Großhandel';
+  const zuordnung = lagerZuordnung(wk, lager);
+  const vorgabeArt = !vorgabeProjekt ? 'lager' : wk.rueckgabe === 'bestellung' || info.aktion === 'WKS' ? 'einkauf' : 'positionen';
+  const s = sheet(`
+    <h3>🛒 Warenkorb von ${esc(lieferantName)}</h3>
+    <p class="mute" style="margin-top:-8px">${wk.positionen.length} Artikel · ${esc(formatEuro(wk.summe))} netto${wk.rueckgabe === 'bestellung' ? ' · im Shop bestellt' : ''}${wk.kommission ? ` · ${esc(wk.kommission)}` : ''}</p>
+    ${wk.hinweise.map((h) => `<p class="hinweis-band klein">${esc(h)}</p>`).join('')}
+    <div class="karte" style="max-height:40vh;overflow:auto">${wk.positionen.map((p, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(formatMenge(p.menge))} ${esc(p.einheit)} ${esc(p.kurztext || p.artikelnummer)}</span>
+      <span class="zeile-sub">${esc([p.artikelnummer ? `Art.-Nr. ${p.artikelnummer}` : '', p.ek != null ? `EK ${formatEuro(p.ek)}/${p.einheit}` : 'ohne Preis', zuordnung[i].artikel ? `Lager: ${zuordnung[i].artikel.name}` : '', p.hinweis].filter(Boolean).join(' · '))}</span></span>
+      <span class="betrag">${p.summe != null ? esc(formatEuro(p.summe)) : '–'}</span></div>`).join('')}</div>
+    <form id="wkf" style="margin-top:12px">
+      <label class="feld"><span>Übernehmen als</span><select name="art">
+        <option value="positionen" ${vorgabeArt === 'positionen' ? 'selected' : ''}>Materialpositionen im Angebot (EK + ${esc(formatMenge(betrieb.materialaufschlag || 0))} % Aufschlag)</option>
+        <option value="einkauf" ${vorgabeArt === 'einkauf' ? 'selected' : ''}>Einkauf in der Nachkalkulation (${esc(formatEuro(wk.summe))})</option>
+        <option value="lager" ${vorgabeArt === 'lager' ? 'selected' : ''}>Wareneingang ins Lager</option>
+      </select></label>
+      <label class="feld" id="wkf-projekt"><span>Projekt</span><select name="projektId"><option value="">Bitte wählen</option>${offen.map((p) => `<option value="${esc(p.id)}" ${p.id === vorgabeProjekt?.id ? 'selected' : ''}>${esc(projektTitel(p, kunden))}</option>`).join('')}</select></label>
+      <button class="btn block" type="submit">Übernehmen</button>
+    </form>`);
+  const f = s.querySelector('#wkf');
+  const sichtbar = () => {
+    const lagerArt = f.art.value === 'lager';
+    s.querySelector('#wkf-projekt').querySelector('span').textContent = lagerArt ? 'Projekt (optional: sofort wieder entnehmen)' : 'Projekt';
+  };
+  f.art.addEventListener('change', sichtbar);
+  sichtbar();
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      const art = f.art.value;
+      const p = projekte.find((x) => x.id === f.projektId.value);
+      if (art !== 'lager' && !p) throw new Error('Bitte ein Projekt wählen.');
+      const heute = heuteIso();
+      let meldung = '';
+      if (art === 'positionen') {
+        const aktuell = await store.get('projekte', p.id) || p;
+        const neu = positionenAusWarenkorb(wk, { aufschlag: betrieb.materialaufschlag, lieferant: lieferantName, lieferantId: info.lieferantId || '', id: uid });
+        const ergebnis = aktuell.ergebnis || { betreff: anzeigeTitel(aktuell), positionen: [] };
+        await speichereProjekt({ ...aktuell, ergebnis: { ...ergebnis, positionen: [...(ergebnis.positionen || []), ...neu] } });
+        meldung = `${neu.length} Positionen ins Projekt übernommen${aktuell.angebot ? ' – das Angebot neu erstellen, damit sie darin stehen' : ''}`;
+      } else if (art === 'einkauf') {
+        const aktuell = await store.get('projekte', p.id) || p;
+        const e = einkaufAusWarenkorb(wk, { id: uid(), datum: wk.datum || heute, lieferant: lieferantName });
+        await speichereProjekt({ ...aktuell, einkaeufe: [...(aktuell.einkaeufe || []), e] });
+        meldung = `${formatEuro(e.betrag)} als Einkauf in der Nachkalkulation`;
+      } else {
+        let n = 0;
+        let einkauf = 0;
+        for (const { position: pos, artikel } of zuordnung) {
+          if (!(pos.menge > 0)) continue;
+          let a = artikel ? (await store.get('inventar', artikel.id) || artikel) : null;
+          if (!a) {
+            a = inventarAusEingabe({ art: 'lager', id: uid(), name: pos.kurztext || pos.artikelnummer, artikelnummer: pos.artikelnummer, einheit: pos.einheit, ek: pos.ek ?? '', lieferant: lieferantName, bestand: '' }, {});
+          } else if (pos.ek != null) a = { ...a, ek: pos.ek };
+          let r = lagerBuchung(a, { art: 'zugang', menge: pos.menge, datum: heute, notiz: `Warenkorb ${lieferantName}`, wer: meinName(), id: uid() });
+          if (p) {
+            r = lagerBuchung(r.artikel, { art: 'entnahme', menge: pos.menge, datum: heute, projektId: p.id, projektName: projektTitel(p, kunden), wer: meinName(), id: uid() });
+            const e = entnahmeAlsEinkauf(r.artikel, r.buchung);
+            if (e) {
+              const aktuell = await store.get('projekte', p.id) || p;
+              await speichereProjekt({ ...aktuell, einkaeufe: [...(aktuell.einkaeufe || []), e] });
+              einkauf += e.betrag;
+            }
+          }
+          await store.put('inventar', r.artikel);
+          n++;
+        }
+        meldung = `${n} Artikel ins Lager gebucht${p ? ` und für das Projekt entnommen (${formatEuro(einkauf)})` : ''}`;
+      }
+      schliesseSheet();
+      toast(meldung, 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message, 'fehler');
+    }
   });
 }

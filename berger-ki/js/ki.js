@@ -43,6 +43,9 @@ async function anfrage(pfad, { method = 'GET', body } = {}) {
   return data;
 }
 
+/** Adresse des KI-Servers (für Rücksprünge, z. B. IDS-Connect). */
+export const kiServerBasis = () => basisUrl().then((b) => String(b || '').replace(/\/$/, ''));
+
 export const ki = {
   kontingent: () => anfrage('/api/kontingent'),
   /** Pro-Abo: Stripe-Checkout bzw. Kundenportal öffnen (nur wenn der Server es anbietet). */
