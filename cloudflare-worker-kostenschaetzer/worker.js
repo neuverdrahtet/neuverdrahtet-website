@@ -32,6 +32,10 @@
  *   ALLOWED_ORIGINS      (Variable, optional) – Komma-getrennte Liste
  *                        erlaubter Herkünfte, Standard:
  *                        https://neuverdrahtet.com,https://www.neuverdrahtet.com
+ * Zusätzlich (best effort) landet jede Anfrage als Website-Anfrage in Berger KI
+ * (bergerKi/gemeinsam/anfragen/{id}, siehe berger-ki/ "Website-Anfragen"):
+ * Schlägt das fehl, bleibt der Werkora-Lead trotzdem bestehen.
+ *
  *   TWILIO_ACCOUNT_SID,  (Secrets, optional, alle vier zusammen) – für eine
  *   TWILIO_AUTH_TOKEN,     zusätzliche WhatsApp-Benachrichtigung an den
  *   TWILIO_WHATSAPP_FROM,  Geschäftsinhaber bei jedem neuen Lead, über Twilio.
@@ -444,16 +448,62 @@ function istWerbespam(nachricht) {
   return SPAM_SIGNALE.filter((regex) => regex.test(text)).length >= 2;
 }
 
+const kurz = (v, n) => String(v ?? '').trim().slice(0, n);
+
+function kontaktAdresse(payload) {
+  return [kurz(payload.strasse, 120), [kurz(payload.plz, 10), kurz(payload.ort, 80)].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+}
+
+function kontaktTermin(payload) {
+  const datum = /^\d{4}-\d{2}-\d{2}$/.test(String(payload.terminDatum || '')) ? payload.terminDatum.split('-').reverse().join('.') : '';
+  return [datum, kurz(payload.terminZeitfenster, 60)].filter(Boolean).join(', ');
+}
+
 function buildKontaktBeschreibung(payload) {
   const zeilen = [
     `Anfrage über das Kontaktformular auf der Website (${new Date().toLocaleDateString('de-DE')})`,
     '',
     `Leistung: ${payload.service || '–'}`,
+    payload.firma ? `Firma: ${kurz(payload.firma, 120)}` : null,
+    kontaktAdresse(payload) ? `Adresse: ${kontaktAdresse(payload)}` : null,
+    kontaktTermin(payload) ? `Wunschtermin: ${kontaktTermin(payload)}` : null,
+    payload.anzahlBetriebsmittel ? `Anzahl Betriebsmittel/Anlagen: ${kurz(payload.anzahlBetriebsmittel, 20)}` : null,
+    payload.anlagenart ? `Anlagenart: ${kurz(payload.anlagenart, 120)}` : null,
     '',
     'Nachricht:',
     payload.nachricht || '–',
   ];
-  return zeilen.join('\n');
+  // Optionale Zeilen ohne Wert (null) fallen weg, Leerzeilen bleiben als Absatz
+  return zeilen.filter((z) => z !== null).join('\n');
+}
+
+/**
+ * Datensatz für Berger KI (bergerKi/gemeinsam/anfragen/{id}): eine Website-
+ * Anfrage, die das Büro dort als Kunde + Projekt übernimmt oder verwirft.
+ * Alle Texte gekürzt, weil das Formular öffentlich ist.
+ */
+function anfrageFuerBergerKi({ id, quelle, payload = {}, kontakt = {}, beschreibung = '', werkoraKundeId = '', werkoraProjektId = '', jetzt = new Date() }) {
+  const istKontakt = quelle === 'kontakt';
+  return {
+    id,
+    quelle,
+    status: 'neu',
+    name: kurz(istKontakt ? payload.name : `${kontakt.vorname || ''} ${kontakt.nachname || ''}`, 120),
+    firma: kurz(istKontakt ? payload.firma : kontakt.firma, 120),
+    email: kurz(istKontakt ? payload.email : kontakt.email, 160),
+    telefon: kurz(istKontakt ? payload.telefon : kontakt.telefon, 60),
+    strasse: kurz(istKontakt ? payload.strasse : (kontakt.strasse || payload.antworten?.strasse), 120),
+    plz: kurz(istKontakt ? payload.plz : (kontakt.plz || payload.antworten?.plz), 10),
+    ort: kurz(istKontakt ? payload.ort : (kontakt.ort || payload.antworten?.ort), 80),
+    leistung: kurz(istKontakt ? payload.service : (quelle === 'wallbox' ? 'Wallbox' : 'Elektro-Kostenrechner'), 80),
+    terminDatum: istKontakt && /^\d{4}-\d{2}-\d{2}$/.test(String(payload.terminDatum || '')) ? payload.terminDatum : '',
+    terminZeitfenster: istKontakt ? kurz(payload.terminZeitfenster, 60) : '',
+    nachricht: kurz(istKontakt ? payload.nachricht : '', 5000),
+    beschreibung: kurz(beschreibung, 8000),
+    eingegangenAm: jetzt.toISOString(),
+    werkoraKundeId,
+    werkoraProjektId,
+  };
 }
 
 /**
@@ -497,7 +547,7 @@ async function sendeLeadBenachrichtigung(env, text) {
  * der frisch vergebenen kundeId berechnet (wie im ursprünglichen
  * Wallbox-Pfad).
  */
-async function legeLeadAn({ env, kunde, projekt }) {
+async function legeLeadAn({ env, kunde, projekt, anfrage = null }) {
   const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
   const accessToken = await getGoogleAccessToken(serviceAccount, 'https://www.googleapis.com/auth/datastore');
   const kundeId = crypto.randomUUID();
@@ -505,6 +555,14 @@ async function legeLeadAn({ env, kunde, projekt }) {
   const kundennummer = await vergebeKundennummer({ accessToken, projectId: serviceAccount.project_id });
   await firestoreWriteDoc({ accessToken, projectId: serviceAccount.project_id, collection: 'kunden', id: kundeId, data: { ...kunde, kundennummer, farbe: farbeAusText(kundeId, KUNDEN_FARBEN), createdAt: new Date().toISOString() } });
   await firestoreWriteDoc({ accessToken, projectId: serviceAccount.project_id, collection: 'projekte', id: projektId, data: { ...projekt, kundeId } });
+  if (anfrage) {
+    const id = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+    try {
+      await firestoreWriteDoc({ accessToken, projectId: serviceAccount.project_id, collection: 'bergerKi/gemeinsam/anfragen', id, data: anfrageFuerBergerKi({ ...anfrage, id, werkoraKundeId: kundeId, werkoraProjektId: projektId }) });
+    } catch (err) {
+      console.error('Berger-KI-Anfrage nicht gespeichert (Werkora-Lead ist angelegt):', err.message);
+    }
+  }
   await sendeLeadBenachrichtigung(env, [
     `📩 Neuer Lead: ${kunde.firma}`,
     projekt.titel,
@@ -516,7 +574,7 @@ async function legeLeadAn({ env, kunde, projekt }) {
 // Zusätzliche benannte Exporte rein für lokale Unit-Tests (reine Funktionen,
 // ohne Netzwerkzugriff) - der Cloudflare-Worker-Laufzeit stört das nicht,
 // die Plattform ruft ausschließlich den default-Export auf.
-export { toFirestoreValue, toFirestoreFields, buildBeschreibung, klassifiziereLead, farbeAusText, buildElektroKomplettBeschreibung, klassifiziereElektroKomplettLead, istWerbespam };
+export { toFirestoreValue, toFirestoreFields, buildBeschreibung, klassifiziereLead, farbeAusText, buildElektroKomplettBeschreibung, klassifiziereElektroKomplettLead, istWerbespam, buildKontaktBeschreibung, anfrageFuerBergerKi };
 
 export default {
   async fetch(request, env) {
@@ -587,6 +645,8 @@ export default {
             ansprechpartner: '',
             telefon: body.telefon || '',
             email: body.email,
+            plz: kurz(body.plz, 10),
+            ort: kurz(body.ort, 80),
             status: 'lead',
             // Dieselbe Beschreibung wie im Projekt auch hier im Kunden-Notizfeld,
             // damit Leistung + Nachricht direkt in der Lead-Pipeline (Kunden-Ansicht)
@@ -605,6 +665,7 @@ export default {
             markeId: '',
             createdAt: new Date().toISOString(),
           },
+          anfrage: { quelle: 'kontakt', payload: body, beschreibung: buildKontaktBeschreibung(body) },
         });
         return jsonResponse({ ok: true }, 200, headers);
       } catch (err) {
@@ -662,6 +723,7 @@ export default {
           markeId: '',
           createdAt: new Date().toISOString(),
         },
+        anfrage: { quelle: istElektroKomplett ? 'elektro-komplett' : 'wallbox', payload: body, kontakt, beschreibung },
       });
       return jsonResponse({ ok: true }, 200, headers);
     } catch (err) {

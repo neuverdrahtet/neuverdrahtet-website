@@ -51,7 +51,8 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.startsWith('https://api.anthropic.com/')) {
     const body = JSON.parse(init.body);
     protokoll.push(`modell:${body.model}`);
-    const text = String(body.system).includes('Antwortvorschlag') ? JSON.stringify({ antwort: 'Guten Tag, gern am Dienstag.' })
+    const text = String(body.system).includes('Eingangsrechnung') ? JSON.stringify({ lieferant: 'Großhandel', rechnungsnummer: 'R-1', datum: '2026-12-01', faelligAm: '', netto: 100, steuer: 19, brutto: 119, steuersatz: 19, reverseCharge: false, art: 'material', kommission: '', positionen: [] })
+      : String(body.system).includes('Antwortvorschlag') ? JSON.stringify({ antwort: 'Guten Tag, gern am Dienstag.' })
       : JSON.stringify({ titel: 'Bad', fragen: [{ frage: 'Wanne?', optionen: ['Ja', 'Nein'] }] });
     return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text }] }));
   }
@@ -157,6 +158,18 @@ await pruefe('B10: Antwortvorschlag fürs Postfach nur für Admin/Büro', async 
   assert(/Dienstag/.test((await ok.json()).antwort || ''), 'Antwort fehlt');
   protokoll.length = 0;
   const nein = await worker.fetch(anfrage('/berger-ki/api/antwort', { body: MAIL, tok: await idToken('mitarbeiter-1') }), ENV);
+  assert(nein.status === 403, `Mitarbeiter: erwartet 403, war ${nein.status}`);
+  assert(!protokoll.some((u) => u.startsWith('https://api.anthropic.com/')), 'Anthropic trotz fehlender Rolle aufgerufen');
+});
+
+await pruefe('B12: Eingangsrechnung (PDF) auslesen nur für Admin/Büro', async () => {
+  const BELEG = { datei: 'data:application/pdf;base64,JVBERi0xLjQK' };
+  const ok = await worker.fetch(anfrage('/berger-ki/api/beleg', { body: BELEG, tok: await idToken('buero-1') }), ENV);
+  assert(ok.status === 200, `erwartet 200, war ${ok.status}`);
+  const b = await ok.json();
+  assert(b.lieferant === 'Großhandel' && b.brutto === 119, JSON.stringify(b));
+  protokoll.length = 0;
+  const nein = await worker.fetch(anfrage('/berger-ki/api/beleg', { body: BELEG, tok: await idToken('mitarbeiter-1') }), ENV);
   assert(nein.status === 403, `Mitarbeiter: erwartet 403, war ${nein.status}`);
   assert(!protokoll.some((u) => u.startsWith('https://api.anthropic.com/')), 'Anthropic trotz fehlender Rolle aufgerufen');
 });

@@ -148,3 +148,50 @@ export function normalisiereAntwort(r) {
   if (!text) throw new Error('Die KI hat keinen Antwortvorschlag geliefert – bitte erneut versuchen.');
   return { antwort: text.slice(0, 6000) };
 }
+
+// ---- Eingangsrechnung (Lieferantenrechnung) auslesen ----
+export function belegSystem() {
+  return `Du liest für einen deutschen Handwerks- oder Baubetrieb eine Eingangsrechnung (Lieferantenrechnung, Quittung oder Gutschrift) aus Foto oder PDF aus.
+
+Regeln:
+- Übernimm nur, was auf dem Beleg steht. Nichts erfinden: Unlesbares oder Fehlendes leer lassen (Text "") bzw. 0.
+- Beträge in Euro als Zahl mit Punkt als Dezimaltrenner (z. B. 1234.5). netto = Summe ohne Umsatzsteuer, steuer = Umsatzsteuerbetrag, brutto = Endbetrag.
+- steuersatz: der überwiegende Umsatzsteuersatz in Prozent (19, 7 oder 0). Bei "Steuerschuldnerschaft des Leistungsempfängers" (§ 13b) steuersatz 0 und reverseCharge true.
+- Datumsangaben als JJJJ-MM-TT. faelligAm: Zahlungsziel als Datum, falls angegeben oder aus "zahlbar innerhalb X Tagen" berechenbar.
+- art: "material" für Waren und Material, "fremd" für Leistungen von Subunternehmern oder Fremdfirmen, sonst "sonstiges" (z. B. Miete, Werkzeug, Tanken, Software).
+- kommission: Kommission, Baustelle, Projekt- oder Bestellzeichen des Kunden, falls angegeben.
+- positionen: höchstens 30 wichtigste Zeilen mit Bezeichnung, Menge, Einheit und Gesamtbetrag netto.`;
+}
+
+const zahl = (v) => {
+  const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+};
+const datum = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim()) ? String(v).trim() : '');
+const kurz = (v, n) => String(v ?? '').trim().slice(0, n);
+
+export function normalisiereBeleg(r) {
+  if (!r || typeof r !== 'object') throw new Error('Die KI konnte den Beleg nicht lesen – bitte ein schärferes Foto versuchen.');
+  let netto = zahl(r.netto), steuer = zahl(r.steuer), brutto = zahl(r.brutto);
+  const reverseCharge = r.reverseCharge === true;
+  const satz = [0, 7, 19].includes(zahl(r.steuersatz)) ? zahl(r.steuersatz) : (reverseCharge ? 0 : 19);
+  if (!brutto && netto) brutto = Math.round((netto + steuer) * 100) / 100;
+  if (!netto && brutto) netto = Math.round((brutto - steuer) * 100) / 100;
+  if (!steuer && netto && brutto > netto) steuer = Math.round((brutto - netto) * 100) / 100;
+  const beleg = {
+    lieferant: kurz(r.lieferant, 120),
+    rechnungsnummer: kurz(r.rechnungsnummer, 60),
+    datum: datum(r.datum),
+    faelligAm: datum(r.faelligAm),
+    netto, steuer, brutto,
+    steuersatz: satz,
+    reverseCharge,
+    art: ['material', 'fremd', 'sonstiges'].includes(r.art) ? r.art : 'material',
+    kommission: kurz(r.kommission, 120),
+    positionen: (Array.isArray(r.positionen) ? r.positionen : []).slice(0, 30)
+      .map((p) => ({ bezeichnung: kurz(p?.bezeichnung, 200), menge: zahl(p?.menge), einheit: kurz(p?.einheit, 20), betrag: zahl(p?.betrag) }))
+      .filter((p) => p.bezeichnung),
+  };
+  if (!beleg.lieferant && !beleg.brutto) throw new Error('Auf dem Beleg wurden weder Lieferant noch Betrag erkannt – bitte ein schärferes Foto versuchen.');
+  return beleg;
+}

@@ -7,7 +7,7 @@ import { app } from './auth.js';
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
 // Angaben; die Dateien selbst liegen im Datei-Speicher, siehe dateien).
-export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog'];
+export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'belege', 'anfragen'];
 // Mitarbeiter-Zugang (siehe baustelle.js): Baustellenblätter ohne Preise und
 // Meldungen von der Baustelle. Werden nicht exportiert oder übernommen.
 export const TEAM_SAMMLUNGEN = ['baustellen', 'meldungen'];
