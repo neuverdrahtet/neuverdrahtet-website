@@ -187,4 +187,18 @@ await pruefe('B11: Rolle aus eigenem Berger-KI-Konto, Werkora nur solange erlaub
   assert(await bergerKiRolle('neu-1', q) === 'buero', 'eigenes Konto bleibt');
 });
 
+await pruefe('B12: IDS-Connect-Rücksprung vom Shop ohne Login, nur an neuverdrahtet.com', async () => {
+  const fd = new FormData();
+  fd.append('warenkorb', '<Warenkorb><Order><OrderItem><ArtNo>1</ArtNo><Qty>2</Qty></OrderItem></Order></Warenkorb>');
+  const url = 'https://worker.test/berger-ki/api/ids/rueckweg?sitzung=abcdefghijklmnop1234&ziel=' + encodeURIComponent('https://neuverdrahtet.com/berger-ki/');
+  const res = await worker.fetch(new Request(url, { method: 'POST', body: fd, headers: { Origin: 'https://shop.grosshandel.example' } }), ENV);
+  assert(res.status === 200, `Status ${res.status}`);
+  const html = await res.text();
+  assert(html.includes('"https://neuverdrahtet.com/berger-ki/"'), 'Ziel');
+  assert(html.includes('\\u003cWarenkorb>'), 'XML nur als JSON');
+  assert(/script-src 'nonce-/.test(res.headers.get('Content-Security-Policy')), 'CSP');
+  const boese = await worker.fetch(new Request(url.replace('neuverdrahtet.com', 'boese.example'), { method: 'POST', body: fd }), ENV);
+  assert(!(await boese.text()).includes('boese.example'), 'keine fremde Weiterleitung');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

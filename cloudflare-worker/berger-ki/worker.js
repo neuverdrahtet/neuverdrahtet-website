@@ -9,6 +9,7 @@
 //   POST /api/abo/checkout -> { url } Stripe-Checkout für das Pro-Abo
 //   POST /api/abo/portal   -> { url } Stripe-Kundenportal (Abo kündigen, Zahlungsart)
 //   POST /api/stripe/webhook (ohne Login, Stripe-Signatur) -> setzt pro:<uid> im KV
+//   POST /api/ids/rueckweg   (ohne Login) IDS-Connect: Warenkorb vom Shop an die App weiterreichen
 //
 // Umgebung (wrangler.toml / Secrets):
 //   ANTHROPIC_API_KEY       (Secret)  Anthropic-Schlüssel
@@ -473,6 +474,102 @@ export async function erzeugeKalkulation({ apiKey, model, beschreibung, antworte
 }
 
 // ---------------------------------------------------------------------------
+// IDS-Connect: Rücksprung vom Großhandels-Shop (ohne Login)
+// Der Shop schickt den Warenkorb (Feld „warenkorb“, XML) per Formular an
+// /api/ids/rueckweg?sitzung=…&ziel=…. Die Seite reicht ihn per postMessage an
+// das App-Fenster weiter (nur an die erlaubte Herkunft), sonst per Weiterleitung
+// im Fragment. Gespeichert wird hier nichts.
+// ---------------------------------------------------------------------------
+const MAX_WARENKORB_BYTES = 4 * 1024 * 1024;
+
+function textAusBytes(bytes) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
+}
+
+function prozentBytes(s) {
+  const out = [];
+  const t = s.replace(/\+/g, ' ');
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '%' && /^[0-9a-f]{2}$/i.test(t.slice(i + 1, i + 3))) { out.push(parseInt(t.slice(i + 1, i + 3), 16)); i += 2; } else out.push(...new TextEncoder().encode(t[i]));
+  }
+  return new Uint8Array(out);
+}
+
+/** Feld „warenkorb“ aus dem Formular lesen; Zeichensatz UTF-8, sonst Windows-1252/ISO-8859-1. */
+export async function warenkorbAusFormular(bytes, typ = '') {
+  if (/application\/x-www-form-urlencoded/i.test(typ) || (!/multipart\//i.test(typ) && /(^|&)warenkorb=/.test(new TextDecoder('latin1').decode(bytes.subarray(0, 4096))))) {
+    const roh = new TextDecoder('latin1').decode(bytes);
+    for (const teil of roh.split('&')) {
+      const [k, ...w] = teil.split('=');
+      if (k === 'warenkorb') return textAusBytes(prozentBytes(w.join('=')));
+    }
+    return '';
+  }
+  if (/multipart\/form-data/i.test(typ)) {
+    const lies = async (b) => {
+      const fd = await new Response(b, { headers: { 'Content-Type': typ } }).formData();
+      const v = fd.get('warenkorb');
+      if (v == null) return '';
+      return typeof v === 'string' ? v : textAusBytes(new Uint8Array(await v.arrayBuffer()));
+    };
+    let t = await lies(bytes);
+    // nicht UTF-8 (z. B. ISO-8859-1): Rohdaten als Windows-1252 lesen und neu kodieren
+    if (t.includes('\uFFFD')) t = await lies(new TextEncoder().encode(new TextDecoder('windows-1252').decode(bytes)));
+    return t;
+  }
+  return '';
+}
+
+const htmlEsc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const jsonImSkript = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
+function idsSeite(status, { titel, text, skript = '', nonce = '' }) {
+  const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${htmlEsc(titel)}</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:32px 20px;color:#1d2b26;background:#f4f1ea}main{max-width:480px;margin:auto;background:#fff;border-radius:16px;padding:24px}a{color:#0f5e4f;font-weight:600}</style></head>
+<body><main><h1 style="font-size:20px">${htmlEsc(titel)}</h1><p id="text">${htmlEsc(text)}</p><p><a id="weiter" href="#" hidden>Zurück zu Berger KI</a></p></main>${skript ? `<script nonce="${nonce}">${skript}</script>` : ''}</body></html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce || 'x'}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    },
+  });
+}
+
+export async function idsRueckweg(request, env, url) {
+  const sitzung = String(url.searchParams.get('sitzung') || '');
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(sitzung)) return idsSeite(400, { titel: 'Rücksprung ungültig', text: 'Bitte den Warenkorb in Berger KI neu anfordern.' });
+  let ziel;
+  try { ziel = rueckAdresse(env, url.searchParams.get('ziel')); } catch { return idsSeite(500, { titel: 'Server nicht eingerichtet', text: 'ALLOWED_ORIGINS fehlt.' }); }
+  let xml = '';
+  if (request.method === 'POST') {
+    if (Number(request.headers.get('Content-Length') || 0) > MAX_WARENKORB_BYTES) return idsSeite(413, { titel: 'Warenkorb zu groß', text: 'Bitte in mehreren Teilen übernehmen.' });
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > MAX_WARENKORB_BYTES) return idsSeite(413, { titel: 'Warenkorb zu groß', text: 'Bitte in mehreren Teilen übernehmen.' });
+    xml = await warenkorbAusFormular(bytes, request.headers.get('Content-Type') || '');
+  } else {
+    xml = url.searchParams.get('warenkorb') || '';
+  }
+  if (!xml.trim()) return idsSeite(400, { titel: 'Kein Warenkorb', text: 'Der Shop hat keinen Warenkorb mitgeschickt.' });
+  const nonce = crypto.randomUUID().replace(/-/g, '');
+  const skript = `(function(){
+var d=${jsonImSkript({ typ: 'berger-ki-ids', sitzung, xml })};
+var ziel=${jsonImSkript(ziel)};var herkunft=new URL(ziel).origin;
+var b=new TextEncoder().encode(d.xml),s='';for(var i=0;i<b.length;i+=32768)s+=String.fromCharCode.apply(null,b.subarray(i,i+32768));
+var weiter=ziel+'#/ids/'+d.sitzung+'/'+btoa(s).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+var a=document.getElementById('weiter');a.href=weiter;a.hidden=false;
+var fertig=false;
+addEventListener('message',function(e){if(e.origin===herkunft&&e.data&&e.data.typ==='berger-ki-ids-ok'&&e.data.sitzung===d.sitzung){fertig=true;document.getElementById('text').textContent='Übernommen. Dieses Fenster kann geschlossen werden.';a.hidden=true;setTimeout(function(){window.close();},400);}});
+try{if(window.opener&&!window.opener.closed)window.opener.postMessage(d,herkunft);}catch(e){}
+setTimeout(function(){if(!fertig)location.replace(weiter);},1500);
+})();`;
+  return idsSeite(200, { titel: 'Warenkorb wird übernommen …', text: 'Einen Moment, der Warenkorb geht an Berger KI.', skript, nonce });
+}
+
+// ---------------------------------------------------------------------------
 // HTTP
 // ---------------------------------------------------------------------------
 function corsHeaders(env, origin) {
@@ -495,6 +592,8 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
   const url = new URL(request.url);
   // Eingebettet in einen anderen Worker (z. B. unter /berger-ki): Präfix abschneiden
   const pfad = praefix && url.pathname.startsWith(praefix) ? url.pathname.slice(praefix.length) : url.pathname;
+  // IDS-Connect-Rücksprung: kommt vom Shop (fremde Herkunft), ohne Login
+  if (pfad === '/api/ids/rueckweg' && (request.method === 'POST' || request.method === 'GET')) return idsRueckweg(request, env, url);
   const { headers, erlaubt } = corsHeaders(env, request.headers.get('Origin'));
   if (request.method === 'OPTIONS') return new Response(null, { status: erlaubt ? 204 : 403, headers });
   if (!erlaubt) return json(403, { error: 'Herkunft nicht erlaubt.' }, headers);
