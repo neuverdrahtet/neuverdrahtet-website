@@ -8,7 +8,7 @@ import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
   bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
   erstelleAngebot, MAX_BILD_ZEICHEN, formatEuro, formatMenge, formatDatum, relativesDatum, kundenName, positionsBetrag,
-  LOGO_MIN, LOGO_MAX, logoHoehe, erstelleRechnung, heuteIso, storniereRechnung,
+  LOGO_MIN, LOGO_MAX, logoHoehe, erstelleRechnung, heuteIso, storniereRechnung, gutschriftBezuege, gutschriftSumme, erstelleGutschrift, erstelleLieferschein,
   dauerMinuten, zeitStunden, zeiteintrag, starteTimer, stoppeTimer,
   akteEintrag, akteFuerProjekt, akteFuerKunde, akteFuerMitarbeiter, kundenUebersicht,
   belegBetraege, aktiveAbschlaege, erstelleAbschlag, storniereAbschlag, offenePosten, MAHNSTUFEN, erstelleMahnung,
@@ -27,6 +27,7 @@ import { links } from './links.js';
 import { werkora, lexware } from './anbindung.js';
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
 import { BELEG_ARTEN, BELEG_STEUERSAETZE, belegAusEingabe, belegDoppelt, projektVorschlag, belegeAlsEinkaeufe, mitBelegEinkaeufen, belegUebersicht, sortiereBelege, belegeCsv } from './eingang.js';
+import { leseKontoauszug, zuordnen, abgleichUebersicht } from './bank.js';
 import { ANFRAGE_QUELLEN, offeneAnfragen, kundeZuAnfrage, kundeAusAnfrage, anfrageTermin, beschreibungAusAnfrage } from './anfragen.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -284,6 +285,7 @@ function route({ scroll = 0 } = {}) {
     import: [renderImport, ''],
     benutzer: [renderBenutzer, ''],
     eingang: [renderEingang, ''],
+    bank: [renderBank, ''],
   };
   let render;
   let tab = '';
@@ -733,6 +735,7 @@ function menue() {
       mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'eingang', icon: '🧾', titel: 'Eingangsrechnungen', sub: 'Lieferantenrechnungen per Foto oder PDF mit KI erfassen, Projekten zuordnen' },
+      { route: 'bank', icon: '🏦', titel: 'Zahlungsabgleich', sub: 'Kontoauszug laden, Zahlungen Rechnungen zuordnen und als bezahlt buchen' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
       { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
@@ -1725,6 +1728,18 @@ async function renderProjekt(id) {
               <button type="button" class="btn sekundaer klein-btn" data-archiv="${i}" data-art="rechnung">Rechnung</button>
               <button type="button" class="btn sekundaer klein-btn" data-archiv="${i}" data-art="storno">Storno</button></div>`).join('')}
           </div>` : ''}
+        ${(p.gutschriften || []).length ? `
+          <div class="label">Gutschriften</div>
+          <div class="karte">${p.gutschriften.map((g, i) => `
+            <button type="button" class="zeile" data-gutschrift="${i}"><span class="zeile-main"><span class="zeile-titel">Gutschrift ${esc(g.nummer)} zu ${esc(g.bezug?.nummer || '')}</span><span class="zeile-sub">vom ${esc(formatDatum(g.datum))}${g.grund ? ` · ${esc(g.grund)}` : ''}</span></span><span class="betrag">${esc(formatEuro(belegBetraege(g).zahlbetrag))}</span></button>`).join('')}
+          </div>` : ''}
+        ${gutschriftBezuege(p).some((b) => b.rest > 0) ? '<button type="button" class="btn sekundaer block" id="gutschrift-neu">↩ Gutschrift erstellen (Kulanz, Minderung)</button>' : ''}
+        ${(p.lieferscheine || []).length ? `
+          <div class="label">Lieferscheine</div>
+          <div class="karte">${p.lieferscheine.map((l, i) => `
+            <button type="button" class="zeile" data-lieferschein="${i}"><span class="zeile-main"><span class="zeile-titel">Lieferschein ${esc(l.nummer)}</span><span class="zeile-sub">Lieferung am ${esc(formatDatum(l.lieferdatum || l.datum))} · ${l.positionen.length} Position${l.positionen.length === 1 ? '' : 'en'}</span></span><span class="pfeil">›</span></button>`).join('')}
+          </div>` : ''}
+        ${p.ergebnis?.positionen?.length && p.angebot ? '<button type="button" class="btn sekundaer block" id="lieferschein-neu">📦 Lieferschein erstellen</button>' : ''}
         ${p.rechnung ? `<p class="mute klein">Rechnung vom ${esc(formatDatum(p.rechnung.datum))}, fällig am ${esc(formatDatum(p.rechnung.faelligAm))}${(p.rechnung.abschlaege || []).length ? `, noch zu zahlen ${esc(formatEuro(belegBetraege(p.rechnung).zahlbetrag))}` : ''}. Die Positionen der Rechnung sind festgeschrieben – Änderungen oben ändern sie nicht mehr.</p>` : ''}
         ${p.angebot ? (p.abnahme
           ? `<button type="button" class="btn sekundaer block" id="abnahme">📋 Abnahmeprotokoll vom ${esc(formatDatum(p.abnahme.datum))} ✍</button>`
@@ -1777,6 +1792,10 @@ async function renderProjekt(id) {
   });
   bindeZeiterfassung(p, kunden);
   bindeNachkalkulation(p, projektBelege);
+  view.querySelector('#gutschrift-neu')?.addEventListener('click', () => gutschriftDialog(p));
+  view.querySelectorAll('[data-gutschrift]').forEach((b) => b.addEventListener('click', () => dokumentSheet(p, 'storno', p.gutschriften[Number(b.dataset.gutschrift)])));
+  view.querySelector('#lieferschein-neu')?.addEventListener('click', () => lieferscheinDialog(p));
+  view.querySelectorAll('[data-lieferschein]').forEach((b) => b.addEventListener('click', () => lieferscheinSheet(p, p.lieferscheine[Number(b.dataset.lieferschein)])));
   view.querySelectorAll('[data-archiv]').forEach((b) => b.addEventListener('click', () => {
     const a = p.archiv[Number(b.dataset.archiv)];
     dokumentSheet(p, b.dataset.art, b.dataset.art === 'storno' ? a.storno : a.rechnung);
@@ -2183,6 +2202,97 @@ async function rechnungDialog(projekt) {
   });
 }
 
+/** Gutschrift (Rechnungskorrektur) zu einer Rechnung oder einem Abschlag: Teilbeträge netto. */
+function gutschriftDialog(p) {
+  const bezuege = gutschriftBezuege(p).filter((b) => b.rest > 0);
+  const zeile = () => `<div class="reihe gs-pos" style="align-items:end">
+      <label class="feld" style="flex:2"><span>Wofür</span><input name="bez" placeholder="z. B. Kulanz verspätete Fertigstellung"></label>
+      <label class="feld" style="flex:1"><span>Betrag netto (€)</span><input name="betrag" inputmode="decimal"></label>
+    </div>`;
+  const s = sheet(`
+    <h3>Gutschrift erstellen</h3>
+    <p class="mute" style="margin-top:-8px">Schreibt dem Kunden einen Teil einer Rechnung gut (Kulanz, Minderung, nicht ausgeführte Leistung). Sie bekommt eine eigene Rechnungsnummer und mindert den offenen Betrag. Für eine ganz falsche Rechnung bitte stattdessen stornieren.</p>
+    <form id="gsf">
+      <label class="feld"><span>Zu Rechnung</span><select name="bezugNummer">${bezuege.map((b) => `<option value="${esc(b.nummer)}">${esc(b.nummer)} vom ${esc(formatDatum(b.datum))} · ${esc(formatEuro(b.zahlbetrag))}${b.gutgeschrieben ? ` (schon ${esc(formatEuro(b.gutgeschrieben))} gutgeschrieben)` : ''}</option>`).join('')}</select></label>
+      <div id="gs-posten">${zeile()}</div>
+      <button type="button" class="btn sekundaer klein" id="gs-mehr" style="margin-bottom:12px">＋ Weitere Position</button>
+      <label class="feld"><span>Grund (steht auf der Gutschrift, optional)</span><input name="grund" placeholder="z. B. Kulanz"></label>
+      <p class="mute klein" id="gs-summe"></p>
+      <button class="btn block" type="submit">Gutschrift erstellen</button>
+    </form>`);
+  const form = s.querySelector('#gsf');
+  const posten = () => [...s.querySelectorAll('.gs-pos')].map((z) => ({ bezeichnung: z.querySelector('[name="bez"]').value, betrag: z.querySelector('[name="betrag"]').value }));
+  const vorschau = () => {
+    const b = bezuege.find((x) => x.nummer === form.bezugNummer.value);
+    const netto = posten().reduce((n, x) => n + (Number(String(x.betrag).replace(',', '.')) || 0), 0);
+    const satz = b?.beleg.kleinunternehmer ? 0 : Number(b?.beleg.steuersatz) || 0;
+    s.querySelector('#gs-summe').textContent = netto > 0 ? `Gutschrift ${formatEuro(Math.round(netto * (1 + satz / 100) * 100) / 100)} brutto${satz ? ` (inkl. ${satz} % USt)` : ''} · danach offen bzw. bezahlt: ${formatEuro(Math.round((b.rest - netto * (1 + satz / 100)) * 100) / 100)}` : '';
+  };
+  form.addEventListener('input', vorschau);
+  s.querySelector('#gs-mehr').addEventListener('click', () => s.querySelector('#gs-posten').insertAdjacentHTML('beforeend', zeile()));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const knopf = form.querySelector('[type="submit"]');
+    knopf.disabled = true;
+    try {
+      const daten = { bezugNummer: form.bezugNummer.value, grund: form.grund.value, positionen: posten() };
+      const { projekt: gespeichert, gutschrift } = await mitNummer(p, (b, aktuell) => erstelleGutschrift(aktuell, b, daten));
+      toast(`Gutschrift ${gutschrift.nummer} erstellt`, 'ok');
+      const nachher = await automatikNachRechnung(gespeichert, gutschrift);
+      dokumentSheet(nachher, 'storno', findeBeleg(nachher, gutschrift.nummer) || gutschrift);
+    } catch (err) {
+      knopf.disabled = false;
+      toast(err.message, 'fehler');
+    }
+  });
+}
+
+/** Lieferschein: Positionen (vorausgewählt Material) mit Mengen wählen. */
+function lieferscheinDialog(p) {
+  const pos = (p.rechnung?.positionen || p.angebot?.positionen || p.ergebnis?.positionen || []).filter((x) => x.art !== 'arbeit' || !p.ergebnis?.positionen?.some((y) => y.art === 'material'));
+  const s = sheet(`
+    <h3>Lieferschein erstellen</h3>
+    <p class="mute" style="margin-top:-8px">Gelieferte Positionen mit Mengen, ohne Preise. Mengen bei Teillieferung anpassen.</p>
+    <form id="lsf">
+      <div class="karte" style="padding:4px 12px;margin-bottom:12px">${pos.map((x, i) => `
+        <div class="zeile" style="gap:8px;padding:8px 0">
+          <input type="checkbox" data-ls="${i}" ${x.art === 'material' || !pos.some((y) => y.art === 'material') ? 'checked' : ''} aria-label="Liefern">
+          <span class="zeile-main" style="min-width:0"><span class="zeile-titel">${esc(x.bezeichnung)}</span></span>
+          <input data-ls-menge="${i}" inputmode="decimal" value="${esc(formatMenge(x.menge))}" style="width:70px" aria-label="Menge">
+          <span class="mute klein" style="width:40px">${esc(x.einheit || '')}</span>
+        </div>`).join('')}</div>
+      <label class="feld"><span>Lieferdatum</span><input name="lieferdatum" type="date" value="${esc(heuteIso())}"></label>
+      <label class="feld"><span>Hinweis (optional)</span><input name="notiz" placeholder="z. B. Restlieferung folgt"></label>
+      <button class="btn block" type="submit">Lieferschein erstellen</button>
+    </form>`);
+  s.querySelector('#lsf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const auswahl = pos.map((x, i) => (s.querySelector(`[data-ls="${i}"]`).checked ? { bezeichnung: x.bezeichnung, einheit: x.einheit, menge: s.querySelector(`[data-ls-menge="${i}"]`).value } : null)).filter(Boolean);
+      const d = formularDaten(e.target);
+      const { projekt: gespeichert, lieferschein } = await mitNummer(p, (b, aktuell) => erstelleLieferschein(aktuell, b, { positionen: auswahl, notiz: d.notiz, lieferdatum: d.lieferdatum }));
+      toast(`Lieferschein ${lieferschein.nummer} erstellt`, 'ok');
+      lieferscheinSheet(gespeichert, lieferschein);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function lieferscheinSheet(p, ls) {
+  const kunde = await store.get('kunden', p.kundeId);
+  pdfSheet({
+    titel: `Lieferschein ${ls.nummer}`,
+    untertitel: `Lieferung am ${formatDatum(ls.lieferdatum || ls.datum)} · ${ls.positionen.length} Position${ls.positionen.length === 1 ? '' : 'en'}`,
+    kunde,
+    erzeuge: async () => (await import('./pdf.js')).lieferscheinPdf({ projekt: p, betrieb, kunde, lieferschein: ls }),
+    mail: { betreff: `Lieferschein ${ls.nummer}`, text: `Guten Tag,
+
+anbei erhalten Sie den Lieferschein ${ls.nummer} zu ${anzeigeTitel(p)}.
+
+Mit freundlichen Grüßen
+${betrieb.inhaber || betrieb.firmenname}` },
+  });
+}
+
 function stornoDialog(p) {
   const s = sheet(`
     <h3>Rechnung ${esc(p.rechnung.nummer)} stornieren</h3>
@@ -2214,7 +2324,7 @@ async function dokumentSheet(p, typ, beleg = null) {
   const istAbschlag = !!dok.abschlag;
   const abschlagIndex = istAbschlag && !istStorno ? (p.abschlaege || []).findIndex((a) => a.nummer === dok.nummer) : -1;
   const aktuelleRechnung = istRechnung && !istStorno && (istAbschlag ? abschlagIndex >= 0 && !p.abschlaege[abschlagIndex].storno : p.rechnung && p.rechnung.nummer === dok.nummer);
-  const name = istStorno ? 'Stornorechnung' : istAbschlag ? 'Abschlagsrechnung' : istRechnung ? ((dok.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung') : 'Angebot';
+  const name = dok.gutschrift ? 'Gutschrift' : istStorno ? 'Stornorechnung' : istAbschlag ? 'Abschlagsrechnung' : istRechnung ? ((dok.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung') : 'Angebot';
   const kunde = await store.get('kunden', p.kundeId);
   const bezahlt = aktuelleRechnung && (istAbschlag ? !!dok.bezahlt : p.status === 'bezahlt');
   const offen = aktuelleRechnung && !bezahlt;
@@ -2225,8 +2335,9 @@ async function dokumentSheet(p, typ, beleg = null) {
     ${istRechnung && !istStorno && aktuelleRechnung ? `
       <div class="zahl-status ${bezahlt ? 'ok' : ueberfaelligTage ? 'warn' : ''}">
         <span>${bezahlt ? '✓ Bezahlt' : ueberfaelligTage ? `⚠ Überfällig seit ${ueberfaelligTage} Tag${ueberfaelligTage === 1 ? '' : 'en'}` : 'Offen'}</span>
-        <b>${esc(formatEuro(belegBetraege(dok).zahlbetrag))}</b>
+        <b>${esc(formatEuro(belegBetraege(dok).zahlbetrag - gutschriftSumme(p, dok.nummer)))}</b>
       </div>
+      ${gutschriftSumme(p, dok.nummer) > 0 ? `<p class="mute klein" style="margin-top:-6px">Rechnung ${esc(formatEuro(belegBetraege(dok).zahlbetrag))} abzüglich Gutschriften ${esc(formatEuro(gutschriftSumme(p, dok.nummer)))}</p>` : ''}
       ${offen ? `<div class="reihe" style="margin-bottom:12px">
         <button type="button" class="btn sekundaer" id="bezahlt">✓ Bezahlt</button>
         <button type="button" class="btn ${ueberfaelligTage ? 'warn' : 'sekundaer'}" id="mahnen" ${ueberfaelligTage ? '' : 'disabled title="Erst nach Fälligkeit"'}>⚠ Mahnen</button>
@@ -3411,7 +3522,7 @@ const belegAus = (p, nummer) => (p.rechnung?.nummer === nummer ? p.rechnung : (p
 function mahnDialog(p, dok, kunde) {
   const bisher = dok.mahnungen || [];
   const naechste = Math.min(3, (bisher.at(-1)?.stufe || 0) + 1);
-  const offen = belegBetraege(dok).zahlbetrag;
+  const offen = Math.round((belegBetraege(dok).zahlbetrag - gutschriftSumme(p, dok.nummer)) * 100) / 100;
   const satz = verzugszinssatz(betrieb, kunde);
   const s = sheet(`
     <h3>Mahnen: ${esc(dok.nummer)}</h3>
@@ -3432,7 +3543,7 @@ function mahnDialog(p, dok, kunde) {
     e.preventDefault();
     try {
       const d = formularDaten(form);
-      const m = erstelleMahnung(dok, { betrieb, kunde, stufe: Number(d.stufe), gebuehr: d.gebuehr, zinsen: d.zinsen, fristTage: d.fristTage });
+      const m = erstelleMahnung(dok, { betrieb, kunde, stufe: Number(d.stufe), gebuehr: d.gebuehr, zinsen: d.zinsen, fristTage: d.fristTage, gutschrift: gutschriftSumme(p, dok.nummer) });
       const neu = await speichereProjekt(mitBeleg(p, dok, (b) => ({ ...b, mahnungen: [...(b.mahnungen || []), m] })));
       toast(`${m.titel} erstellt`, 'ok');
       mahnungSheet(neu, belegAus(neu, dok.nummer), m, kunde);
@@ -5901,7 +6012,7 @@ async function importAusfuehren(form) {
 // ---------------------------------------------------------------------------
 // Kundenakte
 // ---------------------------------------------------------------------------
-const BELEG_NAME = { angebot: 'Angebot', rechnung: 'Rechnung', storno: 'Stornorechnung', abschlag: 'Abschlagsrechnung', abnahme: '' };
+const BELEG_NAME = { angebot: 'Angebot', rechnung: 'Rechnung', storno: 'Stornorechnung', gutschrift: 'Gutschrift', abschlag: 'Abschlagsrechnung', abnahme: '' };
 
 async function renderKunde(id) {
   const [kunde, projekte, akte, alleVertraege] = await Promise.all([store.get('kunden', id), store.list('projekte'), store.list('akte'), store.list('vertraege')]);
@@ -5963,7 +6074,7 @@ async function renderKunde(id) {
   view.querySelectorAll('[data-beleg]').forEach((el) => el.addEventListener('click', async () => {
     const b = ueb.belege[Number(el.dataset.beleg)];
     const voll = (await store.get('projekte', b.projekt.id)) || b.projekt;
-    if (b.typ === 'abnahme') abnahmeSheet(voll); else dokumentSheet(voll, b.typ, b.beleg);
+    if (b.typ === 'abnahme') abnahmeSheet(voll); else dokumentSheet(voll, b.typ === 'gutschrift' ? 'storno' : b.typ, b.beleg);
   }));
   view.querySelectorAll('[data-vertrag]').forEach((b) => b.addEventListener('click', async () => vertragSheet(vertraege.find((v) => v.id === b.dataset.vertrag), await store.list('kunden'))));
   view.querySelector('#neuer-vertrag').addEventListener('click', async () => vertragSheet(null, await store.list('kunden'), { kundeId: id }));
@@ -7723,6 +7834,139 @@ function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei =
       route({ scroll: window.scrollY });
     } catch (err) { toast(err.message, 'fehler'); }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Zahlungsabgleich: Kontoauszug (CAMT/CSV) einlesen, Zahlungen offenen
+// Rechnungen, Abschlägen und Eingangsrechnungen zuordnen, als bezahlt buchen
+// ---------------------------------------------------------------------------
+let bankStand = null; // { datei, ergebnis, posten }
+
+async function bankPosten() {
+  const [projekte, kunden, belege] = await Promise.all([store.list('projekte'), store.list('kunden'), store.list('belege').catch(() => [])]);
+  const kundeById = Object.fromEntries(kunden.map((k) => [k.id, k]));
+  const ausgang = offenePosten(projekte.filter((p) => !p._geloescht)).filter((o) => o.beleg?.nummer && o.betrag > 0).map((o) => {
+    const k = kundeById[o.projekt.kundeId];
+    return { art: o.art, projektId: o.projekt.id, nummer: o.beleg.nummer, betrag: o.betrag, name: [kundenName(k), k?.firma].filter(Boolean).join(' '), anzeige: kundenName(k), titel: o.projekt.titel || o.projekt.angebot?.betreff || '' };
+  });
+  const eingang = belege.filter((b) => !b._geloescht && b.status !== 'bezahlt' && b.brutto > 0)
+    .map((b) => ({ art: 'beleg', belegId: b.id, nummer: b.rechnungsnummer || '', betrag: b.brutto, name: b.lieferant || '', titel: 'Eingangsrechnung' }));
+  return { ausgang, eingang };
+}
+
+const postenSchluessel = (p) => (p.art === 'beleg' ? `beleg:${p.belegId}` : `${p.art}:${p.projektId}:${p.nummer}`);
+const postenText = (p) => `${p.art === 'beleg' ? '🧾' : p.art === 'abschlag' ? 'Abschlag' : 'Rechnung'} ${p.nummer || ''} · ${p.anzeige || p.name || p.titel} · ${formatEuro(p.betrag)}`;
+
+async function leseBankdatei(file) {
+  const { dekodiere, entpackeZip } = await import('./datanorm.js');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (/\.zip$/i.test(file.name) || (bytes[0] === 0x50 && bytes[1] === 0x4b)) {
+    const teile = (await entpackeZip(bytes)).filter((d) => /\.(xml|csv|txt)$/i.test(d.name));
+    if (!teile.length) throw new Error('In der ZIP-Datei ist kein Kontoauszug (XML/CSV).');
+    return teile.flatMap((d) => leseKontoauszug(dekodiere(d.bytes), d.name));
+  }
+  return leseKontoauszug(dekodiere(bytes), file.name);
+}
+
+async function renderBank() {
+  const st = bankStand;
+  const alle = st ? [...st.posten.ausgang, ...st.posten.eingang] : [];
+  const nachSchluessel = Object.fromEntries(alle.map((p) => [postenSchluessel(p), p]));
+  const u = st ? abgleichUebersicht(st.ergebnis) : null;
+  const zeile = (e, i) => {
+    const richtung = e.umsatz.betrag > 0 ? st.posten.ausgang : st.posten.eingang;
+    const andere = richtung.filter((p) => !e.kandidaten.includes(p));
+    const gewaehlt = e.vorschlag ? postenSchluessel(e.vorschlag) : '';
+    return `<div class="zeile bank-zeile" style="flex-wrap:wrap;gap:6px 10px">
+      <label class="check" style="margin:0"><input type="checkbox" data-bank-an="${i}" ${e.sicher ? 'checked' : ''} ${e.vorschlag ? '' : 'disabled'} aria-label="Buchen"></label>
+      <span class="zeile-main" style="min-width:0;flex:1"><span class="zeile-titel">${esc(e.umsatz.name || 'Ohne Namen')}</span>
+        <span class="zeile-sub">${esc(formatDatum(e.umsatz.datum))} · ${esc(e.umsatz.zweck || '–')}</span></span>
+      <span class="betrag" style="color:${e.umsatz.betrag > 0 ? 'var(--ok, #1a7f37)' : 'inherit'}">${esc(formatEuro(e.umsatz.betrag))}</span>
+      <select data-bank-wahl="${i}" style="flex-basis:100%;min-width:0" aria-label="Zuordnung">
+        <option value="">– nicht zuordnen –</option>
+        ${e.kandidaten.length ? `<optgroup label="Vorschläge">${e.kandidaten.map((p) => `<option value="${esc(postenSchluessel(p))}" ${postenSchluessel(p) === gewaehlt ? 'selected' : ''}>${esc(postenText(p))}</option>`).join('')}</optgroup>` : ''}
+        ${andere.length ? `<optgroup label="${e.umsatz.betrag > 0 ? 'Alle offenen Rechnungen' : 'Alle offenen Eingangsrechnungen'}">${andere.map((p) => `<option value="${esc(postenSchluessel(p))}">${esc(postenText(p))}</option>`).join('')}</optgroup>` : ''}
+      </select>
+      ${e.vorschlag ? `<span class="mute klein" style="flex-basis:100%">${e.sicher ? '✓ ' : '? '}${esc(e.grund || '')}</span>` : ''}
+    </div>`;
+  };
+  const mitVorschlag = st ? st.ergebnis.map((e, i) => [e, i]).filter(([e]) => e.vorschlag) : [];
+  const ohne = st ? st.ergebnis.map((e, i) => [e, i]).filter(([e]) => !e.vorschlag) : [];
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Zahlungsabgleich</h1>
+    <p class="mute">Kontoauszug aus dem Onlinebanking als Datei laden (CAMT-XML, auch als ZIP, oder CSV-Umsatzexport). Zahlungseingänge werden offenen Rechnungen und Abschlägen zugeordnet, Abbuchungen offenen Eingangsrechnungen – per Rechnungsnummer im Verwendungszweck, Betrag und Name. Du prüfst und buchst mit einem Tipp.</p>
+    <label class="btn block" style="margin-bottom:14px">🏦 Kontoauszug laden<input type="file" id="bank-datei" hidden accept=".xml,.csv,.txt,.zip,text/csv,text/xml,application/xml,application/zip"></label>
+    ${st ? `
+      <div class="kacheln">
+        <div class="kachel"><span class="kachel-titel">Umsätze</span><b>${st.ergebnis.length}</b><span class="kachel-sub">${u.eingaenge} Eingänge · ${u.ausgaenge} Ausgänge</span></div>
+        <div class="kachel"><span class="kachel-titel">Sicher zugeordnet</span><b>${u.sicher}</b><span class="kachel-sub">${esc(formatEuro(u.summeSicher))}</span></div>
+        <div class="kachel ${u.vorschlaege ? 'warn' : ''}"><span class="kachel-titel">Bitte prüfen</span><b>${u.vorschlaege}</b><span class="kachel-sub">Vorschläge</span></div>
+      </div>
+      <p class="mute klein">${esc(st.datei)}</p>
+      ${mitVorschlag.length ? `<div class="label"><span>Zuordnungen</span><span>${mitVorschlag.length}</span></div><div class="karte">${mitVorschlag.map(([e, i]) => zeile(e, i)).join('')}</div>
+        <button type="button" class="btn block" id="bank-buchen" style="margin-top:14px">✓ Ausgewählte als bezahlt buchen</button>` : '<div class="leer"><p>Keine Zahlung passt zu einer offenen Rechnung.</p></div>'}
+      ${ohne.length ? `<details style="margin-top:18px"><summary class="label" style="cursor:pointer"><span>Ohne Zuordnung</span><span>${ohne.length}</span></summary><div class="karte">${ohne.map(([e, i]) => zeile(e, i)).join('')}</div></details>` : ''}`
+    : `<div class="leer"><div class="leer-icon">🏦</div><p>Noch kein Kontoauszug geladen. Im Onlinebanking unter Umsätze → Export „CAMT“ oder „CSV“ wählen.</p></div>`}`;
+  view.querySelector('#bank-datei').addEventListener('change', async (ev) => {
+    const f = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!f) return;
+    try {
+      const umsaetze = await leseBankdatei(f);
+      if (!umsaetze.length) throw new Error('Im Kontoauszug wurden keine Umsätze gefunden.');
+      const posten = await bankPosten();
+      bankStand = { datei: `${f.name} · ${umsaetze.length} Umsätze von ${formatDatum(umsaetze.map((x) => x.datum).sort()[0])} bis ${formatDatum(umsaetze.map((x) => x.datum).sort().at(-1))}`, ergebnis: zuordnen(umsaetze, posten), posten };
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelectorAll('[data-bank-wahl]').forEach((sel) => sel.addEventListener('change', () => {
+    const i = Number(sel.dataset.bankWahl);
+    const e = st.ergebnis[i];
+    e.vorschlag = nachSchluessel[sel.value] || null;
+    const cb = view.querySelector(`[data-bank-an="${i}"]`);
+    cb.disabled = !e.vorschlag;
+    cb.checked = !!e.vorschlag;
+  }));
+  view.querySelector('#bank-buchen')?.addEventListener('click', async (ev) => {
+    const wahl = st.ergebnis.map((e, i) => [e, i]).filter(([e, i]) => e.vorschlag && view.querySelector(`[data-bank-an="${i}"]`)?.checked);
+    if (!wahl.length) { toast('Bitte mindestens eine Zahlung auswählen.'); return; }
+    const doppelt = wahl.map(([e]) => postenSchluessel(e.vorschlag)).filter((k, i, a) => a.indexOf(k) !== i);
+    if (doppelt.length) { toast('Eine Rechnung ist mehreren Zahlungen zugeordnet – bitte eine davon abwählen.', 'fehler'); return; }
+    ev.currentTarget.disabled = true;
+    let ok = 0;
+    const fehler = [];
+    for (const [e] of wahl) {
+      try { if (await bucheZahlung(e.vorschlag, e.umsatz)) ok++; } catch (err) { fehler.push(`${e.vorschlag.nummer}: ${err.message}`); }
+    }
+    toast(`${ok} Zahlung${ok === 1 ? '' : 'en'} gebucht${fehler.length ? ` – ${fehler.length} nicht: ${fehler.join('; ')}` : ''}`, fehler.length ? 'fehler' : 'ok');
+    // Gebuchte fallen aus den offenen Posten: neu zuordnen
+    const posten = await bankPosten();
+    const gebucht = new Set(wahl.map(([e]) => e.umsatz.id));
+    bankStand = { ...st, ergebnis: zuordnen(st.ergebnis.map((e) => e.umsatz).filter((x) => !gebucht.has(x.id)), posten), posten };
+    route();
+  });
+}
+
+/** Einen offenen Posten mit der Zahlung aus dem Kontoauszug als bezahlt buchen. */
+async function bucheZahlung(posten, umsatz) {
+  const zahlung = { datum: umsatz.datum, betrag: Math.abs(umsatz.betrag), name: umsatz.name, zweck: umsatz.zweck.slice(0, 200), umsatzId: umsatz.id, quelle: 'kontoauszug' };
+  if (posten.art === 'beleg') {
+    const b = await store.get('belege', posten.belegId);
+    if (!b || b.status === 'bezahlt') return false;
+    await store.put('belege', { ...b, status: 'bezahlt', bezahltAm: umsatz.datum, zahlung, geaendertAm: new Date().toISOString() });
+    return true;
+  }
+  const p = await store.get('projekte', posten.projektId);
+  if (!p) throw new Error('Projekt nicht gefunden');
+  if (posten.art === 'rechnung') {
+    if (p.rechnung?.nummer !== posten.nummer || p.status === 'bezahlt') return false;
+    await speichereProjekt({ ...p, status: 'bezahlt', rechnung: { ...p.rechnung, bezahltAm: umsatz.datum, zahlung } });
+    return true;
+  }
+  const a = (p.abschlaege || []).find((x) => x.nummer === posten.nummer);
+  if (!a || a.bezahlt || a.storno) return false;
+  await speichereProjekt(mitBeleg(p, a, (x) => ({ ...x, bezahlt: true, bezahltAm: umsatz.datum, zahlung })));
+  return true;
 }
 
 function vertragPosZeile(p = {}) {

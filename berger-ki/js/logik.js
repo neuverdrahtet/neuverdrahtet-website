@@ -398,6 +398,82 @@ export function storniereRechnung(projekt, betrieb, { grund = '' } = {}, jetzt =
 }
 
 // ---------------------------------------------------------------------------
+// Gutschrift (Rechnungskorrektur): Teilbetrag einer Rechnung oder eines
+// Abschlags gutschreiben, z. B. Kulanz oder Minderleistung. Technisch ein
+// Beleg wie die Stornorechnung (negativ, eigene Rechnungsnummer, Bezug), nur
+// mit eigenen Positionen statt der vollständigen Rechnung.
+// ---------------------------------------------------------------------------
+/** Rechnungen/Abschläge eines Projekts, zu denen eine Gutschrift möglich ist. */
+export function gutschriftBezuege(projekt) {
+  const liste = [];
+  for (const a of projekt.abschlaege || []) if (!a.storno && a.nummer) liste.push(a);
+  if (projekt.rechnung?.nummer) liste.push(projekt.rechnung);
+  return liste.map((b) => {
+    const brutto = belegBetraege(b).zahlbetrag;
+    const schon = gutschriftSumme(projekt, b.nummer);
+    return { beleg: b, nummer: b.nummer, datum: b.datum, zahlbetrag: brutto, gutgeschrieben: schon, rest: rundeCent(brutto - schon) };
+  });
+}
+
+/** Summe (Zahlbetrag, positiv) der Gutschriften zu einer Belegnummer. */
+export function gutschriftSumme(projekt, nummer) {
+  return rundeCent((projekt.gutschriften || []).filter((g) => g.bezug?.nummer === nummer).reduce((n, g) => n - belegBetraege(g).zahlbetrag, 0));
+}
+
+export function erstelleGutschrift(projekt, betrieb, { bezugNummer, grund = '', positionen = [] } = {}, jetzt = new Date()) {
+  const bezug = gutschriftBezuege(projekt).find((b) => b.nummer === bezugNummer);
+  if (!bezug) throw new Error('Bitte die Rechnung wählen, zu der die Gutschrift gehört.');
+  const pos = (positionen || []).map((x, i) => ({
+    id: `g${i + 1}`, art: 'sonstiges', bezeichnung: String(x.bezeichnung || '').trim().slice(0, 300), einheit: 'psch', menge: 1,
+    einzelpreis: rundeCent(Number(String(x.betrag ?? x.einzelpreis ?? '').replace(',', '.'))),
+  })).filter((x) => x.bezeichnung || x.einzelpreis);
+  if (!pos.length) throw new Error('Bitte mindestens eine Position mit Betrag angeben.');
+  if (pos.some((x) => !x.bezeichnung)) throw new Error('Bitte jede Position beschreiben.');
+  if (pos.some((x) => !(x.einzelpreis > 0))) throw new Error('Beträge bitte positiv und netto angeben – die Gutschrift zieht sie ab.');
+  const b = bezug.beleg;
+  const g = {
+    storno: true,
+    gutschrift: true,
+    nummer: '',
+    datum: isoDatum(jetzt),
+    grund: String(grund || '').trim().slice(0, 300),
+    bezug: { nummer: b.nummer, datum: b.datum },
+    betreff: b.betreff || '',
+    positionen: pos,
+    steuersatz: b.steuersatz,
+    kleinunternehmer: !!b.kleinunternehmer,
+    steuerart: b.steuerart || '',
+  };
+  const betrag = -belegBetraege(g).zahlbetrag;
+  if (betrag > bezug.rest + 0.005) throw new Error(`Die Gutschrift (${betrag.toFixed(2).replace('.', ',')} €) ist höher als der Rest der Rechnung (${bezug.rest.toFixed(2).replace('.', ',')} €). Für die ganze Rechnung bitte stornieren.`);
+  const { nummer, betriebUpdate } = naechsteRechnungsnummer(betrieb, jetzt);
+  g.nummer = nummer;
+  return { projekt: { ...projekt, gutschriften: [...(projekt.gutschriften || []), g] }, betriebUpdate, gutschrift: g };
+}
+
+// ---------------------------------------------------------------------------
+// Lieferschein: gelieferte Positionen mit Mengen, ohne Preise
+// ---------------------------------------------------------------------------
+export function erstelleLieferschein(projekt, betrieb, { positionen = [], notiz = '', lieferdatum = '' } = {}, jetzt = new Date()) {
+  const pos = (positionen || []).map((x) => ({
+    bezeichnung: String(x.bezeichnung || '').trim().slice(0, 300),
+    menge: Number(String(x.menge ?? '').replace(',', '.')),
+    einheit: String(x.einheit || '').trim().slice(0, 20),
+  })).filter((x) => x.bezeichnung && x.menge);
+  if (!pos.length) throw new Error('Bitte mindestens eine Position mit Menge wählen.');
+  if (pos.some((x) => !Number.isFinite(x.menge) || x.menge < 0)) throw new Error('Mengen bitte als positive Zahl angeben.');
+  const { nummer, betriebUpdate } = naechsteNummer(betrieb, 'lieferschein', betrieb.lieferscheinPrefix ?? 'LS-', jetzt);
+  const ls = {
+    nummer,
+    datum: isoDatum(jetzt),
+    lieferdatum: /^\d{4}-\d{2}-\d{2}$/.test(String(lieferdatum)) ? lieferdatum : isoDatum(jetzt),
+    positionen: pos,
+    notiz: String(notiz || '').trim().slice(0, 1000),
+  };
+  return { projekt: { ...projekt, lieferscheine: [...(projekt.lieferscheine || []), ls] }, betriebUpdate, lieferschein: ls };
+}
+
+// ---------------------------------------------------------------------------
 // Zeiterfassung je Projekt
 // ---------------------------------------------------------------------------
 const UHRZEIT = /^([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -595,6 +671,7 @@ export function kundenUebersicht(kundeId, projekte, betrieb = {}, heute = isoDat
       belege.push({ projekt: p, typ: 'rechnung', beleg: a.rechnung, nummer: a.rechnung.nummer, datum: a.rechnung.datum, betrag, storniert: true });
       belege.push({ projekt: p, typ: 'storno', beleg: a.storno, nummer: a.storno.nummer, datum: a.storno.datum, betrag: -betrag });
     }
+    for (const g of p.gutschriften || []) belege.push({ projekt: p, typ: 'gutschrift', beleg: g, nummer: g.nummer, datum: g.datum, betrag: belegBetraege(g).zahlbetrag });
     if (p.rechnung) {
       const b = belegBetraege(p.rechnung);
       belege.push({ projekt: p, typ: 'rechnung', beleg: p.rechnung, nummer: p.rechnung.nummer, datum: p.rechnung.datum, betrag: b.zahlbetrag, bezahlt: p.status === 'bezahlt' });
@@ -734,8 +811,10 @@ export function offenePosten(projekte, heute = isoDatum(new Date())) {
   return liste.map((o) => {
     const ueberfaellig = o.beleg.faelligAm && o.beleg.faelligAm < heute ? tageZwischen(o.beleg.faelligAm, heute) : 0;
     const letzte = (o.beleg.mahnungen || []).at(-1) || null;
-    return { ...o, betrag: belegBetraege(o.beleg).zahlbetrag, ueberfaellig, letzteMahnung: letzte, mahnstufe: letzte?.stufe || 0 };
-  }).sort((a, b) => b.ueberfaellig - a.ueberfaellig);
+    // Gutschriften zu dieser Rechnung mindern den offenen Betrag
+    const gutschrift = gutschriftSumme(o.projekt, o.beleg.nummer);
+    return { ...o, betrag: rundeCent(belegBetraege(o.beleg).zahlbetrag - gutschrift), gutschrift, ueberfaellig, letzteMahnung: letzte, mahnstufe: letzte?.stufe || 0 };
+  }).filter((o) => !(o.gutschrift > 0) || o.betrag > 0).sort((a, b) => b.ueberfaellig - a.ueberfaellig);
 }
 
 /** Zinssatz p. a. nach § 288 BGB: Basiszins + 5 (Verbraucher) bzw. + 9 Prozentpunkte (Unternehmen). */
@@ -756,13 +835,14 @@ export function vorschlagMahngebuehr(stufe, { betrieb = {}, kunde = null, beleg 
  * der ersten Mahnung (bzw. Zahlungserinnerung) - Zinsen deshalb erst ab der
  * zweiten Stufe, taggenau auf die Hauptforderung.
  */
-export function erstelleMahnung(beleg, { betrieb = {}, kunde = null, stufe, gebuehr, zinsen = false, fristTage } = {}, jetzt = new Date()) {
+export function erstelleMahnung(beleg, { betrieb = {}, kunde = null, stufe, gebuehr, zinsen = false, fristTage, gutschrift = 0 } = {}, jetzt = new Date()) {
   const heute = isoDatum(jetzt);
   const bisher = beleg.mahnungen || [];
   const st = Number(stufe) || Math.min(3, (bisher.at(-1)?.stufe || 0) + 1);
   const info = MAHNSTUFEN.find((m) => m.stufe === st);
   if (!info) throw new Error('Unbekannte Mahnstufe.');
-  const hauptforderung = belegBetraege(beleg).zahlbetrag;
+  // Gutschriften zu diesem Beleg mindern die Forderung
+  const hauptforderung = rundeCent(belegBetraege(beleg).zahlbetrag - (Number(gutschrift) || 0));
   if (!(hauptforderung > 0)) throw new Error('Für diesen Beleg ist nichts offen.');
   const geb = rundeCent(Number(String(gebuehr ?? vorschlagMahngebuehr(st, { betrieb, kunde, beleg })).replace(',', '.')) || 0);
   if (geb < 0) throw new Error('Die Gebühr darf nicht negativ sein.');
@@ -933,6 +1013,7 @@ export function alleRechnungsbelege(projekte) {
     const add = (beleg, art) => { const b = belegBetraege(beleg); liste.push({ projekt: p, beleg, art, datum: beleg.datum, netto: rundeCent(b.netto - b.abzuege.netto), gesamt: b.zahlbetrag }); };
     for (const a of p.abschlaege || []) { add(a, 'abschlag'); if (a.storno) add(a.storno, 'storno'); }
     for (const a of p.archiv || []) { add(a.rechnung, 'rechnung'); add(a.storno, 'storno'); }
+    for (const g of p.gutschriften || []) add(g, 'storno');
     if (p.rechnung) add(p.rechnung, 'rechnung');
   }
   return liste;
@@ -1301,7 +1382,7 @@ export function lexwareBeleg(beleg, contactId) {
     totalGrossAmount: rundeCent(netto + steuer),
     totalTaxAmount: steuer,
     voucherItems: [{ amount: netto, taxAmount: steuer, taxRatePercent: satz, categoryId: beleg.kleinunternehmer ? LEXWARE_KATEGORIE.kleinunternehmer : LEXWARE_KATEGORIE.einnahmen }],
-    remark: kuerze([`Berger KI: ${beleg.storno ? `Storno zu ${beleg.bezug?.nummer || ''}` : beleg.betreff || beleg.text || ''}`, steuerHinweis(beleg.steuerart)].filter(Boolean).join(' – '), 1000),
+    remark: kuerze([`Berger KI: ${beleg.gutschrift ? `Gutschrift zu ${beleg.bezug?.nummer || ''}${beleg.grund ? ` (${beleg.grund})` : ''}` : beleg.storno ? `Storno zu ${beleg.bezug?.nummer || ''}` : beleg.betreff || beleg.text || ''}`, steuerHinweis(beleg.steuerart)].filter(Boolean).join(' – '), 1000),
   };
 }
 
@@ -1313,6 +1394,7 @@ export function mitBelegFeldern(p, nummer, felder) {
     rechnung: setze(p.rechnung),
     abschlaege: (p.abschlaege || []).map((a) => ({ ...setze(a), ...(a.storno ? { storno: setze(a.storno) } : {}) })),
     archiv: (p.archiv || []).map((e) => ({ ...e, rechnung: setze(e.rechnung), storno: setze(e.storno) })),
+    ...(p.gutschriften ? { gutschriften: p.gutschriften.map(setze) } : {}),
   };
 }
 
@@ -1751,7 +1833,7 @@ export function stundenzettelCsv(sz) {
 // ---------------------------------------------------------------------------
 // Gemeinsamer Datenbestand: Nummernzähler
 // ---------------------------------------------------------------------------
-const ZAEHLER = ['angebot', 'rechnung', 'kunde'].map((k) => [`${k}Jahr`, `${k}Zaehler`, `${k}Tag`]);
+const ZAEHLER = ['angebot', 'rechnung', 'kunde', 'lieferschein'].map((k) => [`${k}Jahr`, `${k}Zaehler`, `${k}Tag`]);
 
 /** Nur die Nummernzähler aus (frisch gelesenen) Firmendaten. */
 export function zaehlerAus(b = {}) {

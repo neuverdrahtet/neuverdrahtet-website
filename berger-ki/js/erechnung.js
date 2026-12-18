@@ -110,7 +110,7 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
   const istAbschlag = !!beleg.abschlag && !istStorno;
 
   const notizen = [];
-  if (istStorno) notizen.push(`Stornorechnung zu Rechnung ${beleg.bezug?.nummer || ''} vom ${beleg.bezug?.datum || ''}.${beleg.grund ? ` Grund: ${beleg.grund}` : ''}`);
+  if (istStorno) notizen.push(`${beleg.gutschrift ? 'Gutschrift (Rechnungskorrektur)' : 'Stornorechnung'} zu Rechnung ${beleg.bezug?.nummer || ''} vom ${beleg.bezug?.datum || ''}.${beleg.grund ? ` Grund: ${beleg.grund}` : ''}`);
   if (istAbschlag) notizen.push(`${beleg.lfd || 1}. Abschlagsrechnung${beleg.auftragNetto ? ` zum Auftrag über ${betrag(beleg.auftragNetto)} EUR netto` : ''}.`);
   if ((beleg.abschlaege || []).length) notizen.push(`Abzüglich Abschlagsrechnungen: ${beleg.abschlaege.map((a) => `${a.nummer} vom ${a.datum} (netto ${betrag(a.netto)} EUR, USt ${betrag(a.steuer)} EUR, brutto ${betrag(a.brutto)} EUR)`).join('; ')}.`);
   if (beleg.bericht) notizen.push(`Ausgeführte Arbeiten:\n${beleg.bericht}`);
@@ -136,7 +136,7 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
   }).join('');
 
   const zahlung = istStorno
-    ? 'Stornorechnung: Ein bereits gezahlter Betrag wird erstattet bzw. mit offenen Forderungen verrechnet.'
+    ? `${beleg.gutschrift ? 'Gutschrift' : 'Stornorechnung'}: Ein bereits gezahlter Betrag wird erstattet bzw. mit offenen Forderungen verrechnet.`
     : Number(beleg.zahlungszielTage) === 0 ? 'Zahlbar sofort ohne Abzug.' : `Zahlbar bis ${beleg.faelligAm} ohne Abzug.`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -189,7 +189,7 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
 }
 
 export function xrechnungDateiname(beleg) {
-  return `${beleg.storno ? 'Stornorechnung' : beleg.abschlag ? 'Abschlagsrechnung' : (beleg.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'}_${String(beleg.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}_XRechnung.xml`;
+  return `${beleg.gutschrift ? 'Gutschrift' : beleg.storno ? 'Stornorechnung' : beleg.abschlag ? 'Abschlagsrechnung' : (beleg.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'}_${String(beleg.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}_XRechnung.xml`;
 }
 
 // ---------------------------------------------------------------------------
@@ -221,7 +221,7 @@ export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
   const istAbschlag = !!beleg.abschlag && !istStorno;
 
   const notizen = [];
-  if (istStorno) notizen.push(`Stornorechnung zu Rechnung ${beleg.bezug?.nummer || ''} vom ${beleg.bezug?.datum || ''}.${beleg.grund ? ` Grund: ${beleg.grund}` : ''}`);
+  if (istStorno) notizen.push(`${beleg.gutschrift ? 'Gutschrift (Rechnungskorrektur)' : 'Stornorechnung'} zu Rechnung ${beleg.bezug?.nummer || ''} vom ${beleg.bezug?.datum || ''}.${beleg.grund ? ` Grund: ${beleg.grund}` : ''}`);
   if (istAbschlag) notizen.push(`${beleg.lfd || 1}. Abschlagsrechnung${beleg.auftragNetto ? ` zum Auftrag über ${betrag(beleg.auftragNetto)} EUR netto` : ''}.`);
   if ((beleg.abschlaege || []).length) notizen.push(`Abzüglich Abschlagsrechnungen: ${beleg.abschlaege.map((a) => `${a.nummer} vom ${a.datum} (netto ${betrag(a.netto)} EUR, USt ${betrag(a.steuer)} EUR, brutto ${betrag(a.brutto)} EUR)`).join('; ')}.`);
   if (beleg.bericht) notizen.push(`Ausgeführte Arbeiten:\n${beleg.bericht}`);
@@ -243,7 +243,7 @@ export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
     betrieb.steuernummer ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="FC">${esc(betrieb.steuernummer)}</ram:ID></ram:SpecifiedTaxRegistration>` : '',
   ].join('');
   const zahlung = istStorno
-    ? 'Stornorechnung: Ein bereits gezahlter Betrag wird erstattet bzw. mit offenen Forderungen verrechnet.'
+    ? `${beleg.gutschrift ? 'Gutschrift' : 'Stornorechnung'}: Ein bereits gezahlter Betrag wird erstattet bzw. mit offenen Forderungen verrechnet.`
     : Number(beleg.zahlungszielTage) === 0 ? 'Zahlbar sofort ohne Abzug.' : `Zahlbar bis ${beleg.faelligAm} ohne Abzug.`;
   const ausnahme = steuerKat(steuer).grund ? `<ram:ExemptionReason>${esc(steuerKat(steuer).grund)}</ram:ExemptionReason>` : '';
 
