@@ -612,6 +612,7 @@ service cloud.firestore {
     //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
     //   bergerKiLinks/{token}          Angebot per Link (siehe unten)
     //   bergerKiTermine/{token}        Terminvorschläge per Link (siehe unten)
+    //   bergerKiRechnungen/{token}     Rechnung online bezahlen per Link (siehe unten)
     //   bergerKi/gemeinsam             gemeinsamer Bestand aller Admin-/Büro-
     //                                  Konten (CONFIG.gemeinsamerBestand); der
     //                                  eigene Bestand bergerKi/{uid} bleibt als
@@ -822,6 +823,26 @@ service cloud.firestore {
         && request.resource.data.status in ['angenommen', 'abgelehnt']
         && request.resource.data.antwortAm == request.time
         && linkAntwortOk(request.resource.data);
+    }
+
+    // Rechnung per Link (online bezahlen): Wer den nicht erratbaren Schlüssel
+    // (>= 32 Zeichen) kennt, darf die Rechnungsübersicht bis zum Ablauf lesen.
+    // Ändern darf sie niemand aus einer App: „bezahlt“ setzt nur der
+    // KI-Worker (Service-Account) nach Prüfung bei Stripe. Admin-/Büro-Konten:
+    // anlegen (max. 181 Tage gültig), lesen, löschen.
+    match /bergerKiRechnungen/{token} {
+      allow get: if bkBuero() || resource.data.ablaufAm > request.time;
+      allow list: if false;
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero()
+        && token.size() >= 32
+        && request.resource.data.token == token
+        && request.resource.data.status == 'offen'
+        && request.resource.data.ablaufAm is timestamp
+        && request.resource.data.ablaufAm < request.time + duration.value(181, 'd')
+        && !('zahlung' in request.resource.data)
+        && !('checkoutAm' in request.resource.data);
+      allow update: if false;
+      allow delete: if isSignedIn() && bkBuero();
     }
 
     // Terminvorschläge per Link: Wer den nicht erratbaren Schlüssel (>= 32

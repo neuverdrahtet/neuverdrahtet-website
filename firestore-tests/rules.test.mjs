@@ -994,6 +994,32 @@ await pruefe('R89: Push-Ablage bergerKiIntern ist für alle Apps gesperrt (nur d
   await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKiTermine', tok), { token: tok, uid: 'buero-1', status: 'offen', slots: [{ datum: '2027-01-04', von: '08:00' }], ablaufAm: Timestamp.fromMillis(Date.now() + 86400000), meldeUrl: 'https://worker.example/berger-ki/api/push/kunde' }));
 });
 
+await pruefe('R90: Rechnung per Link: Büro legt an, Kunde liest nur, „bezahlt“ setzt nur der Worker', async () => {
+  const tok = 'Z'.repeat(32);
+  const inhalt = (uid, tage = 90) => ({ token: tok, uid, status: 'offen', beleg: { nummer: 'R-1', betrag: 119 }, zahlarten: { ueberweisung: true, karte: true }, ablaufAm: Timestamp.fromMillis(Date.now() + tage * 86400000) });
+  const kunde = testEnv.unauthenticatedContext().firestore();
+  await assertFails(setDoc(doc(kunde, 'bergerKiRechnungen', tok), inhalt('admin-1')), 'ohne Login');
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-1'), 'bergerKiRechnungen', tok), inhalt('mitarbeiter-1')), 'Mitarbeiter');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiRechnungen', tok), inhalt('admin-1', 200)), 'max. 181 Tage');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiRechnungen', tok), { ...inhalt('admin-1'), status: 'bezahlt', zahlung: { betrag: 119 } }), 'nicht schon bezahlt');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiRechnungen', tok), inhalt('buero-1')), 'nur für sich selbst');
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKiRechnungen', tok), inhalt('buero-1')));
+  await assertSucceeds(getDoc(doc(kunde, 'bergerKiRechnungen', tok)));
+  await assertFails(getDocs(collection(kunde, 'bergerKiRechnungen')), 'kein Auflisten');
+  await assertFails(updateDoc(doc(kunde, 'bergerKiRechnungen', tok), { status: 'bezahlt', zahlung: { betrag: 119 } }), 'Kunde setzt nicht bezahlt');
+  await assertFails(updateDoc(doc(bergerDb('admin-1'), 'bergerKiRechnungen', tok), { status: 'bezahlt' }), 'Büro auch nicht');
+  await assertFails(deleteDoc(doc(kunde, 'bergerKiRechnungen', tok)), 'Kunde löscht nicht');
+  const alt = 'Y'.repeat(32);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'bergerKiRechnungen', alt), { ...inhalt('admin-1'), token: alt, ablaufAm: Timestamp.fromMillis(Date.now() - 1000) });
+    await setDoc(doc(ctx.firestore(), 'bergerKiIntern', 'gemeinsam', 'zahlung', 'stripe'), { schluessel: 'rk_live_x' });
+  });
+  await assertFails(getDoc(doc(kunde, 'bergerKiRechnungen', alt)), 'abgelaufen unsichtbar');
+  await assertSucceeds(getDoc(doc(bergerDb('buero-1'), 'bergerKiRechnungen', alt)));
+  for (const db of [bergerDb('admin-1'), bergerDb('buero-1'), kunde]) await assertFails(getDoc(doc(db, 'bergerKiIntern', 'gemeinsam', 'zahlung', 'stripe')), 'Stripe-Schlüssel gesperrt');
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKiRechnungen', tok)));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

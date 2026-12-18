@@ -105,3 +105,6 @@ export const links = linkSpeicher({ SAMMLUNG: CONFIG.linkSammlung || 'angebotLin
 
 /** Terminvorschläge per Link (Kunde wählt einen Termin), siehe firestore.rules. */
 export const terminLinks = linkSpeicher({ SAMMLUNG: CONFIG.terminSammlung || 'terminLinks', DEMO_KEY: 'kk-demo-terminlinks', seite: 'termin.html', art: 'termin' });
+
+/** Rechnung online ansehen und bezahlen (rechnungLinks/{token}); "bezahlt" setzt nur der KI-Server. */
+export const rechnungLinks = linkSpeicher({ SAMMLUNG: CONFIG.rechnungSammlung || 'rechnungLinks', DEMO_KEY: 'kk-demo-rechnungslinks', seite: 'rechnung.html', art: 'rechnung' });

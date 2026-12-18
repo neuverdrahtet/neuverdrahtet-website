@@ -39,6 +39,7 @@ async function idToken(uid, payload = {}) {
 const ROLLEN = { 'admin-1': 'admin', 'buero-1': 'buero', 'mitarbeiter-1': 'mitarbeiter', 'kunde-1': 'kunde' };
 const protokoll = [];
 const intern = new Map();
+const STRIPE_KEY = `rk_live_${'t3st'.repeat(6)}`;
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   protokoll.push(u);
@@ -61,6 +62,10 @@ globalThis.fetch = async (url, init = {}) => {
     const uid = decodeURIComponent(u.split('/users/')[1] || '');
     if (!ROLLEN[uid]) return new Response('{}', { status: 404 });
     return new Response(JSON.stringify({ fields: { role: { stringValue: ROLLEN[uid] } } }));
+  }
+  if (u.startsWith('https://api.stripe.com/')) {
+    if (init.headers?.Authorization !== `Bearer ${STRIPE_KEY}`) return new Response(JSON.stringify({ error: { message: 'Invalid API Key' } }), { status: 401 });
+    return u.includes('/account') ? new Response('{}', { status: 403 }) : new Response(JSON.stringify({ data: [] }));
   }
   if (u.startsWith('https://api.anthropic.com/')) {
     const body = JSON.parse(init.body);
@@ -230,6 +235,26 @@ await pruefe('B13: Push - Mitarbeiter darf Benachrichtigungen (nur Einplanung), 
   assert(kd.status === 403, `Kunde erwartet 403, war ${kd.status}`);
   const fremd = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('admin-1'), body: { subscription: { ...subscription, endpoint: 'https://boese.example/x' } } }), ENV);
   assert(fremd.status === 400, `fremder Push-Dienst erwartet 400, war ${fremd.status}`);
+});
+
+await pruefe('B14: Online bezahlen - Stripe verbinden nur Admin/Büro, Schlüssel in bergerKiIntern, Kundenseite ohne Login', async () => {
+  const ohne = await worker.fetch(anfrage('/berger-ki/api/zahlung/einrichten', { body: { schluessel: STRIPE_KEY } }), ENV);
+  assert(ohne.status === 401, `ohne Login erwartet 401, war ${ohne.status}`);
+  const ma = await worker.fetch(anfrage('/berger-ki/api/zahlung/einrichten', { tok: await idToken('mitarbeiter-1'), body: { schluessel: STRIPE_KEY } }), ENV);
+  assert(ma.status === 403, `Mitarbeiter erwartet 403, war ${ma.status}`);
+  const falsch = await worker.fetch(anfrage('/berger-ki/api/zahlung/einrichten', { tok: await idToken('admin-1'), body: { schluessel: `sk_live_${'x'.repeat(30)}` } }), ENV);
+  assert(falsch.status === 400, `falscher Schlüssel erwartet 400, war ${falsch.status}`);
+  const ok = await worker.fetch(anfrage('/berger-ki/api/zahlung/einrichten', { tok: await idToken('buero-1'), body: { schluessel: STRIPE_KEY } }), ENV);
+  const d = await ok.json();
+  assert(ok.status === 200 && d.stripe?.aktiv && d.stripe.modus === 'live', `Büro richtet ein: ${ok.status} ${JSON.stringify(d)}`);
+  assert(!JSON.stringify(d).includes(STRIPE_KEY), 'Schlüssel geht nicht zurück');
+  assert(intern.has('bergerKiIntern/gemeinsam/zahlung/stripe'), 'Schlüssel liegt in bergerKiIntern (gemeinsamer Bestand)');
+  const st = await worker.fetch(anfrage('/berger-ki/api/zahlung/status', { tok: await idToken('admin-1'), body: {} }), ENV);
+  assert((await st.json()).stripe?.endung === STRIPE_KEY.slice(-4), 'Admin sieht Status');
+  const kunde = await worker.fetch(anfrage('/berger-ki/api/zahlung/checkout', { body: { token: 'Q'.repeat(32) } }), ENV);
+  assert(kunde.status === 404, `unbekannter Rechnungslink erwartet 404, war ${kunde.status}`);
+  const fremd = await worker.fetch(anfrage('/berger-ki/api/zahlung/checkout', { body: { token: 'Q'.repeat(32) }, origin: 'https://boese.example' }), ENV);
+  assert(fremd.status === 403, `fremde Herkunft erwartet 403, war ${fremd.status}`);
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

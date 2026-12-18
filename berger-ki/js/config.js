@@ -29,6 +29,8 @@ export const CONFIG = {
   linkSammlung: 'bergerKiLinks',
   // Terminvorschläge per Link (bergerKiTermine/{token}), siehe firestore.rules
   terminSammlung: 'bergerKiTermine',
+  // Rechnung online bezahlen per Link (siehe firestore.rules)
+  rechnungSammlung: 'bergerKiRechnungen',
   // false: keine Registrierung in der App (nur vorhandene Konten)
   // Werkora: Kunden übernehmen, Angebote übergeben (gleiche Datenbank)
   // team: 'bergerKi' = Mitarbeiter, Plantafel und Zeiten in Berger KI, Werkora nur für Login

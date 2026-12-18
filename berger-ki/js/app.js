@@ -25,7 +25,8 @@ import {
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
-import { links, terminLinks } from './links.js';
+import { links, terminLinks, rechnungLinks } from './links.js';
+import { rechnungLinkInhalt, paypalMeName, mitBezahllink, onlineZahlung } from './zahllink.js';
 import { kalender } from './kalender.js';
 import { TERMIN_ARTEN, freieSlots, slotsPruefen, terminLinkInhalt, reservierteSlots, terminAntwortUebernehmen } from './terminwahl.js';
 import { werkora, lexware } from './anbindung.js';
@@ -1013,6 +1014,7 @@ async function renderProjekte() {
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
   setTimeout(() => synchronisiereTerminLinks(projekte), 0);
+  setTimeout(() => synchronisiereZahlLinks(projekte), 0);
   setTimeout(() => { const box = view.querySelector('#plantafel'); if (box) zeichnePlantafel(box).catch((err) => { console.error(err); box.innerHTML = ''; }); }, 0);
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
@@ -1684,6 +1686,7 @@ async function renderProjekt(id) {
   const sum = { ...summen(pos, steuerP), steuersatz: steuerP.steuersatz };
   setTimeout(() => synchronisiereLinks([p]), 0);
   setTimeout(() => synchronisiereTerminLinks([p]), 0);
+  setTimeout(() => synchronisiereZahlLinks([p]), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && plattform.pfad().includes(id) && !document.getElementById('sheet-bg')) route(); }), 0);
 
   view.innerHTML = `
@@ -2465,7 +2468,8 @@ async function dokumentSheet(p, typ, beleg = null) {
       ${offen ? `<div class="reihe" style="margin-bottom:12px">
         <button type="button" class="btn sekundaer" id="bezahlt">✓ Bezahlt</button>
         <button type="button" class="btn ${ueberfaelligTage ? 'warn' : 'sekundaer'}" id="mahnen" ${ueberfaelligTage ? '' : 'disabled title="Erst nach Fälligkeit"'}>⚠ Mahnen</button>
-      </div>` : ''}
+      </div>${zahlLinkBlock(dok)}` : ''}
+      ${bezahlt && dok.zahlung?.quelle === 'online' ? `<p class="mute klein" style="margin-top:-6px">💳 ${esc(dok.zahlung.name)} am ${esc(formatDatum(dok.zahlung.datum))}</p>` : ''}
       ${(dok.mahnungen || []).length ? `<div class="karte" style="margin-bottom:12px">${dok.mahnungen.map((m, i) => `
         <button type="button" class="zeile" data-mahnung="${i}"><span class="zeile-main"><span class="zeile-titel">${esc(m.titel)} vom ${esc(formatDatum(m.datum))}</span><span class="zeile-sub">${esc(formatEuro(m.gesamt))} · Frist ${esc(formatDatum(m.frist))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}` : ''}
     ${!istRechnung ? (dok.unterschrift
@@ -2534,6 +2538,7 @@ async function dokumentSheet(p, typ, beleg = null) {
     dokumentSheet(neu, typ, istAbschlag ? neu.abschlaege[abschlagIndex] : neu.rechnung);
   });
   s.querySelector('#mahnen')?.addEventListener('click', () => mahnDialog(p, dok, kunde));
+  bindeZahlLinkBlock(s, () => p, () => dok, kunde, (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok));
   s.querySelectorAll('[data-mahnung]').forEach((b) => b.addEventListener('click', () => mahnungSheet(p, dok, dok.mahnungen[Number(b.dataset.mahnung)], kunde)));
   const pdf = async () => {
     const detailgrad = s.querySelector('input[name="detail"]:checked').value;
@@ -3405,7 +3410,9 @@ async function automatikPdf(p, beleg, kunde, { zugferd = false } = {}) {
 
 /** Schickt die Rechnung an den Kunden und vermerkt den Versand am Beleg. */
 async function sendeRechnungPerMail(p, dok, kunde, an, pdf) {
-  const { betreff, text } = rechnungsMail({ betrieb, kunde, beleg: dok, projekt: p, mitSignatur: signaturAktiv() });
+  const { betreff, text: grundtext } = rechnungsMail({ betrieb, kunde, beleg: dok, projekt: p, mitSignatur: signaturAktiv() });
+  ({ p, dok } = await zahlLinkFuerMail(p, dok, kunde));
+  const text = dok.zahlLink?.status === 'offen' ? mitBezahllink(grundtext, rechnungLinks.url(dok.zahlLink.token)) : grundtext;
   await sendeMail({ an, betreff, text, antwortAn: betrieb.email || '', anhaenge: [{ name: pdf.dateiname, mime: 'application/pdf', blob: pdf.blob }] });
   return speichereProjekt(mitBelegFeldern(p, dok.nummer, { versendetAm: new Date().toISOString(), versendetAn: an, versandOffen: false }));
 }
@@ -6843,6 +6850,11 @@ function renderFirma() {
       <div class="reihe">${feld('iban', 'IBAN')}${feld('bic', 'BIC')}</div>
       <label class="check"><input type="checkbox" name="girocode" ${b.girocode !== false ? 'checked' : ''}> <span>QR-Code zum Bezahlen (GiroCode) auf Rechnungen und Mahnungen</span></label>
       <p class="mute klein" style="margin-top:-6px">Der Kunde scannt ihn mit der Banking-App – Empfänger (Kontoinhaber bzw. Firmenname), IBAN, Betrag und Rechnungsnummer sind dann ausgefüllt.</p>
+      <div class="label" id="online-bezahlen">Online bezahlen</div>
+      <p class="mute klein" style="margin-top:-4px">Mit einem Bezahllink öffnet der Kunde eine eigene Seite mit Betrag, Bankverbindung und QR-Code und kann – je nach Einrichtung – gleich per PayPal oder Karte, Apple Pay, Google Pay, Klarna bezahlen. Bezahlte Rechnungen bucht die App von selbst.</p>
+      ${feld('paypalMe', 'PayPal.me-Name (optional)', 'placeholder="z. B. meinbetrieb" autocomplete="off" autocapitalize="off"')}
+      <div class="karte" id="stripe-block" style="padding:12px 14px;margin-bottom:10px"><p class="mute klein" style="margin:0">Lade …</p></div>
+      <label class="check"><input type="checkbox" name="zahllinkAuto" ${b.zahllinkAuto ? 'checked' : ''}> <span>Bezahllink automatisch in jede Rechnungs-E-Mail einfügen</span></label>
       <div class="label">Kalkulation</div>
       <div class="reihe">
         <label class="feld"><span>Stundensatz netto (€) *</span><input name="stundensatz" type="number" step="0.5" min="1" required inputmode="decimal" value="${esc(b.stundensatz)}"></label>
@@ -6913,6 +6925,7 @@ function renderFirma() {
     if (img.getAttribute('src') !== logo) img.src = logo;
     img.style.height = `${(mm / 210) * 100}cqw`;
   }
+  zeigeStripeBlock(form.querySelector('#stripe-block'));
   form.logoGroesse.addEventListener('input', zeigeLogoPapier);
   form.logoPosition.addEventListener('change', zeigeLogoPapier);
   zeigeLogoPapier();
@@ -6945,6 +6958,11 @@ function renderFirma() {
     e.preventDefault();
     const d = formularDaten(form);
     delete d.gewerk;
+    if (d.paypalMe) {
+      const pp = paypalMeName(d.paypalMe);
+      if (!pp) { toast('Der PayPal.me-Name ist ungültig (nur Buchstaben und Ziffern, z. B. „meinbetrieb“).', 'fehler'); form.paypalMe.focus(); return; }
+      d.paypalMe = pp;
+    }
     await speichereBetrieb({ ...d, logoGroesse: Number(d.logoGroesse) || 22, gewerke: leseGewerke(form), logoDataUrl: logo, eingerichtet: true });
     if (d.iban && !ibanGueltig(d.iban)) toast('Gespeichert – aber die IBAN stimmt nicht (Prüfziffer). Bitte prüfen; ohne gültige IBAN gibt es keinen QR-Code zum Bezahlen.', 'fehler');
     else toast('Gespeichert', 'ok');
@@ -8489,7 +8507,7 @@ async function renderBank() {
 
 /** Einen offenen Posten mit der Zahlung aus dem Kontoauszug als bezahlt buchen. */
 async function bucheZahlung(posten, umsatz) {
-  const zahlung = { datum: umsatz.datum, betrag: Math.abs(umsatz.betrag), name: umsatz.name, zweck: umsatz.zweck.slice(0, 200), umsatzId: umsatz.id, quelle: 'kontoauszug' };
+  const zahlung = { datum: umsatz.datum, betrag: Math.abs(umsatz.betrag), name: umsatz.name, zweck: umsatz.zweck.slice(0, 200), umsatzId: umsatz.id, quelle: umsatz.quelle || 'kontoauszug' };
   if (posten.art === 'beleg') {
     const b = await store.get('belege', posten.belegId);
     if (!b || b.status === 'bezahlt') return false;
@@ -8510,7 +8528,237 @@ async function bucheZahlung(posten, umsatz) {
 }
 
 // ---------------------------------------------------------------------------
+// Online bezahlen per Link (rechnung.html#<token>, siehe zahllink.js)
+// ---------------------------------------------------------------------------
+let stripeStatus = null;
+/** { aktiv, modus, endung, konto } vom KI-Server; im Demo-Modus/ohne Server { aktiv: false }. */
+async function holeStripeStatus({ neu = false } = {}) {
+  if (DEMO_MODUS) return { aktiv: false, demo: true };
+  if (stripeStatus && !neu) return stripeStatus;
+  try { stripeStatus = (await ki.zahlung.status()).stripe || { aktiv: false }; } catch (err) { return { aktiv: false, fehler: err.status === 403 ? '' : err.message }; }
+  return stripeStatus;
+}
+
+async function zeigeStripeBlock(el) {
+  if (!el) return;
+  const st = await holeStripeStatus();
+  const titel = '<b>Karte, Apple Pay, Google Pay, Klarna (über Stripe)</b>';
+  el.innerHTML = st.demo
+    ? `${titel}<p class="mute klein" style="margin:4px 0 0">Im Demo-Modus nicht verfügbar – im Echtbetrieb verbindest du hier dein eigenes Stripe-Konto.</p>`
+    : st.aktiv
+      ? `<div class="zahl-status ok" style="margin:0 0 6px"><span>✓ Stripe verbunden${st.modus === 'test' ? ' (Testmodus)' : ''}</span><b>Schlüssel …${esc(st.endung)}</b></div>
+        ${st.konto ? `<p class="mute klein" style="margin:0 0 6px">Konto: ${esc(st.konto)}</p>` : ''}
+        <p class="mute klein" style="margin:0 0 8px">Welche Zahlarten der Kunde sieht, stellst du bei Stripe unter Einstellungen › Zahlungsmethoden ein. Das Geld geht direkt auf dein Stripe-Konto.</p>
+        <button type="button" class="btn sekundaer klein" id="stripe-neu">Schlüssel ändern</button> <button type="button" class="btn sekundaer klein" id="stripe-weg">Trennen</button>`
+      : `${titel}<p class="mute klein" style="margin:4px 0 8px">${st.fehler ? `${esc(st.fehler)} · ` : ''}Verbinde dein eigenes Stripe-Konto – das Geld geht direkt an dich, Stripe berechnet je Zahlung eine Gebühr.</p>
+        <button type="button" class="btn sekundaer klein" id="stripe-verbinden">Stripe verbinden …</button>`;
+  const verbinden = () => stripeSheet(() => zeigeStripeBlock(document.getElementById('stripe-block')));
+  el.querySelector('#stripe-verbinden')?.addEventListener('click', verbinden);
+  el.querySelector('#stripe-neu')?.addEventListener('click', verbinden);
+  el.querySelector('#stripe-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Stripe trennen? Offene Bezahllinks zeigen danach nur noch Überweisung und PayPal.', { ja: 'Trennen' }))) return;
+    try { stripeStatus = (await ki.zahlung.entfernen()).stripe; toast('Stripe getrennt', 'ok'); } catch (err) { toast(err.message, 'fehler'); }
+    zeigeStripeBlock(el);
+  });
+}
+
+function stripeSheet(danach) {
+  const s = sheet(`
+    <h3>Stripe verbinden</h3>
+    <ol class="text klein" style="padding-left:18px;margin-top:0">
+      <li>Bei <b>stripe.com</b> ein Konto für deinen Betrieb anlegen (Bankkonto für Auszahlungen hinterlegen).</li>
+      <li>Dort unter <b>Entwickler › API-Schlüssel</b> einen <b>eingeschränkten Schlüssel</b> erstellen und bei „Checkout Sessions“ <b>Schreiben</b> erlauben – oder den geheimen Schlüssel (sk_live_…) nehmen.</li>
+      <li>Den Schlüssel hier einfügen. Er wird nur auf dem Server gespeichert; App und Mitarbeiter sehen ihn danach nicht mehr.</li>
+      <li>Bei Stripe unter <b>Einstellungen › Zahlungsmethoden</b> wählen, was Kunden nutzen können (Karte, Apple Pay, Google Pay, Klarna, SEPA …).</li>
+    </ol>
+    <form id="stf">
+      <label class="feld"><span>Stripe-Schlüssel</span><input name="schluessel" type="password" autocomplete="off" required placeholder="rk_live_… oder sk_live_…" spellcheck="false"></label>
+      <button class="btn block" type="submit">Prüfen und speichern</button>
+      <p class="mute klein">Zum Ausprobieren geht auch ein Testschlüssel (…_test_…): Dann zahlt der Kunde nur zum Schein, z. B. mit der Karte 4242 4242 4242 4242.</p>
+    </form>`);
+  s.querySelector('#stf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const knopf = e.target.querySelector('[type="submit"]');
+    knopf.disabled = true;
+    try {
+      stripeStatus = (await ki.zahlung.einrichten(e.target.schluessel.value.trim())).stripe;
+      schliesseSheet();
+      toast(`Stripe verbunden${stripeStatus.modus === 'test' ? ' (Testmodus)' : ''}`, 'ok');
+      danach?.();
+    } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
+  });
+}
+
+function zahlLinkBlock(dok) {
+  const zl = dok.zahlLink;
+  if (zl?.status === 'offen' && zl.ablaufAm > new Date().toISOString()) {
+    return `<div class="karte" style="padding:10px 14px;margin-bottom:12px">
+      <p style="margin:0 0 8px">💳 Bezahllink aktiv bis ${esc(formatDatum(zl.ablaufAm.slice(0, 10)))}${zl.betrag ? ` · ${esc(formatEuro(zl.betrag))}` : ''}</p>
+      <div class="reihe"><button type="button" class="btn sekundaer klein" id="zl-senden">Link senden</button><button type="button" class="btn sekundaer klein" id="zl-neu">Neu erstellen</button><button type="button" class="btn sekundaer klein" id="zl-weg">Zurückziehen</button></div>
+    </div>`;
+  }
+  return '<button type="button" class="btn sekundaer block" id="zl-erstellen" style="margin-bottom:12px">💳 Bezahllink erstellen und senden</button>';
+}
+
+function bindeZahlLinkBlock(s, projekt, beleg, kunde, danach) {
+  const neu = async (btn) => {
+    btn.disabled = true;
+    try {
+      const p = await erstelleZahlLink(projekt(), beleg(), kunde);
+      await zahlLinkSenden(p, belegAus(p, beleg().nummer), kunde);
+    } catch (err) { btn.disabled = false; toast(err.message, 'fehler'); }
+  };
+  s.querySelector('#zl-erstellen')?.addEventListener('click', (e) => neu(e.currentTarget));
+  s.querySelector('#zl-neu')?.addEventListener('click', (e) => neu(e.currentTarget));
+  s.querySelector('#zl-senden')?.addEventListener('click', () => zahlLinkSenden(projekt(), beleg(), kunde));
+  s.querySelector('#zl-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Bezahllink zurückziehen? Der Kunde kann die Seite danach nicht mehr öffnen.', { ja: 'Zurückziehen' }))) return;
+    try {
+      const p = (await store.get('projekte', projekt().id)) || projekt();
+      const b = belegAus(p, beleg().nummer);
+      await rechnungLinks.loesche(b.zahlLink.token);
+      danach(await speichereProjekt(mitBeleg(p, b, (x) => ({ ...x, zahlLink: { ...x.zahlLink, status: 'zurueckgezogen' } }))));
+      toast('Bezahllink zurückgezogen', 'ok');
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/** Neuen Bezahllink anlegen (ein vorhandener offener Link wird ersetzt). Liefert das gespeicherte Projekt. */
+async function erstelleZahlLink(p, dok, kunde) {
+  const frisch = (await store.get('projekte', p.id)) || p;
+  const beleg = belegAus(frisch, dok.nummer) || dok;
+  const posten = offenePosten([frisch]).find((o) => o.beleg.nummer === beleg.nummer);
+  if (!posten) throw new Error(`${beleg.nummer} ist schon bezahlt oder storniert.`);
+  const st = await holeStripeStatus();
+  const inhalt = rechnungLinkInhalt({ projekt: frisch, beleg, betrag: posten.betrag, kunde, betrieb, stripeAktiv: !!st.aktiv, seite: new URL('rechnung.html', location.href).href, heute: heuteIso() });
+  if (inhalt.zahlarten.karte) inhalt.zahlUrl = `${await kiServerBasis()}/api/zahlung`;
+  if (beleg.zahlLink?.status === 'offen') await rechnungLinks.loesche(beleg.zahlLink.token).catch(() => {});
+  const token = rechnungLinks.neuerToken();
+  await rechnungLinks.erstelle(token, nutzer.uid, inhalt);
+  const wege = Object.entries(inhalt.zahlarten).filter(([, v]) => v).map(([k]) => k);
+  return speichereProjekt(mitBeleg(frisch, beleg, (x) => ({ ...x, zahlLink: { token, status: 'offen', betrag: inhalt.beleg.betrag, ablaufAm: inhalt.ablaufAm, erstelltAm: new Date().toISOString(), wege } })));
+}
+
+/** Für die Rechnungs-E-Mail: vorhandenen Link nehmen oder (Einstellung) einen anlegen. */
+async function zahlLinkFuerMail(p, dok, kunde) {
+  if (dok.zahlLink?.status === 'offen' && dok.zahlLink.ablaufAm > new Date().toISOString()) return { p, dok };
+  if (!betrieb.zahllinkAuto || dok.storno || dok.gutschrift) return { p, dok };
+  try {
+    const neu = await erstelleZahlLink(p, dok, kunde);
+    return { p: neu, dok: belegAus(neu, dok.nummer) || dok };
+  } catch (err) {
+    console.warn('Bezahllink:', err.message);
+    return { p, dok };
+  }
+}
+
+async function zahlLinkSenden(p, dok, kunde) {
+  kunde = kunde || (p.kundeId ? await store.get('kunden', p.kundeId) : null) || {};
+  const zl = dok.zahlLink;
+  const url = rechnungLinks.url(zl.token);
+  const art = dok.abschlag ? 'Abschlagsrechnung' : 'Rechnung';
+  const text = `${briefAnredeText(kunde)}\n\nIhre ${art} ${dok.nummer} über ${formatEuro(zl.betrag)} können Sie hier ansehen und bequem online bezahlen:\n${url}\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}${betrieb.telefon ? `\n${betrieb.telefon}` : ''}`;
+  const betreff = `${art} ${dok.nummer} – online bezahlen`;
+  const an = kunde.rechnungEmail || kunde.email;
+  const wa = whatsappNummer(kunde.mobil || kunde.telefon);
+  const kannSenden = !!an && mail.verfuegbar && mail.bereit();
+  const wege = { ueberweisung: 'Überweisung/QR-Code', paypal: 'PayPal', karte: 'Karte, Apple Pay, Google Pay …' };
+  const s = sheet(`
+    <h3>Bezahllink senden</h3>
+    <p class="mute" style="margin-top:-8px">${esc(art)} ${esc(dok.nummer)} · ${esc(formatEuro(zl.betrag))} · ${esc((zl.wege || []).map((w) => wege[w] || w).join(', '))}</p>
+    <label class="feld"><span>Nachricht</span><textarea id="zls-text" rows="9">${esc(text)}</textarea></label>
+    <div style="display:grid;gap:8px;margin-top:10px">
+      ${kannSenden ? `<button type="button" class="btn block" data-zls="mail">✉️ Per E-Mail an ${esc(an)} senden</button>` : ''}
+      ${an ? `<button type="button" class="btn ${kannSenden ? 'sekundaer' : ''} block" data-zls="mailto">E-Mail an ${esc(an)} vorbereiten</button>` : ''}
+      ${wa ? `<button type="button" class="btn sekundaer block" data-zls="whatsapp">💬 Per WhatsApp an ${esc(kunde.mobil || kunde.telefon)}</button>` : ''}
+      <button type="button" class="btn sekundaer block" data-zls="kopieren">${navigator.share ? 'Teilen …' : 'Nachricht kopieren'}</button>
+      <button type="button" class="btn sekundaer block" data-zls="link">Nur den Link kopieren</button>
+      <a class="btn sekundaer block" href="${esc(url)}" target="_blank" rel="noopener">Kundenseite ansehen</a>
+    </div>`);
+  s.querySelectorAll('[data-zls]').forEach((btn) => btn.addEventListener('click', async () => {
+    const was = btn.dataset.zls;
+    const t = s.querySelector('#zls-text').value.trim();
+    try {
+      if (was === 'mail') { btn.disabled = true; await mail.sende({ an, betreff, text: t }); toast(`Bezahllink an ${an} gesendet`, 'ok'); }
+      else if (was === 'mailto') location.href = `mailto:${encodeURIComponent(an)}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(t)}`;
+      else if (was === 'whatsapp') window.open(`https://wa.me/${wa}?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
+      else if (was === 'kopieren' && navigator.share) {
+        try { await navigator.share({ title: betreff, text: t }); } catch (err) { if (err?.name === 'AbortError') return; throw err; }
+      } else { await navigator.clipboard.writeText(was === 'link' ? url : t); toast(was === 'link' ? 'Link kopiert' : 'Nachricht kopiert', 'ok'); }
+      schliesseSheet();
+    } catch (err) { btn.disabled = false; toast(err.message || 'Senden fehlgeschlagen', 'fehler'); }
+  }));
+}
+
+/** Online-Zahlung in Rechnung/Abschlag übernehmen; false, wenn nichts (mehr) zu buchen war. */
+async function bucheOnlineZahlung(projektId, nummer, token, z) {
+  const p = await store.get('projekte', projektId);
+  const b = p && belegAus(p, nummer);
+  if (!b || b.zahlLink?.token !== token || b.zahlLink.status === 'bezahlt') return false;
+  const zahlLink = { ...b.zahlLink, status: 'bezahlt', bezahltAm: z.datum, art: z.name };
+  const istRechnung = p.rechnung?.nummer === nummer;
+  if ((istRechnung ? p.status === 'bezahlt' : b.bezahlt) || b.storno) {
+    await speichereProjekt(mitBeleg(p, b, (x) => ({ ...x, zahlLink })));
+    toast(`⚠ ${nummer} wurde online bezahlt (${formatEuro(z.betrag)}), war aber schon als bezahlt markiert – bitte prüfen, ob doppelt gezahlt wurde.`, 'fehler');
+    return false;
+  }
+  const zahlung = { datum: z.datum, betrag: z.betrag, name: z.name, zweck: z.zweck, umsatzId: z.umsatzId, quelle: 'online' };
+  if (istRechnung) await speichereProjekt({ ...p, status: 'bezahlt', rechnung: { ...p.rechnung, bezahltAm: z.datum, zahlung, zahlLink } });
+  else await speichereProjekt(mitBeleg(p, b, (x) => ({ ...x, bezahlt: true, bezahltAm: z.datum, zahlung, zahlLink })));
+  return true;
+}
+
+const zahlLinkGeprueft = new Map();
+let zahlPruefungLaeuft = false;
+/** Offene Bezahllinks nachsehen: bezahlt -> buchen; Rechnung schon bezahlt/storniert -> Link zurückziehen. */
+async function synchronisiereZahlLinks(projekte) {
+  if (zahlPruefungLaeuft || !rechnungLinks) return;
+  const jetzt = Date.now();
+  const offen = [];
+  for (const p of projekte) {
+    if (p._geloescht) continue;
+    const belege = [p.rechnung, ...(p.abschlaege || []), ...(p.archiv || []).map((a) => a.rechnung)].filter((b) => b?.zahlLink?.status === 'offen');
+    for (const b of belege) if (!(jetzt - (zahlLinkGeprueft.get(b.zahlLink.token) || 0) < 15000)) offen.push({ p, b });
+  }
+  if (!offen.length) return;
+  zahlPruefungLaeuft = true;
+  const vorher = plattform.pfad();
+  let geaendert = 0;
+  try {
+    for (const { p, b } of offen.slice(0, 20)) {
+      const token = b.zahlLink.token;
+      zahlLinkGeprueft.set(token, jetzt);
+      let lesefehler = false;
+      let link = await rechnungLinks.lies(token).catch(() => { lesefehler = true; return null; });
+      if (lesefehler) continue;
+      if (link?.status === 'offen' && link.checkoutAm && !DEMO_MODUS) {
+        // Kunde war bei Stripe, Seite evtl. vorher geschlossen: dort nachsehen
+        const r = await ki.zahlung.pruefen(token).catch(() => null);
+        if (r?.status === 'bezahlt') link = (await rechnungLinks.lies(token).catch(() => null)) || link;
+      }
+      const z = onlineZahlung(link);
+      if (z) {
+        if (await bucheOnlineZahlung(p.id, b.nummer, token, z)) { geaendert++; toast(`💶 ${b.nummer} online bezahlt (${formatEuro(z.betrag)})`, 'ok'); }
+        continue;
+      }
+      const archiviert = p.rechnung?.nummer !== b.nummer && !(p.abschlaege || []).some((a) => a.nummer === b.nummer);
+      const erledigt = archiviert || b.storno || (p.rechnung?.nummer === b.nummer ? p.status === 'bezahlt' : b.bezahlt);
+      if (!erledigt && link) continue;
+      // Rechnung erledigt oder Link weg/abgelaufen: Link nicht mehr anbieten
+      if (link) await rechnungLinks.loesche(token).catch(() => {});
+      const frisch = (await store.get('projekte', p.id)) || p;
+      const status = link ? 'zurueckgezogen' : 'abgelaufen';
+      const aendere = (x) => (x?.zahlLink?.token === token ? { ...x, zahlLink: { ...x.zahlLink, status } } : x);
+      await speichereProjekt({ ...frisch, rechnung: aendere(frisch.rechnung), abschlaege: (frisch.abschlaege || []).map(aendere), ...(frisch.archiv ? { archiv: frisch.archiv.map((a) => ({ ...a, rechnung: aendere(a.rechnung) })) } : {}) });
+      geaendert++;
+    }
+  } finally { zahlPruefungLaeuft = false; }
+  if (geaendert && plattform.pfad() === vorher && !document.getElementById('sheet-bg')) route();
+}
+
+// ---------------------------------------------------------------------------
 // DATEV-Export: Buchungsstapel (EXTF) für das Steuerbüro
+
 // ---------------------------------------------------------------------------
 let datevWahl = null; // { zeitraum, ausgang, eingang }
 

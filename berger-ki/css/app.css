@@ -345,6 +345,13 @@ a.chip { text-decoration: none; }
 .link-block { margin-bottom: 12px; }
 .link-block .reihe { margin-top: 8px; }
 .warn-text { color: var(--rot); font-size: 14px; margin: 0 0 8px; }
+.kunde-betrag { font-size: 22px; }
+.kunde-bank { padding: 6px 14px 12px; }
+.kunde-bank-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--linie, #e5e7eb); }
+.kunde-bank-zeile span { flex: 0 0 100%; }
+.kunde-bank-zeile b { flex: 1; word-break: break-word; font-variant-numeric: tabular-nums; }
+.kunde-qr-box { display: flex; align-items: center; gap: 14px; padding-top: 12px; }
+.kunde-qr { width: 132px; height: 132px; flex: none; border-radius: 6px; }
 .kunde-gruppe .pos-kopf { color: var(--akzent); font-size: 14px; text-transform: uppercase; letter-spacing: .03em; }
 
 /* ---------------------------------------------------------------------------
