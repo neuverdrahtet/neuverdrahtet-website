@@ -28,6 +28,7 @@ import { werkora, lexware } from './anbindung.js';
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
 import { BELEG_ARTEN, BELEG_STEUERSAETZE, belegAusEingabe, belegDoppelt, projektVorschlag, belegeAlsEinkaeufe, mitBelegEinkaeufen, belegUebersicht, sortiereBelege, belegeCsv } from './eingang.js';
 import { leseKontoauszug, zuordnen, abgleichUebersicht } from './bank.js';
+import { BEWERTUNG_STANDARD, bewertungLink, bewertungNachricht, bewertungFaellig, whatsappNummer } from './bewertung.js';
 import { KONTEN, KONTENRAHMEN, datevEinstellungen, datevPruefen, zeitraum, datevBuchungen, datevUebersicht, datevStapel, debitorNummern, cp1252, datevDateiname } from './datev.js';
 import { ANFRAGE_QUELLEN, offeneAnfragen, kundeZuAnfrage, kundeAusAnfrage, anfrageTermin, beschreibungAusAnfrage } from './anfragen.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
@@ -983,6 +984,9 @@ async function renderProjekte() {
   for (const f of faelligeGeraetepruefungen(projekte, { heute: heuteIso() })) {
     aufgaben.push({ art: 'geraete', projekt: f.projekt, titel: `Geräteprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.gp.bereich ? `${f.gp.bereich} · ` : ''}ab ${formatDatum(f.naechste)}` });
   }
+  for (const f of bewertungFaellig(projekte, { heute: heuteIso(), link: betrieb.bewertungLink })) {
+    aufgaben.push({ art: 'bewertung', projekt: f.projekt, titel: 'Um Bewertung bitten', sub: `bezahlt ${f.tage ? `vor ${f.tage} Tag${f.tage === 1 ? '' : 'en'}` : 'heute'}` });
+  }
   const ueberfaelligIds = new Set(aufgaben.filter((a) => a.art === 'mahnen').map((a) => a.projekt.id));
   const termineBald = naechsteTermine(projekte);
   const versandOffen = offeneVersaende(projekte);
@@ -992,7 +996,7 @@ async function renderProjekte() {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁' };
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
   view.innerHTML = `
@@ -1020,7 +1024,8 @@ async function renderProjekte() {
               <span class="zeile-main"><span class="zeile-titel">${esc(a.titel)}${a.betrag ? ` · ${esc(formatEuro(a.betrag))}` : ''}</span>
               <span class="zeile-sub">${esc(kundenName(kundenById[a.projekt.kundeId]) || anzeigeTitel(a.projekt))}${a.sub ? ` · ${esc(a.sub)}` : ''}</span></span>
             </a>
-            ${a.art === 'nachfassen' ? `<button type="button" class="btn sekundaer klein-btn" data-nachgefasst="${esc(a.projekt.id)}" title="Heute nachgefasst">✓ Erledigt</button>` : '<span class="pfeil">›</span>'}
+            ${a.art === 'nachfassen' ? `<button type="button" class="btn sekundaer klein-btn" data-nachgefasst="${esc(a.projekt.id)}" title="Heute nachgefasst">✓ Erledigt</button>`
+    : a.art === 'bewertung' ? `<button type="button" class="btn sekundaer klein-btn" data-bewertung="${esc(a.projekt.id)}">⭐ Anfragen</button>` : '<span class="pfeil">›</span>'}
           </div>`).join('')}
         ${aufgaben.length > 8 ? `<p class="mute klein" style="margin:8px 12px">… und ${aufgaben.length - 8} weitere</p>` : ''}
       </div></div>` : ''}
@@ -1130,6 +1135,10 @@ async function renderProjekte() {
     await speichereProjekt({ ...p, nachgefasstAm: heuteIso() });
     toast('Erledigt – in 7 Tagen erinnere ich dich wieder, falls noch keine Antwort da ist.', 'ok');
     renderProjekte();
+  }));
+  view.querySelectorAll('[data-bewertung]').forEach((b) => b.addEventListener('click', () => {
+    const p = projekte.find((x) => x.id === b.dataset.bewertung);
+    if (p) bewertungSheet(p);
   }));
   view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
   view.querySelector('#versand-offen')?.addEventListener('click', () => versandSheet());
@@ -1743,6 +1752,9 @@ async function renderProjekt(id) {
             <button type="button" class="zeile" data-lieferschein="${i}"><span class="zeile-main"><span class="zeile-titel">Lieferschein ${esc(l.nummer)}</span><span class="zeile-sub">Lieferung am ${esc(formatDatum(l.lieferdatum || l.datum))} · ${l.positionen.length} Position${l.positionen.length === 1 ? '' : 'en'}</span></span><span class="pfeil">›</span></button>`).join('')}
           </div>` : ''}
         ${p.ergebnis?.positionen?.length && p.angebot ? '<button type="button" class="btn sekundaer block" id="lieferschein-neu">📦 Lieferschein erstellen</button>' : ''}
+        ${p.rechnung ? (p.bewertung
+          ? `<button type="button" class="btn sekundaer block" id="bewertung">⭐ ${p.bewertung.aus ? 'Keine Bewertungsanfrage' : `Bewertung angefragt am ${esc(formatDatum(p.bewertung.angefragtAm))}${p.bewertung.kanal ? ` (${esc(p.bewertung.kanal)})` : ''}`}</button>`
+          : '<button type="button" class="btn sekundaer block" id="bewertung">⭐ Um Bewertung bitten</button>') : ''}
         ${p.rechnung ? `<p class="mute klein">Rechnung vom ${esc(formatDatum(p.rechnung.datum))}, fällig am ${esc(formatDatum(p.rechnung.faelligAm))}${(p.rechnung.abschlaege || []).length ? `, noch zu zahlen ${esc(formatEuro(belegBetraege(p.rechnung).zahlbetrag))}` : ''}. Die Positionen der Rechnung sind festgeschrieben – Änderungen oben ändern sie nicht mehr.</p>` : ''}
         ${p.angebot ? (p.abnahme
           ? `<button type="button" class="btn sekundaer block" id="abnahme">📋 Abnahmeprotokoll vom ${esc(formatDatum(p.abnahme.datum))} ✍</button>`
@@ -1798,6 +1810,7 @@ async function renderProjekt(id) {
   view.querySelector('#gutschrift-neu')?.addEventListener('click', () => gutschriftDialog(p));
   view.querySelectorAll('[data-gutschrift]').forEach((b) => b.addEventListener('click', () => dokumentSheet(p, 'storno', p.gutschriften[Number(b.dataset.gutschrift)])));
   view.querySelector('#lieferschein-neu')?.addEventListener('click', () => lieferscheinDialog(p));
+  view.querySelector('#bewertung')?.addEventListener('click', () => bewertungSheet(p));
   view.querySelectorAll('[data-lieferschein]').forEach((b) => b.addEventListener('click', () => lieferscheinSheet(p, p.lieferscheine[Number(b.dataset.lieferschein)])));
   view.querySelectorAll('[data-archiv]').forEach((b) => b.addEventListener('click', () => {
     const a = p.archiv[Number(b.dataset.archiv)];
@@ -2278,6 +2291,73 @@ function lieferscheinDialog(p) {
       lieferscheinSheet(gespeichert, lieferschein);
     } catch (err) { toast(err.message, 'fehler'); }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Bewertungsanfrage (z. B. Google) nach bezahlter Rechnung
+// ---------------------------------------------------------------------------
+async function bewertungSheet(p) {
+  const kunde = (await store.get('kunden', p.kundeId)) || {};
+  if (!bewertungLink(betrieb.bewertungLink)) {
+    const s = sheet(`<h3>⭐ Um Bewertung bitten</h3>
+      <p>Hinterlege zuerst den Link zu deinen Bewertungen, z. B. aus dem Google-Unternehmensprofil („Nach Rezensionen fragen“ → Link kopieren, beginnt mit https://g.page/r/…).</p>
+      <a class="btn block" href="#/firma" id="bw-firma">Link in den Firmendaten eintragen</a>`);
+    s.querySelector('#bw-firma').addEventListener('click', () => schliesseSheet());
+    return;
+  }
+  const n = bewertungNachricht(betrieb, kunde, p);
+  const wa = whatsappNummer(kunde.mobil || kunde.telefon);
+  const kannSenden = !!kunde.email && mail.verfuegbar && mail.bereit();
+  const s = sheet(`
+    <h3>⭐ Um Bewertung bitten</h3>
+    <p class="mute">${esc(kundenName(kunde) || 'Kunde')} · ${esc(anzeigeTitel(p))}${p.bewertung?.angefragtAm ? ` · zuletzt angefragt am ${esc(formatDatum(p.bewertung.angefragtAm))}` : ''}</p>
+    <label class="feld"><span>Nachricht</span><textarea id="bw-text" rows="12">${esc(n.text)}</textarea></label>
+    <div style="display:grid;gap:8px;margin-top:10px">
+    ${kannSenden ? `<button type="button" class="btn block" data-bw="mail">✉️ Per E-Mail an ${esc(kunde.email)} senden</button>` : ''}
+    ${kunde.email ? `<button type="button" class="btn ${kannSenden ? 'sekundaer' : ''} block" data-bw="mailto">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
+    ${wa ? `<button type="button" class="btn sekundaer block" data-bw="whatsapp">💬 Per WhatsApp an ${esc(kunde.mobil || kunde.telefon)}</button>` : ''}
+    <button type="button" class="btn sekundaer block" data-bw="kopieren">${navigator.share ? 'Teilen …' : 'Text kopieren'}</button>
+    ${!p.bewertung ? '<button type="button" class="btn sekundaer block" data-bw="aus">Bei diesem Auftrag nicht fragen</button>' : ''}
+    </div>
+    <p class="mute klein">Vorlage und Link änderst du in den Firmendaten unter „Bewertungen“. Keine Gegenleistung für Bewertungen anbieten – das verbieten Google und das Wettbewerbsrecht.</p>`);
+  const merke = async (kanal) => {
+    const frisch = (await store.get('projekte', p.id)) || p;
+    await speichereProjekt({ ...frisch, bewertung: kanal === 'aus' ? { aus: true, am: heuteIso() } : { angefragtAm: heuteIso(), kanal } });
+  };
+  s.querySelectorAll('[data-bw]').forEach((btn) => btn.addEventListener('click', async () => {
+    const art = btn.dataset.bw;
+    const text = s.querySelector('#bw-text').value.trim();
+    try {
+      if (art === 'mail') {
+        btn.disabled = true;
+        await mail.sende({ an: kunde.email, betreff: n.betreff, text });
+        await merke('E-Mail');
+        toast(`Bewertungsanfrage an ${kunde.email} gesendet`, 'ok');
+      } else if (art === 'mailto') {
+        location.href = `mailto:${encodeURIComponent(kunde.email)}?subject=${encodeURIComponent(n.betreff)}&body=${encodeURIComponent(text)}`;
+        await merke('E-Mail');
+      } else if (art === 'whatsapp') {
+        window.open(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+        await merke('WhatsApp');
+      } else if (art === 'kopieren') {
+        if (navigator.share) {
+          try { await navigator.share({ title: n.betreff, text }); } catch (err) { if (err?.name === 'AbortError') return; throw err; }
+        } else {
+          await navigator.clipboard.writeText(text);
+          toast('Text kopiert – z. B. in WhatsApp oder SMS einfügen', 'ok');
+        }
+        await merke('geteilt');
+      } else if (art === 'aus') {
+        await merke('aus');
+        toast('Bei diesem Auftrag wird nicht mehr erinnert', 'ok');
+      }
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message || 'Senden fehlgeschlagen', 'fehler');
+    }
+  }));
 }
 
 async function lieferscheinSheet(p, ls) {
@@ -6445,6 +6525,11 @@ function renderFirma() {
       <p class="mute klein">Schlusstexte, AGB und Widerrufsbelehrung: <a href="#/texte">Menü → Schlusstexte, AGB & Widerruf</a></p>
       <div class="label">Rechnung</div>
       <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" step="1" min="0" inputmode="numeric" value="${esc(b.zahlungszielTage ?? 14)}"></label>
+      <div class="label">Bewertungen</div>
+      <label class="feld"><span>Link zu deinen Bewertungen (z. B. Google)</span><input name="bewertungLink" type="url" inputmode="url" value="${esc(b.bewertungLink || '')}" placeholder="https://g.page/r/…/review"></label>
+      <p class="mute klein" style="margin-top:-4px">Im Google-Unternehmensprofil unter „Nach Rezensionen fragen“ den Link kopieren. Nach bezahlter Rechnung erinnert dich die Startseite, den Kunden um eine Bewertung zu bitten.</p>
+      <label class="feld"><span>Text der Anfrage</span><textarea name="bewertungText" rows="8" placeholder="${esc(BEWERTUNG_STANDARD)}">${esc(b.bewertungText || '')}</textarea></label>
+      <p class="mute klein" style="margin-top:-4px">Leer = Standardtext. Platzhalter: {anrede}, {projekt}, {link}, {firma}, {inhaber}.</p>
       <div class="label">Arbeitszeit</div>
       <label class="feld"><span>Bundesland (gesetzliche Feiertage)</span><select name="bundesland">${BUNDESLAENDER.map(([k, l]) => `<option value="${k}" ${(b.bundesland || 'NW') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       <p class="mute klein" style="margin-top:-4px">Feiertage werden beim Soll der Mitarbeiter (Stunden je Woche und Monat) und beim Urlaub nicht mitgezählt.</p>
