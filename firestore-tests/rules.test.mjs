@@ -914,6 +914,22 @@ await pruefe('R84: Werkora-Login abschalten: nur Berger-KI-Konten zählen noch',
   await assertSucceeds(getDoc(doc(bergerDb('admin-2'), 'bergerKi', 'gemeinsam')));
 });
 
+await pruefe('R85: Eingangsrechnungen und Website-Anfragen nur für Admin/Büro', async () => {
+  const beleg = { id: 'b1', lieferant: 'Großhandel', netto: 100, datum: '2026-12-01' };
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'belege', 'b1'), beleg));
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'belege', 'b1')));
+  await assertFails(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'gemeinsam', 'belege', 'b1')), 'Mitarbeiter sieht keine Belege');
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'belege', 'b2'), beleg), 'id muss passen');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'bergerKi', 'gemeinsam', 'anfragen', 'a1'), { id: 'a1', status: 'neu', name: 'Erika' });
+  });
+  await assertSucceeds(getDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'anfragen', 'a1')));
+  await assertSucceeds(updateDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'anfragen', 'a1'), { status: 'uebernommen' }));
+  await assertFails(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'gemeinsam', 'anfragen', 'a1')));
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'bergerKi', 'gemeinsam', 'anfragen', 'a1')), 'nicht öffentlich');
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'belege', 'b1')));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

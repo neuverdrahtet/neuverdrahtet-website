@@ -5,6 +5,7 @@
 //   POST /api/fragen       -> Rückfragen zur Auftragsbeschreibung (zählt nicht)
 //   POST /api/kalkulation  -> Positionsliste Arbeit/Material/Sonstiges (zählt 1)
 //   POST /api/bericht      -> kurzer Arbeitsbericht für die Rechnung (zählt nicht)
+//   POST /api/beleg        -> Eingangsrechnung aus Foto/PDF auslesen (zählt nicht)
 //   POST /api/abo/checkout -> { url } Stripe-Checkout für das Pro-Abo
 //   POST /api/abo/portal   -> { url } Stripe-Kundenportal (Abo kündigen, Zahlungsart)
 //   POST /api/stripe/webhook (ohne Login, Stripe-Signatur) -> setzt pro:<uid> im KV
@@ -26,6 +27,7 @@ import {
   auftragstext, fragenSystem, normalisiereFragen, katalogText, kalkulationsSystem, normalisierePositionen,
   berichtSystem, berichtText, normalisiereBericht,
   antwortSystem, antwortText, normalisiereAntwort,
+  belegSystem, normalisiereBeleg,
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
@@ -372,6 +374,61 @@ const ANTWORT_SCHEMA = {
   additionalProperties: false,
 };
 
+const BELEG_SCHEMA = {
+  type: 'object',
+  properties: {
+    lieferant: { type: 'string' },
+    rechnungsnummer: { type: 'string' },
+    datum: { type: 'string' },
+    faelligAm: { type: 'string' },
+    netto: { type: 'number' },
+    steuer: { type: 'number' },
+    brutto: { type: 'number' },
+    steuersatz: { type: 'number' },
+    reverseCharge: { type: 'boolean' },
+    art: { type: 'string', enum: ['material', 'fremd', 'sonstiges'] },
+    kommission: { type: 'string' },
+    positionen: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { bezeichnung: { type: 'string' }, menge: { type: 'number' }, einheit: { type: 'string' }, betrag: { type: 'number' } },
+        required: ['bezeichnung', 'menge', 'einheit', 'betrag'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['lieferant', 'rechnungsnummer', 'datum', 'faelligAm', 'netto', 'steuer', 'brutto', 'steuersatz', 'reverseCharge', 'art', 'kommission', 'positionen'],
+  additionalProperties: false,
+};
+
+/** Foto (PNG/JPEG/WebP) oder PDF als data:-URL → Inhaltsblock für die KI; sonst null. */
+export function dateiZuContent(datei) {
+  const m = /^data:(image\/(?:png|jpe?g|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(typeof datei === 'string' ? datei : '');
+  if (!m) return null;
+  const [, mediaType, data] = m;
+  return mediaType === 'application/pdf'
+    ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }
+    : { type: 'image', source: { type: 'base64', media_type: mediaType.replace('jpg', 'jpeg'), data } };
+}
+
+export async function erzeugeBeleg({ apiKey, model, datei, fetchFn }) {
+  const block = dateiZuContent(datei);
+  if (!block) throw Object.assign(new Error('Bitte ein Foto (JPG, PNG, WebP) oder eine PDF-Datei der Rechnung senden.'), { status: 400 });
+  const data = await anthropic({
+    apiKey,
+    fetchFn,
+    body: {
+      model,
+      max_tokens: 4000,
+      system: belegSystem(),
+      messages: [{ role: 'user', content: [block, { type: 'text', text: 'Bitte diese Eingangsrechnung auslesen.' }] }],
+      output_config: { format: { type: 'json_schema', schema: BELEG_SCHEMA } },
+    },
+  });
+  return normalisiereBeleg(jsonAusAntwort(data));
+}
+
 export async function erzeugeAntwort({ apiKey, model, beschreibung, stichworte, gewerke, betrieb, fetchFn }) {
   const data = await anthropic({
     apiKey,
@@ -478,7 +535,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       try { body = JSON.parse((await request.text()).slice(0, 4096) || '{}'); } catch { body = {}; }
       return json(200, await (pfad === '/api/abo/checkout' ? aboCheckout : aboPortal)(env, nutzer, body, fetchFn), headers);
     }
-    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort'].includes(pfad)) {
+    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg'].includes(pfad)) {
       return json(404, { error: 'Nicht gefunden.' }, headers);
     }
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BODY_BYTES) return json(413, { error: 'Anfrage zu groß (Fotos verkleinern).' }, headers);
@@ -486,6 +543,11 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
     if (text.length > MAX_BODY_BYTES) return json(413, { error: 'Anfrage zu groß (Fotos verkleinern).' }, headers);
     let body;
     try { body = JSON.parse(text); } catch { return json(400, { error: 'Ungültige Anfrage.' }, headers); }
+    if (pfad === '/api/beleg') {
+      if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
+      await pruefeFragenLimit(env, nutzer.uid);
+      return json(200, await erzeugeBeleg({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, datei: body.datei, fetchFn }), headers);
+    }
     const beschreibung = typeof body.beschreibung === 'string' ? body.beschreibung.trim().slice(0, 8000) : '';
     if (beschreibung.length < 5) return json(400, { error: 'Bitte den Auftrag beschreiben.' }, headers);
     if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);

@@ -146,6 +146,15 @@ function sendeWerkoraLead(form) {
     telefon: data.get('phone') || '',
     service: data.get('service') || '',
     nachricht: data.get('message') || '',
+    // Zusätzliche Felder für Berger KI (Website-Anfragen mit Adresse und Wunschtermin)
+    firma: data.get('firma') || '',
+    strasse: data.get('strasse') || '',
+    plz: data.get('plz') || '',
+    ort: data.get('ort') || '',
+    terminDatum: data.get('termin_datum') || '',
+    terminZeitfenster: data.get('termin_zeitfenster') || '',
+    anzahlBetriebsmittel: data.get('anzahl_betriebsmittel') || '',
+    anlagenart: data.get('anlagenart') || '',
     website: data.get('_gotcha') || '',
     ladezeitMs: Date.now() - scriptLoadedAt,
   };

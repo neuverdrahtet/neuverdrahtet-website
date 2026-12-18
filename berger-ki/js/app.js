@@ -26,7 +26,9 @@ import { unterschreibenLassen } from './unterschrift.js';
 import { links } from './links.js';
 import { werkora, lexware } from './anbindung.js';
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
-import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
+import { BELEG_ARTEN, BELEG_STEUERSAETZE, belegAusEingabe, belegDoppelt, projektVorschlag, belegeAlsEinkaeufe, mitBelegEinkaeufen, belegUebersicht, sortiereBelege, belegeCsv } from './eingang.js';
+import { ANFRAGE_QUELLEN, offeneAnfragen, kundeZuAnfrage, kundeAusAnfrage, anfrageTermin, beschreibungAusAnfrage } from './anfragen.js';
+import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
 import { tafelTermin, mitarbeiterDatensatz, freieFarbe, MA_FARBEN, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso, zeitDatensatz, laufMinuten, zeitenFuerStundennachweis, einladungsCode, normalisiereCode, codeAnzeige, EINLADUNG_TAGE, nettoMinuten, BUNDESLAENDER, mitarbeiterAkte, abwesenheit, urlaubskonto, monatsStunden, VERTRAGSARTEN, LOHNARTEN, ABWESENHEITEN } from './team.js';
 import { INTERVALLE, ABRECHNUNG, vertrag, naechstePeriode, faelligePerioden, periodenText, vertragAbrechnen, vertragsWert, vertragsUebersicht } from './vertraege.js';
@@ -281,6 +283,7 @@ function route({ scroll = 0 } = {}) {
     postfach: [renderPostfach, ''],
     import: [renderImport, ''],
     benutzer: [renderBenutzer, ''],
+    eingang: [renderEingang, ''],
   };
   let render;
   let tab = '';
@@ -400,7 +403,7 @@ async function renderPostfachNachricht(id) {
     <div class="karte pf-text">${esc(text) || '<span class="mute">(kein Text)</span>'}</div>
     ${anhaenge.length ? `<h2 class="h2">Anhänge <small>${anhaenge.length}</small></h2>
       <div class="karte">${anhaenge.map((a, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">📎 ${esc(a.name)}</span><span class="zeile-sub">${esc(a.mime)}${a.groesse ? ` · ${Math.max(1, Math.round(a.groesse / 1024))} KB` : ''}</span></span>
-        <span class="pf-anhang-knoepfe"><button type="button" class="btn sekundaer klein" data-anhang-zeigen="${i}">Öffnen</button>${kunde && (/^image\//.test(a.mime) || a.mime === 'application/pdf') ? `<button type="button" class="btn sekundaer klein" data-anhang-akte="${i}">In Kundenakte</button>` : ''}</span></div>`).join('')}</div>` : ''}`;
+        <span class="pf-anhang-knoepfe"><button type="button" class="btn sekundaer klein" data-anhang-zeigen="${i}">Öffnen</button>${kunde && (/^image\//.test(a.mime) || a.mime === 'application/pdf') ? `<button type="button" class="btn sekundaer klein" data-anhang-akte="${i}">In Kundenakte</button>` : ''}${/^image\/(jpeg|png|webp)$/.test(a.mime) || a.mime === 'application/pdf' ? `<button type="button" class="btn sekundaer klein" data-anhang-beleg="${i}">🧾 Eingangsrechnung</button>` : ''}</span></div>`).join('')}</div>` : ''}`;
 
   const anhangBlob = async (a) => new Blob([base64urlBytes(a.daten || await mail.anhang(id, a.anhangId))], { type: a.mime });
   view.querySelectorAll('[data-anhang-zeigen]').forEach((b) => b.addEventListener('click', async () => {
@@ -413,6 +416,13 @@ async function renderPostfachNachricht(id) {
       const blob = await anhangBlob(a);
       const name = new File([blob], a.name, { type: a.mime });
       if (await ladeDateienHoch([name], { kundeId: kunde.id })) { toast(`${a.name} liegt in der Kundenakte`, 'ok'); b.disabled = true; }
+    } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  view.querySelectorAll('[data-anhang-beleg]').forEach((b) => b.addEventListener('click', async () => {
+    const a = anhaenge[Number(b.dataset.anhangBeleg)];
+    try {
+      const datei = new File([await anhangBlob(a)], a.name, { type: a.mime });
+      await belegMitKi(datei, { quelle: 'postfach', lieferant: String(adresse(kopfWert(n, 'From')).name || '').slice(0, 120) });
     } catch (err) { toast(err.message, 'fehler'); }
   }));
   view.querySelector('#pf-archiv')?.addEventListener('click', async () => {
@@ -522,6 +532,85 @@ async function projektAusEmail(n, kunde) {
   const fotos = bilder.length ? ` mit ${bilder.length} ${bilder.length === 1 ? 'Foto' : 'Fotos'}` : '';
   toast(`${kunde ? `Neues Projekt für ${kundenName(kunde)}` : 'Neues Projekt – Kunde danach im Projekt wählen'}${fotos}${zuViel ? ` (${zuViel} Foto${zuViel === 1 ? '' : 's'} passte${zuViel === 1 ? '' : 'n'} nicht mehr)` : ''}`);
   geheZu('#/neu');
+}
+
+/** Übersicht: neue Anfragen aus dem Formular auf der Website (Sammlung „anfragen“). */
+async function zeichneWebAnfragen(box, kunden) {
+  if (!box) return;
+  const liste = offeneAnfragen(await store.list('anfragen').catch(() => []));
+  if (!box.isConnected) return;
+  if (!liste.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `
+    <div class="label"><span>🌐 Anfragen von der Website</span><span>${liste.length}</span></div>
+    <div class="karte" style="margin-bottom:22px">
+      ${liste.slice(0, 6).map((a) => {
+        const k = kundeZuAnfrage(a, kunden);
+        return `<div class="zeile aufgabe aufgabe-anfrage">
+          <button type="button" class="zeile-link" data-web-anfrage="${esc(a.id)}" style="background:none;border:0;padding:0;text-align:left;font:inherit;color:inherit">
+            <span class="aufgabe-icon" aria-hidden="true">🌐</span>
+            <span class="zeile-main"><span class="zeile-titel">${esc(a.name || a.email || 'Anfrage')}${k ? ' <span class="marke">Kunde</span>' : ''}</span>
+            <span class="zeile-sub">${esc([a.leistung, a.ort, relativesDatum(a.eingegangenAm)].filter(Boolean).join(' · '))}</span></span>
+          </button>
+          <button type="button" class="btn sekundaer klein-btn" data-web-projekt="${esc(a.id)}" title="Kunde und Projekt aus dieser Anfrage anlegen">＋ Projekt</button>
+          <button type="button" class="rund klein-rund" data-web-erledigt="${esc(a.id)}" aria-label="Erledigt" title="Erledigt (ohne Projekt)">✓</button>
+        </div>`;
+      }).join('')}
+      ${liste.length > 6 ? `<p class="mute klein" style="padding:8px 14px">… und ${liste.length - 6} weitere</p>` : ''}
+    </div>`;
+  const finde = (id) => liste.find((a) => a.id === id);
+  box.querySelectorAll('[data-web-anfrage]').forEach((b) => b.addEventListener('click', () => webAnfrageSheet(finde(b.dataset.webAnfrage), kunden)));
+  box.querySelectorAll('[data-web-projekt]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await projektAusWebAnfrage(finde(b.dataset.webProjekt), kunden); } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
+  }));
+  box.querySelectorAll('[data-web-erledigt]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await webAnfrageErledigt(finde(b.dataset.webErledigt)); await zeichneWebAnfragen(box, kunden); } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
+  }));
+}
+
+async function webAnfrageErledigt(a, extra = {}) {
+  await store.put('anfragen', { ...a, status: extra.kundeId ? 'uebernommen' : 'erledigt', erledigtAm: new Date().toISOString(), erledigtVon: nutzer?.email || '', ...extra });
+}
+
+/** Kunde suchen bzw. anlegen, Anfrage als übernommen markieren, neue Kalkulation mit der Beschreibung öffnen. */
+async function projektAusWebAnfrage(a, kunden) {
+  let kunde = kundeZuAnfrage(a, kunden);
+  if (!kunde) kunde = await speichereKunde(kundeAusAnfrage(a, { id: uid() }));
+  await webAnfrageErledigt(a, { kundeId: kunde.id });
+  schliesseSheet();
+  sichereEntwurf({ beschreibung: beschreibungAusAnfrage(a), ort: [a.plz, a.ort].filter(Boolean).join(' ') || kunde.ort || '', bilder: [], kundeId: kunde.id });
+  toast(`Neues Projekt für ${kundenName(kunde)} – Beschreibung aus der Website-Anfrage`, 'ok');
+  geheZu('#/neu');
+}
+
+function webAnfrageSheet(a, kunden) {
+  if (!a) return;
+  const k = kundeZuAnfrage(a, kunden);
+  const zeile = (titel, wert) => (wert ? `<div class="zeile" style="padding:8px 0"><span class="zeile-main"><span class="zeile-sub">${esc(titel)}</span><span class="zeile-titel" style="white-space:pre-wrap">${wert}</span></span></div>` : '');
+  const adr = [a.strasse, [a.plz, a.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const tel = String(a.telefon || '').replace(/[^\d+]/g, '');
+  const s = sheet(`
+    <h3>${esc(a.name || 'Website-Anfrage')}</h3>
+    <p class="mute" style="margin-top:-8px">${esc([ANFRAGE_QUELLEN[a.quelle] || 'Website', a.eingegangenAm ? `${formatDatum(String(a.eingegangenAm).slice(0, 10))}` : ''].filter(Boolean).join(' · '))}${k ? ` · schon Kunde: ${esc(kundenName(k))}` : ''}</p>
+    <div class="karte" style="padding:4px 14px;margin-bottom:14px">
+      ${zeile('Leistung', esc(a.leistung || ''))}
+      ${zeile('Firma', esc(a.firma || ''))}
+      ${zeile('E-Mail', a.email ? `<a href="mailto:${esc(a.email)}">${esc(a.email)}</a>` : '')}
+      ${zeile('Telefon', tel ? `<a href="tel:${esc(tel)}">${esc(a.telefon)}</a>` : '')}
+      ${zeile('Adresse', esc(adr))}
+      ${zeile('Wunschtermin', esc(anfrageTermin(a)))}
+      ${zeile(a.quelle === 'kontakt' ? 'Nachricht' : 'Angaben', esc(a.quelle === 'kontakt' ? (a.nachricht || a.beschreibung || '') : (a.beschreibung || a.nachricht || '')))}
+    </div>
+    <button type="button" class="btn block" id="wa-projekt">＋ ${k ? 'Projekt' : 'Kunde und Projekt'} anlegen</button>
+    <button type="button" class="btn sekundaer block" id="wa-erledigt" style="margin-top:10px">✓ Erledigt (ohne Projekt)</button>`);
+  s.querySelector('#wa-projekt').addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try { await projektAusWebAnfrage(a, kunden); } catch (err) { e.currentTarget.disabled = false; toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#wa-erledigt').addEventListener('click', async () => {
+    try { await webAnfrageErledigt(a); schliesseSheet(); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
 }
 
 /** Übersicht: ungelesene E-Mails im Posteingang als „Neue Anfragen“ (nur wenn das Postfach verbunden ist). */
@@ -643,6 +732,7 @@ function menue() {
     { titel: 'Arbeit', eintraege: [
       mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
+      { route: 'eingang', icon: '🧾', titel: 'Eingangsrechnungen', sub: 'Lieferantenrechnungen per Foto oder PDF mit KI erfassen, Projekten zuordnen' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
       { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
@@ -894,6 +984,7 @@ async function renderProjekte() {
   setTimeout(() => synchronisiereLinks(projekte), 0);
   setTimeout(() => { const box = view.querySelector('#plantafel'); if (box) zeichnePlantafel(box).catch((err) => { console.error(err); box.innerHTML = ''; }); }, 0);
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
+  setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
   const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
@@ -909,6 +1000,7 @@ async function renderProjekte() {
       ${kz.einbehalte ? kachel('Einbehalte', formatEuro(kz.einbehalte), 'noch auszuzahlen') : kachel('Annahmequote', kz.quote === null ? '–' : `${kz.quote} %`, 'angenommene Angebote')}
     </div>` : ''}
     <div class="uebersicht-kopf">
+    <div id="web-anfragen"></div>
     <div id="anfragen"></div>
     ${aufgaben.length || vHinweis || versandOffen.length ? `<div>
       <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0)}</span></div>
@@ -1532,7 +1624,7 @@ async function kalkuliere(id) {
 // ---------------------------------------------------------------------------
 async function renderProjekt(id) {
   const p = await ladeProjekt(id);
-  const [kunden, akte] = await Promise.all([store.list('kunden'), store.list('akte')]);
+  const [kunden, akte, projektBelege] = await Promise.all([store.list('kunden'), store.list('akte'), store.abfrage('belege', 'projektId', '==', id).catch(() => [])]);
   const mitFolge = (p.protokolle || []).some((x) => x.abgeschlossen && Number(x.wiederholung) > 0);
   const folgen = mitFolge ? faelligeProtokolle(await store.list('projekte'), { heute: heuteIso() }).filter((f) => f.projekt.id === p.id) : [];
   const kunde = kunden.find((k) => k.id === p.kundeId);
@@ -1600,7 +1692,7 @@ async function renderProjekt(id) {
         ${steuerArt === 'pv' ? '<p class="mute klein" style="margin-top:-4px">0 % gilt für PV-Anlagen auf oder bei Wohngebäuden (bis 30 kWp gilt das als erfüllt) samt Speicher und Installation.</p>' : ''}`}
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       ${zeitAbschnitt(p, gruppen)}
-      ${nachkalkulationAbschnitt(p)}
+      ${nachkalkulationAbschnitt(p, projektBelege)}
       ${baustelleAbschnitt(p)}
       ${pruefAbschnitt(p, folgen)}
       ${projektFelderAbschnitt(p)}
@@ -1684,7 +1776,7 @@ async function renderProjekt(id) {
     angebotDialog(p);
   });
   bindeZeiterfassung(p, kunden);
-  bindeNachkalkulation(p);
+  bindeNachkalkulation(p, projektBelege);
   view.querySelectorAll('[data-archiv]').forEach((b) => b.addEventListener('click', () => {
     const a = p.archiv[Number(b.dataset.archiv)];
     dokumentSheet(p, b.dataset.art, b.dataset.art === 'storno' ? a.storno : a.rechnung);
@@ -1779,13 +1871,13 @@ function zeitAbschnitt(p, gruppen) {
 const NK_ART = Object.fromEntries(EINKAUF_ARTEN);
 const prozent = (x) => (x === null ? '–' : `${formatMenge(x)} %`);
 
-function nachkalkulationAbschnitt(p) {
+function nachkalkulationAbschnitt(p, belege = []) {
   if (!p.ergebnis?.positionen?.length) return '';
-  const n = nachkalkulation(p, betrieb);
+  const n = nachkalkulation(mitBelegEinkaeufen(p, belege), betrieb);
   const g = n.geschaetzt;
   const zeile = (titel, soll, ist, { geschaetzt = false, klasse = '' } = {}) => `<tr class="${klasse}"><th scope="row">${titel}</th><td>${soll}</td><td>${ist}${geschaetzt ? ' <span class="nk-schaetz" title="noch aus der Kalkulation">≈</span>' : ''}</td></tr>`;
   const e = (x) => esc(formatEuro(x));
-  const einkaeufe = [...(p.einkaeufe || [])].sort((a, b) => b.datum.localeCompare(a.datum));
+  const einkaeufe = [...(p.einkaeufe || []), ...belegeAlsEinkaeufe(belege, p.id)].sort((a, b) => b.datum.localeCompare(a.datum));
   const rohMaterial = Math.round((n.soll.vk.material - n.soll.material) * 100) / 100;
   const hinweise = [
     !n.kostenStunde ? `Trage unter <a href="#/firma">Firmendaten</a> deine internen <b>Kosten je Arbeitsstunde</b> ein (Lohn + Nebenkosten), sonst fehlen die Lohnkosten.` : '',
@@ -1817,16 +1909,29 @@ function nachkalkulationAbschnitt(p) {
       <p class="mute klein">≈ = noch aus der Kalkulation, bis Zeiten, Einkäufe bzw. die Rechnung erfasst sind.</p>
       <div class="label" style="margin-top:12px"><span>Einkäufe & Kosten</span><span>${einkaeufe.length ? e(einkaeufe.reduce((x, y) => x + y.betrag, 0)) : ''}</span></div>
       ${einkaeufe.map((x) => `
-        <button type="button" class="zeile" data-einkauf="${esc(x.id)}">
-          <span class="zeile-main"><span class="zeile-titel">${esc(x.text || NK_ART[x.art])}</span>
+        <button type="button" class="zeile" ${x.ausBeleg ? `data-nk-beleg="${esc(x.ausBeleg)}"` : `data-einkauf="${esc(x.id)}"`}>
+          <span class="zeile-main"><span class="zeile-titel">${x.ausBeleg ? '🧾 ' : ''}${esc(x.text || NK_ART[x.art])}</span>
           <span class="zeile-sub">${esc([formatDatum(x.datum), NK_ART[x.art], x.lieferant].filter(Boolean).join(' · '))}</span></span>
           <span class="betrag">${e(x.betrag)}</span>
         </button>`).join('')}
-      <button type="button" class="btn sekundaer block" id="einkauf-neu" style="margin-top:8px">＋ Einkauf / Kosten erfassen</button>
+      <div class="reihe" style="margin-top:8px">
+        <label class="btn sekundaer block" style="margin:0">📷 Rechnung mit KI<input type="file" id="nk-beleg-datei" hidden accept="image/*,application/pdf"></label>
+        <button type="button" class="btn sekundaer block" id="einkauf-neu" style="margin:0">＋ Kosten von Hand</button>
+      </div>
+      <p class="mute klein" style="margin-top:6px">Lieferantenrechnung fotografieren oder als PDF wählen – die KI liest sie aus, sie landet unter <a href="#/eingang">Eingangsrechnungen</a> und zählt hier mit.</p>
     </div>`;
 }
 
-function bindeNachkalkulation(p) {
+function bindeNachkalkulation(p, belege = []) {
+  view.querySelectorAll('[data-nk-beleg]').forEach((b) => b.addEventListener('click', async () => {
+    const beleg = belege.find((x) => x.id === b.dataset.nkBeleg);
+    if (beleg) belegSheet(beleg, await belegKontext());
+  }));
+  view.querySelector('#nk-beleg-datei')?.addEventListener('change', (ev) => {
+    const f = ev.target.files?.[0];
+    ev.target.value = '';
+    if (f) belegMitKi(f, { projektId: p.id });
+  });
   const bearbeite = (x) => {
     const s = sheet(`
       <h3>${x ? 'Einkauf bearbeiten' : 'Einkauf / Kosten erfassen'}</h3>
@@ -4745,9 +4850,9 @@ function bindeTermine(p) {
 let auswertungJahr = new Date().getFullYear();
 
 async function renderAuswertung() {
-  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const [projekte, kunden, belege] = await Promise.all([store.list('projekte'), store.list('kunden'), store.list('belege').catch(() => [])]);
   const a = auswertung(projekte, { jahr: auswertungJahr });
-  const pe = projektErgebnisse(projekte, betrieb, { jahr: auswertungJahr });
+  const pe = projektErgebnisse(projekte.map((p) => mitBelegEinkaeufen(p, belege)), betrieb, { jahr: auswertungJahr });
   const max = Math.max(...a.monate.map((m) => m.netto), 1);
   const kundeName = (id) => kundenName(kunden.find((k) => k.id === id)) || '(gelöscht)';
   view.innerHTML = `
@@ -7390,6 +7495,233 @@ async function renderVertraege() {
       toast(`${neu.length} Rechnung${neu.length === 1 ? '' : 'en'} erstellt: ${neu.map((p) => p.rechnung.nummer).join(', ')}`, 'ok');
       route();
     } catch (err) { e.target.disabled = false; toast(err.message, 'fehler'); }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Eingangsrechnungen: Lieferantenrechnungen per Foto/PDF mit KI erfassen,
+// Projekten zuordnen (zählen in der Nachkalkulation), offen/bezahlt, CSV
+// ---------------------------------------------------------------------------
+let eingangFilter = 'alle';
+const BELEG_ART_NAME = Object.fromEntries(BELEG_ARTEN);
+const MAX_BELEG_BYTES = 3.5 * 1024 * 1024; // Base64 bleibt so unter der 5-MB-Grenze des KI-Servers
+
+async function belegKontext() {
+  const [projekte, kunden, belege] = await Promise.all([store.list('projekte'), store.list('kunden'), store.list('belege')]);
+  return { projekte: projekte.filter((p) => !p._geloescht), kunden, belege: belege.filter((b) => !b._geloescht) };
+}
+
+function projektTitel(p, kunden) {
+  const k = kunden.find((x) => x.id === p.kundeId);
+  return [p.titel || p.angebot?.betreff || 'Projekt', kundenName(k)].filter(Boolean).join(' · ');
+}
+
+async function renderEingang() {
+  const { projekte, kunden, belege } = await belegKontext();
+  const heute = heuteIso();
+  const u = belegUebersicht(belege, heute);
+  const filter = {
+    alle: () => true,
+    offen: (b) => b.status !== 'bezahlt',
+    bezahlt: (b) => b.status === 'bezahlt',
+    ohne: (b) => !b.projektId,
+  };
+  const liste = sortiereBelege(belege.filter(filter[eingangFilter] || filter.alle));
+  const projektById = Object.fromEntries(projekte.map((p) => [p.id, p]));
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Eingangsrechnungen</h1>
+    <p class="mute">Rechnungen von Großhändlern, Subunternehmern und Lieferanten: fotografieren oder als PDF wählen, die KI liest Lieferant, Nummer, Beträge und Fälligkeit aus. Einem Projekt zugeordnet zählen sie in dessen Nachkalkulation.</p>
+    ${belege.length ? `<div class="kacheln">
+      <div class="kachel"><span class="kachel-titel">Offen</span><b>${esc(formatEuro(u.offenBrutto))}</b><span class="kachel-sub">${u.anzahlOffen} Rechnung${u.anzahlOffen === 1 ? '' : 'en'}, brutto</span></div>
+      <div class="kachel ${u.anzahlUeberfaellig ? 'warn' : ''}"><span class="kachel-titel">Überfällig</span><b>${esc(formatEuro(u.ueberfaelligBrutto))}</b><span class="kachel-sub">${u.anzahlUeberfaellig} Rechnung${u.anzahlUeberfaellig === 1 ? '' : 'en'}</span></div>
+      <div class="kachel"><span class="kachel-titel">Diesen Monat</span><b>${esc(formatEuro(u.monatNetto))}</b><span class="kachel-sub">netto eingekauft</span></div>
+    </div>` : ''}
+    <div class="reihe" style="margin-bottom:14px">
+      <label class="btn block" style="margin:0">📷 Rechnung erfassen<input type="file" id="eg-datei" hidden accept="image/*,application/pdf"></label>
+      <button type="button" class="btn sekundaer block" id="eg-hand" style="margin:0">＋ Ohne KI</button>
+    </div>
+    ${belege.length ? `<div class="chips" style="margin-bottom:10px">${[['alle', 'Alle'], ['offen', 'Offen'], ['bezahlt', 'Bezahlt'], ['ohne', `Ohne Projekt${u.ohneProjekt ? ` (${u.ohneProjekt})` : ''}`]].map(([k, l]) => `<button type="button" class="chip ${eingangFilter === k ? 'aktiv' : 'grau'}" data-eg-filter="${k}">${esc(l)}</button>`).join('')}</div>` : ''}
+    ${liste.length ? `<div class="karte">${liste.map((b) => {
+      const p = projektById[b.projektId];
+      const ueber = b.status !== 'bezahlt' && b.faelligAm && b.faelligAm < heute;
+      return `<button type="button" class="zeile" data-beleg="${esc(b.id)}">
+        <span class="aufgabe-icon" aria-hidden="true">🧾</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(b.lieferant || 'Ohne Lieferant')}${b.rechnungsnummer ? ` <small class="mute">${esc(b.rechnungsnummer)}</small>` : ''}</span>
+        <span class="zeile-sub">${esc([formatDatum(b.datum), BELEG_ART_NAME[b.art], p ? projektTitel(p, kunden) : 'kein Projekt', b.status !== 'bezahlt' && b.faelligAm ? `fällig ${formatDatum(b.faelligAm)}` : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="betrag">${esc(formatEuro(b.brutto))}</span>
+        ${b.status === 'bezahlt' ? '<span class="marke ok">bezahlt</span>' : ueber ? '<span class="marke rot">überfällig</span>' : '<span class="marke grau">offen</span>'}
+      </button>`;
+    }).join('')}</div>` : `<div class="leer"><div class="leer-icon">🧾</div><p>${belege.length ? 'Keine Rechnungen in dieser Auswahl.' : 'Noch keine Eingangsrechnungen. Fotografiere die nächste Lieferantenrechnung – die KI füllt alles aus.'}</p></div>`}
+    ${belege.length ? '<button type="button" class="btn sekundaer block" id="eg-csv" style="margin-top:14px">⬇ CSV für das Steuerbüro</button>' : ''}`;
+  view.querySelector('#eg-datei').addEventListener('change', (ev) => {
+    const f = ev.target.files?.[0];
+    ev.target.value = '';
+    if (f) belegMitKi(f);
+  });
+  view.querySelector('#eg-hand').addEventListener('click', async () => belegSheet(null, await belegKontext()));
+  view.querySelectorAll('[data-eg-filter]').forEach((b) => b.addEventListener('click', () => { eingangFilter = b.dataset.egFilter; route(); }));
+  view.querySelectorAll('[data-beleg]').forEach((b) => b.addEventListener('click', async () => belegSheet(belege.find((x) => x.id === b.dataset.beleg), await belegKontext())));
+  view.querySelector('#eg-csv')?.addEventListener('click', async () => {
+    try { await plattform.speichere(new Blob([belegeCsv(belege, projekte)], { type: 'text/csv;charset=utf-8' }), `Eingangsrechnungen_${heute}.csv`); } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
+  });
+}
+
+/** Datei für KI und Ablage vorbereiten: Fotos verkleinern (JPEG), PDFs unverändert. */
+async function belegDatei(file) {
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    if (file.size > MAX_BELEG_BYTES) throw new Error('PDF zu groß für die KI (max. 3,5 MB) – bitte nur die Rechnungsseiten wählen oder ohne KI erfassen.');
+    const url = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(new Error('Datei konnte nicht gelesen werden.'));
+      r.readAsDataURL(file);
+    });
+    return { dataUrl: String(url).replace(/^data:[^;]*;/, 'data:application/pdf;'), blob: file, name: file.name || 'rechnung.pdf', quelle: 'pdf' };
+  }
+  if (!/^image\//.test(file.type)) throw new Error('Bitte ein Foto oder eine PDF-Datei wählen.');
+  let dataUrl = await bildAlsDataUrl(file, { maxSeite: 2000, qualitaet: 0.8 });
+  if (dataUrl.length > MAX_BELEG_BYTES) dataUrl = await bildAlsDataUrl(file, { maxSeite: 1600, qualitaet: 0.7 });
+  return { dataUrl, blob: dataUrlZuBlob(dataUrl), name: `${String(file.name || 'rechnung').replace(/\.[^.]+$/, '')}.jpg`, quelle: 'foto' };
+}
+
+/** Foto/PDF → KI liest aus → Formular vorausgefüllt (gespeichert wird erst mit „Speichern“). */
+async function belegMitKi(file, { projektId = '', quelle = '', lieferant = '' } = {}) {
+  let datei;
+  try { datei = await belegDatei(file); } catch (err) { toast(err.message, 'fehler'); return; }
+  if (quelle) datei.quelle = quelle;
+  const warte = sheet(`<div class="laden" style="padding:10px 0"><div class="spinner"></div><h3>Rechnung wird gelesen …</h3><p class="mute">Die KI liest Lieferant, Rechnungsnummer, Beträge und Fälligkeit aus. Das dauert meist 10–20 Sekunden.</p></div>`);
+  let erkannt = null;
+  try {
+    erkannt = await ki.beleg({ datei: datei.dataUrl });
+  } catch (err) {
+    toast(`KI konnte die Rechnung nicht lesen: ${err.message} – bitte die Felder selbst ausfüllen.`, 'fehler');
+  }
+  if (!warte.isConnected) return; // Nutzer hat abgebrochen
+  const kontext = await belegKontext();
+  const vorlage = { ...(erkannt || {}), lieferant: erkannt?.lieferant || lieferant, quelle: datei.quelle };
+  if (projektId) vorlage.projektId = projektId;
+  else if (erkannt) vorlage.projektId = projektVorschlag(erkannt, kontext.projekte, kontext.kunden)?.id || '';
+  belegSheet(null, kontext, { vorlage, datei, erkannt: !!erkannt });
+}
+
+function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei = null, erkannt = false } = {}) {
+  const neu = !beleg;
+  const d = beleg || { datum: heuteIso(), steuersatz: 19, art: 'material', status: 'offen', ...vorlage, datum: vorlage.datum || heuteIso() };
+  const zahlFeld = (v) => (v === undefined || v === null || v === '' ? '' : String(v).replace('.', ','));
+  const offen = projekte.filter((p) => !['bezahlt', 'abgelehnt', 'storniert'].includes(p.status) || p.id === d.projektId)
+    .sort((a, b) => String(b.geaendertAm || '').localeCompare(String(a.geaendertAm || '')));
+  const positionen = d.positionen || [];
+  const vorschau = datei?.quelle === 'foto' ? datei.dataUrl : '';
+  const s = sheet(`
+    <h3>${neu ? 'Eingangsrechnung erfassen' : esc(d.lieferant || 'Eingangsrechnung')}</h3>
+    ${erkannt ? '<p class="hinweis-band klein">Von der KI ausgelesen – bitte kurz prüfen, besonders Beträge und Datum.</p>' : ''}
+    ${vorschau ? `<img src="${esc(vorschau)}" alt="Rechnung" style="max-width:100%;max-height:220px;object-fit:contain;border-radius:10px;margin-bottom:10px">` : ''}
+    ${datei && !vorschau ? `<p class="mute klein">📄 ${esc(datei.name)}</p>` : ''}
+    ${d.datei?.url ? '<button type="button" class="btn sekundaer block" id="bf-ansehen" style="margin-bottom:10px">📄 Beleg ansehen</button>' : ''}
+    <form id="bf">
+      <label class="feld"><span>Lieferant</span><input name="lieferant" value="${esc(d.lieferant || '')}" placeholder="z. B. Elektrogroßhandel" required></label>
+      <div class="reihe">
+        <label class="feld"><span>Rechnungsnummer</span><input name="rechnungsnummer" value="${esc(d.rechnungsnummer || '')}"></label>
+        <label class="feld"><span>Art</span><select name="art">${BELEG_ARTEN.map(([k, l]) => `<option value="${k}" ${d.art === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>Rechnungsdatum</span><input name="datum" type="date" value="${esc(d.datum || '')}" required></label>
+        <label class="feld"><span>Fällig am</span><input name="faelligAm" type="date" value="${esc(d.faelligAm || '')}"></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>Netto (€)</span><input name="netto" inputmode="decimal" value="${esc(zahlFeld(d.netto))}"></label>
+        <label class="feld"><span>USt-Satz</span><select name="steuersatz">${BELEG_STEUERSAETZE.map((x) => `<option value="${x}" ${Number(d.steuersatz) === x ? 'selected' : ''}>${x} %</option>`).join('')}</select></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>USt (€)</span><input name="steuer" inputmode="decimal" value="${esc(zahlFeld(d.steuer))}"></label>
+        <label class="feld"><span>Brutto (€)</span><input name="brutto" inputmode="decimal" value="${esc(zahlFeld(d.brutto))}"></label>
+      </div>
+      <p class="mute klein" style="margin-top:-6px">Netto oder Brutto reicht, der Rest wird aus dem Steuersatz berechnet.</p>
+      <label class="check"><input type="checkbox" name="reverseCharge" ${d.reverseCharge ? 'checked' : ''}> <span>Steuerschuldnerschaft des Leistungsempfängers (§ 13b)</span></label>
+      <label class="feld"><span>Projekt</span><select name="projektId"><option value="">Kein Projekt (allgemeine Kosten)</option>${offen.map((p) => `<option value="${esc(p.id)}" ${p.id === d.projektId ? 'selected' : ''}>${esc(projektTitel(p, kunden))}</option>`).join('')}</select></label>
+      ${d.kommission ? `<p class="mute klein" style="margin-top:-6px">Kommission auf der Rechnung: ${esc(d.kommission)}</p>` : ''}
+      <div class="reihe">
+        <label class="feld"><span>Status</span><select name="status"><option value="offen" ${d.status !== 'bezahlt' ? 'selected' : ''}>Offen</option><option value="bezahlt" ${d.status === 'bezahlt' ? 'selected' : ''}>Bezahlt</option></select></label>
+        <label class="feld"><span>Bezahlt am</span><input name="bezahltAm" type="date" value="${esc(d.bezahltAm || '')}"></label>
+      </div>
+      <label class="feld"><span>Notiz (optional)</span><input name="notiz" value="${esc(d.notiz || '')}"></label>
+      ${positionen.length ? `<details style="margin-bottom:12px"><summary class="mute klein">${positionen.length} Position${positionen.length === 1 ? '' : 'en'} auf der Rechnung</summary>
+        <div class="klein">${positionen.map((p) => `<div class="zeile" style="padding:6px 0"><span class="zeile-main">${esc(p.bezeichnung)}${p.menge ? ` <span class="mute">(${esc(formatMenge(p.menge))} ${esc(p.einheit || '')})</span>` : ''}</span><span class="betrag">${p.betrag ? esc(formatEuro(p.betrag)) : ''}</span></div>`).join('')}</div></details>` : ''}
+      <button class="btn block" type="submit">Speichern</button>
+      ${!neu && d.status !== 'bezahlt' ? '<button type="button" class="btn sekundaer block" id="bf-bezahlt" style="margin-top:10px">✓ Heute bezahlt</button>' : ''}
+      ${neu ? '' : '<button type="button" class="btn gefahr block" id="bf-weg" style="margin-top:10px">Löschen</button>'}
+    </form>`);
+  const form = s.querySelector('#bf');
+  let warnungGezeigt = false;
+  const zeigeDoppelt = (x) => {
+    if (s.querySelector('#bf-doppelt')) return;
+    form.insertAdjacentHTML('beforebegin', `<p class="hinweis-band klein" id="bf-doppelt">Schon erfasst? ${esc(x.lieferant)}${x.rechnungsnummer ? ` ${esc(x.rechnungsnummer)}` : ''} vom ${esc(formatDatum(x.datum))} über ${esc(formatEuro(x.brutto))}.</p>`);
+  };
+  if (neu && (d.lieferant || d.rechnungsnummer)) {
+    try {
+      const x = belegDoppelt(belegAusEingabe({ ...d, netto: d.netto || d.brutto || 1 }), belege);
+      if (x) { warnungGezeigt = true; zeigeDoppelt(x); }
+    } catch { /* unvollständig: Prüfung beim Speichern */ }
+  }
+  form.status.addEventListener('change', () => { if (form.status.value === 'bezahlt' && !form.bezahltAm.value) form.bezahltAm.value = heuteIso(); });
+  const speichere = async (eingabe) => {
+    const id = beleg?.id || uid();
+    const neuBeleg = belegAusEingabe({ ...eingabe, positionen: positionen.length ? positionen : undefined, kommission: d.kommission, quelle: d.quelle }, { ...(beleg || {}), id });
+    if (neu) {
+      const doppelt = belegDoppelt(neuBeleg, belege);
+      if (doppelt && !warnungGezeigt) {
+        warnungGezeigt = true;
+        zeigeDoppelt(doppelt);
+        throw new Error('Diese Rechnung ist schon erfasst – zum Speichern trotzdem noch einmal auf „Speichern“ tippen.');
+      }
+      neuBeleg.erfasstAm = new Date().toISOString();
+      if (datei) {
+        try {
+          const ablage = await dateien.hochladen(`beleg-${id}`, datei.name, datei.blob, datei.blob.type || 'application/octet-stream');
+          neuBeleg.datei = { ...ablage, name: datei.name, mime: datei.blob.type || '' };
+        } catch (err) {
+          toast(`Rechnung gespeichert, aber die Datei nicht: ${err.message}`, 'fehler');
+        }
+      }
+    }
+    neuBeleg.geaendertAm = new Date().toISOString();
+    await store.put('belege', neuBeleg);
+    return true;
+  };
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const knopf = form.querySelector('[type="submit"]');
+    knopf.disabled = true;
+    try {
+      const daten = formularDaten(ev.target);
+      if (!String(daten.lieferant || '').trim()) throw new Error('Bitte den Lieferanten angeben.');
+      if (await speichere(daten)) {
+        toast('Eingangsrechnung gespeichert', 'ok');
+        schliesseSheet();
+        route({ scroll: window.scrollY });
+      }
+    } catch (err) { toast(err.message, 'fehler'); }
+    knopf.disabled = false;
+  });
+  s.querySelector('#bf-bezahlt')?.addEventListener('click', async () => {
+    try {
+      await speichere({ ...formularDaten(form), status: 'bezahlt', bezahltAm: heuteIso() });
+      toast('Als bezahlt markiert', 'ok');
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#bf-ansehen')?.addEventListener('click', () => oeffneDatei(d.datei.url));
+  s.querySelector('#bf-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Diese Eingangsrechnung löschen? Sie zählt dann auch nicht mehr in der Nachkalkulation.', { ja: 'Löschen' }))) return;
+    try {
+      await store.put('belege', { ...beleg, _geloescht: true });
+      if (beleg.datei?.pfad) await dateien.loeschen(beleg.datei.pfad).catch(() => {});
+      await store.remove('belege', beleg.id);
+      toast('Gelöscht', 'ok');
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
   });
 }
 
