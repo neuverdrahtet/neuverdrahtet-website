@@ -723,3 +723,9 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .imp-tabelle{display:grid;gap:6px;margin-bottom:10px}
 .imp-tabelle>div{display:flex;gap:10px;align-items:baseline;padding:8px 10px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--linie)}
 .imp-tabelle>div span{flex:1}
+/* Kundenseite Terminwahl */
+.slot-liste { display: grid; gap: 8px; }
+.slot { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--karte); box-shadow: inset 0 0 0 1px var(--linie); cursor: pointer; }
+.slot input { width: 20px; height: 20px; accent-color: var(--akzent); flex: none; }
+.slot:has(input:checked) { box-shadow: inset 0 0 0 2px var(--akzent); }
+.slot b { display: block; }
