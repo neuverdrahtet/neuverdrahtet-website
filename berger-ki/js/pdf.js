@@ -107,7 +107,7 @@ export async function zugferdPdf({ projekt, betrieb, kunde, detailgrad = 'einzel
   const [{ blob, dateiname }, PDFLib, icc, { pdfA3MitXml }] = await Promise.all([
     dokumentPdf({ projekt, betrieb, kunde, detailgrad, typ, beleg, anhaenge, pdfa: true }), pdfLib(), vendorDatei('srgb.icc'), import('./zugferd.js'),
   ]);
-  const name = typ === 'storno' ? 'Stornorechnung' : typ === 'abschlag' ? 'Abschlagsrechnung' : (beleg.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung';
+  const name = beleg.gutschrift ? 'Gutschrift' : typ === 'storno' ? 'Stornorechnung' : typ === 'abschlag' ? 'Abschlagsrechnung' : (beleg.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung';
   const bytes = await pdfA3MitXml(PDFLib, new Uint8Array(await blob.arrayBuffer()), {
     xml, icc, titel: `${name} ${beleg.nummer}`, autor: betrieb.firmenname || 'Berger KI Software',
   });
@@ -206,8 +206,9 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   const istSchluss = istRechnung && !istStorno && !istAbschlag && (re.abschlaege || []).length > 0;
   const istNachtrag = typ === 'nachtrag';
   const istAB = typ === 'auftragsbestaetigung';
+  const istGutschrift = istStorno && !!re.gutschrift;
   const nt = istNachtrag ? beleg || {} : null;
-  const titelWort = istNachtrag ? 'Nachtragsangebot' : istAB ? 'Auftragsbestätigung' : istStorno ? (istAbschlag ? 'Stornorechnung zur Abschlagsrechnung' : 'Stornorechnung') : istAbschlag ? 'Abschlagsrechnung' : istSchluss ? 'Schlussrechnung' : istRechnung ? 'Rechnung' : 'Angebot';
+  const titelWort = istNachtrag ? 'Nachtragsangebot' : istAB ? 'Auftragsbestätigung' : istGutschrift ? 'Gutschrift (Rechnungskorrektur)' : istStorno ? (istAbschlag ? 'Stornorechnung zur Abschlagsrechnung' : 'Stornorechnung') : istAbschlag ? 'Abschlagsrechnung' : istSchluss ? 'Schlussrechnung' : istRechnung ? 'Rechnung' : 'Angebot';
   const JsPDF = await jsPdf();
   const doc = new JsPDF({ unit: 'mm', format: 'a4', putOnlyUsedFonts: !!opts.pdfa });
   if (opts.pdfa) await mitEingebettetenSchriften(doc);
@@ -232,7 +233,9 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   // Angebotsdaten rechts
   const a = projekt.angebot || {};
   const info = istRechnung
-    ? istStorno
+    ? istGutschrift
+      ? [['Gutschrift Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['zu Rechnung', re.bezug?.nummer || ''], ['vom', formatDatum(re.bezug?.datum)]]
+      : istStorno
       ? [['Storno Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['zu Rechnung', re.bezug?.nummer || ''], ['vom', formatDatum(re.bezug?.datum)]]
       : istAbschlag
       ? [['Rechnung Nr.', re.nummer || ''], ['Datum', formatDatum(re.datum)], ['Abschlag', `${re.lfd || 1}. Abschlag`], ...(a.nummer ? [['Angebot Nr.', a.nummer]] : [])]
@@ -262,6 +265,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     ? `während der Ausführung des Auftrags gemäß Angebot ${a.nummer || ''}${a.datum ? ` vom ${formatDatum(a.datum)}` : ''} sind zusätzliche Leistungen notwendig geworden${nt.grund ? ` (${nt.grund})` : ''}. Für diese Leistungen bieten wir Ihnen an:`
     : istAB
     ? `vielen Dank für Ihren Auftrag${a.unterschrift ? ` vom ${formatDatum(a.unterschrift.datum)}` : ''}. Hiermit bestätigen wir Ihnen die Ausführung der folgenden Leistungen gemäß unserem Angebot ${a.nummer || ''}${a.datum ? ` vom ${formatDatum(a.datum)}` : ''}:`
+    : istGutschrift
+    ? `zu unserer Rechnung ${re.bezug?.nummer || ''} vom ${formatDatum(re.bezug?.datum)} schreiben wir Ihnen folgende Beträge gut.${re.grund ? ` Grund: ${re.grund}` : ''}`
     : istStorno
     ? `hiermit stornieren wir unsere ${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} ${re.bezug?.nummer || ''} vom ${formatDatum(re.bezug?.datum)} vollständig.${re.grund ? ` Grund: ${re.grund}` : ''}`
     : istAbschlag
@@ -379,7 +384,9 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   if (steuer.kleinunternehmer) schluss.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
   if (steuerHinweis(steuer.steuerart)) schluss.push(steuerHinweis(steuer.steuerart));
   if (steuer.steuerart === '13b' && kunde?.ustId) schluss.push(`USt-IdNr. des Leistungsempfängers: ${kunde.ustId}`);
-  if (istStorno) {
+  if (istGutschrift) {
+    schluss.push(`Diese Rechnungskorrektur mindert den Betrag der Rechnung ${re.bezug?.nummer || ''}. Ist die Rechnung schon bezahlt, erstatten wir Ihnen den Betrag bzw. verrechnen ihn mit offenen Forderungen; sonst überweisen Sie bitte nur den verbleibenden Betrag.`);
+  } else if (istStorno) {
     schluss.push('Ein bereits gezahlter Betrag wird Ihnen erstattet bzw. mit offenen Forderungen verrechnet. Diese Stornorechnung hebt die genannte Rechnung vollständig auf.');
   } else if (istRechnung) {
     const betrag = formatEuro(bb.zahlbetrag);
@@ -441,6 +448,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     ? `Abschlagsrechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
     : istSchluss
     ? `Schlussrechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
+    : istGutschrift
+    ? `Gutschrift_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
     : istStorno
     ? `Stornorechnung_${(re.nummer || 'Entwurf').replace(/[^\w-]+/g, '_')}.pdf`
     : istRechnung
@@ -660,6 +669,64 @@ export async function abnahmePdf({ projekt, betrieb, kunde }) {
   fusszeile(doc, betrieb, RAND, grau);
   seitenzahlen(doc, RAND, grau);
   return { blob: doc.output('blob'), dateiname: `Abnahmeprotokoll_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}_${ab.datum}.pdf` };
+}
+
+/** Lieferschein: gelieferte Positionen mit Mengen, ohne Preise, mit Empfangsbestätigung. */
+export async function lieferscheinPdf({ projekt, betrieb, kunde, lieferschein: ls }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = 50;
+  doc.setFontSize(11).setTextColor(0);
+  const anschrift = kundenAnschrift(kunde);
+  doc.text(anschrift.length ? anschrift : ['(Kunde)'], RAND, y + 6);
+  const info = [['Lieferschein Nr.', ls.nummer], ['Datum', formatDatum(ls.datum)], ['Lieferung am', formatDatum(ls.lieferdatum || ls.datum)],
+    ...(projekt.angebot?.nummer ? [['Auftrag', projekt.angebot.nummer]] : []), ...(kunde?.kundennummer ? [['Kunden-Nr.', kunde.kundennummer]] : [])];
+  doc.setFontSize(9.5);
+  info.forEach(([k, v], i) => {
+    doc.setTextColor(...grau).text(k, 135, y + 6 + i * 5.2);
+    doc.setTextColor(0).text(String(v || ''), 210 - RAND, y + 6 + i * 5.2, { align: 'right' });
+  });
+  y = 95;
+  doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(...dunkel);
+  const titel = doc.splitTextToSize(`Lieferschein: ${projekt.ergebnis?.betreff || anzeigeTitel(projekt)}`, BREITE);
+  doc.text(titel, RAND, y);
+  y += 8 + (titel.length - 1) * 6;
+  doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
+  if (projekt.ort) { doc.text(`Lieferort: ${projekt.ort}`, RAND, y); y += 7; }
+  // Tabelle: Pos. | Menge | Einheit | Bezeichnung
+  const spalten = [RAND, RAND + 12, RAND + 34, RAND + 54];
+  doc.setFontSize(9).setFont('helvetica', 'bold').setTextColor(...grau);
+  ['Pos.', 'Menge', 'Einheit', 'Bezeichnung'].forEach((t, i) => doc.text(t, spalten[i], y));
+  y += 2;
+  doc.setDrawColor(220).line(RAND, y, 210 - RAND, y);
+  y += 5;
+  doc.setFont('helvetica', 'normal').setTextColor(0).setFontSize(9.5);
+  ls.positionen.forEach((p, i) => {
+    const z = doc.splitTextToSize(p.bezeichnung, 210 - RAND - spalten[3]);
+    if (y + z.length * 4.6 > 255) { doc.addPage(); y = 30; }
+    doc.text(String(i + 1), spalten[0], y);
+    doc.text(formatMenge(p.menge), spalten[1] + 14, y, { align: 'right' });
+    doc.text(p.einheit || '', spalten[2], y);
+    doc.text(z, spalten[3], y);
+    y += z.length * 4.6 + 2;
+  });
+  doc.line(RAND, y, 210 - RAND, y);
+  y += 8;
+  if (ls.notiz) {
+    const z = doc.splitTextToSize(ls.notiz, BREITE);
+    if (y + z.length * 4.8 > 240) { doc.addPage(); y = 30; }
+    doc.text(z, RAND, y);
+    y += z.length * 4.8 + 6;
+  }
+  doc.text(doc.splitTextToSize('Ware bzw. Leistung vollständig und in einwandfreiem Zustand erhalten. Die Berechnung erfolgt mit gesonderter Rechnung.', BREITE), RAND, y);
+  y += 14;
+  if (y > 240) { doc.addPage(); y = 30; }
+  zeichneUnterschrift(doc, null, RAND, y, { beschriftung: 'Ort, Datum, Unterschrift Lieferant', grau });
+  zeichneUnterschrift(doc, null, 210 - RAND - 70, y, { beschriftung: 'Empfang bestätigt (Name, Unterschrift)', grau });
+  fusszeile(doc, betrieb, RAND, grau);
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `Lieferschein_${String(ls.nummer).replace(/[^\w-]+/g, '_')}.pdf` };
 }
 
 /** Aufmaßblatt: Rechenweg je Position als prüfbare Anlage zu Angebot oder Rechnung. */
