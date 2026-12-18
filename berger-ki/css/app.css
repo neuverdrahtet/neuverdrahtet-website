@@ -700,3 +700,26 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .aufgabe-anfrage .klein-rund { flex: none; }
 .sig-vorschau { width: 100%; min-height: 260px; border: 1px solid var(--linie); border-radius: 12px; background: #fff; margin-bottom: 14px; }
 .feld[hidden] { display: none; }
+/* Nachkalkulation */
+.nk-kopf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.nk-kopf > div { display: flex; flex-direction: column; gap: 2px; }
+.nk-kopf b { font-size: 18px; }
+.nk-minus { color: var(--rot); }
+.nk-tabelle { width: 100%; border-collapse: collapse; font-size: 14px; }
+.nk-tabelle th, .nk-tabelle td { padding: 6px 4px; border-bottom: 1px solid var(--linie); text-align: right; font-variant-numeric: tabular-nums; }
+.nk-tabelle th[scope="row"], .nk-tabelle thead th:first-child { text-align: left; font-weight: 500; }
+.nk-tabelle thead th { font-size: 12px; color: var(--mute); font-weight: 600; }
+.nk-tabelle small { color: var(--mute); font-weight: 400; }
+.nk-summe th, .nk-summe td { font-weight: 600; }
+.nk-ergebnis th, .nk-ergebnis td { font-weight: 750; border-bottom: 0; }
+.nk-schaetz { color: var(--mute); }
+.nk-roh { margin: 8px 0; }
+.nk-wert { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.nk-tabelle td { white-space: nowrap; }
+
+/* Daten übernehmen */
+.imp-wahl{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 12px;margin:8px 0}
+.imp-ergebnis{margin:10px 0}
+.imp-tabelle{display:grid;gap:6px;margin-bottom:10px}
+.imp-tabelle>div{display:flex;gap:10px;align-items:baseline;padding:8px 10px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--linie)}
+.imp-tabelle>div span{flex:1}

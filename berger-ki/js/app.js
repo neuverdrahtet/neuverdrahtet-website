@@ -16,6 +16,7 @@ import {
   neuerNachtrag, aendereNachtrag, entscheideNachtrag, beauftragteNachtraege, auftragsPositionen, NACHTRAG_STATUS,
   WETTER, tagebuchEintrag, mitTagebuch, anwesendAusZeiten, stichworteAusZeiten, mangel, maengelAusAbnahme, offeneMaengel,
   checklistePunkte, hakeCheckliste, checklisteZusatz, checklisteStand, stundenzettel, stundenzettelCsv, mitarbeiterNamen,
+  nachkalkulation, projektErgebnisse, positionsEk, einkaufEintrag, EINKAUF_ARTEN,
   einbehalt, EINBEHALT_ARTEN, startUebersicht, BOARD_SPALTEN, boardSpalte, statusFuerSpalte, suche,
   zaehlerAus, zaehlerZusammen, aenderungskonflikt, STEUERARTEN, steuerFuer, NUMMERN_FORMATE, naechsteAngebotsnummer, naechsteRechnungsnummer, naechsteKundennummer,
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
@@ -23,6 +24,7 @@ import {
 import { unterschreibenLassen } from './unterschrift.js';
 import { links } from './links.js';
 import { werkora, lexware } from './anbindung.js';
+import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
 import { tafelTermin, mitarbeiterDatensatz, freieFarbe, MA_FARBEN, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso, zeitDatensatz, laufMinuten, zeitenFuerStundennachweis, einladungsCode, normalisiereCode, codeAnzeige, EINLADUNG_TAGE, nettoMinuten, BUNDESLAENDER, mitarbeiterAkte, abwesenheit, urlaubskonto, monatsStunden, VERTRAGSARTEN, LOHNARTEN, ABWESENHEITEN } from './team.js';
@@ -227,6 +229,7 @@ function route({ scroll = 0 } = {}) {
     vertraege: [renderVertraege, ''],
     protokollvorlagen: [renderProtokollvorlagen, ''],
     postfach: [renderPostfach, ''],
+    import: [renderImport, ''],
   };
   let render;
   let tab = '';
@@ -607,6 +610,7 @@ function menue() {
     { titel: 'Einstellungen', eintraege: [
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
       { route: 'felder', icon: '🧩', titel: 'Eigene Datenfelder', kurz: 'Datenfelder', sub: 'Zusätzliche Angaben bei Projekten und Kunden' },
+      (werkora.verfuegbar || lexware.verfuegbar) && { route: 'import', icon: '⇄', titel: 'Daten übernehmen', sub: 'Kunden, Artikel, Angebote und Rechnungen aus Werkora oder Lexware' },
       { route: 'gobd', icon: '📘', titel: 'GoBD-Verfahrensdokumentation', kurz: 'GoBD-Dokumentation', sub: 'Für Finanzamt und Steuerbüro als PDF' },
     ] },
   ].map((g) => ({ ...g, eintraege: g.eintraege.filter(Boolean) }));
@@ -1544,6 +1548,7 @@ async function renderProjekt(id) {
         ${steuerArt === 'pv' ? '<p class="mute klein" style="margin-top:-4px">0 % gilt für PV-Anlagen auf oder bei Wohngebäuden (bis 30 kWp gilt das als erfüllt) samt Speicher und Installation.</p>' : ''}`}
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       ${zeitAbschnitt(p, gruppen)}
+      ${nachkalkulationAbschnitt(p)}
       ${baustelleAbschnitt(p)}
       ${pruefAbschnitt(p, folgen)}
       ${projektFelderAbschnitt(p)}
@@ -1627,6 +1632,7 @@ async function renderProjekt(id) {
     angebotDialog(p);
   });
   bindeZeiterfassung(p, kunden);
+  bindeNachkalkulation(p);
   view.querySelectorAll('[data-archiv]').forEach((b) => b.addEventListener('click', () => {
     const a = p.archiv[Number(b.dataset.archiv)];
     dokumentSheet(p, b.dataset.art, b.dataset.art === 'storno' ? a.storno : a.rechnung);
@@ -1713,6 +1719,98 @@ function zeitAbschnitt(p, gruppen) {
           <span class="betrag">${esc(dauerText(dauerMinuten(z)))}</span>
         </button>`).join('')}
     </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Nachkalkulation: Erlös, Stunden, Material EK/VK, Einkäufe → Ergebnis je Projekt
+// ---------------------------------------------------------------------------
+const NK_ART = Object.fromEntries(EINKAUF_ARTEN);
+const prozent = (x) => (x === null ? '–' : `${formatMenge(x)} %`);
+
+function nachkalkulationAbschnitt(p) {
+  if (!p.ergebnis?.positionen?.length) return '';
+  const n = nachkalkulation(p, betrieb);
+  const g = n.geschaetzt;
+  const zeile = (titel, soll, ist, { geschaetzt = false, klasse = '' } = {}) => `<tr class="${klasse}"><th scope="row">${titel}</th><td>${soll}</td><td>${ist}${geschaetzt ? ' <span class="nk-schaetz" title="noch aus der Kalkulation">≈</span>' : ''}</td></tr>`;
+  const e = (x) => esc(formatEuro(x));
+  const einkaeufe = [...(p.einkaeufe || [])].sort((a, b) => b.datum.localeCompare(a.datum));
+  const rohMaterial = Math.round((n.soll.vk.material - n.soll.material) * 100) / 100;
+  const hinweise = [
+    !n.kostenStunde ? `Trage unter <a href="#/firma">Firmendaten</a> deine internen <b>Kosten je Arbeitsstunde</b> ein (Lohn + Nebenkosten), sonst fehlen die Lohnkosten.` : '',
+    g.ekAusAufschlag ? `Material ohne EK wurde aus dem VK und deinem Materialaufschlag (${esc(formatMenge(betrieb.materialaufschlag || 0))} %) zurückgerechnet – genauer wird es mit EK an der Position oder erfassten Einkäufen.` : '',
+    g.ekFehlt ? `${g.ekFehlt} Position${g.ekFehlt === 1 ? '' : 'en'} unter „Sonstiges“ ohne EK (zählt als 0 € Kosten).` : '',
+  ].filter(Boolean);
+  return `
+    <h2 class="h2">Nachkalkulation <small>was übrig bleibt</small></h2>
+    <div class="karte nk-karte">
+      <div class="nk-kopf">
+        <div><span class="mute klein">Ergebnis ${n.berechnet ? 'Ist' : 'voraussichtlich'}</span><b class="${n.ist.ergebnis < 0 ? 'nk-minus' : ''}">${e(n.ist.ergebnis)}</b></div>
+        <div><span class="mute klein">Marge</span><b class="${(n.ist.marge ?? 0) < 10 ? 'nk-minus' : ''}">${esc(prozent(n.ist.marge))}</b></div>
+        <div><span class="mute klein">Kalkuliert</span><b>${e(n.soll.ergebnis)}</b></div>
+      </div>
+      <table class="nk-tabelle">
+        <thead><tr><th></th><th>Kalkulation</th><th>Ist</th></tr></thead>
+        <tbody>
+          ${zeile('Erlös netto', e(n.soll.erloes), e(n.ist.erloes), { geschaetzt: g.erloes })}
+          ${zeile('Stunden', `${esc(formatMenge(n.soll.stunden))} Std.`, `${esc(formatMenge(n.ist.stunden))} Std.`, { geschaetzt: g.stunden })}
+          ${zeile(`Lohnkosten <small>${n.kostenStunde ? `${e(n.kostenStunde)}/Std.` : 'fehlt'}</small>`, e(n.soll.lohn), e(n.ist.lohn), { geschaetzt: g.stunden })}
+          ${zeile('Material EK', e(n.soll.material), e(n.ist.material), { geschaetzt: g.material })}
+          ${zeile('Fremd / Sonstiges', e(n.soll.sonstiges), e(n.ist.sonstiges), { geschaetzt: g.sonstiges })}
+          ${zeile('Kosten gesamt', e(n.soll.kosten), e(n.ist.kosten), { klasse: 'nk-summe' })}
+          ${zeile('Ergebnis', `${e(n.soll.ergebnis)} <small>${esc(prozent(n.soll.marge))}</small>`, `${e(n.ist.ergebnis)} <small>${esc(prozent(n.ist.marge))}</small>`, { klasse: 'nk-ergebnis' })}
+        </tbody>
+      </table>
+      <p class="mute klein nk-roh">Material: VK ${e(n.soll.vk.material)} − EK ${e(n.soll.material)} = <b>${e(rohMaterial)}</b> Aufschlag · Arbeit: VK ${e(n.soll.vk.arbeit)}${n.kostenStunde ? ` − Lohn ${e(n.soll.lohn)} = <b>${e(Math.round((n.soll.vk.arbeit - n.soll.lohn) * 100) / 100)}</b>` : ''}</p>
+      ${hinweise.map((h) => `<p class="hinweis-band klein">${h}</p>`).join('')}
+      <p class="mute klein">≈ = noch aus der Kalkulation, bis Zeiten, Einkäufe bzw. die Rechnung erfasst sind.</p>
+      <div class="label" style="margin-top:12px"><span>Einkäufe & Kosten</span><span>${einkaeufe.length ? e(einkaeufe.reduce((x, y) => x + y.betrag, 0)) : ''}</span></div>
+      ${einkaeufe.map((x) => `
+        <button type="button" class="zeile" data-einkauf="${esc(x.id)}">
+          <span class="zeile-main"><span class="zeile-titel">${esc(x.text || NK_ART[x.art])}</span>
+          <span class="zeile-sub">${esc([formatDatum(x.datum), NK_ART[x.art], x.lieferant].filter(Boolean).join(' · '))}</span></span>
+          <span class="betrag">${e(x.betrag)}</span>
+        </button>`).join('')}
+      <button type="button" class="btn sekundaer block" id="einkauf-neu" style="margin-top:8px">＋ Einkauf / Kosten erfassen</button>
+    </div>`;
+}
+
+function bindeNachkalkulation(p) {
+  const bearbeite = (x) => {
+    const s = sheet(`
+      <h3>${x ? 'Einkauf bearbeiten' : 'Einkauf / Kosten erfassen'}</h3>
+      <p class="mute klein" style="margin-top:-8px">Was du für dieses Projekt wirklich eingekauft oder bezahlt hast – netto, ohne MwSt.</p>
+      <form id="ekf">
+        <div class="reihe">
+          <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(x?.datum || heuteIso())}" required></label>
+          <label class="feld"><span>Betrag netto (€)</span><input name="betrag" type="number" step="0.01" min="0.01" inputmode="decimal" value="${esc(x?.betrag ?? '')}" required></label>
+        </div>
+        <label class="feld"><span>Art</span><select name="art">${EINKAUF_ARTEN.map(([k, l]) => `<option value="${k}" ${(x?.art || 'material') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <label class="feld"><span>Lieferant (optional)</span><input name="lieferant" value="${esc(x?.lieferant || '')}" placeholder="z. B. Großhändler"></label>
+        <label class="feld"><span>Was (optional)</span><input name="text" value="${esc(x?.text || '')}" placeholder="z. B. Kabel, Wallbox, Subunternehmer"></label>
+        <button class="btn block" type="submit">Speichern</button>
+        ${x ? '<button type="button" class="btn gefahr block" id="ek-del" style="margin-top:10px">Löschen</button>' : ''}
+      </form>`);
+    s.querySelector('#ekf').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const d = formularDaten(ev.target);
+        const eintrag = einkaufEintrag({ ...d, betrag: String(d.betrag), id: x?.id || uid() });
+        const aktuell = await store.get('projekte', p.id) || p;
+        await speichereProjekt({ ...aktuell, einkaeufe: [...(aktuell.einkaeufe || []).filter((y) => y.id !== eintrag.id), eintrag] });
+        schliesseSheet();
+        route();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#ek-del')?.addEventListener('click', async () => {
+      if (!(await bestaetigen('Diesen Einkauf löschen?', { ja: 'Löschen' }))) return;
+      const aktuell = await store.get('projekte', p.id) || p;
+      await speichereProjekt({ ...aktuell, einkaeufe: (aktuell.einkaeufe || []).filter((y) => y.id !== x.id) });
+      schliesseSheet();
+      route();
+    });
+  };
+  view.querySelector('#einkauf-neu')?.addEventListener('click', () => bearbeite(null));
+  view.querySelectorAll('[data-einkauf]').forEach((b) => b.addEventListener('click', () => bearbeite((p.einkaeufe || []).find((x) => x.id === b.dataset.einkauf))));
 }
 
 function mitarbeiterListe(p) {
@@ -4597,6 +4695,7 @@ let auswertungJahr = new Date().getFullYear();
 async function renderAuswertung() {
   const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
   const a = auswertung(projekte, { jahr: auswertungJahr });
+  const pe = projektErgebnisse(projekte, betrieb, { jahr: auswertungJahr });
   const max = Math.max(...a.monate.map((m) => m.netto), 1);
   const kundeName = (id) => kundenName(kunden.find((k) => k.id === id)) || '(gelöscht)';
   view.innerHTML = `
@@ -4617,6 +4716,20 @@ async function renderAuswertung() {
       <div><span class="zahl">${a.quote === null ? '–' : `${a.quote} %`}</span><span>beauftragt (${a.angenommen})</span></div>
       <div><span class="zahl">${esc(formatEuro(a.angebotsvolumen))}</span><span>Volumen netto</span></div>
     </div>
+    <h2 class="h2">Ergebnis je Projekt <small>berechnete Projekte, netto</small></h2>
+    ${pe.liste.length ? `
+      <div class="kennzahlen">
+        <div><span class="zahl">${esc(formatEuro(pe.erloes))}</span><span>Erlös</span></div>
+        <div><span class="zahl">${esc(formatEuro(pe.kosten))}</span><span>Kosten (Lohn ${esc(formatEuro(pe.lohn))}, Material ${esc(formatEuro(pe.material))}, Sonstiges ${esc(formatEuro(pe.sonstiges))})</span></div>
+        <div><span class="zahl ${pe.ergebnis < 0 ? 'warn' : ''}">${esc(formatEuro(pe.ergebnis))}</span><span>Ergebnis · ${esc(prozent(pe.marge))}</span></div>
+      </div>
+      ${betrieb.stundenKosten ? '' : '<p class="hinweis-band klein">Ohne „Interne Kosten je Arbeitsstunde“ (Firmendaten) fehlen die Lohnkosten – das Ergebnis ist zu hoch.</p>'}
+      <p class="mute klein">Schwächste Marge zuerst. ≈ = Zeiten oder Einkäufe noch nicht erfasst, Werte aus der Kalkulation.</p>
+      <div class="karte">${pe.liste.slice(0, 15).map((x) => `
+        <a class="zeile" href="#/p/${encodeURIComponent(x.projekt.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(x.projekt))}</span><span class="zeile-sub">Erlös ${esc(formatEuro(x.erloes))} · Kosten ${esc(formatEuro(x.kosten))}${x.geschaetzt.stunden || x.geschaetzt.material ? ' ≈' : ''}</span></span>
+        <span class="nk-wert"><b class="${x.ergebnis < 0 ? 'nk-minus' : ''}">${esc(formatEuro(x.ergebnis))}</b><span class="marke ${(x.marge ?? 0) < 10 ? 'rot' : (x.marge ?? 0) >= 25 ? 'ok' : 'grau'}">${esc(prozent(x.marge))}</span></span></a>`).join('')}</div>
+      <button type="button" class="btn sekundaer block" id="pe-csv" style="margin-top:10px">CSV (Excel)</button>`
+      : '<p class="mute">Noch keine berechneten Projekte in diesem Jahr.</p>'}
     <h2 class="h2">Kalkulation vs. Ist <small>Arbeitsstunden</small></h2>
     ${a.genauigkeit.length ? `
       <p class="mute klein" style="margin-top:-6px">Im Schnitt ${a.mittlereAbweichung > 0 ? `${esc(formatMenge(a.mittlereAbweichung))} % mehr` : a.mittlereAbweichung < 0 ? `${esc(formatMenge(-a.mittlereAbweichung))} % weniger` : 'genau so viel'} Zeit als kalkuliert${Math.abs(a.mittlereAbweichung) >= 15 ? ' – Stundensatz oder Zeitansätze prüfen.' : '.'}</p>
@@ -4641,6 +4754,14 @@ async function renderAuswertung() {
       <div class="karte">${a.topKunden.map((k) => `
         <a class="zeile" href="#/k/${encodeURIComponent(k.kundeId)}"><span class="zeile-main"><span class="zeile-titel">${esc(kundeName(k.kundeId))}</span></span><span class="betrag">${esc(formatEuro(k.netto))}</span></a>`).join('')}</div>` : ''}`;
   view.querySelectorAll('[data-jahr]').forEach((b) => b.addEventListener('click', () => { auswertungJahr += Number(b.dataset.jahr); renderAuswertung(); }));
+  view.querySelector('#pe-csv')?.addEventListener('click', async () => {
+    const z = (x) => String(x).replace('.', ',');
+    const zelle = (t) => `"${String(t ?? '').replace(/"/g, '""')}"`;
+    const zeilen = [['Projekt', 'Kunde', 'Erlös netto', 'Stunden', 'Lohnkosten', 'Material EK', 'Fremd/Sonstiges', 'Kosten', 'Ergebnis', 'Marge %', 'geschätzt'].map(zelle).join(';'),
+      ...pe.liste.map((x) => [anzeigeTitel(x.projekt), kundenName(kunden.find((k) => k.id === x.projekt.kundeId)) || '', z(x.erloes), z(x.stunden), z(x.lohn), z(x.material), z(x.sonstiges), z(x.kosten), z(x.ergebnis), x.marge === null ? '' : z(x.marge),
+        [x.geschaetzt.stunden && 'Stunden', x.geschaetzt.material && 'Material'].filter(Boolean).join('+')].map(zelle).join(';'))];
+    try { await plattform.speichere(new Blob(['\ufeff' + zeilen.join('\r\n')], { type: 'text/csv;charset=utf-8' }), `Projektergebnisse_${auswertungJahr}.csv`); } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
+  });
   const szf = view.querySelector('#szf');
   const szDaten = () => {
     const [j, m] = szf.monat.value.split('-').map(Number);
@@ -4749,7 +4870,11 @@ function bearbeitePosition(p, index, vorbelegt = null) {
         <label class="feld"><span>Menge</span><input name="menge" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.menge)}"></label>
         <label class="feld"><span>Einheit</span><input name="einheit" value="${esc(pos.einheit)}"></label>
       </div>
-      <label class="feld"><span>Einzelpreis netto (€)</span><input name="einzelpreis" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.einzelpreis)}"></label>
+      <div class="reihe">
+        <label class="feld"><span>Einzelpreis netto (€)</span><input name="einzelpreis" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.einzelpreis)}"></label>
+        <label class="feld" id="ek-feld" ${pos.art === 'arbeit' ? 'hidden' : ''}><span>EK je Einheit (€)</span><input name="ek" type="number" step="any" min="0" inputmode="decimal" value="${esc(Number(pos.ek) > 0 ? pos.ek : '')}" placeholder="${esc(pos.art === 'material' && Number(pos.einzelpreis) > 0 ? formatMenge(positionsEk({ ...pos, ek: 0 }, betrieb).ek) : '')}"></label>
+      </div>
+      <p class="mute klein" id="ek-info" ${pos.art === 'arbeit' ? 'hidden' : ''} style="margin-top:-6px">EK nur für deine Nachkalkulation, erscheint nicht im Angebot.</p>
       <div class="stack">
         <button class="btn block" type="submit">Speichern</button>
         ${vorhanden ? `<button type="button" class="btn sekundaer block" id="aufmass">📏 Aufmaß${pos.aufmass?.length ? ` · ${pos.aufmass.length} Zeile${pos.aufmass.length === 1 ? '' : 'n'}` : ' – Menge aus Maßen berechnen'}</button>` : ''}
@@ -4758,6 +4883,8 @@ function bearbeitePosition(p, index, vorbelegt = null) {
       </div>
     </form>`);
   s.querySelector('[name="art"]').addEventListener('change', (e) => {
+    s.querySelector('#ek-feld').hidden = e.target.value === 'arbeit';
+    s.querySelector('#ek-info').hidden = e.target.value === 'arbeit';
     if (e.target.value === 'arbeit') {
       s.querySelector('[name="einheit"]').value = 'Std.';
       if (!vorhanden) s.querySelector('[name="einzelpreis"]').value = betrieb.stundensatz;
@@ -4767,7 +4894,10 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     e.preventDefault();
     const d = formularDaten(e.target);
     const { katalogAuto, ...bisher } = pos; // bearbeitet = geprüft
-    const neu = { ...bisher, ...d, id: pos.id || uid(), menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
+    const { ek: ekEingabe, ...rest } = d;
+    const { ek: ekAlt, ...ohneEk } = bisher;
+    const ek = rest.art === 'arbeit' ? 0 : Number(ekEingabe) || 0;
+    const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), id: pos.id || uid(), menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
     const positionen = p.ergebnis.positionen.slice();
     if (vorhanden) positionen[index] = neu; else positionen.push(neu);
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
@@ -5287,6 +5417,183 @@ async function werkoraImport(kunden) {
 }
 
 // ---------------------------------------------------------------------------
+// Daten übernehmen: Kunden, Artikel/Leistungen, Angebote, Rechnungen aus
+// Werkora oder Lexware Office (nur lesend; nichts wird dort geändert)
+// ---------------------------------------------------------------------------
+const IMPORT_TEILE = [['kunden', 'Kunden'], ['preise', 'Artikel & Leistungen'], ['angebote', 'Angebote'], ['rechnungen', 'Rechnungen']];
+let importPlan = null;
+
+function renderImport() {
+  const quellen = [werkora.verfuegbar && ['werkora', 'Werkora', 'Kunden, Katalog (Artikel, Leistungen, Geräte), Angebote und Rechnungen aus der Werkora-Datenbank.'],
+    lexware.verfuegbar && ['lexware', 'Lexware Office', 'Kunden, Artikel, Angebote und Rechnungen über die Lexware-Verbindung. Lexware erlaubt nur etwa zwei Abrufe pro Sekunde – viele Belege dauern ein paar Minuten.']].filter(Boolean);
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Daten übernehmen</h1>
+    <p class="mute">Holt bestehende Daten einmalig nach Berger KI. In Werkora und Lexware wird nichts geändert. Schon übernommene Einträge werden erkannt und nicht doppelt angelegt – du kannst die Übernahme also jederzeit wiederholen.</p>
+    ${quellen.length ? quellen.map(([id, name, text]) => `
+      <form class="karte imp-quelle" data-quelle="${id}" style="padding:14px;margin-bottom:14px">
+        <h2 class="h2" style="margin-top:0">${name}</h2>
+        <p class="mute klein">${text}</p>
+        <div class="imp-wahl">${IMPORT_TEILE.map(([k, t]) => `<label class="check"><input type="checkbox" name="${k}" checked> <span>${t}</span></label>`).join('')}</div>
+        <label class="check"><input type="checkbox" name="entwuerfe"> <span>Auch Entwürfe übernehmen</span></label>
+        <div class="imp-ergebnis" aria-live="polite"></div>
+        <button class="btn block" type="submit">Prüfen</button>
+      </form>`).join('') : '<p class="hinweis-band">Weder Werkora noch Lexware ist in dieser Installation verbunden.</p>'}
+    <p class="mute klein">Angebote und Rechnungen werden als Projekte mit ihrer bisherigen Nummer angelegt (Status, Positionen, Steuerart, bezahlt/offen). Dein eigener Nummernkreis läuft unverändert weiter. Stornierte Rechnungen werden nicht übernommen.</p>`;
+  view.querySelectorAll('.imp-quelle').forEach((form) => form.addEventListener('submit', (e) => { e.preventDefault(); importPruefen(form); }));
+}
+
+async function importPruefen(form) {
+  const quelle = form.dataset.quelle;
+  const teile = Object.fromEntries([...IMPORT_TEILE.map(([k]) => k), 'entwuerfe'].map((k) => [k, form[k].checked]));
+  const ausgabe = form.querySelector('.imp-ergebnis');
+  const knopf = form.querySelector('button[type=submit]');
+  if (!IMPORT_TEILE.some(([k]) => teile[k])) { toast('Bitte mindestens einen Bereich auswählen.', 'fehler'); return; }
+  knopf.disabled = true;
+  ausgabe.innerHTML = '<p class="mute">Wird geladen …</p>';
+  try {
+    const [kunden, preise, projekte] = await Promise.all([store.list('kunden'), store.list('preise'), store.list('projekte')]);
+    const plan = quelle === 'werkora' ? await werkoraPlan(teile, { kunden, preise, projekte }) : await lexwarePlan(teile, { kunden, preise, projekte }, ausgabe);
+    importPlan = { quelle, teile, ...plan };
+    const zeilen = [
+      teile.kunden && [plan.kundenNeu.length, plan.kundenGesamt, 'Kunden'],
+      teile.preise && [plan.preiseNeu.length, plan.preiseGesamt, 'Artikel & Leistungen'],
+      teile.angebote && [plan.angeboteNeu, plan.angeboteGesamt, 'Angebote'],
+      teile.rechnungen && [plan.rechnungenNeu, plan.rechnungenGesamt, 'Rechnungen'],
+    ].filter(Boolean);
+    const summe = zeilen.reduce((n, [neu]) => n + neu, 0);
+    ausgabe.innerHTML = `<div class="imp-tabelle">${zeilen.map(([neu, ges, t]) => `<div><span>${t}</span><strong>${neu} neu</strong><small class="mute">von ${ges}</small></div>`).join('')}</div>
+      ${plan.hinweise.map((h) => `<p class="hinweis-band klein">${esc(h)}</p>`).join('')}
+      ${summe ? `<button type="button" class="btn block" id="imp-los-${quelle}">${summe} Einträge übernehmen</button>` : '<p class="mute">Alles schon da – nichts zu übernehmen.</p>'}`;
+    ausgabe.querySelector(`#imp-los-${quelle}`)?.addEventListener('click', () => importAusfuehren(form));
+  } catch (err) {
+    ausgabe.innerHTML = `<p class="hinweis-band klein">${esc(err.message || String(err))}</p>`;
+  } finally { knopf.disabled = false; }
+}
+
+async function werkoraPlan(teile, { kunden, preise, projekte }) {
+  const brauchtBelege = teile.angebote || teile.rechnungen;
+  const [wKunden, katalog, angebote, rechnungen] = await Promise.all([
+    teile.kunden || brauchtBelege ? werkora.kunden() : [],
+    teile.preise ? werkora.listeOderLeer('katalog') : [],
+    teile.angebote ? werkora.listeOderLeer('angebote') : [],
+    teile.rechnungen ? werkora.listeOderLeer('rechnungen') : [],
+  ]);
+  const hinweise = [];
+  if (teile.preise && !katalog.length) hinweise.push('Katalog leer oder für dein Konto nicht lesbar (nur Admin/Büro).');
+  if (teile.rechnungen && !rechnungen.length) hinweise.push('Keine Rechnungen gefunden oder für dein Konto nicht lesbar (nur Admin/Büro).');
+  const belege = [...angebote.map((b) => belegAusWerkora(b, 'angebot', uid)), ...rechnungen.map((b) => belegAusWerkora(b, 'rechnung', uid))];
+  return importPlanAus({
+    teile, kunden, preise, projekte, hinweise, belege,
+    quellKunden: wKunden.map((w) => ({ roh: w, ref: { werkoraId: w.id, name: w.firma || '' }, neu: () => kundeAusWerkora(w, { id: uid() }) })),
+    quellPreise: katalog.map((k) => preisAusWerkora(k, { id: uid() })).filter((p) => p.bezeichnung),
+  });
+}
+
+async function lexwarePlan(teile, { kunden, preise, projekte }, ausgabe) {
+  const brauchtBelege = teile.angebote || teile.rechnungen;
+  const kontakte = teile.kunden || brauchtBelege ? await lexware.alleKunden() : [];
+  const artikel = teile.preise ? await lexware.alleArtikel() : [];
+  const listen = {};
+  for (const [teil, typ] of [['angebote', 'quotation'], ['rechnungen', 'invoice']]) {
+    if (!teile[teil]) continue;
+    ausgabe.innerHTML = `<p class="mute">${teil === 'angebote' ? 'Angebote' : 'Rechnungen'} werden gelistet …</p>`;
+    listen[typ] = await lexware.belegliste(typ);
+  }
+  // Schon übernommene oder stornierte Belege gar nicht erst einzeln abrufen
+  const offen = (typ, art) => (listen[typ] || []).filter((v) => !['voided', ...(teile.entwuerfe ? [] : ['draft'])].includes(v.voucherStatus)
+    && !belegVorhanden(projekte, { quelle: 'lexware', art, fremdId: v.id, nummer: v.voucherNumber || '' }));
+  return importPlanAus({
+    teile, kunden, preise, projekte, hinweise: [], belege: null,
+    lexwareListen: { quotation: offen('quotation', 'angebot'), invoice: offen('invoice', 'rechnung') },
+    gesamt: { angebote: (listen.quotation || []).length, rechnungen: (listen.invoice || []).length },
+    quellKunden: kontakte.map((c) => ({ roh: c, ref: { lexwareId: c.id, name: lexwareKontaktName(c) }, neu: () => kundeAusLexware(c, { id: uid() }) })),
+    quellPreise: artikel.map((a) => preisAusLexware(a, { id: uid() })).filter((p) => p.bezeichnung),
+  });
+}
+
+function importPlanAus({ teile, kunden, preise, projekte, hinweise, belege, quellKunden, quellPreise, lexwareListen = null, gesamt = {} }) {
+  const kundenNeu = teile.kunden ? quellKunden.filter((q) => !vorhandenerKunde(kunden, q.ref)) : [];
+  const preiseNeu = [];
+  for (const p of quellPreise) if (!preisVorhanden([...preise, ...preiseNeu], p)) preiseNeu.push(p);
+  const gruppen = belege ? belegGruppen(belege, projekte, { mitEntwuerfen: teile.entwuerfe }) : null;
+  const zaehle = (art) => (gruppen ? gruppen.filter((g) => g[art]).length : lexwareListen[art === 'angebot' ? 'quotation' : 'invoice'].length);
+  return {
+    hinweise, quellKunden, kundenNeu, kundenGesamt: quellKunden.length, preiseNeu, preiseGesamt: quellPreise.length,
+    gruppen, lexwareListen,
+    angeboteNeu: teile.angebote ? zaehle('angebot') : 0, angeboteGesamt: gesamt.angebote ?? (belege || []).filter((b) => b.art === 'angebot').length,
+    rechnungenNeu: teile.rechnungen ? zaehle('rechnung') : 0, rechnungenGesamt: gesamt.rechnungen ?? (belege || []).filter((b) => b.art === 'rechnung').length,
+  };
+}
+
+async function importAusfuehren(form) {
+  const plan = importPlan;
+  if (!plan || plan.quelle !== form.dataset.quelle) return;
+  const ausgabe = form.querySelector('.imp-ergebnis');
+  form.querySelectorAll('button, input').forEach((el) => { el.disabled = true; });
+  const stand = (t) => { ausgabe.innerHTML = `<p class="mute">${esc(t)}</p>`; };
+  const ergebnis = { kunden: 0, preise: 0, angebote: 0, rechnungen: 0, fehler: [] };
+  try {
+    const kunden = await store.list('kunden');
+    for (const [i, q] of plan.kundenNeu.entries()) {
+      stand(`Kunden: ${i + 1} von ${plan.kundenNeu.length}`);
+      kunden.push(await speichereKunde(q.neu()));
+      ergebnis.kunden++;
+    }
+    for (const [i, p] of plan.preiseNeu.entries()) {
+      if (i % 20 === 0) stand(`Artikel & Leistungen: ${i + 1} von ${plan.preiseNeu.length}`);
+      await store.put('preise', p);
+      ergebnis.preise++;
+    }
+    let gruppen = plan.gruppen;
+    if (!gruppen) {
+      // Lexware: Belege jetzt einzeln abrufen (je 10 pro Aufruf)
+      const belege = [];
+      for (const [typ, art] of [['quotation', 'angebot'], ['invoice', 'rechnung']]) {
+        const ids = plan.lexwareListen[typ].map((v) => v.id);
+        for (let i = 0; i < ids.length; i += 10) {
+          stand(`${art === 'angebot' ? 'Angebote' : 'Rechnungen'} aus Lexware: ${Math.min(i + 10, ids.length)} von ${ids.length}`);
+          const r = await lexware.belegdetails(typ, ids.slice(i, i + 10));
+          belege.push(...(r.belege || []).map((b) => belegAusLexware(b, art, uid)));
+          ergebnis.fehler.push(...(r.fehler || []).map((f) => `${art} ${f.id}: ${f.error}`));
+        }
+      }
+      gruppen = belegGruppen(belege, await store.list('projekte'), { mitEntwuerfen: plan.teile.entwuerfe });
+    }
+    // Kunden der Belege: vorhandene zuordnen, fehlende aus der Quelle anlegen
+    const kundeFuer = async (ref) => {
+      if (!ref.werkoraId && !ref.lexwareId && !ref.name) return '';
+      const q = plan.quellKunden.find((x) => (ref.werkoraId && x.ref.werkoraId === ref.werkoraId) || (ref.lexwareId && x.ref.lexwareId === ref.lexwareId));
+      const da = vorhandenerKunde(kunden, { ...ref, name: q?.ref.name || ref.name });
+      if (da) return da.id;
+      const neu = q ? q.neu() : { id: uid(), firma: ref.name, erstelltAm: new Date().toISOString() };
+      const k = await speichereKunde(neu);
+      kunden.push(k);
+      ergebnis.kunden++;
+      return k.id;
+    };
+    for (const [i, g] of gruppen.entries()) {
+      stand(`Projekte anlegen: ${i + 1} von ${gruppen.length}`);
+      const haupt = g.rechnung || g.angebot;
+      try {
+        const kundeId = await kundeFuer(haupt.kunde);
+        await store.put('projekte', { ...projektAusBelegen(g, { id: uid(), kundeId }), geaendertVon: meinName() });
+        if (g.angebot) ergebnis.angebote++;
+        if (g.rechnung) ergebnis.rechnungen++;
+      } catch (err) { ergebnis.fehler.push(`${haupt.nummer || haupt.fremdId}: ${err.message}`); }
+    }
+    ansichtVeraltet = true;
+    ausgabe.innerHTML = `<p class="hinweis-band klein ok">Übernommen: ${ergebnis.kunden} Kunden, ${ergebnis.preise} Artikel & Leistungen, ${ergebnis.angebote} Angebote, ${ergebnis.rechnungen} Rechnungen.</p>
+      ${ergebnis.fehler.length ? `<details><summary>${ergebnis.fehler.length} Fehler</summary><ul>${ergebnis.fehler.slice(0, 50).map((f) => `<li>${esc(f)}</li>`).join('')}</ul></details>` : ''}`;
+    toast('Übernahme abgeschlossen', 'ok');
+  } catch (err) {
+    ausgabe.innerHTML = `<p class="hinweis-band klein">Abgebrochen: ${esc(err.message || String(err))}. Bereits Übernommenes bleibt erhalten; ein neuer Lauf macht dort weiter.</p>`;
+  } finally {
+    importPlan = null;
+    form.querySelectorAll('button, input').forEach((el) => { el.disabled = false; });
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Kundenakte
 // ---------------------------------------------------------------------------
 const BELEG_NAME = { angebot: 'Angebot', rechnung: 'Rechnung', storno: 'Stornorechnung', abschlag: 'Abschlagsrechnung', abnahme: '' };
@@ -5699,6 +6006,8 @@ function renderFirma() {
         <label class="feld"><span>Stundensatz netto (€) *</span><input name="stundensatz" type="number" step="0.5" min="1" required inputmode="decimal" value="${esc(b.stundensatz)}"></label>
         <label class="feld"><span>Materialaufschlag (%)</span><input name="materialaufschlag" type="number" step="1" min="0" max="100" inputmode="numeric" value="${esc(b.materialaufschlag)}"></label>
       </div>
+      <label class="feld"><span>Interne Kosten je Arbeitsstunde (€)</span><input name="stundenKosten" type="number" step="0.5" min="0" inputmode="decimal" value="${esc(b.stundenKosten ?? '')}" placeholder="z. B. 38"></label>
+      <p class="mute klein" style="margin-top:-6px">Was dich eine Stunde wirklich kostet (Lohn + Lohnnebenkosten + anteilige Fahrzeug- und Bürokosten). Nur für die Nachkalkulation: Ergebnis je Projekt und Auswertung.</p>
       <div class="reihe">
         <label class="feld"><span>MwSt. (%)</span><input name="steuersatz" type="number" step="0.5" min="0" inputmode="decimal" value="${esc(b.steuersatz)}"></label>
         <label class="feld"><span>Angebot gültig (Tage)</span><input name="angebotGueltigTage" type="number" step="1" min="1" inputmode="numeric" value="${esc(b.angebotGueltigTage)}"></label>

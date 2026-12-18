@@ -117,7 +117,39 @@ async function lexwareZugang() {
   return zugang;
 }
 
+// Demo-Bestand für die Datenübernahme (kk-demo-lexware-daten überschreibt ihn in Tests).
+function demoLexwareDaten() {
+  try { const d = JSON.parse(localStorage.getItem('kk-demo-lexware-daten') || 'null'); if (d) return d; } catch { /* Standard */ }
+  const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const pos = (name, unitName, quantity, netAmount, type = 'custom') => ({ type, name, unitName, quantity, unitPrice: { currency: 'EUR', netAmount, taxRatePercentage: 19 } });
+  return {
+    contacts: [
+      { id: id(1), roles: { customer: { number: 10001 } }, company: { name: 'Demo Hausverwaltung GmbH', contactPersons: [{ salutation: 'Frau', firstName: 'Petra', lastName: 'Lex', primary: true }] }, addresses: { billing: [{ street: 'Ruhrallee 5', zip: '45138', city: 'Essen' }] }, emailAddresses: { business: ['verwaltung@example.org'] } },
+      { id: id(2), roles: { customer: { number: 10002 } }, person: { salutation: 'Herr', firstName: 'Tim', lastName: 'Beispiel' }, addresses: { billing: [{ street: 'Am Park 2', zip: '45128', city: 'Essen' }] } },
+    ],
+    articles: [
+      { id: id(11), type: 'PRODUCT', title: 'Schuko-Steckdose UP', unitName: 'Stk.', price: { netPrice: 14.9, taxRate: 19 } },
+      { id: id(12), type: 'SERVICE', title: 'Elektriker-Stunde', unitName: 'Std.', price: { netPrice: 62, taxRate: 19 } },
+    ],
+    quotation: [
+      { id: id(21), voucherNumber: 'AG0001', voucherDate: '2026-10-01T00:00:00.000+02:00', voucherStatus: 'open', expirationDate: '2026-10-31T00:00:00.000+01:00', address: { contactId: id(1), name: 'Demo Hausverwaltung GmbH' }, title: 'Treppenhausbeleuchtung LED', taxConditions: { taxType: 'net' }, lineItems: [pos('LED-Leuchte Treppenhaus', 'Stk.', 6, 89), pos('Montage', 'Std.', 5, 62, 'service')] },
+    ],
+    invoice: [
+      { id: id(31), voucherNumber: 'RE0001', voucherDate: '2026-09-15T00:00:00.000+02:00', voucherStatus: 'paid', address: { contactId: id(2), name: 'Tim Beispiel' }, title: 'Unterverteilung Keller', taxConditions: { taxType: 'net' }, paymentConditions: { paymentTermDuration: 14 }, lineItems: [pos('Unterverteilung 2-reihig', 'Stk.', 1, 240), pos('Montage', 'Std.', 4, 62, 'service')] },
+      { id: id(32), voucherNumber: 'RE0002', voucherDate: '2026-11-20T00:00:00.000+01:00', voucherStatus: 'open', address: { contactId: id(1), name: 'Demo Hausverwaltung GmbH' }, title: 'Reparatur Klingelanlage', taxConditions: { taxType: 'net' }, paymentConditions: { paymentTermDuration: 14 }, lineItems: [pos('Klingeltaster', 'Stk.', 2, 35), pos('Fehlersuche', 'Std.', 2, 62, 'service')] },
+      { id: id(33), voucherNumber: 'RE0003', voucherDate: '2026-11-21T00:00:00.000+01:00', voucherStatus: 'voided', address: { contactId: id(2), name: 'Tim Beispiel' }, taxConditions: { taxType: 'net' }, lineItems: [pos('Storniert', 'Stk.', 1, 10)] },
+    ],
+  };
+}
+
 async function demoLexware(action, params) {
+  if (['contacts-all', 'articles', 'voucherlist', 'voucher-details'].includes(action)) {
+    const d = demoLexwareDaten();
+    if (action === 'contacts-all') return { contacts: d.contacts };
+    if (action === 'articles') return { artikel: d.articles };
+    if (action === 'voucherlist') return { vouchers: d[params.voucherType].map((b) => ({ id: b.id, voucherNumber: b.voucherNumber, voucherStatus: b.voucherStatus, voucherDate: b.voucherDate, contactName: b.address?.name })) };
+    return { belege: d[params.voucherType].filter((b) => params.ids.includes(b.id)), fehler: [] };
+  }
   const log = JSON.parse(localStorage.getItem('kk-demo-lexware') || '[]');
   log.push({ action, ...params });
   localStorage.setItem('kk-demo-lexware', JSON.stringify(log));
@@ -158,6 +190,11 @@ export const lexware = {
   sucheKontakte: async (name) => (await lexwareAufruf('contacts', { name })).contacts || [],
   legeKontaktAn: async (contact) => (await lexwareAufruf('contact-create', { contact })).id,
   angebotsentwurf: async (quotation) => (await lexwareAufruf('quotation-draft', { quotation })).id,
+  // Datenübernahme – nur lesend
+  alleKunden: async () => (await lexwareAufruf('contacts-all')).contacts || [],
+  alleArtikel: async () => (await lexwareAufruf('articles')).artikel || [],
+  belegliste: async (voucherType) => (await lexwareAufruf('voucherlist', { voucherType })).vouchers || [],
+  belegdetails: async (voucherType, ids) => lexwareAufruf('voucher-details', { voucherType, ids }),
   async bucheRechnung(voucher, pdf) {
     const extra = pdf ? { fileBase64: await blobBase64(pdf.blob), fileMime: 'application/pdf', fileName: pdf.dateiname } : {};
     return lexwareAufruf('sales-voucher-create', { voucher, ...extra });

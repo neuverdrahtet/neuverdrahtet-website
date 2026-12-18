@@ -85,6 +85,38 @@ await pruefe('B6: Einkaufsbeleg über die Berger-KI-Aktion ist nicht erlaubt', a
   assert(aufrufe.length === 0, 'Lexware wurde aufgerufen');
 });
 
+await pruefe('B7: Übernahme liest Kunden und Belegliste seitenweise, nur GET', async () => {
+  const envSchnell = { ...env, LEX_PAUSE_MS: 0 };
+  const vorher = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    aufrufe.push({ url: String(url), method: opts.method || 'GET' });
+    const seite = Number(new URL(url).searchParams.get('page'));
+    return new Response(JSON.stringify({ content: [{ id: `x${seite}` }], last: seite >= 1 }), { status: 200 });
+  };
+  try {
+    const k = await (await worker.fetch(req({ action: 'contacts-all' }), envSchnell)).json();
+    assert(k.contacts.length === 2, JSON.stringify(k));
+    assert(/\/contacts\?customer=true&page=0&size=250$/.test(aufrufe[0].url), aufrufe[0].url);
+    const v = await (await worker.fetch(req({ action: 'voucherlist', voucherType: 'invoice' }), envSchnell)).json();
+    assert(v.vouchers.length === 2, JSON.stringify(v));
+    assert(aufrufe.slice(2).every((a) => /voucherlist\?voucherType=invoice&voucherStatus=any/.test(a.url)), 'voucherlist-URL');
+    assert(aufrufe.every((a) => a.method === 'GET'), 'nur lesende Aufrufe');
+    const falsch = await worker.fetch(req({ action: 'voucherlist', voucherType: 'purchaseinvoice' }), envSchnell);
+    assert(falsch.status === 400, `Status ${falsch.status}`);
+  } finally { globalThis.fetch = vorher; }
+});
+
+await pruefe('B8: Belegdetails nur mit gültigen ids, höchstens 10', async () => {
+  const envSchnell = { ...env, LEX_PAUSE_MS: 0 };
+  const id = '11111111-2222-3333-4444-555555555555';
+  const ok = await (await worker.fetch(req({ action: 'voucher-details', voucherType: 'quotation', ids: [id] }), envSchnell)).json();
+  assert(ok.belege.length === 1 && /\/v1\/quotations\/11111111-/.test(aufrufe[0].url) && aufrufe[0].method === 'GET', JSON.stringify(ok));
+  aufrufe = [];
+  const r1 = await worker.fetch(req({ action: 'voucher-details', voucherType: 'invoice', ids: ['../profile'] }), envSchnell);
+  const r2 = await worker.fetch(req({ action: 'voucher-details', voucherType: 'invoice', ids: Array(11).fill(id) }), envSchnell);
+  assert(r1.status === 400 && r2.status === 400 && aufrufe.length === 0, `${r1.status}/${r2.status}`);
+});
+
 globalThis.fetch = echtesFetch;
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 if (fehlgeschlagen) process.exit(1);
