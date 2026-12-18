@@ -28,6 +28,7 @@ import { werkora, lexware } from './anbindung.js';
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
 import { BELEG_ARTEN, BELEG_STEUERSAETZE, belegAusEingabe, belegDoppelt, projektVorschlag, belegeAlsEinkaeufe, mitBelegEinkaeufen, belegUebersicht, sortiereBelege, belegeCsv } from './eingang.js';
 import { leseKontoauszug, zuordnen, abgleichUebersicht } from './bank.js';
+import { KONTEN, KONTENRAHMEN, datevEinstellungen, datevPruefen, zeitraum, datevBuchungen, datevUebersicht, datevStapel, debitorNummern, cp1252, datevDateiname } from './datev.js';
 import { ANFRAGE_QUELLEN, offeneAnfragen, kundeZuAnfrage, kundeAusAnfrage, anfrageTermin, beschreibungAusAnfrage } from './anfragen.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -286,6 +287,7 @@ function route({ scroll = 0 } = {}) {
     benutzer: [renderBenutzer, ''],
     eingang: [renderEingang, ''],
     bank: [renderBank, ''],
+    datev: [renderDatev, ''],
   };
   let render;
   let tab = '';
@@ -736,6 +738,7 @@ function menue() {
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'eingang', icon: '🧾', titel: 'Eingangsrechnungen', sub: 'Lieferantenrechnungen per Foto oder PDF mit KI erfassen, Projekten zuordnen' },
       { route: 'bank', icon: '🏦', titel: 'Zahlungsabgleich', sub: 'Kontoauszug laden, Zahlungen Rechnungen zuordnen und als bezahlt buchen' },
+      { route: 'datev', icon: '📤', titel: 'DATEV-Export', sub: 'Ausgangs- und Eingangsrechnungen als Buchungsstapel fürs Steuerbüro' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
       { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
@@ -6034,7 +6037,7 @@ async function renderKunde(id) {
   view.innerHTML = `
     ${kopf({ zurueck: '#/kunden', rechts: '<button type="button" class="rund" id="bearbeiten" aria-label="Kunde bearbeiten">✎</button>' })}
     <h1 class="h1 h1-detail">${esc(kundenName(kunde))}</h1>
-    ${person || kunde.kundennummer ? `<p class="mute" style="margin-top:-6px">${esc([person, kunde.kundennummer ? `Kunden-Nr. ${kunde.kundennummer}` : ''].filter(Boolean).join(' · '))}</p>` : ''}
+    ${person || kunde.kundennummer || kunde.datevKonto ? `<p class="mute" style="margin-top:-6px">${esc([person, kunde.kundennummer ? `Kunden-Nr. ${kunde.kundennummer}` : '', kunde.datevKonto ? `DATEV-Debitor ${kunde.datevKonto}` : ''].filter(Boolean).join(' · '))}</p>` : ''}
     ${kontakt.length ? `<div class="karte">${kontakt.join('')}</div>` : '<p class="mute">Noch keine Kontaktdaten. Tippe oben auf ✎.</p>'}
     ${felderAnzeige(felderFuer(betrieb, 'kunde'), kunde) ? `<div class="karte" style="margin-top:10px">${felderAnzeige(felderFuer(betrieb, 'kunde'), kunde)}</div>` : ''}
 
@@ -7967,6 +7970,114 @@ async function bucheZahlung(posten, umsatz) {
   if (!a || a.bezahlt || a.storno) return false;
   await speichereProjekt(mitBeleg(p, a, (x) => ({ ...x, bezahlt: true, bezahltAm: umsatz.datum, zahlung })));
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// DATEV-Export: Buchungsstapel (EXTF) für das Steuerbüro
+// ---------------------------------------------------------------------------
+let datevWahl = null; // { zeitraum, ausgang, eingang }
+
+function datevZeitraeume(heute = heuteIso()) {
+  const j = Number(heute.slice(0, 4));
+  const monate = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  return [j, j - 1].map((jahr) => `<optgroup label="${jahr}">
+    <option value="${jahr}">Ganzes Jahr ${jahr}</option>
+    ${[1, 2, 3, 4].map((q) => `<option value="${jahr}-Q${q}">${q}. Quartal ${jahr}</option>`).join('')}
+    ${monate.map((m, i) => `<option value="${jahr}-${String(i + 1).padStart(2, '0')}">${m} ${jahr}</option>`).join('')}
+  </optgroup>`).join('');
+}
+
+async function renderDatev() {
+  const heute = heuteIso();
+  const vormonat = new Date(Number(heute.slice(0, 4)), Number(heute.slice(5, 7)) - 2, 1);
+  const w = datevWahl || { zeitraum: `${vormonat.getFullYear()}-${String(vormonat.getMonth() + 1).padStart(2, '0')}`, ausgang: true, eingang: true };
+  datevWahl = w;
+  const e = datevEinstellungen(betrieb);
+  const fehler = datevPruefen(e);
+  const z = zeitraum(w.zeitraum);
+  const [projekte, belege, kunden] = await Promise.all([store.list('projekte'), store.list('belege').catch(() => []), store.list('kunden')]);
+  const debitorKonten = Object.fromEntries(kunden.filter((k) => /^\d{5}$/.test(String(k.datevKonto || ''))).map((k) => [k.id, String(k.datevKonto)]));
+  const { buchungen, hinweise } = datevBuchungen({ projekte, belege, kunden, betrieb, von: z.von, bis: z.bis, ausgang: w.ausgang, eingang: w.eingang, debitorKonten });
+  const u = datevUebersicht(buchungen);
+  const letzter = betrieb.datev?.letzterExport;
+  const roh = betrieb.datev || {};
+  const sp = e.skr === 'SKR04' ? 3 : 2;
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">DATEV-Export</h1>
+    <p class="mute">Rechnungen, Abschläge, Stornos, Gutschriften und Eingangsrechnungen als DATEV-Buchungsstapel. Dein Steuerbüro liest die Datei in DATEV Rechnungswesen ein (Stapelverarbeitung → Import ASCII/DATEV-Format). Die Konten unten bitte einmal mit dem Steuerbüro abstimmen.</p>
+    <form id="dx-wahl" class="karte" style="padding:12px 14px">
+      <label class="feld"><span>Zeitraum</span><select name="zeitraum">${datevZeitraeume(heute)}</select></label>
+      <label class="check"><input type="checkbox" name="ausgang" ${w.ausgang ? 'checked' : ''}> Ausgangsrechnungen (Rechnungen, Abschläge, Stornos, Gutschriften)</label>
+      <label class="check"><input type="checkbox" name="eingang" ${w.eingang ? 'checked' : ''}> Eingangsrechnungen (Lieferanten)</label>
+    </form>
+    <div class="kacheln" style="margin-top:14px">
+      <div class="kachel"><span class="kachel-titel">Ausgang</span><b>${u.anzahlAusgang}</b><span class="kachel-sub">${esc(formatEuro(u.ausgang))} brutto</span></div>
+      <div class="kachel"><span class="kachel-titel">Eingang</span><b>${u.anzahlEingang}</b><span class="kachel-sub">${esc(formatEuro(u.eingang))}</span></div>
+    </div>
+    ${hinweise.length ? `<div class="karte" style="padding:10px 14px;border-color:var(--warn, #b45309)">${hinweise.map((h) => `<p class="klein">⚠️ ${esc(h)}</p>`).join('')}</div>` : ''}
+    ${fehler.length ? `<p class="fehler" style="margin:12px 0">Für den Export fehlt noch: ${esc(fehler.join(', '))}. Bitte unten unter „Einstellungen fürs Steuerbüro“ eintragen.</p>` : ''}
+    <button type="button" class="btn block" id="dx-laden" style="margin-top:12px" ${buchungen.length && !fehler.length ? '' : 'disabled'}>⬇ DATEV-Datei für ${esc(z.name)} herunterladen</button>
+    ${letzter ? `<p class="mute klein" style="margin-top:6px">Zuletzt exportiert: ${esc(letzter.name)} am ${esc(formatDatum(letzter.am))} (${letzter.anzahl} Buchungen). Denselben Zeitraum nicht doppelt importieren.</p>` : ''}
+    ${buchungen.length ? `<details style="margin-top:16px"><summary class="label" style="cursor:pointer"><span>Buchungen</span><span>${buchungen.length}</span></summary>
+      <div class="karte">${buchungen.map((b) => `<div class="zeile dx-zeile"><span class="zeile-main"><span class="zeile-titel">${esc(b.art)} ${esc(b.belegfeld1)}</span>
+        <span class="zeile-sub">${esc(formatDatum(b.datum))} · ${esc(b.text)} · ${b.sh === 'S' ? 'Soll' : 'Haben'} ${esc(b.konto)} / ${esc(b.gegenkonto)}${b.bu ? ` · BU ${esc(b.bu)}` : ''}</span></span>
+        <span class="betrag">${b.sh === 'H' && b.richtung === 'ausgang' ? '−' : ''}${esc(formatEuro(b.betrag))}</span></div>`).join('')}</div></details>`
+      : '<div class="leer"><p>Im gewählten Zeitraum gibt es keine Belege.</p></div>'}
+    <details style="margin-top:18px" ${fehler.length ? 'open' : ''}><summary class="label" style="cursor:pointer"><span>Einstellungen fürs Steuerbüro</span></summary>
+      <form id="dx-einst" class="karte" style="padding:12px 14px">
+        <label class="feld"><span>Beraternummer</span><input name="berater" inputmode="numeric" maxlength="7" value="${esc(roh.berater || '')}" placeholder="vom Steuerbüro, z. B. 1234567"></label>
+        <label class="feld"><span>Mandantennummer</span><input name="mandant" inputmode="numeric" maxlength="5" value="${esc(roh.mandant || '')}" placeholder="vom Steuerbüro, z. B. 10001"></label>
+        <label class="feld"><span>Kontenrahmen</span><select name="skr">${KONTENRAHMEN.map((k) => `<option ${k === e.skr ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        <label class="feld"><span>Kunden buchen auf</span><select name="debitoren">
+          <option value="sammel" ${e.debitoren === 'sammel' ? 'selected' : ''}>ein Sammelkonto (Debitor oben)</option>
+          <option value="einzeln" ${e.debitoren === 'einzeln' ? 'selected' : ''}>eigenes Debitorenkonto je Kunde (ab Debitor oben)</option>
+        </select></label>
+        <p class="mute klein">Konten (Sachkontenlänge 4). Leer = Vorgabe für ${esc(e.skr)}. Eingangsrechnungen werden auf Konten ohne Steuerautomatik mit BU-Schlüssel 9 (19 % Vorsteuer) bzw. 8 (7 %) gebucht.</p>
+        ${KONTEN.map(([k, name]) => `<label class="feld"><span>${esc(name)}</span><input name="k_${k}" inputmode="numeric" maxlength="5" value="${esc(roh.konten?.[k] || '')}" placeholder="${esc(KONTEN.find((x) => x[0] === k)[sp])}"></label>`).join('')}
+        <button type="submit" class="btn sekundaer block">Einstellungen speichern</button>
+      </form>
+    </details>`;
+  const wahl = view.querySelector('#dx-wahl');
+  wahl.querySelector('[name="zeitraum"]').value = w.zeitraum;
+  wahl.addEventListener('change', () => {
+    datevWahl = { zeitraum: wahl.zeitraum.value, ausgang: wahl.ausgang.checked, eingang: wahl.eingang.checked };
+    route({ scroll: window.scrollY });
+  });
+  view.querySelector('#dx-einst').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    const konten = {};
+    for (const [k] of KONTEN) { const v = f[`k_${k}`].value.replace(/\D/g, ''); if (v) konten[k] = v; }
+    const neu = { ...roh, berater: f.berater.value.replace(/\D/g, ''), mandant: f.mandant.value.replace(/\D/g, ''), skr: f.skr.value, debitoren: f.debitoren.value, konten };
+    const probe = datevPruefen(datevEinstellungen({ datev: neu }));
+    if (probe.length) { toast(`Bitte prüfen: ${probe.join(', ')}`, 'fehler'); return; }
+    try {
+      await speichereBetrieb({ datev: neu });
+      toast('DATEV-Einstellungen gespeichert', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#dx-laden').addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      let liste = buchungen;
+      if (e.debitoren === 'einzeln') {
+        const ids = new Set(buchungen.filter((b) => b.kundeId).map((b) => b.kundeId));
+        const { nummern, neu } = debitorNummern(kunden, ids, e.konten.debitor);
+        for (const { kunde, konto } of neu) await store.put('kunden', { ...kunde, datevKonto: konto });
+        liste = datevBuchungen({ projekte, belege, kunden, betrieb, von: z.von, bis: z.bis, ausgang: w.ausgang, eingang: w.eingang, debitorKonten: nummern }).buchungen;
+        if (neu.length) toast(`${neu.length} Kunden haben eine Debitorennummer bekommen`, 'ok');
+      }
+      const text = datevStapel(liste, { betrieb, von: z.von, bis: z.bis, bezeichnung: `Berger KI ${z.name}` });
+      await plattform.speichere(new Blob([cp1252(text)], { type: 'text/csv' }), datevDateiname(z.von, z.bis));
+      await speichereBetrieb({ datev: { ...(betrieb.datev || {}), letzterExport: { name: z.name, am: heute, anzahl: liste.length } } });
+      route({ scroll: window.scrollY });
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message || 'Export fehlgeschlagen', 'fehler');
+    }
+  });
 }
 
 function vertragPosZeile(p = {}) {
