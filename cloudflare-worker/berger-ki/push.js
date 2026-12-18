@@ -26,7 +26,7 @@ const verbinde = (...teile) => {
 
 export const EREIGNISSE = {
   meldung: 'Meldungen von der Baustelle',
-  kunde: 'Kunde nimmt Angebot an, bucht Termin oder bezahlt online',
+  kunde: 'Kunde nimmt Angebot an, bucht Termin, bezahlt online oder schreibt im Kundenportal',
   anfrage: 'Neue Anfrage über die Website',
   einplanung: 'Ich wurde für einen Termin eingeplant',
 };
@@ -220,7 +220,7 @@ const kurz = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 /**
  * env: PUSH_SAMMLUNG, FIRESTORE_SAMMLUNG, KONTEN_SAMMLUNG, GEMEINSAMER_BESTAND,
- * LINK_SAMMLUNG, TERMIN_SAMMLUNG, ALLOWED_ORIGINS, PUSH_KONTAKT.
+ * LINK_SAMMLUNG, TERMIN_SAMMLUNG, PORTAL_SAMMLUNG, ALLOWED_ORIGINS, PUSH_KONTAKT.
  * kontoFuer(uid) -> { bestand, rolle, mitarbeiterId } | null (wer darf in welchen Bestand).
  */
 export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () => Date.now() } = {}) {
@@ -279,6 +279,19 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
 
   const nachrichtAus = ({ titel, text, url = '#/', tag = '' }) => ({ titel: kurz(titel, 80), text: kurz(text, 240), url: /^#\/[\w\-/%.]*$/.test(url) ? url : '#/', tag: kurz(tag, 60) });
   const frisch = (iso, minuten = 30) => { const t = Date.parse(iso || ''); return Number.isFinite(t) && t <= jetzt() + 60000 && t > jetzt() - minuten * 60000; };
+
+  /** Nachricht aus dem Kundenportal (<PORTAL_SAMMLUNG>/{token}/nachrichten/{id}): frisch, nur einmal. */
+  async function portalNachricht(token, id) {
+    if (!/^[\w-]{6,64}$/.test(id)) return { gesendet: 0 };
+    const sammlung = env.PORTAL_SAMMLUNG || 'kundenPortale';
+    const [portal, n] = await Promise.all([db.get(`${sammlung}/${token}`), db.get(`${sammlung}/${token}/nachrichten/${id}`)]);
+    if (!portal || !n || !frisch(n.am)) return { gesendet: 0 };
+    const k = await konto(portal.uid).catch(() => null);
+    if (!k?.bestand || !(await einmal(k.bestand, `portal-${id}`))) return { gesendet: 0 };
+    const text = [kurz(n.name, 60), kurz(n.text, 120)].filter(Boolean).join(': ');
+    const ziel = portal.kundeId ? `#/k/${encodeURIComponent(portal.kundeId)}` : '#/';
+    return verteile(k.bestand, (a) => istBuero(a.rolle) && (a.ereignisse || []).includes('kunde'), nachrichtAus({ titel: '💬 Nachricht aus dem Kundenportal', text, url: ziel, tag: `portal-${id.slice(0, 8)}` }));
+  }
   /** Ereignis nur einmal melden (Dokument anlegen, das es noch nicht gibt). */
   const einmal = (bestand, key) => db.setze(`${INTERN}/${bestand}/gemeldet/${key}`, { am: new Date(jetzt()).toISOString() }, { nurNeu: true });
 
@@ -336,9 +349,10 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
      * geprüft wird am Dokument selbst (frisch beantwortet, nur einmal).
      */
     async kunde(body) {
-      const art = body?.art === 'termin' ? 'termin' : 'angebot';
       const token = String(body?.token || '');
       if (!/^[\w-]{32,64}$/.test(token)) return { gesendet: 0 };
+      if (body?.art === 'portal') return portalNachricht(token, String(body?.id || ''));
+      const art = body?.art === 'termin' ? 'termin' : 'angebot';
       const sammlung = art === 'termin' ? env.TERMIN_SAMMLUNG || 'terminLinks' : env.LINK_SAMMLUNG || 'angebotLinks';
       const l = await db.get(`${sammlung}/${token}`);
       const fertig = art === 'termin' ? ['gebucht', 'abgelehnt'] : ['angenommen', 'abgelehnt'];

@@ -613,6 +613,7 @@ service cloud.firestore {
     //   bergerKiLinks/{token}          Angebot per Link (siehe unten)
     //   bergerKiTermine/{token}        Terminvorschläge per Link (siehe unten)
     //   bergerKiRechnungen/{token}     Rechnung online bezahlen per Link (siehe unten)
+    //   bergerKiPortale/{token}        Kundenportal je Kunde (siehe unten)
     //   bergerKi/gemeinsam             gemeinsamer Bestand aller Admin-/Büro-
     //                                  Konten (CONFIG.gemeinsamerBestand); der
     //                                  eigene Bestand bergerKi/{uid} bleibt als
@@ -843,6 +844,65 @@ service cloud.firestore {
         && !('checkoutAm' in request.resource.data);
       allow update: if false;
       allow delete: if isSignedIn() && bkBuero();
+    }
+
+    // Kundenportal: ein Link je Kunde. Wer den nicht erratbaren Schlüssel
+    // (>= 32 Zeichen) kennt, sieht bis zum Ablauf den Stand (Projekte,
+    // Belege, Termine), lädt die PDFs (dateien/) und kann dem Betrieb
+    // Nachrichten schreiben (nachrichten/, nur anlegen). Auflisten der
+    // Portale ist nie erlaubt; den Stand schreibt nur der Betrieb (max. 366
+    // Tage gültig).
+    match /bergerKiPortale/{token} {
+      function portalOffen() {
+        return exists(/databases/$(database)/documents/bergerKiPortale/$(token))
+          && get(/databases/$(database)/documents/bergerKiPortale/$(token)).data.status == 'aktiv'
+          && get(/databases/$(database)/documents/bergerKiPortale/$(token)).data.ablaufAm > request.time;
+      }
+      function portalVomBetrieb() {
+        return exists(/databases/$(database)/documents/bergerKiPortale/$(token))
+          && bkBuero();
+      }
+      function standOk(d) {
+        return token.size() >= 32
+          && d.token == token
+          && d.status == 'aktiv'
+          && d.kundeId is string
+          && d.ablaufAm is timestamp
+          && d.ablaufAm < request.time + duration.value(367, 'd');
+      }
+      allow get: if bkBuero() || (resource.data.status == 'aktiv' && resource.data.ablaufAm > request.time);
+      allow list: if false;
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero() && standOk(request.resource.data);
+      allow update: if bkBuero()
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.kundeId == resource.data.kundeId
+        && standOk(request.resource.data);
+      allow delete: if bkBuero();
+
+      // PDFs zum Portal (Data-URL, < 1 MB)
+      match /dateien/{id} {
+        allow get: if portalVomBetrieb() || portalOffen();
+        allow list, delete: if portalVomBetrieb();
+        allow create, update: if portalVomBetrieb()
+          && request.resource.data.inhalt is string
+          && request.resource.data.inhalt.size() < 1000000;
+      }
+
+      // Nachrichten des Kunden an den Betrieb
+      match /nachrichten/{id} {
+        allow create: if portalOffen()
+          && request.resource.data.keys().hasOnly(['name', 'telefon', 'text', 'projektId', 'am', 'status'])
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+          && request.resource.data.get('telefon', '') is string && request.resource.data.get('telefon', '').size() <= 40
+          && request.resource.data.text is string && request.resource.data.text.size() >= 3 && request.resource.data.text.size() <= 2000
+          && request.resource.data.get('projektId', '') is string && request.resource.data.get('projektId', '').size() <= 64
+          && request.resource.data.am == request.time
+          && request.resource.data.status == 'neu';
+        allow get, list, delete: if portalVomBetrieb();
+        allow update: if portalVomBetrieb()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['neu', 'gelesen', 'erledigt'];
+      }
     }
 
     // Terminvorschläge per Link: Wer den nicht erratbaren Schlüssel (>= 32

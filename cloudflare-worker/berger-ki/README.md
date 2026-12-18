@@ -48,3 +48,10 @@ bezahlen eingetragen und vom Worker unter `bergerKiIntern/gemeinsam/zahlung/stri
 gespeichert (für Apps gesperrt, nur Admin/Büro dürfen ihn setzen). Rechnungslinks
 liegen in `bergerKiRechnungen/{token}`; „bezahlt“ schreibt nur der Worker nach
 Rückfrage bei Stripe. Kein neues Secret und kein Stripe-Webhook nötig.
+
+## Kundenportal
+
+Portale liegen in `bergerKiPortale/{token}` (PDFs unter `dateien/`, Nachrichten
+des Kunden unter `nachrichten/`). Schreibt der Kunde eine Nachricht, meldet die
+Portalseite das an `/berger-ki/api/push/kunde` (`art: 'portal'`); der Worker
+prüft am Dokument, ob sie frisch ist, und schickt den Push nur einmal ans Büro.
