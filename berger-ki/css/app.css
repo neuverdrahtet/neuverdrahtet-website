@@ -753,3 +753,8 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 body.mit-netz-hinweis { padding-top: calc(28px + env(safe-area-inset-top, 0px)); }
 body.mit-netz-hinweis .toasts { top: calc(40px + env(safe-area-inset-top, 0px)); }
 @media (min-width: 1000px) { body.angemeldet .netz-hinweis { left: 232px; } }
+.portal-projekt { margin-top: 22px; }
+.portal-beleg { align-items: flex-start; }
+.portal-aktionen { margin-top: 6px; gap: 6px; }
+.portal-aktionen .chip { font-size: 13px; padding: 4px 10px; }
+.portal-zahlen { background: var(--akzent); color: #fff; border-color: var(--akzent); }

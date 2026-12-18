@@ -1020,6 +1020,47 @@ await pruefe('R90: Rechnung per Link: Büro legt an, Kunde liest nur, „bezahlt
   await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKiRechnungen', tok)));
 });
 
+await pruefe('R91: Kundenportal: Büro schreibt den Stand, Kunde liest, lädt PDFs und schreibt nur Nachrichten', async () => {
+  const tok = 'P'.repeat(32);
+  const ab = (t) => Timestamp.fromMillis(Date.now() + t * 86400000);
+  const stand = (uid, t = 300, d = {}) => ({ token: tok, uid, kundeId: 'k1', status: 'aktiv', projekte: [], ablaufAm: ab(t), ...d });
+  const nachricht = (d = {}) => ({ name: 'Erika', telefon: '', text: 'Bitte zurückrufen', projektId: '', am: serverTimestamp(), status: 'neu', ...d });
+  const kunde = testEnv.unauthenticatedContext().firestore();
+  const P = 'bergerKiPortale';
+  await assertFails(setDoc(doc(kunde, P, tok), stand('admin-1')), 'ohne Login');
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-1'), P, tok), stand('mitarbeiter-1')), 'Mitarbeiter');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), P, tok), stand('admin-1', 400)), 'max. 366 Tage');
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), P, tok), stand('admin-1')));
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), P, tok), stand('admin-1', 300, { projekte: [{ id: 'p1' }] })), 'anderes Büro-Konto frischt auf');
+  await assertFails(setDoc(doc(bergerDb('buero-1'), P, tok), stand('buero-1')), 'Inhaber wechseln verboten');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), P, tok), stand('admin-1', 300, { kundeId: 'k2' })), 'Kunde wechseln verboten');
+  await assertSucceeds(getDoc(doc(kunde, P, tok)));
+  await assertFails(getDocs(collection(kunde, P)), 'kein Auflisten');
+  await assertFails(updateDoc(doc(kunde, P, tok), { offen: 0 }), 'Kunde ändert nichts');
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), P, tok, 'dateien', 'rechnung-R-1'), { name: 'R-1.pdf', inhalt: 'data:application/pdf;base64,AAAA' }));
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-1'), P, tok, 'dateien', 'x'), { name: 'x', inhalt: 'x' }), 'Mitarbeiter legt kein PDF ab');
+  await assertSucceeds(getDoc(doc(kunde, P, tok, 'dateien', 'rechnung-R-1')));
+  await assertFails(getDocs(collection(kunde, P, tok, 'dateien')), 'PDFs nicht auflisten');
+  await assertFails(setDoc(doc(kunde, P, tok, 'dateien', 'x'), { name: 'x', inhalt: 'x' }), 'Kunde legt kein PDF ab');
+  await assertSucceeds(setDoc(doc(kunde, P, tok, 'nachrichten', 'n1'), nachricht()));
+  await assertFails(setDoc(doc(kunde, P, tok, 'nachrichten', 'n2'), nachricht({ status: 'erledigt' })), 'nur neu');
+  await assertFails(setDoc(doc(kunde, P, tok, 'nachrichten', 'n3'), nachricht({ text: 'x'.repeat(2001) })), 'zu lang');
+  await assertFails(setDoc(doc(kunde, P, tok, 'nachrichten', 'n4'), nachricht({ am: Timestamp.fromMillis(0) })), 'falsche Zeit');
+  await assertFails(getDocs(collection(kunde, P, tok, 'nachrichten')), 'Kunde liest Nachrichten nicht');
+  await assertFails(getDocs(collection(bergerDb('mitarbeiter-1'), P, tok, 'nachrichten')), 'Mitarbeiter liest Nachrichten nicht');
+  await assertSucceeds(getDocs(collection(bergerDb('buero-1'), P, tok, 'nachrichten')));
+  await assertSucceeds(updateDoc(doc(bergerDb('buero-1'), P, tok, 'nachrichten', 'n1'), { status: 'erledigt' }));
+  await assertFails(updateDoc(doc(bergerDb('buero-1'), P, tok, 'nachrichten', 'n1'), { text: 'anders' }), 'Text bleibt');
+  const alt = 'Q'.repeat(32);
+  await testEnv.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), P, alt), stand('admin-1', -1, { token: alt })));
+  await assertFails(getDoc(doc(kunde, P, alt)), 'abgelaufen unsichtbar');
+  await assertFails(setDoc(doc(kunde, P, alt, 'nachrichten', 'n1'), nachricht()), 'abgelaufen keine Nachricht');
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), P, tok, 'nachrichten', 'n1')));
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), P, tok, 'dateien', 'rechnung-R-1')));
+  await assertFails(deleteDoc(doc(kunde, P, tok)), 'Kunde löscht nicht');
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), P, tok)));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

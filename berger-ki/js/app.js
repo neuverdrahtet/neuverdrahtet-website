@@ -25,7 +25,8 @@ import {
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
-import { links, terminLinks, rechnungLinks } from './links.js';
+import { links, terminLinks, rechnungLinks, portale } from './links.js';
+import { PORTAL_TAGE, portalInhalt, portalPdfs, pruefwert, dateiId } from './portal.js';
 import { rechnungLinkInhalt, paypalMeName, mitBezahllink, onlineZahlung } from './zahllink.js';
 import { kalender } from './kalender.js';
 import { TERMIN_ARTEN, freieSlots, slotsPruefen, terminLinkInhalt, reservierteSlots, terminAntwortUebernehmen } from './terminwahl.js';
@@ -1015,6 +1016,8 @@ async function renderProjekte() {
   setTimeout(() => synchronisiereLinks(projekte), 0);
   setTimeout(() => synchronisiereTerminLinks(projekte), 0);
   setTimeout(() => synchronisiereZahlLinks(projekte), 0);
+  setTimeout(() => synchronisierePortale(projekte, kunden), 0);
+  setTimeout(() => zeichnePortalPost(view.querySelector('#portal-post'), kunden).catch((err) => console.warn('Portal-Nachrichten:', err.message)), 0);
   setTimeout(() => { const box = view.querySelector('#plantafel'); if (box) zeichnePlantafel(box).catch((err) => { console.error(err); box.innerHTML = ''; }); }, 0);
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
@@ -1034,6 +1037,7 @@ async function renderProjekte() {
     </div>` : ''}
     <div class="uebersicht-kopf">
     <div id="web-anfragen"></div>
+    <div id="portal-post"></div>
     <div id="anfragen"></div>
     ${aufgaben.length || vHinweis || versandOffen.length || kalOffen || invFaellig.length ? `<div>
       <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0)}</span></div>
@@ -1687,6 +1691,7 @@ async function renderProjekt(id) {
   setTimeout(() => synchronisiereLinks([p]), 0);
   setTimeout(() => synchronisiereTerminLinks([p]), 0);
   setTimeout(() => synchronisiereZahlLinks([p]), 0);
+  setTimeout(() => synchronisierePortale([p]), 1500);
   setTimeout(() => holeMeldungen().then((n) => { if (n && plattform.pfad().includes(id) && !document.getElementById('sheet-bg')) route(); }), 0);
 
   view.innerHTML = `
@@ -6486,6 +6491,8 @@ async function renderKunde(id) {
       <button type="button" class="zeile" data-vertrag="${esc(v.id)}"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${esc(v.titel)}</span><span class="zeile-sub">${esc(INTERVALLE[v.intervall].name)} ${esc(formatEuro(vertragsWert(v, betrieb).netto))} netto · ${esc(vertragStatusText(v))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
     <button type="button" class="btn sekundaer block" id="neuer-vertrag" style="margin-top:12px">＋ Vertrag mit wiederkehrender Rechnung</button>
 
+    ${!mitarbeiterModus ? `<h2 class="h2">Kundenportal</h2>${portalBlock(kunde)}` : ''}
+
     ${ueb.belege.length ? `
       <h2 class="h2">Angebote & Rechnungen <small>${ueb.belege.length}</small></h2>
       <div class="karte">${ueb.belege.map((b, i) => `
@@ -6500,6 +6507,10 @@ async function renderKunde(id) {
     ${akteAbschnitt(eintraege, { kiFotos, projektNamen })}`;
 
   bindeAkte(eintraege, { kundeId: id }, kiFotos, projektNamen);
+  if (!mitarbeiterModus) {
+    bindePortalBlock(kunde);
+    if (portalAktiv(kunde)) setTimeout(() => portalAuffrischen(kunde, { projekte }).catch((err) => console.warn('Kundenportal:', err.message)), 0);
+  }
   view.querySelectorAll('[data-beleg]').forEach((el) => el.addEventListener('click', async () => {
     const b = ueb.belege[Number(el.dataset.beleg)];
     const voll = (await store.get('projekte', b.projekt.id)) || b.projekt;
@@ -8754,6 +8765,222 @@ async function synchronisiereZahlLinks(projekte) {
     }
   } finally { zahlPruefungLaeuft = false; }
   if (geaendert && plattform.pfad() === vorher && !document.getElementById('sheet-bg')) route();
+}
+
+// ---------------------------------------------------------------------------
+// Kundenportal: ein Link je Kunde (portal.html#token) mit Projekten, Belegen,
+// Bezahllinks, Terminen, PDFs und Nachrichten an den Betrieb
+// ---------------------------------------------------------------------------
+const portalAktiv = (k) => !!(k?.portal?.token && k.portal.ablaufAm > new Date().toISOString());
+
+function portalBlock(kunde) {
+  const pt = kunde.portal;
+  if (portalAktiv(kunde)) {
+    return `<div class="karte" style="padding:12px 14px">
+      <p style="margin:0 0 4px">🔗 Portal aktiv bis ${esc(formatDatum(pt.ablaufAm.slice(0, 10)))}</p>
+      <p class="mute klein" style="margin:0 0 10px">Stand vom ${esc(formatDatum(String(pt.aktualisiertAm || '').slice(0, 10)))}${pt.aktualisiertAm ? `, ${esc(new Date(pt.aktualisiertAm).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))} Uhr` : ''} · wird bei Änderungen automatisch aufgefrischt</p>
+      <div class="reihe" style="flex-wrap:wrap;gap:6px"><button type="button" class="btn sekundaer klein" id="pt-senden">Link senden</button><button type="button" class="btn sekundaer klein" id="pt-auffrischen">Jetzt auffrischen</button><a class="btn sekundaer klein" href="${esc(portale.url(pt.token))}" target="_blank" rel="noopener">Ansehen</a><button type="button" class="btn sekundaer klein" id="pt-weg">Zurückziehen</button></div>
+      <div id="pt-nachrichten"></div>
+    </div>`;
+  }
+  return `<p class="mute klein" style="margin-top:-4px">Ein Link für den Kunden: alle Angebote, Rechnungen (mit Bezahllink), Termine und PDFs an einem Ort – und der Kunde kann Ihnen direkt schreiben.</p>
+    <button type="button" class="btn sekundaer block" id="pt-erstellen">🔗 Kundenportal erstellen und senden</button>`;
+}
+
+const blobAlsDataUrl = (blob) => new Promise((ok, fehler) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => fehler(r.error); r.readAsDataURL(blob); });
+
+/** PDF eines Belegs fürs Portal (ohne Anhänge, damit es klein bleibt). */
+async function portalPdf(typ, beleg, projekt, kunde) {
+  const modul = await import('./pdf.js');
+  if (typ === 'angebot') {
+    return modul.angebotPdf({ projekt, betrieb, kunde, detailgrad: beleg.detailgrad || 'einzelpreise', schlusstext: schlusstextFuerBeleg(betrieb, 'angebot', beleg), anhaenge: [] });
+  }
+  const schluss = typeof beleg.schlusstext === 'string' ? beleg.schlusstext : beleg.storno ? '' : schlusstextFuerBeleg(betrieb, 'rechnung', beleg);
+  return modul.rechnungPdf({ projekt, betrieb, kunde, detailgrad: 'einzelpreise', beleg: { ...beleg, schlusstext: schluss }, schlusstext: schluss, anhaenge: [] });
+}
+
+/**
+ * Portalstand schreiben: geänderte PDFs hochladen, entfallene löschen.
+ * Liefert den gespeicherten Kunden (mit kunde.portal) oder den alten, wenn nichts zu tun war.
+ */
+async function portalAuffrischen(kunde, { projekte = null, erzwingen = false, token = null, ablaufAm = null } = {}) {
+  projekte ||= await store.list('projekte');
+  const alt = kunde.portal || {};
+  token ||= alt.token;
+  ablaufAm ||= alt.ablaufAm;
+  const dateienAlt = alt.token === token ? alt.dateien || {} : {};
+  const pdfs = portalPdfs(kunde, projekte);
+  const dateien = {};
+  for (const d of pdfs) dateien[d.id] = dateienAlt[d.id] && dateienAlt[d.id].startsWith(`${d.hash}:`) ? dateienAlt[d.id] : null;
+  const urls = { angebot: (t) => links.url(t), rechnung: (t) => rechnungLinks.url(t), termin: (t) => terminLinks.url(t) };
+  const vorlaeufig = portalInhalt({ kunde, projekte, betrieb, heute: heuteIso(), urls, pdf: (typ, b) => b?.nummer ? `${typ}:${b.nummer}` : '' });
+  const meldeUrl = await pushMeldeUrl().catch(() => '');
+  const signatur = pruefwert({ vorlaeufig, pdfs: pdfs.map((d) => [d.id, d.hash]), meldeUrl, ablaufAm });
+  if (!erzwingen && alt.token === token && alt.signatur === signatur) return kunde;
+  const ok = (id) => !!dateien[id]?.endsWith(':ok');
+  const stand = () => portalInhalt({ kunde, projekte, betrieb, heute: heuteIso(), urls, pdf: (typ, b) => (ok(dateiId(typ, b?.nummer)) ? dateiId(typ, b.nummer) : '') });
+  // Neues Portal zuerst anlegen (die PDFs darunter verlangen es), dann die PDFs
+  if (alt.token !== token) await portale.schreibe(token, nutzer.uid, { ...stand(), kundeId: kunde.id, ablaufAm, meldeUrl });
+  for (const d of pdfs) {
+    if (dateien[d.id] !== null) continue;
+    try {
+      const pdf = await portalPdf(d.typ, d.beleg, d.projekt, kunde);
+      const inhalt = await blobAlsDataUrl(pdf.blob);
+      if (inhalt.length >= 990000) { dateien[d.id] = `${d.hash}:zu-gross`; continue; }
+      await portale.dateiSchreiben(token, d.id, { name: pdf.dateiname, inhalt });
+      dateien[d.id] = `${d.hash}:ok`;
+    } catch (err) {
+      console.warn('Portal-PDF', d.id, err.message);
+    }
+  }
+  for (const id of Object.keys(dateienAlt)) if (!(id in dateien) && dateienAlt[id].endsWith(':ok')) await portale.dateiLoeschen(token, id).catch(() => {});
+  await portale.schreibe(token, nutzer.uid, { ...stand(), kundeId: kunde.id, ablaufAm, meldeUrl });
+  const portal = { token, ablaufAm, erstelltAm: alt.token === token ? alt.erstelltAm : new Date().toISOString(), aktualisiertAm: new Date().toISOString(), signatur, dateien: Object.fromEntries(Object.entries(dateien).filter(([, v]) => v)) };
+  const neu = { ...((await store.get('kunden', kunde.id)) || kunde), portal };
+  await store.put('kunden', neu);
+  return neu;
+}
+
+async function portalErstellen(kunde) {
+  if (portalAktiv(kunde)) await portale.loesche(kunde.portal.token).catch(() => {});
+  const token = portale.neuerToken();
+  const ablaufAm = new Date(Date.now() + PORTAL_TAGE * 86400000).toISOString();
+  return portalAuffrischen(kunde, { token, ablaufAm, erzwingen: true });
+}
+
+async function portalSenden(kunde) {
+  const url = portale.url(kunde.portal.token);
+  const text = `${briefAnredeText(kunde)}\n\nunter diesem Link finden Sie ab sofort alle Angebote, Rechnungen, Termine und Unterlagen zu Ihren Aufträgen bei uns – immer auf dem aktuellen Stand. Rechnungen können Sie dort auch direkt bezahlen, und Sie können uns über die Seite jederzeit eine Nachricht schicken:\n${url}\n\nBitte geben Sie den Link nicht weiter.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}${betrieb.telefon ? `\n${betrieb.telefon}` : ''}`;
+  const betreff = `Ihr Kundenportal bei ${betrieb.firmenname || 'uns'}`;
+  const an = kunde.email || kunde.rechnungEmail;
+  const wa = whatsappNummer(kunde.mobil || kunde.telefon);
+  const kannSenden = !!an && mail.verfuegbar && mail.bereit();
+  const s = sheet(`
+    <h3>Kundenportal senden</h3>
+    <p class="mute" style="margin-top:-8px">${esc(kundenName(kunde))} · gültig bis ${esc(formatDatum(kunde.portal.ablaufAm.slice(0, 10)))}</p>
+    <label class="feld"><span>Nachricht</span><textarea id="pts-text" rows="10">${esc(text)}</textarea></label>
+    <div style="display:grid;gap:8px;margin-top:10px">
+      ${kannSenden ? `<button type="button" class="btn block" data-pts="mail">✉️ Per E-Mail an ${esc(an)} senden</button>` : ''}
+      ${an ? `<button type="button" class="btn ${kannSenden ? 'sekundaer' : ''} block" data-pts="mailto">E-Mail an ${esc(an)} vorbereiten</button>` : ''}
+      ${wa ? `<button type="button" class="btn sekundaer block" data-pts="whatsapp">💬 Per WhatsApp an ${esc(kunde.mobil || kunde.telefon)}</button>` : ''}
+      <button type="button" class="btn sekundaer block" data-pts="kopieren">${navigator.share ? 'Teilen …' : 'Nachricht kopieren'}</button>
+      <button type="button" class="btn sekundaer block" data-pts="link">Nur den Link kopieren</button>
+    </div>`);
+  s.querySelectorAll('[data-pts]').forEach((btn) => btn.addEventListener('click', async () => {
+    const was = btn.dataset.pts;
+    const t = s.querySelector('#pts-text').value.trim();
+    try {
+      if (was === 'mail') { btn.disabled = true; await mail.sende({ an, betreff, text: t }); toast(`Portal-Link an ${an} gesendet`, 'ok'); }
+      else if (was === 'mailto') location.href = `mailto:${encodeURIComponent(an)}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(t)}`;
+      else if (was === 'whatsapp') window.open(`https://wa.me/${wa}?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
+      else if (was === 'kopieren' && navigator.share) {
+        try { await navigator.share({ title: betreff, text: t }); } catch (err) { if (err?.name === 'AbortError') return; throw err; }
+      } else { await navigator.clipboard.writeText(was === 'link' ? url : t); toast(was === 'link' ? 'Link kopiert' : 'Nachricht kopiert', 'ok'); }
+      schliesseSheet();
+    } catch (err) { btn.disabled = false; toast(err.message || 'Senden fehlgeschlagen', 'fehler'); }
+  }));
+}
+
+function nachrichtZeile(n, kundeName = '') {
+  return `<div class="zeile aufgabe" data-pn="${esc(n.id)}">
+    <span class="aufgabe-icon" aria-hidden="true">💬</span>
+    <span class="zeile-main"><span class="zeile-titel">${esc(n.name)}${kundeName && kundeName !== n.name ? ` <span class="mute">(${esc(kundeName)})</span>` : ''}${n.status === 'neu' ? ' <span class="marke warn">neu</span>' : ''}</span>
+    <span class="zeile-sub" style="white-space:pre-wrap">${esc(n.text)}</span>
+    <span class="zeile-sub">${esc([n.telefon && `☎ ${n.telefon}`, n.am && relativesDatum(n.am)].filter(Boolean).join(' · '))}</span></span>
+    ${n.status !== 'erledigt' ? `<button type="button" class="rund klein-rund" data-pn-erledigt="${esc(n.id)}" aria-label="Erledigt" title="Erledigt">✓</button>` : ''}
+  </div>`;
+}
+
+async function zeichnePortalNachrichten(box, kunde) {
+  if (!box || !portalAktiv(kunde)) return;
+  const liste = await portale.nachrichten(kunde.portal.token).catch(() => []);
+  if (!box.isConnected || !liste.length) return;
+  box.innerHTML = `<div class="label" style="margin-top:12px"><span>Nachrichten aus dem Portal</span><span>${liste.length}</span></div>
+    <div class="karte">${liste.slice(0, 20).map((n) => nachrichtZeile(n)).join('')}</div>`;
+  box.querySelectorAll('[data-pn-erledigt]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await portale.nachrichtStatus(kunde.portal.token, b.dataset.pnErledigt, 'erledigt'); portalPost.liste = portalPost.liste.filter((x) => x.id !== b.dataset.pnErledigt); await zeichnePortalNachrichten(box, kunde); } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
+  }));
+  // gesehen: "neu" -> "gelesen"
+  for (const n of liste.filter((x) => x.status === 'neu')) portale.nachrichtStatus(kunde.portal.token, n.id, 'gelesen').catch(() => {});
+}
+
+function bindePortalBlock(kunde) {
+  const knopf = (sel, f) => view.querySelector(sel)?.addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try { await f(); } catch (err) { toast(err.message, 'fehler'); } finally { b.disabled = false; }
+  });
+  knopf('#pt-erstellen', async () => { toast('Kundenportal wird erstellt …'); const neu = await portalErstellen(kunde); route(); portalSenden(neu); });
+  knopf('#pt-senden', async () => portalSenden(kunde));
+  knopf('#pt-auffrischen', async () => { await portalAuffrischen(kunde, { erzwingen: true }); toast('Kundenportal aufgefrischt', 'ok'); route(); });
+  knopf('#pt-weg', async () => {
+    if (!(await bestaetigen('Kundenportal zurückziehen? Der Link funktioniert danach nicht mehr, Nachrichten des Kunden werden gelöscht.', { ja: 'Zurückziehen' }))) return;
+    await portale.loesche(kunde.portal.token);
+    const { portal, ...rest } = (await store.get('kunden', kunde.id)) || kunde;
+    await store.put('kunden', rest);
+    toast('Kundenportal zurückgezogen', 'ok');
+    route();
+  });
+  zeichnePortalNachrichten(view.querySelector('#pt-nachrichten'), kunde).catch((err) => console.warn('Portal-Nachrichten:', err.message));
+}
+
+/** Neue Nachrichten aus allen Portalen (für die Startseite). */
+const portalPost = { liste: [], geprueft: 0, laeuft: false };
+async function zeichnePortalPost(box, kunden) {
+  if (!box) return;
+  const mitPortal = kunden.filter((k) => !k._geloescht && portalAktiv(k));
+  if (!mitPortal.length) { box.innerHTML = ''; return; }
+  if (Date.now() - portalPost.geprueft > 30000 && !portalPost.laeuft) {
+    portalPost.laeuft = true;
+    try {
+      const alle = await Promise.all(mitPortal.map(async (k) => (await portale.nachrichten(k.portal.token).catch(() => [])).filter((n) => n.status !== 'erledigt').map((n) => ({ ...n, kunde: k }))));
+      portalPost.liste = alle.flat().sort((a, b) => String(b.am).localeCompare(String(a.am)));
+      portalPost.geprueft = Date.now();
+    } finally { portalPost.laeuft = false; }
+  }
+  if (!box.isConnected) return;
+  const liste = portalPost.liste;
+  if (!liste.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `
+    <div class="label"><span>💬 Nachrichten aus dem Kundenportal</span><span>${liste.length}</span></div>
+    <div class="karte" style="margin-bottom:22px">${liste.slice(0, 6).map((n) => nachrichtZeile(n, kundenName(n.kunde))).join('')}
+      ${liste.length > 6 ? `<p class="mute klein" style="padding:8px 14px">… und ${liste.length - 6} weitere</p>` : ''}</div>`;
+  box.querySelectorAll('[data-pn]').forEach((z) => z.querySelector('.zeile-main').addEventListener('click', () => {
+    const n = liste.find((x) => x.id === z.dataset.pn);
+    if (n) geheZu(`#/k/${encodeURIComponent(n.kunde.id)}`);
+  }));
+  box.querySelectorAll('[data-pn-erledigt]').forEach((b) => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const n = liste.find((x) => x.id === b.dataset.pnErledigt);
+    b.disabled = true;
+    try {
+      await portale.nachrichtStatus(n.kunde.portal.token, n.id, 'erledigt');
+      portalPost.liste = portalPost.liste.filter((x) => x.id !== n.id);
+      await zeichnePortalPost(box, kunden);
+    } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
+  }));
+}
+
+/** Portale im Hintergrund auffrischen, wenn sich etwas geändert hat (höchstens alle 60 s je Kunde). */
+const portalGeprueft = new Map();
+let portalSyncLaeuft = false;
+async function synchronisierePortale(projekte, kunden = null) {
+  if (portalSyncLaeuft || mitarbeiterModus) return;
+  portalSyncLaeuft = true;
+  try {
+    kunden ||= await store.list('kunden');
+    // Projektansicht (wenige Projekte): nur deren Kunden; Startseite: alle
+    const nur = projekte.length <= 3 ? new Set(projekte.map((p) => p.kundeId).filter(Boolean)) : null;
+    for (const k of kunden) {
+      if (k._geloescht || !portalAktiv(k) || (nur && !nur.has(k.id))) continue;
+      if (Date.now() - (portalGeprueft.get(k.id) || 0) < 60000) continue;
+      portalGeprueft.set(k.id, Date.now());
+      await portalAuffrischen(k, { projekte: await store.list('projekte') }).catch((err) => console.warn('Kundenportal', k.id, err.message));
+    }
+  } catch (err) {
+    console.warn('Kundenportale:', err.message);
+  } finally { portalSyncLaeuft = false; }
 }
 
 // ---------------------------------------------------------------------------

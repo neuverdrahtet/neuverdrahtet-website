@@ -5,7 +5,7 @@
 // (siehe firestore.rules). Im Demo-Modus im localStorage dieses Browsers.
 import { CONFIG, DEMO_MODUS } from './config.js';
 import { initializeApp, getApps } from '../vendor/firebase/firebase-app.js';
-import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp, Timestamp } from '../vendor/firebase/firebase-firestore.js';
+import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp, Timestamp, collection, addDoc, getDocs } from '../vendor/firebase/firebase-firestore.js';
 
 const db = () => getFirestore(getApps()[0] || initializeApp(CONFIG.firebase));
 const iso = (t) => (t?.toDate ? t.toDate().toISOString() : t || '');
@@ -108,3 +108,129 @@ export const terminLinks = linkSpeicher({ SAMMLUNG: CONFIG.terminSammlung || 'te
 
 /** Rechnung online ansehen und bezahlen (rechnungLinks/{token}); "bezahlt" setzt nur der KI-Server. */
 export const rechnungLinks = linkSpeicher({ SAMMLUNG: CONFIG.rechnungSammlung || 'rechnungLinks', DEMO_KEY: 'kk-demo-rechnungslinks', seite: 'rechnung.html', art: 'rechnung' });
+
+/**
+ * Kundenportal (<portalSammlung>/{token}): Stand für den Kunden, PDFs unter
+ * dateien/{id}, Nachrichten des Kunden unter nachrichten/{id}. Den Stand
+ * schreibt nur der Betrieb; der Kunde liest und schreibt Nachrichten.
+ */
+function portalSpeicher({ SAMMLUNG, DEMO_KEY, seite }) {
+  const ref = (token, ...rest) => doc(db(), SAMMLUNG, token, ...rest);
+  const demoAlle = () => { try { return JSON.parse(localStorage.getItem(DEMO_KEY) || '{}'); } catch { return {}; } };
+  const demoSchreib = (alle) => localStorage.setItem(DEMO_KEY, JSON.stringify(alle));
+  const demoAendern = (token, f) => { const alle = demoAlle(); if (!alle[token]) throw new Error('Portal nicht gefunden.'); f(alle[token]); demoSchreib(alle); };
+  const gueltig = (token) => /^[\w-]{32,}$/.test(token || '');
+
+  return {
+    neuerToken: links.neuerToken,
+    url(token) { return new URL(`${seite}#${token}`, location.href).href; },
+
+    /** Stand anlegen oder ersetzen (inhalt.ablaufAm als ISO-Datum). */
+    async schreibe(token, uid, inhalt) {
+      const daten = { ...sauber(inhalt), token, uid, status: 'aktiv' };
+      if (DEMO_MODUS) {
+        const alle = demoAlle();
+        alle[token] = { ...daten, dateien: alle[token]?.dateien || {}, nachrichten: alle[token]?.nachrichten || {}, aktualisiertAm: new Date().toISOString() };
+        demoSchreib(alle);
+        return;
+      }
+      await setDoc(ref(token), { ...daten, ablaufAm: Timestamp.fromDate(new Date(inhalt.ablaufAm)), aktualisiertAm: serverTimestamp() });
+    },
+
+    /** Stand oder null (unbekannt, abgelaufen, zurückgezogen). */
+    async lies(token, { alsKunde = false } = {}) {
+      if (!gueltig(token)) return null;
+      if (DEMO_MODUS) {
+        const p = demoAlle()[token];
+        if (!p || (alsKunde && p.ablaufAm < new Date().toISOString())) return null;
+        const { dateien, nachrichten, ...rest } = p;
+        return rest;
+      }
+      try {
+        const s = await getDoc(ref(token));
+        if (!s.exists()) return null;
+        const d = s.data();
+        return { ...d, ablaufAm: iso(d.ablaufAm), aktualisiertAm: iso(d.aktualisiertAm) };
+      } catch (err) {
+        if (err?.code === 'permission-denied') return null;
+        throw err;
+      }
+    },
+
+    async dateiSchreiben(token, id, datei) {
+      if (DEMO_MODUS) { demoAendern(token, (p) => { p.dateien[id] = sauber(datei); }); return; }
+      await setDoc(ref(token, 'dateien', id), sauber(datei));
+    },
+
+    /** { name, inhalt (Data-URL) } oder null */
+    async dateiLies(token, id) {
+      if (!gueltig(token) || !/^[\w-]{1,120}$/.test(id || '')) return null;
+      if (DEMO_MODUS) return demoAlle()[token]?.dateien?.[id] || null;
+      try {
+        const s = await getDoc(ref(token, 'dateien', id));
+        return s.exists() ? s.data() : null;
+      } catch (err) {
+        if (err?.code === 'permission-denied') return null;
+        throw err;
+      }
+    },
+
+    async dateiLoeschen(token, id) {
+      if (DEMO_MODUS) { demoAendern(token, (p) => { delete p.dateien[id]; }); return; }
+      await deleteDoc(ref(token, 'dateien', id));
+    },
+
+    /** Kunde schreibt dem Betrieb; meldeUrl: Push ans Büro (Best-Effort). */
+    async sendeNachricht(token, n, { meldeUrl = '' } = {}) {
+      if (DEMO_MODUS) {
+        const id = links.neuerToken().slice(0, 20);
+        const alle = demoAlle();
+        const p = alle[token];
+        if (!p || p.ablaufAm < new Date().toISOString()) throw new Error('Dieses Kundenportal ist nicht mehr gültig.');
+        p.nachrichten[id] = { ...sauber(n), am: new Date().toISOString(), status: 'neu' };
+        demoSchreib(alle);
+        return id;
+      }
+      let r;
+      try {
+        r = await addDoc(collection(db(), SAMMLUNG, token, 'nachrichten'), { ...sauber(n), am: serverTimestamp(), status: 'neu' });
+      } catch (err) {
+        if (err?.code === 'permission-denied') throw new Error('Dieses Kundenportal ist nicht mehr gültig.');
+        throw err;
+      }
+      if (meldeUrl) {
+        try {
+          const u = new URL(meldeUrl);
+          if (u.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(u.hostname)) {
+            fetch(u.href, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ art: 'portal', token, id: r.id }), keepalive: true }).catch(() => {});
+          }
+        } catch { /* ungültige Adresse */ }
+      }
+      return r.id;
+    },
+
+    /** Nachrichten eines Portals (nur Betrieb), neueste zuerst. */
+    async nachrichten(token) {
+      if (DEMO_MODUS) return Object.entries(demoAlle()[token]?.nachrichten || {}).map(([id, n]) => ({ id, ...n })).sort((a, b) => String(b.am).localeCompare(String(a.am)));
+      const s = await getDocs(collection(db(), SAMMLUNG, token, 'nachrichten'));
+      return s.docs.map((d) => ({ id: d.id, ...d.data(), am: iso(d.data().am) })).sort((a, b) => String(b.am).localeCompare(String(a.am)));
+    },
+
+    async nachrichtStatus(token, id, status) {
+      if (DEMO_MODUS) { demoAendern(token, (p) => { if (p.nachrichten[id]) p.nachrichten[id].status = status; }); return; }
+      await updateDoc(ref(token, 'nachrichten', id), { status });
+    },
+
+    /** Portal mit Dateien und Nachrichten entfernen. */
+    async loesche(token) {
+      if (DEMO_MODUS) { const alle = demoAlle(); delete alle[token]; demoSchreib(alle); return; }
+      for (const sub of ['dateien', 'nachrichten']) {
+        const s = await getDocs(collection(db(), SAMMLUNG, token, sub)).catch(() => null);
+        await Promise.all((s?.docs || []).map((d) => deleteDoc(d.ref)));
+      }
+      await deleteDoc(ref(token)).catch((e) => { if (e?.code !== 'not-found') throw e; });
+    },
+  };
+}
+
+export const portale = portalSpeicher({ SAMMLUNG: CONFIG.portalSammlung || 'kundenPortale', DEMO_KEY: 'kk-demo-portale', seite: 'portal.html' });

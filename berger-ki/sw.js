@@ -2,15 +2,15 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v53';
+const CACHE = 'kk-v54';
 const DATEIEN = [
-  './', './index.html', './angebot.html', './termin.html', './rechnung.html', './manifest.webmanifest', './css/app.css',
+  './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg',
   './js/anbindung.js', './js/anfragen.js', './js/app.js', './js/auth.js', './js/bank.js', './js/baustelle.js', './js/bewertung.js',
   './js/config.js', './js/datanorm.js', './js/datev.js', './js/eingang.js', './js/erechnung.js', './js/gaeb.js', './js/geraete.js', './js/girocode.js',
   './js/gobd.js', './js/ids.js', './js/import.js', './js/inventar.js', './js/kalender.js', './js/ki.js', './js/kunde-angebot.js',
-  './js/kunde-rechnung.js', './js/kunde-termin.js', './js/links.js', './js/logik.js', './js/lohn.js', './js/mail.js', './js/offline.js', './js/pdf.js', './js/plantafel.js',
-  './js/plattform.js', './js/postfach.js', './js/push.js', './js/prompts.js', './js/protokolle.js', './js/pruefung.js', './js/store.js',
+  './js/kunde-portal.js', './js/kunde-rechnung.js', './js/kunde-termin.js', './js/links.js', './js/logik.js', './js/lohn.js', './js/mail.js', './js/offline.js', './js/pdf.js', './js/plantafel.js',
+  './js/plattform.js', './js/portal.js', './js/postfach.js', './js/push.js', './js/prompts.js', './js/protokolle.js', './js/pruefung.js', './js/store.js',
   './js/team-zugang.js', './js/team.js', './js/terminwahl.js', './js/texte.js', './js/ui.js', './js/umzug.js', './js/unterschrift.js', './js/zahllink.js',
   './js/verbindungen.js', './js/versand.js', './js/vertraege.js', './js/zugferd.js',
   './vendor/firebase/firebase-app.js', './vendor/firebase/firebase-auth.js', './vendor/firebase/firebase-firestore.js', './vendor/firebase/firebase-storage.js',
@@ -69,7 +69,7 @@ self.addEventListener('notificationclick', (e) => {
   const url = e.notification.data?.url || self.registration.scope;
   e.waitUntil((async () => {
     const fenster = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const app = fenster.find((c) => c.url.startsWith(self.registration.scope) && !/\/(angebot|termin|rechnung)\.html/.test(c.url));
+    const app = fenster.find((c) => c.url.startsWith(self.registration.scope) && !/\/(angebot|termin|rechnung|portal)\.html/.test(c.url));
     if (app) {
       app.postMessage({ typ: 'kk-oeffne', url });
       return app.focus();
