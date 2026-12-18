@@ -200,6 +200,7 @@ export function rundeCent(x) {
 }
 
 export function positionsBetrag(pos) {
+  if (pos.ohneGb) return 0; // Bedarfs-/Alternativposition (GAEB): nur Einheitspreis
   return rundeCent((Number(pos.menge) || 0) * (Number(pos.einzelpreis) || 0));
 }
 

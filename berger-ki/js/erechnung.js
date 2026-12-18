@@ -101,7 +101,7 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
   const istStorno = !!beleg.storno;
   const faktor = istStorno ? -1 : 1;
   const steuer = { kleinunternehmer: !!beleg.kleinunternehmer, steuersatz: Number(beleg.steuersatz) || 0, steuerart: beleg.steuerart || '' };
-  const positionen = (beleg.positionen || []).map((p) => ({ ...p, menge: faktor * (Number(p.menge) || 0) }));
+  const positionen = (beleg.positionen || []).filter((p) => !p.ohneGb).map((p) => ({ ...p, menge: faktor * (Number(p.menge) || 0) }));
   const s = summen(positionen, steuer);
   const gesamt = steuer.kleinunternehmer ? s.netto : s.brutto;
   // Schlussrechnung: bereits gezahlte Abschläge als Vorauszahlung (BT-113)
@@ -214,7 +214,7 @@ export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
   const istStorno = !!beleg.storno;
   const faktor = istStorno ? -1 : 1;
   const steuer = { kleinunternehmer: !!beleg.kleinunternehmer, steuersatz: Number(beleg.steuersatz) || 0, steuerart: beleg.steuerart || '' };
-  const positionen = (beleg.positionen || []).map((p) => ({ ...p, menge: faktor * (Number(p.menge) || 0) }));
+  const positionen = (beleg.positionen || []).filter((p) => !p.ohneGb).map((p) => ({ ...p, menge: faktor * (Number(p.menge) || 0) }));
   const s = summen(positionen, steuer);
   const gesamt = steuer.kleinunternehmer ? s.netto : s.brutto;
   const vorausbezahlt = belegBetraege(beleg).abzuege.gesamt;
