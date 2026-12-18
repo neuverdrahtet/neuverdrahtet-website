@@ -615,9 +615,101 @@ service cloud.firestore {
     //                                  Konten (CONFIG.gemeinsamerBestand); der
     //                                  eigene Bestand bergerKi/{uid} bleibt als
     //                                  Sicherung lesbar (Übernahme).
+    // --- Berger KI: eigene Konten und Rollen ---------------------------
+    // Wer Berger KI nutzen darf, steht in bergerKiKonten/{uid} (rolle admin,
+    // buero oder mitarbeiter). Werkora-Rollen (users/{uid}) gelten zusätzlich
+    // nur, solange in bergerKiEinstellungen/zugang werkoraLogin nicht false
+    // ist - das schaltet nur ein Berger-KI-Admin um. Solange es an ist,
+    // übernimmt die App Werkora-Konten beim ersten Login als eigene Konten.
+    function bkKontoPfad() { return /databases/$(database)/documents/bergerKiKonten/$(request.auth.uid); }
+    function bkKonto() { return isSignedIn() && exists(bkKontoPfad()) ? get(bkKontoPfad()).data : {}; }
+    function bkRolle() { return bkKonto().get('rolle', null); }
+    function bkAdmin() { return isSignedIn() && bkRolle() == 'admin'; }
+    function bkZugangPfad() { return /databases/$(database)/documents/bergerKiEinstellungen/zugang; }
+    function werkoraLoginAn() { return !exists(bkZugangPfad()) || get(bkZugangPfad()).data.get('werkoraLogin', true) != false; }
+    function bkBuero() { return isSignedIn() && (bkRolle() in ['admin', 'buero'] || (werkoraLoginAn() && isAdminOrBuero())); }
+    function bkMitarbeiterId() {
+      return bkRolle() == 'mitarbeiter' ? bkKonto().get('mitarbeiterId', '')
+        : (werkoraLoginAn() && hasRole(['mitarbeiter', 'techniker']) ? myMitarbeiterId() : '');
+    }
+
+    match /bergerKiKonten/{konto} {
+      function kontoOk(d) {
+        return d.keys().hasOnly(['uid', 'email', 'name', 'betrieb', 'rolle', 'mitarbeiterId', 'einladung', 'quelle', 'seit', 'geaendertVon', 'geaendertAm'])
+          && d.uid == konto
+          && d.rolle in ['admin', 'buero', 'mitarbeiter']
+          && d.get('mitarbeiterId', '') is string && d.get('mitarbeiterId', '').size() <= 64
+          && d.get('name', '') is string && d.get('name', '').size() <= 80
+          && d.get('email', '') is string && d.get('email', '').size() <= 120;
+      }
+      function einladungPfad() { return /databases/$(database)/documents/bergerKiEinladungen/$(request.resource.data.einladung); }
+      allow get: if isSignedIn() && (request.auth.uid == konto || bkBuero());
+      allow list: if bkBuero();
+      // Übernahme aus Werkora (nur solange erlaubt): gleiche Rolle wie dort
+      allow create: if isSignedIn() && request.auth.uid == konto && kontoOk(request.resource.data)
+        && request.resource.data.quelle == 'werkora' && werkoraLoginAn()
+        && ((request.resource.data.rolle in ['admin', 'buero'] && myRole() == request.resource.data.rolle)
+          || (request.resource.data.rolle == 'mitarbeiter' && hasRole(['mitarbeiter', 'techniker'])
+            && myMitarbeiterId() is string && myMitarbeiterId().size() > 0
+            && request.resource.data.mitarbeiterId == myMitarbeiterId()));
+      // Einladung einlösen (zusammen mit der Einladung in einem Schreibvorgang)
+      allow create: if isSignedIn() && request.auth.uid == konto && kontoOk(request.resource.data)
+        && request.resource.data.quelle == 'einladung'
+        && request.resource.data.einladung is string
+        && get(einladungPfad()).data.eingeloestVon == null
+        && get(einladungPfad()).data.ablaufAm > request.time
+        && get(einladungPfad()).data.rolle == request.resource.data.rolle
+        && get(einladungPfad()).data.get('mitarbeiterId', '') == request.resource.data.get('mitarbeiterId', '')
+        && getAfter(einladungPfad()).data.eingeloestVon == konto;
+      // Admin ändert Rolle/Name anderer Konten (nie das eigene - so bleibt immer ein Admin)
+      allow update: if bkAdmin() && konto != request.auth.uid && kontoOk(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rolle', 'name', 'mitarbeiterId', 'geaendertVon', 'geaendertAm']);
+      allow delete: if isSignedIn() && konto != request.auth.uid
+        && (bkAdmin() || (bkBuero() && resource.data.rolle == 'mitarbeiter'));
+    }
+
+    // Einladung mit Rolle: Admin lädt Admin/Büro/Mitarbeiter ein, Büro nur
+    // Mitarbeiter. Wer den Code kennt, darf ihn genau einmal einlösen.
+    match /bergerKiEinladungen/{code} {
+      allow get: if isSignedIn();
+      allow list: if bkBuero();
+      allow create: if isSignedIn() && code.size() >= 12
+        && request.resource.data.keys().hasOnly(['code', 'betrieb', 'rolle', 'mitarbeiterId', 'name', 'erstelltVon', 'erstelltAm', 'ablaufAm', 'eingeloestVon'])
+        && request.resource.data.code == code
+        && request.resource.data.erstelltVon == request.auth.uid
+        && request.resource.data.rolle in ['admin', 'buero', 'mitarbeiter']
+        && (bkAdmin() || (bkBuero() && request.resource.data.rolle == 'mitarbeiter'))
+        && request.resource.data.get('mitarbeiterId', '') is string
+        && (request.resource.data.rolle != 'mitarbeiter' || request.resource.data.get('mitarbeiterId', '').size() > 0)
+        && request.resource.data.eingeloestVon == null
+        && request.resource.data.ablaufAm is timestamp
+        && request.resource.data.ablaufAm < request.time + duration.value(31, 'd');
+      allow update: if isSignedIn()
+        && resource.data.eingeloestVon == null
+        && resource.data.ablaufAm > request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['eingeloestVon', 'eingeloestAm'])
+        && request.resource.data.eingeloestVon == request.auth.uid
+        && getAfter(/databases/$(database)/documents/bergerKiKonten/$(request.auth.uid)).data.einladung == code;
+      allow delete: if bkBuero();
+    }
+
+    // zugang: { werkoraLogin } - nur ein Berger-KI-Admin schaltet Werkora ab/an.
+    // verbindungen: KI-Worker, Lexware-Worker (mit App-Secret), Google-Client-ID.
+    match /bergerKiEinstellungen/{id} {
+      function txt(d, feld, max) { return d.get(feld, '') is string && d.get(feld, '').size() <= max; }
+      allow get: if isSignedIn() && (id == 'zugang' || bkBuero());
+      allow write: if id == 'zugang' && bkAdmin()
+        && request.resource.data.keys().hasOnly(['werkoraLogin', 'geaendertVon', 'geaendertAm'])
+        && request.resource.data.werkoraLogin is bool;
+      allow write: if id == 'verbindungen' && (bkAdmin() || (werkoraLoginAn() && isAdmin()))
+        && request.resource.data.keys().hasOnly(['kiApiUrl', 'lexwareUrl', 'lexwareSecret', 'googleClientId', 'uebernommenAm', 'geaendertVon', 'geaendertAm'])
+        && txt(request.resource.data, 'kiApiUrl', 300) && txt(request.resource.data, 'lexwareUrl', 300)
+        && txt(request.resource.data, 'lexwareSecret', 300) && txt(request.resource.data, 'googleClientId', 300);
+    }
+
     match /bergerKi/{uid} {
       function bergerKiZugriff() {
-        return isSignedIn() && isAdminOrBuero() && (request.auth.uid == uid || uid == 'gemeinsam');
+        return isSignedIn() && bkBuero() && (request.auth.uid == uid || uid == 'gemeinsam');
       }
       allow read, write: if bergerKiZugriff();
 
@@ -629,30 +721,30 @@ service cloud.firestore {
           && request.resource.data.id == id;
       }
 
-      // Mitarbeiter-Zugang (nur im gemeinsamen Bestand): Werkora-Konten mit
-      // Rolle mitarbeiter/techniker lesen nur Baustellenblätter (ohne Preise),
+      // Mitarbeiter-Zugang (nur im gemeinsamen Bestand): Konten mit Rolle
+      // mitarbeiter (Berger KI, oder Werkora mitarbeiter/techniker, solange
+      // Werkora-Login an ist) lesen nur Baustellenblätter (ohne Preise),
       // denen ihre mitarbeiterId zugeteilt ist, und legen Meldungen an, die das
       // Büro übernimmt. Projekte, Kunden, Belege bleiben für sie gesperrt.
       function teamKonto() {
-        return uid == 'gemeinsam' && hasRole(['mitarbeiter', 'techniker'])
-          && myMitarbeiterId() is string && myMitarbeiterId().size() > 0;
+        return uid == 'gemeinsam' && bkMitarbeiterId() is string && bkMitarbeiterId().size() > 0;
       }
       match /baustellen/{id} {
-        allow get, list: if teamKonto() && myMitarbeiterId() in resource.data.mitarbeiterIds;
+        allow get, list: if teamKonto() && bkMitarbeiterId() in resource.data.mitarbeiterIds;
       }
       match /meldungen/{id} {
-        allow get, list: if teamKonto() && resource.data.mitarbeiterId == myMitarbeiterId();
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
         allow create: if teamKonto()
           && request.resource.data.keys().hasOnly(['id', 'projektId', 'mitarbeiterId', 'uid', 'name', 'art', 'daten', 'am'])
           && request.resource.data.id == id
           && request.resource.data.uid == request.auth.uid
-          && request.resource.data.mitarbeiterId == myMitarbeiterId()
+          && request.resource.data.mitarbeiterId == bkMitarbeiterId()
           && request.resource.data.art in ['tagebuch', 'mangel', 'mangelErledigt', 'check', 'foto', 'notiz']
           && request.resource.data.daten is map
           && request.resource.data.name is string && request.resource.data.name.size() <= 80
           && request.resource.data.am is string && request.resource.data.am.size() <= 40
           && request.resource.data.projektId is string
-          && myMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(request.resource.data.projektId)).data.mitarbeiterIds;
+          && bkMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(request.resource.data.projektId)).data.mitarbeiterIds;
       }
 
       // Team in Berger KI (config werkora.team = 'bergerKi'): Plantafel-Termine
@@ -660,19 +752,19 @@ service cloud.firestore {
       // ihre Termine und Wochenfreigaben, Zeiten nur für sich selbst und nicht
       // in freigegebenen Wochen (wie ki-kalkulator/firestore.rules).
       match /termine/{id} {
-        allow get, list: if teamKonto() && myMitarbeiterId() in resource.data.mitarbeiterIds;
+        allow get, list: if teamKonto() && bkMitarbeiterId() in resource.data.mitarbeiterIds;
       }
       match /freigaben/{id} {
-        allow get, list: if teamKonto() && resource.data.mitarbeiterId == myMitarbeiterId();
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
       }
       match /zeiten/{id} {
         function offeneWoche(d) {
-          return !exists(/databases/$(database)/documents/bergerKi/gemeinsam/freigaben/$(d.woche + '_' + myMitarbeiterId()));
+          return !exists(/databases/$(database)/documents/bergerKi/gemeinsam/freigaben/$(d.woche + '_' + bkMitarbeiterId()));
         }
         function zeitOk(d) {
           return d.keys().hasOnly(['id', 'mitarbeiterId', 'datum', 'woche', 'startzeit', 'endzeit', 'pauseMinuten', 'dauerMinuten', 'projektId', 'taetigkeit', 'beschreibung', 'quelle', 'laeuft', 'startAm', 'uid', 'erstelltAm', 'aktualisiertAm', 'geaendertVon'])
             && d.id == id
-            && d.mitarbeiterId == myMitarbeiterId()
+            && d.mitarbeiterId == bkMitarbeiterId()
             && d.uid == request.auth.uid
             && d.quelle in ['stempel', 'mitarbeiter', 'buero']
             && d.datum is string && d.datum.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
@@ -684,11 +776,11 @@ service cloud.firestore {
             && d.get('taetigkeit', '') is string && d.get('taetigkeit', '').size() <= 200
             && d.get('beschreibung', '') is string && d.get('beschreibung', '').size() <= 1000;
         }
-        allow get, list: if teamKonto() && resource.data.mitarbeiterId == myMitarbeiterId();
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
         allow create: if teamKonto() && zeitOk(request.resource.data) && offeneWoche(request.resource.data);
-        allow update: if teamKonto() && resource.data.mitarbeiterId == myMitarbeiterId() && offeneWoche(resource.data)
+        allow update: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId() && offeneWoche(resource.data)
           && zeitOk(request.resource.data) && offeneWoche(request.resource.data);
-        allow delete: if teamKonto() && resource.data.mitarbeiterId == myMitarbeiterId() && offeneWoche(resource.data);
+        allow delete: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId() && offeneWoche(resource.data);
       }
     }
 
@@ -713,16 +805,16 @@ service cloud.firestore {
             && d.antwort.get('bild', '').matches('data:image/png;base64,[A-Za-z0-9+/=]+')));
       }
       // Lesen/Löschen: jedes Admin-/Büro-Konto (gemeinsamer Bestand), Kunden nur bis zum Ablauf
-      allow get: if isSignedIn() && isAdminOrBuero() || resource.data.ablaufAm > request.time;
+      allow get: if bkBuero() || resource.data.ablaufAm > request.time;
       allow list: if false;
-      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && isAdminOrBuero()
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero()
         && token.size() >= 32
         && request.resource.data.token == token
         && request.resource.data.status == 'offen'
         && request.resource.data.ablaufAm is timestamp
         && request.resource.data.ablaufAm < request.time + duration.value(91, 'd')
         && !('antwort' in request.resource.data);
-      allow delete: if isSignedIn() && isAdminOrBuero();
+      allow delete: if isSignedIn() && bkBuero();
       allow update: if resource.data.status == 'offen'
         && resource.data.ablaufAm > request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'antwort', 'antwortAm'])

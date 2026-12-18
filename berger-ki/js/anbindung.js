@@ -8,6 +8,7 @@
 import { CONFIG, DEMO_MODUS } from './config.js';
 import { getFirestore, doc, getDoc, getDocs, setDoc, collection } from '../vendor/firebase/firebase-firestore.js';
 import { app } from './auth.js';
+import { verbindung } from './verbindungen.js';
 
 const DEMO = DEMO_MODUS && new URLSearchParams(globalThis.location?.search || '').get('anbindung') === 'demo';
 
@@ -106,6 +107,7 @@ export const werkora = {
 // ---------------------------------------------------------------------------
 let zugang = null;
 async function lexwareZugang() {
+  if (verbindung('lexwareUrl') && verbindung('lexwareSecret')) return { url: verbindung('lexwareUrl'), secret: verbindung('lexwareSecret') };
   if (zugang) return zugang;
   const c = CONFIG.lexware;
   const [samm, id] = c.pfad.split('/');

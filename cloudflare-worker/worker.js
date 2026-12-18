@@ -182,7 +182,7 @@
  */
 
 import { handle as handleBergerKiApi } from './berger-ki/worker.js';
-import { rollenPruefung } from './berger-ki/zugang.js';
+import { rollenPruefung, bergerKiRolle } from './berger-ki/zugang.js';
 
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://neuverdrahtet.com',
@@ -6979,8 +6979,12 @@ async function handleBergerKi(request, env) {
       err.status = 500;
       throw err;
     }
-    const profil = await firestoreGetDoc({ serviceAccount, collection: 'users', id: encodeURIComponent(uid) });
-    return profil?.role || null;
+    const lies = (collection, id) => firestoreGetDoc({ serviceAccount, collection, id: encodeURIComponent(id) });
+    return bergerKiRolle(uid, {
+      leseKonto: (u) => lies('bergerKiKonten', u),
+      leseZugang: () => lies('bergerKiEinstellungen', 'zugang'),
+      leseWerkoraRolle: async (u) => (await lies('users', u))?.role || null,
+    });
   });
   return handleBergerKiApi(request, {
     ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,

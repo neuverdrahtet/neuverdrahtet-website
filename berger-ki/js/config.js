@@ -27,12 +27,15 @@ export const CONFIG = {
   // Werkora: Kunden übernehmen, Angebote übergeben (gleiche Datenbank)
   // team: 'bergerKi' = Mitarbeiter, Plantafel und Zeiten in Berger KI, Werkora nur für Login
   werkora: { aktiv: true, team: 'bergerKi' },
+  // Benutzer und Rollen in Berger KI (Werkora-Konten werden beim ersten Login übernommen,
+  // bis die Werkora-Anmeldung unter Benutzer & Rollen ausgeschaltet wird)
+  eigeneKonten: { konten: 'bergerKiKonten', einladungen: 'bergerKiEinladungen', einstellungen: 'bergerKiEinstellungen' },
   // Lexware über den Werkora-Lexware-Worker (Adresse/App-Secret aus den Werkora-Einstellungen)
   lexware: { pfad: 'einstellungen/global', urlFeld: 'lexofficeWorkerUrl', secretFeld: 'lexofficeAppSecret' },
   registrierungOffen: false,
   // false: "Konto löschen" entfernt nur die Daten dieser App, nicht das Login
   kontoLoeschbar: false,
-  loginHinweis: 'Mit deinem Werkora-Konto anmelden (Admin oder Büro).',
+  loginHinweis: 'Mit deinem Konto anmelden. Neu im Team? Den Einladungslink vom Büro öffnen.',
   // Rechtliches (Links im Profil und auf dem Login-Bildschirm)
   impressumUrl: '/impressum.html',
   datenschutzUrl: '/datenschutz.html',

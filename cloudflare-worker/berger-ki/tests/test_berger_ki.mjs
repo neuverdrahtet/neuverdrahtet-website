@@ -5,7 +5,7 @@
 // Ausführen: node cloudflare-worker/berger-ki/tests/test_berger_ki.mjs
 import { webcrypto } from 'node:crypto';
 import worker from '../../worker.js';
-import { rollenPruefung } from '../zugang.js';
+import { rollenPruefung, bergerKiRolle } from '../zugang.js';
 import { handle } from '../worker.js';
 
 const subtle = webcrypto.subtle;
@@ -159,6 +159,19 @@ await pruefe('B10: Antwortvorschlag fürs Postfach nur für Admin/Büro', async 
   const nein = await worker.fetch(anfrage('/berger-ki/api/antwort', { body: MAIL, tok: await idToken('mitarbeiter-1') }), ENV);
   assert(nein.status === 403, `Mitarbeiter: erwartet 403, war ${nein.status}`);
   assert(!protokoll.some((u) => u.startsWith('https://api.anthropic.com/')), 'Anthropic trotz fehlender Rolle aufgerufen');
+});
+
+await pruefe('B11: Rolle aus eigenem Berger-KI-Konto, Werkora nur solange erlaubt', async () => {
+  const konten = { 'neu-1': { rolle: 'buero' }, 'ma-1': { rolle: 'mitarbeiter' } };
+  const werkora = { 'admin-w': 'admin', 'neu-1': 'mitarbeiter' };
+  let zugang = null;
+  const q = { leseKonto: async (u) => konten[u] || null, leseWerkoraRolle: async (u) => werkora[u] || null, leseZugang: async () => zugang };
+  assert(await bergerKiRolle('neu-1', q) === 'buero', 'eigenes Konto geht vor');
+  assert(await bergerKiRolle('admin-w', q) === 'admin', 'Werkora-Rolle solange an');
+  assert(await bergerKiRolle('ma-1', q) === 'mitarbeiter');
+  zugang = { werkoraLogin: false };
+  assert(await bergerKiRolle('admin-w', q) === null, 'Werkora abgeschaltet');
+  assert(await bergerKiRolle('neu-1', q) === 'buero', 'eigenes Konto bleibt');
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

@@ -2,11 +2,13 @@
 import { CONFIG } from './config.js';
 import { idToken, app } from './auth.js';
 import { getFirestore, doc, getDoc } from '../vendor/firebase/firebase-firestore.js';
+import { verbindung } from './verbindungen.js';
 
 let apiUrl = CONFIG.kiApiUrl;
 
 /** Worker-Adresse ggf. aus Firestore lesen (CONFIG.kiApiUrlAusFirestore). */
 async function basisUrl() {
+  if (verbindung('kiApiUrl')) return verbindung('kiApiUrl');
   if (apiUrl) return apiUrl;
   const quelle = CONFIG.kiApiUrlAusFirestore;
   if (!quelle) return '';

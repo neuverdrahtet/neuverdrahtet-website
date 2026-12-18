@@ -260,8 +260,14 @@ export const store = {
 // mitarbeiterId, name }, über das die Regeln ihm seine Baustellen, Termine
 // und Zeiten im Bestand des Betriebs freigeben (siehe firestore.rules).
 // ---------------------------------------------------------------------------
-const KONTEN = 'teamKonten';
-const EINLADUNGEN = 'einladungen';
+// Mit CONFIG.eigeneKonten (z. B. neben Werkora im selben Firebase-Projekt)
+// tragen Konten und Einladungen zusätzlich eine Rolle (admin, buero,
+// mitarbeiter) - Berger KI verwaltet seine Benutzer dann selbst.
+const EIGENE = CONFIG.eigeneKonten || null;
+const KONTEN = EIGENE?.konten || 'teamKonten';
+const EINLADUNGEN = EIGENE?.einladungen || 'einladungen';
+const EINSTELLUNGEN = EIGENE?.einstellungen || null;
+export const KONTO_ROLLEN = { admin: 'Admin', buero: 'Büro', mitarbeiter: 'Mitarbeiter' };
 
 function demoGlobal(name) {
   const key = `kk-demo-global:${name}`;
@@ -283,9 +289,9 @@ export const teamKonten = {
     return s.exists() ? s.data() : null;
   },
 
-  async einladen({ code, mitarbeiterId, name, tage = 14 }) {
+  async einladen({ code, mitarbeiterId = '', name, tage = 14, rolle = 'mitarbeiter' }) {
     const ablauf = new Date(Date.now() + tage * 86400000);
-    const e = { code, betrieb: this.betrieb, mitarbeiterId, name: String(name || '').slice(0, 80), erstelltVon: eigeneUid, erstelltAm: new Date().toISOString(), eingeloestVon: null };
+    const e = { code, betrieb: this.betrieb, mitarbeiterId, name: String(name || '').slice(0, 80), erstelltVon: eigeneUid, erstelltAm: new Date().toISOString(), eingeloestVon: null, ...(EIGENE ? { rolle } : {}) };
     if (DEMO_MODUS) {
       const g = demoGlobal(EINLADUNGEN);
       g.schreib({ ...g.lies(), [code]: { ...e, ablaufAm: ablauf.toISOString() } });
@@ -320,10 +326,45 @@ export const teamKonten = {
     await deleteDoc(doc(getFirestore(app()), KONTEN, uidKonto));
   },
 
+  /**
+   * Eigene Konten: ein Werkora-Konto beim ersten Login als Berger-KI-Konto
+   * übernehmen (gleiche Rolle; die Regeln prüfen das gegen Werkora).
+   */
+  async uebernimmWerkora(nutzer, { rolle, mitarbeiterId = '', name = '' }) {
+    const k = { uid: nutzer.uid, email: String(nutzer.email || '').slice(0, 120), name: String(name || '').slice(0, 80), betrieb: CONFIG.gemeinsamerBestand || nutzer.uid,
+      rolle, mitarbeiterId: rolle === 'mitarbeiter' ? String(mitarbeiterId || '') : '', quelle: 'werkora', seit: new Date().toISOString() };
+    if (DEMO_MODUS) { const g = demoGlobal(KONTEN); g.schreib({ ...g.lies(), [nutzer.uid]: k }); return k; }
+    await setDoc(doc(getFirestore(app()), KONTEN, nutzer.uid), k);
+    return k;
+  },
+
+  /** Eigene Konten: Rolle/Name eines anderen Kontos ändern (nur Admin). */
+  async aendereKonto(uidKonto, aenderung) {
+    const erlaubt = Object.fromEntries(Object.entries(aenderung).filter(([k]) => ['rolle', 'name'].includes(k)));
+    const stempel = { ...erlaubt, geaendertVon: eigeneUid, geaendertAm: new Date().toISOString() };
+    if (DEMO_MODUS) { const g = demoGlobal(KONTEN); const a = g.lies(); a[uidKonto] = { ...a[uidKonto], ...stempel }; g.schreib(a); return; }
+    await setDoc(doc(getFirestore(app()), KONTEN, uidKonto), stempel, { merge: true });
+  },
+
+  /** Eigene Konten: Einstellungen (zugang, verbindungen); null, wenn nicht lesbar. */
+  async einstellung(id) {
+    if (!EINSTELLUNGEN) return null;
+    if (DEMO_MODUS) return demoGlobal(EINSTELLUNGEN).lies()[id] || null;
+    try { const s = await getDoc(doc(getFirestore(app()), EINSTELLUNGEN, id)); return s.exists() ? s.data() : null; } catch { return null; }
+  },
+
+  async setzeEinstellung(id, daten) {
+    const d = { ...daten, geaendertVon: eigeneUid, geaendertAm: new Date().toISOString() };
+    if (DEMO_MODUS) { const g = demoGlobal(EINSTELLUNGEN); g.schreib({ ...g.lies(), [id]: d }); return d; }
+    await setDoc(doc(getFirestore(app()), EINSTELLUNGEN, id), d);
+    return d;
+  },
+
   /** Code einlösen: verknüpft das angemeldete Konto (einmalig je Code). */
   async einloesen(nutzer, code) {
     const jetzt = new Date().toISOString();
-    const konto = (e) => ({ uid: nutzer.uid, email: String(nutzer.email || '').slice(0, 120), betrieb: e.betrieb, mitarbeiterId: e.mitarbeiterId, name: e.name || '', einladung: code, seit: jetzt });
+    const konto = (e) => ({ uid: nutzer.uid, email: String(nutzer.email || '').slice(0, 120), betrieb: e.betrieb, mitarbeiterId: e.mitarbeiterId || '', name: e.name || '', einladung: code, seit: jetzt,
+      ...(EIGENE ? { rolle: e.rolle || 'mitarbeiter', quelle: 'einladung' } : {}) });
     if (DEMO_MODUS) {
       const g = demoGlobal(EINLADUNGEN);
       const alle = g.lies();
@@ -345,8 +386,13 @@ export const teamKonten = {
     if (e.eingeloestVon) throw new Error(e.eingeloestVon === nutzer.uid ? 'Diesen Code hast du schon eingelöst.' : FEHLER_CODE);
     if (e.ablaufAm?.toMillis?.() < Date.now()) throw new Error('Dieser Code ist abgelaufen. Bitte im Büro einen neuen holen.');
     const kRef = doc(db, KONTEN, nutzer.uid);
-    // Eine frühere Verknüpfung (anderer Betrieb) zuerst lösen
-    if ((await getDoc(kRef)).exists()) await deleteDoc(kRef);
+    // Eine frühere Verknüpfung (anderer Betrieb) zuerst lösen; mit eigenen
+    // Konten gibt es nur einen Betrieb - wer schon ein Konto hat, behält es.
+    const vorher = await getDoc(kRef);
+    if (vorher.exists()) {
+      if (EIGENE) throw new Error('Dein Konto ist schon freigeschaltet – der Code wird nicht gebraucht.');
+      await deleteDoc(kRef);
+    }
     const k = konto(e);
     const batch = writeBatch(db);
     batch.set(kRef, k);
