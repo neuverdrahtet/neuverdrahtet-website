@@ -18,10 +18,24 @@ Variable `BERGER_KI_MODEL_ID`, sonst gilt `MODEL_ID`.
 
 Dateien:
 
-- `worker.js`, `prompts.js` – Kopie aus dem Repo `neuverdrahtet/ki-kalkulator`
+- `worker.js`, `prompts.js`, `push.js` – Kopie aus dem Repo `neuverdrahtet/ki-kalkulator`
   (dort weiterentwickeln und hierher kopieren, Importpfad `./prompts.js`).
 - `zugang.js` – Rollenprüfung.
 - `tests/test_berger_ki.mjs` – läuft in `npm run test:unit` mit.
 
 Eingebunden in `../worker.js` über `handleBergerKi()` ganz am Anfang von
 `fetch()` (eigene CORS-Regeln mit `Authorization`-Header).
+
+## Push-Benachrichtigungen
+
+Route `/berger-ki/api/push/*` (siehe README im Repo `ki-kalkulator`). Der Worker
+speichert Abos und das VAPID-Schlüsselpaar (wird beim ersten Aufruf erzeugt)
+selbst per `FIREBASE_SERVICE_ACCOUNT_JSON` unter `bergerKiIntern/…`. Für diese
+Sammlung gibt es bewusst keine Regel in `firestore.rules`, Apps kommen also
+nicht heran. Rolle und Mitarbeiter liefert `pushKonto()` in `../worker.js`
+(wie die Rollenprüfung: `bergerKiKonten`, sonst Werkora `users`). Mitarbeiter
+und Techniker dürfen Push nutzen, die KI weiterhin nicht.
+
+„Neue Anfrage“: Der Formular-Worker `neuverdrahtet-kostenschaetzer` ruft nach dem
+Speichern der Anfrage `/berger-ki/api/push/anfrage` über die Service-Bindung
+`KI_ANGEBOTE` auf (siehe dessen `wrangler.toml`).

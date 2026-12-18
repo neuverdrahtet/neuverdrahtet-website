@@ -23,6 +23,8 @@
 //   STRIPE_SECRET_KEY       (Secret, optional)  Bezahlung; ohne = Abo aus
 //   STRIPE_PRICE_ID         (Variable, optional) Preis-ID des Monatsabos (price_…)
 //   STRIPE_WEBHOOK_SECRET   (Secret, optional)  Signaturgeheimnis des Webhooks (whsec_…)
+//   FIREBASE_SERVICE_ACCOUNT_JSON (Secret, optional) Push-Benachrichtigungen: Abos/Schlüssel in Firestore (siehe push.js)
+//   PUSH_SAMMLUNG, PUSH_KONTAKT, KONTEN_SAMMLUNG, LINK_SAMMLUNG, TERMIN_SAMMLUNG (optional, siehe README)
 
 import {
   auftragstext, fragenSystem, normalisiereFragen, katalogText, kalkulationsSystem, normalisierePositionen,
@@ -32,6 +34,7 @@ import {
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
+import { pushDienst } from './push.js';
 
 const STANDARD_MODELL = 'claude-opus-4-8';
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
@@ -588,7 +591,11 @@ function json(status, data, headers) {
   return new Response(JSON.stringify(data), { status, headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' } });
 }
 
-export async function handle(request, env, { fetchFn = fetch, pruefeZugang = null, praefix = '' } = {}) {
+async function leseJson(request, max = 8192) {
+  try { return JSON.parse((await request.text()).slice(0, max) || '{}'); } catch { return {}; }
+}
+
+export async function handle(request, env, { fetchFn = fetch, pruefeZugang = null, praefix = '', pushKonto = null } = {}) {
   const url = new URL(request.url);
   // Eingebettet in einen anderen Worker (z. B. unter /berger-ki): Präfix abschneiden
   const pfad = praefix && url.pathname.startsWith(praefix) ? url.pathname.slice(praefix.length) : url.pathname;
@@ -610,6 +617,31 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
     } catch (err) {
       console.error(err);
       return json(500, { error: 'Webhook fehlgeschlagen.' }, headers);
+    }
+  }
+
+  // Push-Benachrichtigungen (Abos liegen beim Worker, siehe push.js)
+  if (pfad.startsWith('/api/push/')) {
+    try {
+      const dienst = pushDienst(env, { fetchFn, kontoFuer: pushKonto });
+      if (!dienst) return json(501, { error: 'Benachrichtigungen sind nicht eingerichtet.' }, headers);
+      if (pfad === '/api/push/schluessel' && request.method === 'GET') return json(200, await dienst.schluessel(), headers);
+      if (request.method !== 'POST') return json(404, { error: 'Nicht gefunden.' }, headers);
+      // ohne Login: Kundenseite bzw. Anfrageformular melden ein Ereignis, geprüft wird am Dokument
+      if (pfad === '/api/push/kunde') return json(200, await dienst.kunde(await leseJson(request, 1024)), headers);
+      if (pfad === '/api/push/anfrage') return json(200, await dienst.anfrage(await leseJson(request, 1024)), headers);
+      const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+      const nutzer = env.DEV_OHNE_AUTH === 'true' ? { uid: 'dev', email: '' } : await pruefeIdToken(token, env.FIREBASE_PROJECT_ID, { fetchFn });
+      const body = await leseJson(request);
+      if (pfad === '/api/push/abo') return json(200, await dienst.abonniere(nutzer, body), headers);
+      if (pfad === '/api/push/status') return json(200, await dienst.status(nutzer, body), headers);
+      if (pfad === '/api/push/abmelden') return json(200, await dienst.abmelden(nutzer, body), headers);
+      if (pfad === '/api/push/senden') return json(200, await dienst.sende(nutzer, body), headers);
+      return json(404, { error: 'Nicht gefunden.' }, headers);
+    } catch (err) {
+      const status = err.status || 500;
+      if (status >= 500) console.error(err);
+      return json(status, { error: status >= 500 ? 'Benachrichtigung fehlgeschlagen.' : err.message }, headers);
     }
   }
 

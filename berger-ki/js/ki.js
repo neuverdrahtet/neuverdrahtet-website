@@ -48,6 +48,14 @@ export const kiServerBasis = () => basisUrl().then((b) => String(b || '').replac
 
 export const ki = {
   kontingent: () => anfrage('/api/kontingent'),
+  /** Push-Benachrichtigungen (siehe push.js) */
+  push: {
+    schluessel: () => anfrage('/api/push/schluessel'),
+    status: (body) => anfrage('/api/push/status', { method: 'POST', body }),
+    abo: (body) => anfrage('/api/push/abo', { method: 'POST', body }),
+    abmelden: (body) => anfrage('/api/push/abmelden', { method: 'POST', body }),
+    senden: (body) => anfrage('/api/push/senden', { method: 'POST', body }),
+  },
   /** Pro-Abo: Stripe-Checkout bzw. Kundenportal öffnen (nur wenn der Server es anbietet). */
   aboCheckout: () => anfrage('/api/abo/checkout', { method: 'POST', body: { zurueck: location.origin + location.pathname } }),
   aboPortal: () => anfrage('/api/abo/portal', { method: 'POST', body: { zurueck: location.origin + location.pathname } }),

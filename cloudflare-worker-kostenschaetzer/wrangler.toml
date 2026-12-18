@@ -5,6 +5,13 @@ compatibility_date = "2026-01-01"
 # Secret (FIREBASE_SERVICE_ACCOUNT_JSON) wird NICHT hier eingetragen,
 # sondern per "wrangler secret put" bzw. im Cloudflare-Dashboard gesetzt.
 
+# Berger KI: "Neue Anfrage"-Push über den KI-Worker (siehe meldeAnfragePush
+# in worker.js). Direkter fetch() auf dessen workers.dev-Adresse wäre von
+# Cloudflare blockiert (Fehler 1042), daher Service-Bindung.
+[[services]]
+binding = "KI_ANGEBOTE"
+service = "neuverdrahtet-ki-angebote"
+
 [vars]
 ALLOWED_ORIGINS = "https://neuverdrahtet.com,https://www.neuverdrahtet.com"
 

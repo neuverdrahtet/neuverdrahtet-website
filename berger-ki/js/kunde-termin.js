@@ -94,7 +94,7 @@ async function zeige() {
     const knopf = form.querySelector('[type="submit"]');
     knopf.disabled = true;
     try {
-      await terminLinks.antworte(token, 'gebucht', { wahl: Number(d.wahl), name: String(d.name || '').trim().slice(0, 100), telefon: String(d.telefon || '').trim().slice(0, 40), notiz: String(d.notiz || '').trim().slice(0, 1000) });
+      await terminLinks.antworte(token, 'gebucht', { wahl: Number(d.wahl), name: String(d.name || '').trim().slice(0, 100), telefon: String(d.telefon || '').trim().slice(0, 40), notiz: String(d.notiz || '').trim().slice(0, 1000) }, { meldeUrl: link.meldeUrl });
       toast('Vielen Dank – Ihr Termin ist gebucht.', 'ok');
     } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); return; }
     zeige();
@@ -104,7 +104,7 @@ async function zeige() {
     const notiz = String(d.notiz || '').trim();
     if (!notiz && !confirm('Keiner der Termine passt? Tipp: Schreiben Sie unter „Hinweis“, wann es Ihnen passt.')) return;
     try {
-      await terminLinks.antworte(token, 'abgelehnt', { name: String(d.name || '').trim().slice(0, 100), telefon: String(d.telefon || '').trim().slice(0, 40), notiz: notiz.slice(0, 1000) });
+      await terminLinks.antworte(token, 'abgelehnt', { name: String(d.name || '').trim().slice(0, 100), telefon: String(d.telefon || '').trim().slice(0, 40), notiz: notiz.slice(0, 1000) }, { meldeUrl: link.meldeUrl });
       toast('Danke für Ihre Rückmeldung.', 'ok');
     } catch (err) { toast(err.message, 'fehler'); return; }
     zeige();

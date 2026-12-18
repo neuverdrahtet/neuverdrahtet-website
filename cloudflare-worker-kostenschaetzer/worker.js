@@ -542,6 +542,30 @@ async function sendeLeadBenachrichtigung(env, text) {
 }
 
 /**
+ * Berger KI: Push-Benachrichtigung "Neue Anfrage" ans Büro auslösen. Läuft
+ * über die Service-Bindung KI_ANGEBOTE (wrangler.toml), weil sich zwei Worker
+ * nicht direkt über workers.dev aufrufen dürfen (Cloudflare-Fehler 1042).
+ * Der KI-Worker prüft selbst, dass die Anfrage frisch in der Datenbank steht,
+ * und meldet jede nur einmal. Best-Effort: ohne Bindung passiert nichts.
+ */
+async function meldeAnfragePush(env, id, { timeoutMs = 5000 } = {}) {
+  if (typeof env.KI_ANGEBOTE?.fetch !== 'function') return false;
+  try {
+    const res = await env.KI_ANGEBOTE.fetch('https://ki-angebote.internal/berger-ki/api/push/anfrage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) console.error(`Berger-KI-Push für Anfrage fehlgeschlagen (${res.status}).`);
+    return res.ok;
+  } catch (err) {
+    console.error('Berger-KI-Push für Anfrage: Netzwerkfehler', err?.message || err);
+    return false;
+  }
+}
+
+/**
  * Schreibt Kunde + Projekt für einen Lead nach Firestore (gemeinsam für beide
  * Formular-Arten). "kunde" wird ohne "farbe" übergeben - die wird hier aus
  * der frisch vergebenen kundeId berechnet (wie im ursprünglichen
@@ -559,6 +583,7 @@ async function legeLeadAn({ env, kunde, projekt, anfrage = null }) {
     const id = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
     try {
       await firestoreWriteDoc({ accessToken, projectId: serviceAccount.project_id, collection: 'bergerKi/gemeinsam/anfragen', id, data: anfrageFuerBergerKi({ ...anfrage, id, werkoraKundeId: kundeId, werkoraProjektId: projektId }) });
+      await meldeAnfragePush(env, id);
     } catch (err) {
       console.error('Berger-KI-Anfrage nicht gespeichert (Werkora-Lead ist angelegt):', err.message);
     }
@@ -574,7 +599,7 @@ async function legeLeadAn({ env, kunde, projekt, anfrage = null }) {
 // Zusätzliche benannte Exporte rein für lokale Unit-Tests (reine Funktionen,
 // ohne Netzwerkzugriff) - der Cloudflare-Worker-Laufzeit stört das nicht,
 // die Plattform ruft ausschließlich den default-Export auf.
-export { toFirestoreValue, toFirestoreFields, buildBeschreibung, klassifiziereLead, farbeAusText, buildElektroKomplettBeschreibung, klassifiziereElektroKomplettLead, istWerbespam, buildKontaktBeschreibung, anfrageFuerBergerKi };
+export { toFirestoreValue, toFirestoreFields, buildBeschreibung, klassifiziereLead, farbeAusText, buildElektroKomplettBeschreibung, klassifiziereElektroKomplettLead, istWerbespam, buildKontaktBeschreibung, anfrageFuerBergerKi, meldeAnfragePush };
 
 export default {
   async fetch(request, env) {

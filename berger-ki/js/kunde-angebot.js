@@ -120,7 +120,7 @@ async function zeige() {
     const u = await unterschreibenLassen({ titel: 'Auftrag erteilen', text: auftragsText(p, b), name: personName(k), ort: p.ort || k?.ort || '' });
     if (!u) return;
     try {
-      await links.antworte(token, 'angenommen', u);
+      await links.antworte(token, 'angenommen', u, { meldeUrl: link.meldeUrl });
       toast('Vielen Dank – Ihr Auftrag ist eingegangen.', 'ok');
     } catch (err) { toast(err.message, 'fehler'); }
     zeige();
@@ -139,7 +139,7 @@ async function zeige() {
       e.preventDefault();
       const d = formularDaten(e.target);
       try {
-        await links.antworte(token, 'abgelehnt', { grund: String(d.grund || '').trim().slice(0, 1000), name: String(d.name || '').trim().slice(0, 100) });
+        await links.antworte(token, 'abgelehnt', { grund: String(d.grund || '').trim().slice(0, 1000), name: String(d.name || '').trim().slice(0, 100) }, { meldeUrl: link.meldeUrl });
         schliesseSheet();
         toast('Danke für Ihre Rückmeldung.', 'ok');
       } catch (err) { toast(err.message, 'fehler'); }

@@ -122,3 +122,19 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
   // Die letzten IDs merken, damit eine doppelt zugestellte Meldung nicht zweimal zählt.
   return { projekt: { ...p, meldungenUebernommen: [...gesehen].slice(-200) }, akte, uebernommen };
 }
+
+// Texte für Push-Benachrichtigungen (siehe push.js)
+/** Text einer Baustellen-Meldung fürs Büro. */
+export function meldungPush(m, { titel = '', text = '' } = {}) {
+  return {
+    titel: `👷 ${m.name || 'Mitarbeiter'}: ${MELDUNG_ARTEN[m.art] || 'Meldung'}`,
+    text: [titel, text].filter(Boolean).join(' · '),
+    url: `#/p/${encodeURIComponent(m.projektId || '')}`,
+  };
+}
+
+/** Einplanung: Text für die eingeplanten Mitarbeiter. */
+export function einplanungPush({ datum, von = '', titel = '', ort = '' }) {
+  const tag = datum ? new Date(`${datum}T12:00:00`).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '';
+  return { titel: `📅 Eingeplant: ${[tag, von ? `${von} Uhr` : ''].filter(Boolean).join(', ')}`, text: [titel, ort].filter(Boolean).join(' · '), url: '#/' };
+}

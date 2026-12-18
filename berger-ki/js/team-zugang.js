@@ -6,14 +6,15 @@
 import { store, dateien, uid } from './store.js';
 import { esc, toast, sheet, schliesseSheet, formularDaten, bildAlsBlob, bestaetigen } from './ui.js';
 import { formatDatum, formatMenge, heuteIso, WETTER } from './logik.js';
-import { meldung, MELDUNG_ARTEN } from './baustelle.js';
+import { meldung, MELDUNG_ARTEN, meldungPush } from './baustelle.js';
 import { online, istAusstehend, istNetzFehler } from './offline.js';
+import { pushMelde, oeffnePushEinstellungen } from './push.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
   wochenStart, plusTageIso, kalenderwoche, freigabeId, zeitkonto,
 } from './team.js';
 
-const kopfzeile = (name) => `<div class="topbar team-kopf"><span class="mute klein">👷 ${esc(name || 'Mitarbeiter')}</span><button type="button" class="btn klein sekundaer" id="abmelden">Abmelden</button></div>`;
+const kopfzeile = (name) => `<div class="topbar team-kopf"><span class="mute klein">👷 ${esc(name || 'Mitarbeiter')}</span><span><button type="button" class="btn klein sekundaer" data-push-einstellungen aria-label="Benachrichtigungen" title="Benachrichtigungen">🔔</button> <button type="button" class="btn klein sekundaer" id="abmelden">Abmelden</button></span></div>`;
 
 function naechsterTermin(b, heute = heuteIso()) {
   return (b.termine || []).filter((t) => t.datum >= heute).sort((x, y) => `${x.datum}${x.von}`.localeCompare(`${y.datum}${y.von}`))[0] || null;
@@ -24,6 +25,10 @@ const terminText = (t) => `${formatDatum(t.datum)}${t.von ? `, ${t.von}${t.bis ?
 export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, eigen = false, abmelden, fotoQueue = null }) {
   const maId = rolle?.mitarbeiterId;
   const name = rolle?.name || nutzer.email;
+  if (!view.dataset.pushGebunden) {
+    view.dataset.pushGebunden = '1';
+    view.addEventListener('click', (e) => { if (e.target.closest('[data-push-einstellungen]')) oeffnePushEinstellungen(); });
+  }
   if (!gemeinsam || !maId) {
     view.innerHTML = `${kopfzeile(name)}
       <div class="leer"><div class="leer-icon">👷</div>
@@ -308,6 +313,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   const melde = async (art, daten, erfolg) => {
     const m = meldung({ id: uid(), projektId: id, mitarbeiterId: maId, uid: nutzer.uid, name, art, daten });
     await store.put('meldungen', m);
+    if (art !== 'check') pushMelde('meldung', meldungPush(m, { titel: b.titel, text: meldungKurz(m, b) }));
     toast(online() ? (erfolg || 'Ans Büro gemeldet') : `${erfolg || 'Gespeichert'} – wird gesendet, sobald wieder Netz da ist`, 'ok');
   };
   const neu = () => { schliesseSheet(); return renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue }); };
