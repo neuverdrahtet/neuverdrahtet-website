@@ -24,6 +24,7 @@ import {
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
 import { links, terminLinks } from './links.js';
+import { kalender } from './kalender.js';
 import { TERMIN_ARTEN, freieSlots, slotsPruefen, terminLinkInhalt, reservierteSlots, terminAntwortUebernehmen } from './terminwahl.js';
 import { werkora, lexware } from './anbindung.js';
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
@@ -290,6 +291,7 @@ function route({ scroll = 0 } = {}) {
     eingang: [renderEingang, ''],
     bank: [renderBank, ''],
     datev: [renderDatev, ''],
+    kalender: [renderKalender, ''],
   };
   let render;
   let tab = '';
@@ -761,6 +763,7 @@ function menue() {
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
       { route: 'felder', icon: '🧩', titel: 'Eigene Datenfelder', kurz: 'Datenfelder', sub: 'Zusätzliche Angaben bei Projekten und Kunden' },
       (werkora.verfuegbar || lexware.verfuegbar) && { route: 'import', icon: '⇄', titel: 'Daten übernehmen', sub: 'Kunden, Artikel, Angebote und Rechnungen aus Werkora oder Lexware' },
+      { route: 'kalender', icon: '🗓', titel: 'Google Kalender', sub: 'Projekttermine automatisch in deinen Google-Kalender' },
       { route: 'gobd', icon: '📘', titel: 'GoBD-Verfahrensdokumentation', kurz: 'GoBD-Dokumentation', sub: 'Für Finanzamt und Steuerbüro als PDF' },
     ] },
   ].map((g) => ({ ...g, eintraege: g.eintraege.filter(Boolean) }));
@@ -991,6 +994,8 @@ async function renderProjekte() {
   const ueberfaelligIds = new Set(aufgaben.filter((a) => a.art === 'mahnen').map((a) => a.projekt.id));
   const termineBald = naechsteTermine(projekte);
   const versandOffen = offeneVersaende(projekte);
+  const kalOffen = kalEinst().auto && kalEinst().offen && !kalender.bereit();
+  if (kalEinst().auto && kalender.bereit() && Date.now() - (kalEinst().letzter?.zeit || 0) > 10 * 60000) planeKalenderAbgleich(500);
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
   setTimeout(() => synchronisiereTerminLinks(projekte), 0);
@@ -1014,9 +1019,10 @@ async function renderProjekte() {
     <div class="uebersicht-kopf">
     <div id="web-anfragen"></div>
     <div id="anfragen"></div>
-    ${aufgaben.length || vHinweis || versandOffen.length ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0)}</span></div>
+    ${aufgaben.length || vHinweis || versandOffen.length || kalOffen ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (kalOffen ? 1 : 0)}</span></div>
       <div class="karte" style="margin-bottom:22px">
+        ${kalOffen ? '<div class="zeile aufgabe aufgabe-kalender"><button type="button" class="zeile-link" id="kalender-offen"><span class="aufgabe-icon" aria-hidden="true">🗓</span><span class="zeile-main"><span class="zeile-titel">Termine in den Google-Kalender übertragen</span><span class="zeile-sub">Termine wurden geändert · Google-Verbindung abgelaufen</span></span></button><span class="pfeil">›</span></div>' : ''}
         ${versandOffen.length ? `<div class="zeile aufgabe aufgabe-versand"><button type="button" class="zeile-link" id="versand-offen"><span class="aufgabe-icon" aria-hidden="true">✉️</span><span class="zeile-main"><span class="zeile-titel">${versandOffen.length} Rechnung${versandOffen.length === 1 ? '' : 'en'} per E-Mail senden</span><span class="zeile-sub">${esc(versandOffen.map((x) => x.beleg.nummer).slice(0, 4).join(', '))} · Google-Verbindung fehlte</span></span></button><span class="pfeil">›</span></div>` : ''}
         ${vHinweis ? `<div class="zeile aufgabe aufgabe-vertrag"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${vHinweis.anzahlFaellig} Vertragsrechnung${vHinweis.anzahlFaellig === 1 ? '' : 'en'} fällig</span><span class="zeile-sub">${esc(vHinweis.faellig.map((x) => x.v.titel).slice(0, 3).join(', '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${aufgaben.slice(0, 8).map((a) => `
@@ -1144,6 +1150,9 @@ async function renderProjekte() {
   }));
   view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
   view.querySelector('#versand-offen')?.addEventListener('click', () => versandSheet());
+  view.querySelector('#kalender-offen')?.addEventListener('click', async () => {
+    try { await kalender.verbinden(); await kalenderAbgleich({ melden: true }); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
   view.querySelector('#uebernehmen')?.addEventListener('click', async (e) => {
     if (!(await bestaetigen(`Deine eigenen ${eigeneDaten.projekte} Projekte und ${eigeneDaten.kunden} Kunden in den gemeinsamen Bestand übernehmen? Danach sehen alle Admin- und Büro-Konten sie. Die Firmendaten des gemeinsamen Bestands bleiben, die Rechnungsnummern laufen mit der höheren Nummer weiter.`, { ja: 'Übernehmen', gefahr: false }))) return;
     e.target.disabled = true;
@@ -1341,9 +1350,11 @@ async function speichereProjekt(p) {
     }
   }
   let neu = { ...p, geaendertAm: new Date().toISOString(), geaendertVon: meinName() };
+  const kalVorher = kalEinst().auto ? kalenderMerkmale(await store.get('projekte', p.id).catch(() => null)) : null;
   await store.put('projekte', neu);
   ansichtVeraltet = true;
   neu = await veroeffentlicheBaustelle(neu);
+  if (kalVorher !== null && kalVorher !== kalenderMerkmale(neu)) planeKalenderAbgleich();
   return neu;
 }
 
@@ -5023,6 +5034,10 @@ async function terminLinkDialog(p) {
   const [projekte, kunde] = await Promise.all([store.list('projekte'), p.kundeId ? store.get('kunden', p.kundeId) : null]);
   if (!kunde) { toast('Bitte zuerst einen Kunden auswählen.', 'fehler'); return; }
   const belegt = [...projekte.filter((x) => !x._geloescht).flatMap((x) => x.termine || []), ...reservierteSlots(projekte.filter((x) => x.id !== p.id), heute)];
+  let ausGoogle = false;
+  if (kalEinst().belegt !== false && kalender.bereit()) {
+    try { belegt.push(...await kalender.belegt({ kalenderId: kalEinst().kalenderId, von: heute, bis: plusTageIso(heute, 22) })); ausGoogle = true; } catch { /* ohne Google weiter */ }
+  }
   let eigene = [];
   const s = sheet(`
     <h3>🔗 Kunde wählt Termin</h3>
@@ -5046,7 +5061,7 @@ async function terminLinkDialog(p) {
       </div>
       <label class="feld"><span>Hinweis an den Kunden (optional)</span><textarea name="notiz" rows="2" maxlength="500" placeholder="z. B. Bitte Zugang zum Sicherungskasten freihalten."></textarea></label>
       <button class="btn block" type="submit">Link erstellen</button>
-      <p class="mute klein">Belegte Zeiten aus allen Projektterminen und offenen Vorschlägen werden ausgelassen (mit 30 Min. Puffer). Der Link gilt 14 Tage.</p>
+      <p class="mute klein">Belegte Zeiten aus allen Projektterminen${ausGoogle ? ', deinem Google-Kalender' : ''} und offenen Vorschlägen werden ausgelassen (mit 30 Min. Puffer). Der Link gilt 14 Tage.</p>
     </form>`);
   const form = s.querySelector('#tlf');
   const zeichne = () => {
@@ -5149,6 +5164,90 @@ async function synchronisiereTerminLinks(projekte) {
     }
   } finally { terminPruefungLaeuft = false; }
   if (geaendert && plattform.pfad() === vorher && !document.getElementById('sheet-bg')) route();
+}
+
+// ---------------------------------------------------------------------------
+// Google Kalender: Projekttermine übertragen (je Gerät/Benutzer eingestellt)
+// ---------------------------------------------------------------------------
+const KAL_EINST = 'kk-kalender-einst';
+// Was in den Kalender-Terminen steht (ändert es sich, wird abgeglichen)
+const kalenderMerkmale = (p) => (p ? JSON.stringify([p.termine || [], p.titel, p.strasse, p.plz, p.ort, p.kundeId, !!p._geloescht]) : '');
+function kalEinst() { try { return { kalenderId: 'primary', auto: false, belegt: true, ...JSON.parse(localStorage.getItem(KAL_EINST) || '{}') }; } catch { return { kalenderId: 'primary', auto: false, belegt: true }; } }
+function kalEinstSetzen(update) { localStorage.setItem(KAL_EINST, JSON.stringify({ ...kalEinst(), ...update })); }
+
+let kalTimer = null;
+let kalLaeuft = null;
+function planeKalenderAbgleich(ms = 4000) {
+  const e = kalEinst();
+  if (!e.auto) return;
+  if (!kalender.bereit()) { kalEinstSetzen({ offen: true }); return; }
+  clearTimeout(kalTimer);
+  kalTimer = setTimeout(() => kalenderAbgleich().catch(() => {}), ms);
+}
+
+async function kalenderAbgleich({ melden = false } = {}) {
+  if (kalLaeuft) return kalLaeuft;
+  kalLaeuft = (async () => {
+    const heute = heuteIso();
+    const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+    try {
+      const r = await kalender.abgleichen({ kalenderId: kalEinst().kalenderId, projekte, kunden, von: plusTageIso(heute, -30), bis: plusTageIso(heute, 400), appUrl: new URL('./', location.href).href });
+      kalEinstSetzen({ offen: false, letzter: { zeit: Date.now(), ...r, fehler: r.fehler.slice(0, 5) } });
+      if (melden || r.fehler.length) toast(`Google Kalender: ${r.geschrieben} übertragen, ${r.geloescht} entfernt${r.fehler.length ? `, ${r.fehler.length} Fehler` : ''}`, r.fehler.length ? 'fehler' : 'ok');
+      return r;
+    } catch (err) {
+      if (err.code === 'kein-token') kalEinstSetzen({ offen: true });
+      kalEinstSetzen({ letzter: { ...(kalEinst().letzter || {}), fehlerText: err.message } });
+      if (melden) throw err;
+      return null;
+    }
+  })();
+  try { return await kalLaeuft; } finally { kalLaeuft = null; }
+}
+
+async function renderKalender() {
+  const e = kalEinst();
+  const bereit = kalender.bereit();
+  const eingerichtet = await kalender.vorbereiten().catch(() => false);
+  const l = e.letzter;
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Google Kalender</h1>
+    <p class="mute">Alle Projekttermine – auch online gebuchte – erscheinen in deinem Google-Kalender, auf dem Handy wie am PC. Berger KI ist dabei führend: ändern oder löschen bitte in Berger KI, sonst wird es beim nächsten Abgleich zurückgesetzt. Deine eigenen Google-Termine bleiben unberührt und werden bei Terminvorschlägen als belegt berücksichtigt.</p>
+    <div class="karte" style="padding:12px 14px">
+      <p style="margin:0 0 10px"><b>${bereit ? '✓ Verbunden' : 'Nicht verbunden'}</b>${bereit && !kalender.demo ? '<span class="mute klein"> · Google meldet die Verbindung nach etwa einer Stunde ab; dann einmal neu verbinden.</span>' : ''}</p>
+      ${eingerichtet ? `<button type="button" class="btn ${bereit ? 'sekundaer' : ''} block" id="kal-verbinden">${bereit ? '↻ Jetzt abgleichen' : '🗓 Mit Google Kalender verbinden'}</button>`
+        : '<p class="fehler">Google ist noch nicht eingerichtet: Unter Benutzer & Rollen → Verbindungen die Google-Client-ID eintragen (dieselbe wie für Gmail). In der Google Cloud Console zusätzlich die „Google Calendar API“ aktivieren.</p>'}
+      ${l?.zeit ? `<p class="mute klein" style="margin:8px 0 0">Letzter Abgleich: ${esc(new Date(l.zeit).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }))} · ${l.geschrieben ?? 0} übertragen, ${l.geloescht ?? 0} entfernt, ${l.unveraendert ?? 0} unverändert${(l.fehler || []).length ? ` · Fehler: ${esc(l.fehler.join('; '))}` : ''}</p>` : ''}
+      ${l?.fehlerText ? `<p class="fehler klein">${esc(l.fehlerText)}</p>` : ''}
+    </div>
+    <form id="kal-form" class="karte" style="padding:12px 14px;margin-top:14px">
+      <label class="check"><input type="checkbox" name="auto" ${e.auto ? 'checked' : ''}> Automatisch abgleichen, sobald Termine sich ändern</label>
+      <label class="check"><input type="checkbox" name="belegt" ${e.belegt !== false ? 'checked' : ''}> Belegte Zeiten aus Google bei „Kunde wählt Termin“ auslassen</label>
+      <label class="feld"><span>Kalender</span><input name="kalenderId" value="${esc(e.kalenderId === 'primary' ? '' : e.kalenderId)}" placeholder="leer = Hauptkalender; sonst Kalender-ID, z. B. …@group.calendar.google.com"></label>
+      <p class="mute klein" style="margin-top:-4px">Für einen eigenen Firmenkalender: in Google Kalender → Einstellungen des Kalenders → „Kalender-ID“ kopieren. Übertragen werden Termine von 30 Tagen zurück bis ein Jahr voraus.</p>
+      <button type="submit" class="btn sekundaer block">Speichern</button>
+      ${bereit && !kalender.demo ? '<button type="button" class="btn sekundaer block" id="kal-trennen" style="margin-top:8px">Verbindung trennen</button>' : ''}
+    </form>`;
+  view.querySelector('#kal-verbinden')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      await kalender.verbinden();
+      await kalenderAbgleich({ melden: true });
+    } catch (err) { toast(err.message, 'fehler'); }
+    route({ scroll: window.scrollY });
+  });
+  view.querySelector('#kal-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    const id = f.kalenderId.value.trim();
+    if (id && !/^[\w.@+-]{3,200}$/.test(id)) { toast('Die Kalender-ID sieht nicht richtig aus.', 'fehler'); return; }
+    kalEinstSetzen({ auto: f.auto.checked, belegt: f.belegt.checked, kalenderId: id || 'primary' });
+    toast('Gespeichert', 'ok');
+    if (f.auto.checked && kalender.bereit()) planeKalenderAbgleich(100);
+    route({ scroll: window.scrollY });
+  });
+  view.querySelector('#kal-trennen')?.addEventListener('click', () => { kalender.trennen(); toast('Google Kalender getrennt', 'ok'); route(); });
 }
 
 function ladeKalender(termine, dateiname) {
