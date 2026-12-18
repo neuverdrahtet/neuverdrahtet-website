@@ -23,6 +23,8 @@ export const CONFIG = {
   gemeinsamerBestand: 'gemeinsam',
   // Öffentliche Angebots-Links (bergerKiLinks/{token}), siehe firestore.rules
   linkSammlung: 'bergerKiLinks',
+  // Terminvorschläge per Link (bergerKiTermine/{token}), siehe firestore.rules
+  terminSammlung: 'bergerKiTermine',
   // false: keine Registrierung in der App (nur vorhandene Konten)
   // Werkora: Kunden übernehmen, Angebote übergeben (gleiche Datenbank)
   // team: 'bergerKi' = Mitarbeiter, Plantafel und Zeiten in Berger KI, Werkora nur für Login

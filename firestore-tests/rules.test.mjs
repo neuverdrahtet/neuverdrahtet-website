@@ -930,6 +930,44 @@ await pruefe('R85: Eingangsrechnungen und Website-Anfragen nur für Admin/Büro'
   await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'belege', 'b1')));
 });
 
+await pruefe('R86: Terminvorschläge per Link: anlegen, lesen, genau einmal buchen', async () => {
+  const tok = 'T'.repeat(32);
+  const slots = [{ datum: '2027-01-04', von: '08:00', bis: '09:00' }, { datum: '2027-01-05', von: '15:00', bis: '16:00' }];
+  const inhalt = (uid, tage = 14) => ({ token: tok, uid, status: 'offen', art: 'Besichtigung', slots, ablaufAm: Timestamp.fromMillis(Date.now() + tage * 86400000) });
+  const kunde = testEnv.unauthenticatedContext().firestore();
+  await assertFails(setDoc(doc(kunde, 'bergerKiTermine', tok), inhalt('admin-1')), 'ohne Login');
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-1'), 'bergerKiTermine', tok), inhalt('mitarbeiter-1')), 'Mitarbeiter');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiTermine', tok), inhalt('admin-1', 40)), 'max. 31 Tage');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiTermine', tok), { ...inhalt('admin-1'), slots: [] }), 'mind. 1 Vorschlag');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiTermine', tok), { ...inhalt('admin-1'), status: 'gebucht' }));
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKiTermine', tok), inhalt('buero-1')));
+  await assertSucceeds(getDoc(doc(kunde, 'bergerKiTermine', tok)));
+  await assertFails(getDocs(collection(kunde, 'bergerKiTermine')), 'kein Auflisten');
+  const ref = doc(kunde, 'bergerKiTermine', tok);
+  await assertFails(updateDoc(ref, { status: 'gebucht', antwort: { wahl: 2, name: 'Erika' }, antwortAm: serverTimestamp() }), 'Wahl außerhalb');
+  await assertFails(updateDoc(ref, { status: 'gebucht', antwort: { wahl: 0, name: '' }, antwortAm: serverTimestamp() }), 'Name fehlt');
+  await assertFails(updateDoc(ref, { status: 'gebucht', antwort: { wahl: 0, name: 'Erika', extra: 1 }, antwortAm: serverTimestamp() }));
+  await assertFails(updateDoc(ref, { status: 'gebucht', antwort: { wahl: 0, name: 'Erika' }, antwortAm: serverTimestamp(), slots: [] }), 'Vorschläge nicht änderbar');
+  await assertSucceeds(updateDoc(ref, { status: 'gebucht', antwort: { wahl: 1, name: 'Erika Muster', telefon: '0171', notiz: 'bitte klingeln' }, antwortAm: serverTimestamp() }));
+  await assertFails(updateDoc(ref, { status: 'abgelehnt', antwort: { notiz: 'doch nicht' }, antwortAm: serverTimestamp() }), 'nur einmal');
+  await assertFails(deleteDoc(ref), 'Kunde löscht nicht');
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKiTermine', tok)));
+});
+
+await pruefe('R87: Terminvorschläge: „keiner passt“ ohne Wahl, abgelaufen unsichtbar', async () => {
+  const tok = 'U'.repeat(32);
+  const kunde = testEnv.unauthenticatedContext().firestore();
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiTermine', tok), { token: tok, uid: 'admin-1', status: 'offen', slots: [{ datum: '2027-01-04', von: '08:00' }], ablaufAm: Timestamp.fromMillis(Date.now() + 86400000) }));
+  await assertSucceeds(updateDoc(doc(kunde, 'bergerKiTermine', tok), { status: 'abgelehnt', antwort: { notiz: 'Nur abends' }, antwortAm: serverTimestamp() }));
+  const alt = 'V'.repeat(32);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'bergerKiTermine', alt), { token: alt, uid: 'admin-1', status: 'offen', slots: [{ datum: '2027-01-04', von: '08:00' }], ablaufAm: Timestamp.fromMillis(Date.now() - 1000) });
+  });
+  await assertFails(getDoc(doc(kunde, 'bergerKiTermine', alt)));
+  await assertFails(updateDoc(doc(kunde, 'bergerKiTermine', alt), { status: 'gebucht', antwort: { wahl: 0, name: 'X' }, antwortAm: serverTimestamp() }));
+  await assertSucceeds(getDoc(doc(bergerDb('buero-1'), 'bergerKiTermine', alt)));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

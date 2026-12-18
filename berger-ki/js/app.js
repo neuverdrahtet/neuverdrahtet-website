@@ -23,7 +23,8 @@ import {
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
-import { links } from './links.js';
+import { links, terminLinks } from './links.js';
+import { TERMIN_ARTEN, freieSlots, slotsPruefen, terminLinkInhalt, reservierteSlots, terminAntwortUebernehmen } from './terminwahl.js';
 import { werkora, lexware } from './anbindung.js';
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
 import { BELEG_ARTEN, BELEG_STEUERSAETZE, belegAusEingabe, belegDoppelt, projektVorschlag, belegeAlsEinkaeufe, mitBelegEinkaeufen, belegUebersicht, sortiereBelege, belegeCsv } from './eingang.js';
@@ -992,6 +993,7 @@ async function renderProjekte() {
   const versandOffen = offeneVersaende(projekte);
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
+  setTimeout(() => synchronisiereTerminLinks(projekte), 0);
   setTimeout(() => { const box = view.querySelector('#plantafel'); if (box) zeichnePlantafel(box).catch((err) => { console.error(err); box.innerHTML = ''; }); }, 0);
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
@@ -1651,6 +1653,7 @@ async function renderProjekt(id) {
   const steuerFest = !!(p.rechnung && !p.rechnung.storno) || (p.abschlaege || []).some((a) => !a.storno);
   const sum = { ...summen(pos, steuerP), steuersatz: steuerP.steuersatz };
   setTimeout(() => synchronisiereLinks([p]), 0);
+  setTimeout(() => synchronisiereTerminLinks([p]), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && plattform.pfad().includes(id) && !document.getElementById('sheet-bg')) route(); }), 0);
 
   view.innerHTML = `
@@ -4980,10 +4983,172 @@ function terminAbschnitt(p) {
         <span class="zeile-main"><span class="zeile-titel">${esc(t.titel)}</span><span class="zeile-sub">${esc(kurzDatum(t.datum))}${t.von ? ` · ${esc(t.von)}${t.bis ? `–${esc(t.bis)}` : ''} Uhr` : ' · ganztägig'}${t.notiz ? ` · ${esc(t.notiz)}` : ''}</span></span>
         <span class="pfeil">›</span>
       </button>`).join('')}</div>` : ''}
+    ${terminLinkStatus(p)}
     <div class="chip-reihe" style="margin-top:10px">
       <button type="button" class="chip" id="termin-neu">＋ Termin</button>
+      ${p.terminLink?.status === 'offen' ? '' : '<button type="button" class="chip" id="termin-link">🔗 Kunde wählt Termin</button>'}
       ${liste.some((t) => t.datum >= heute) ? '<button type="button" class="chip" id="termine-ics">📅 In den Kalender</button>' : ''}
     </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Online-Terminbuchung: Kunde wählt per Link einen der vorgeschlagenen Termine
+// ---------------------------------------------------------------------------
+const slotText = (x) => `${kurzDatum(x.datum)} · ${x.von}–${x.bis} Uhr`;
+
+function terminLinkStatus(p) {
+  const tl = p.terminLink;
+  if (!tl) return '';
+  if (tl.status === 'offen') {
+    return `<div class="karte" style="padding:10px 14px;margin-top:10px">
+      <p style="margin:0 0 6px"><b>🔗 ${esc(tl.art || 'Termin')}: ${tl.slots.length} Vorschläge offen</b></p>
+      <p class="mute klein" style="margin:0 0 8px">${esc(tl.slots.map(slotText).join(' · '))}<br>Link gültig bis ${esc(formatDatum(String(tl.ablaufAm).slice(0, 10)))}. Sobald der Kunde wählt, steht der Termin hier und in der Plantafel.</p>
+      <div class="chip-reihe"><button type="button" class="chip" data-tl="senden">Link senden</button><button type="button" class="chip" data-tl="weg">Zurückziehen</button></div>
+    </div>`;
+  }
+  if (tl.status === 'abgelehnt') {
+    return `<div class="karte" style="padding:10px 14px;margin-top:10px">
+      <p style="margin:0 0 6px"><b>📅 Kein Vorschlag passt dem Kunden</b></p>
+      ${tl.antwort?.notiz ? `<p class="klein" style="margin:0 0 6px">„${esc(tl.antwort.notiz)}“</p>` : ''}
+      ${tl.antwort?.telefon ? `<p class="mute klein" style="margin:0 0 6px">${esc(tl.antwort.name || '')} · <a href="tel:${esc(tl.antwort.telefon.replace(/[^\d+]/g, ''))}">${esc(tl.antwort.telefon)}</a></p>` : ''}
+      <div class="chip-reihe"><button type="button" class="chip" data-tl="neu">Neue Vorschläge senden</button></div>
+    </div>`;
+  }
+  if (tl.status === 'gebucht' && tl.gewaehlt) return `<p class="mute klein" style="margin-top:8px">✓ Online gebucht: ${esc(tl.art || 'Termin')} am ${esc(slotText(tl.gewaehlt))}</p>`;
+  return '';
+}
+
+async function terminLinkDialog(p) {
+  const heute = heuteIso();
+  const [projekte, kunde] = await Promise.all([store.list('projekte'), p.kundeId ? store.get('kunden', p.kundeId) : null]);
+  if (!kunde) { toast('Bitte zuerst einen Kunden auswählen.', 'fehler'); return; }
+  const belegt = [...projekte.filter((x) => !x._geloescht).flatMap((x) => x.termine || []), ...reservierteSlots(projekte.filter((x) => x.id !== p.id), heute)];
+  let eigene = [];
+  const s = sheet(`
+    <h3>🔗 Kunde wählt Termin</h3>
+    <p class="mute" style="margin-top:-8px">Du schlägst freie Termine vor, ${esc(kundenName(kunde))} wählt per Link einen aus. Der Termin landet automatisch im Projekt und in der Plantafel.</p>
+    <form id="tlf">
+      <div class="reihe">
+        <label class="feld"><span>Was?</span><input name="art" list="tl-arten" value="${esc(p.status === 'angenommen' ? 'Montage' : 'Besichtigung')}" maxlength="60" required></label>
+        <label class="feld"><span>Dauer</span><select name="dauer">${[30, 60, 90, 120, 180, 240, 480].map((m) => `<option value="${m}" ${m === 60 ? 'selected' : ''}>${m < 60 ? `${m} Min.` : `${String(m / 60).replace('.', ',')} Std.`}</option>`).join('')}</select></label>
+      </div>
+      <datalist id="tl-arten">${TERMIN_ARTEN.map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
+      <div class="reihe">
+        <label class="feld"><span>Arbeitszeit von</span><input name="von" type="time" value="${esc(betrieb.terminVon || '08:00')}"></label>
+        <label class="feld"><span>bis</span><input name="bis" type="time" value="${esc(betrieb.terminBis || '16:00')}"></label>
+      </div>
+      <div class="label"><span>Freie Termine (nächste 3 Wochen)</span></div>
+      <div class="karte" id="tl-slots" style="padding:6px 12px"></div>
+      <div class="reihe" style="margin-top:10px;align-items:end">
+        <label class="feld"><span>Weiterer Termin</span><input name="xdatum" type="date" min="${esc(heute)}"></label>
+        <label class="feld"><span>Beginn</span><input name="xvon" type="time"></label>
+        <button type="button" class="btn sekundaer klein" id="tl-plus" style="margin-bottom:14px">＋</button>
+      </div>
+      <label class="feld"><span>Hinweis an den Kunden (optional)</span><textarea name="notiz" rows="2" maxlength="500" placeholder="z. B. Bitte Zugang zum Sicherungskasten freihalten."></textarea></label>
+      <button class="btn block" type="submit">Link erstellen</button>
+      <p class="mute klein">Belegte Zeiten aus allen Projektterminen und offenen Vorschlägen werden ausgelassen (mit 30 Min. Puffer). Der Link gilt 14 Tage.</p>
+    </form>`);
+  const form = s.querySelector('#tlf');
+  const zeichne = () => {
+    const vorher = new Set([...form.querySelectorAll('[data-slot]:checked')].map((c) => c.value));
+    const neu = freieSlots(belegt, { heute, tage: 21, dauer: Number(form.dauer.value), von: form.von.value, bis: form.bis.value, land: betrieb.bundesland || 'NW', max: 8 });
+    const alle = [...eigene, ...neu.filter((x) => !eigene.some((e) => e.datum === x.datum && e.von === x.von))]
+      .sort((x, y) => `${x.datum}${x.von}`.localeCompare(`${y.datum}${y.von}`));
+    s.querySelector('#tl-slots').innerHTML = alle.length ? alle.map((x, i) => {
+      const wert = JSON.stringify(x);
+      const an = vorher.size ? vorher.has(wert) : i < 6;
+      return `<label class="check" style="margin:6px 0"><input type="checkbox" data-slot value="${esc(wert)}" ${an || eigene.includes(x) ? 'checked' : ''}> ${esc(slotText(x))}</label>`;
+    }).join('') : '<p class="mute klein">Keine freien Zeiten gefunden – unten einen Termin von Hand hinzufügen.</p>';
+  };
+  zeichne();
+  ['dauer', 'von', 'bis'].forEach((n) => form[n].addEventListener('change', zeichne));
+  s.querySelector('#tl-plus').addEventListener('click', () => {
+    const d = form.xdatum.value;
+    const v = form.xvon.value;
+    if (!d || !v) { toast('Bitte Datum und Beginn angeben.'); return; }
+    const m = Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5)) + Number(form.dauer.value);
+    eigene = [{ datum: d, von: v, bis: `${String(Math.min(23, Math.floor(m / 60))).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` }, ...eigene];
+    form.xdatum.value = ''; form.xvon.value = '';
+    zeichne();
+  });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const knopf = form.querySelector('[type="submit"]');
+    knopf.disabled = true;
+    try {
+      const slots = slotsPruefen([...form.querySelectorAll('[data-slot]:checked')].map((c) => JSON.parse(c.value)), heute);
+      const inhalt = terminLinkInhalt({ projekt: p, kunde, betrieb, slots, art: form.art.value.trim(), notiz: form.notiz.value.trim(), heute });
+      const frisch = (await store.get('projekte', p.id)) || p;
+      if (frisch.terminLink?.status === 'offen') await terminLinks.loesche(frisch.terminLink.token).catch(() => {});
+      const token = terminLinks.neuerToken();
+      await terminLinks.erstelle(token, nutzer.uid, inhalt);
+      if (form.von.value !== (betrieb.terminVon || '08:00') || form.bis.value !== (betrieb.terminBis || '16:00')) await speichereBetrieb({ terminVon: form.von.value, terminBis: form.bis.value });
+      const neu = await speichereProjekt({ ...frisch, terminLink: { token, status: 'offen', art: inhalt.art, slots: inhalt.slots, ablaufAm: inhalt.ablaufAm, erstelltAm: new Date().toISOString() } });
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+      await terminLinkSenden(neu, kunde);
+    } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
+  });
+}
+
+async function terminLinkSenden(p, kunde = null) {
+  kunde = kunde || (p.kundeId ? await store.get('kunden', p.kundeId) : null) || {};
+  const tl = p.terminLink;
+  const url = terminLinks.url(tl.token);
+  const text = `${briefAnredeText(kunde)}\n\nfür ${tl.art ? `den Termin „${tl.art}“` : 'unseren Termin'} habe ich Ihnen ${tl.slots.length === 1 ? 'einen Vorschlag' : `${tl.slots.length} Vorschläge`} zusammengestellt. Bitte wählen Sie hier den passenden aus – das dauert nur einen Moment:\n${url}\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}\n${betrieb.firmenname}${betrieb.telefon ? `\n${betrieb.telefon}` : ''}`;
+  const betreff = `Terminvorschläge: ${tl.art || 'Termin'}`;
+  const wa = whatsappNummer(kunde.mobil || kunde.telefon);
+  const kannSenden = !!kunde.email && mail.verfuegbar && mail.bereit();
+  const s = sheet(`
+    <h3>Terminvorschläge senden</h3>
+    <p class="mute" style="margin-top:-8px">${esc(kundenName(kunde) || 'Kunde')} · ${tl.slots.length} Vorschläge</p>
+    <label class="feld"><span>Nachricht</span><textarea id="tls-text" rows="9">${esc(text)}</textarea></label>
+    <div style="display:grid;gap:8px;margin-top:10px">
+      ${kannSenden ? `<button type="button" class="btn block" data-tls="mail">✉️ Per E-Mail an ${esc(kunde.email)} senden</button>` : ''}
+      ${kunde.email ? `<button type="button" class="btn ${kannSenden ? 'sekundaer' : ''} block" data-tls="mailto">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
+      ${wa ? `<button type="button" class="btn sekundaer block" data-tls="whatsapp">💬 Per WhatsApp an ${esc(kunde.mobil || kunde.telefon)}</button>` : ''}
+      <button type="button" class="btn sekundaer block" data-tls="kopieren">${navigator.share ? 'Teilen …' : 'Nachricht kopieren'}</button>
+      <button type="button" class="btn sekundaer block" data-tls="link">Nur den Link kopieren</button>
+    </div>`);
+  s.querySelectorAll('[data-tls]').forEach((btn) => btn.addEventListener('click', async () => {
+    const art = btn.dataset.tls;
+    const t = s.querySelector('#tls-text').value.trim();
+    try {
+      if (art === 'mail') { btn.disabled = true; await mail.sende({ an: kunde.email, betreff, text: t }); toast(`Terminvorschläge an ${kunde.email} gesendet`, 'ok'); }
+      else if (art === 'mailto') location.href = `mailto:${encodeURIComponent(kunde.email)}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(t)}`;
+      else if (art === 'whatsapp') window.open(`https://wa.me/${wa}?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
+      else if (art === 'kopieren' && navigator.share) {
+        try { await navigator.share({ title: betreff, text: t }); } catch (err) { if (err?.name === 'AbortError') return; throw err; }
+      } else { await navigator.clipboard.writeText(art === 'link' ? url : t); toast(art === 'link' ? 'Link kopiert' : 'Nachricht kopiert', 'ok'); }
+      schliesseSheet();
+    } catch (err) { btn.disabled = false; toast(err.message || 'Senden fehlgeschlagen', 'fehler'); }
+  }));
+}
+
+const terminLinkGeprueft = new Map();
+let terminPruefungLaeuft = false;
+async function synchronisiereTerminLinks(projekte) {
+  if (terminPruefungLaeuft) return;
+  const jetzt = Date.now();
+  const offen = projekte.filter((p) => p.terminLink?.status === 'offen' && !(jetzt - (terminLinkGeprueft.get(p.terminLink.token) || 0) < 30000));
+  if (!offen.length) return;
+  terminPruefungLaeuft = true;
+  const vorher = plattform.pfad();
+  let geaendert = 0;
+  try {
+    for (const p of offen) {
+      terminLinkGeprueft.set(p.terminLink.token, jetzt);
+      const link = await terminLinks.lies(p.terminLink.token).catch(() => null);
+      const frisch = link && link.status !== 'offen' ? (await store.get('projekte', p.id)) || p : p;
+      const neu = terminAntwortUebernehmen(frisch, link, { id: uid() });
+      if (!neu) continue;
+      await speichereProjekt(neu);
+      geaendert++;
+      if (neu.terminLink.status === 'gebucht') toast(`📅 ${neu.terminLink.antwort.name || 'Der Kunde'} hat ${neu.terminLink.art || 'einen Termin'} am ${slotText(neu.terminLink.gewaehlt)} gebucht`, 'ok');
+      else toast(`${neu.terminLink.antwort?.name || 'Der Kunde'}: keiner der Terminvorschläge passt${neu.terminLink.antwort?.notiz ? ` – „${neu.terminLink.antwort.notiz.slice(0, 80)}“` : ''}`);
+    }
+  } finally { terminPruefungLaeuft = false; }
+  if (geaendert && plattform.pfad() === vorher && !document.getElementById('sheet-bg')) route();
 }
 
 function ladeKalender(termine, dateiname) {
@@ -5034,6 +5199,21 @@ function bindeTermine(p) {
     });
   };
   view.querySelector('#termin-neu')?.addEventListener('click', () => bearbeite(null));
+  view.querySelector('#termin-link')?.addEventListener('click', () => terminLinkDialog(p));
+  view.querySelectorAll('[data-tl]').forEach((b) => b.addEventListener('click', async () => {
+    const art = b.dataset.tl;
+    try {
+      if (art === 'senden') await terminLinkSenden(p);
+      else if (art === 'neu') terminLinkDialog(p);
+      else if (art === 'weg') {
+        if (!(await bestaetigen('Terminvorschläge zurückziehen? Der Kunde kann dann keinen Termin mehr wählen.', { ja: 'Zurückziehen' }))) return;
+        await terminLinks.loesche(p.terminLink.token).catch(() => {});
+        await speichereProjekt({ ...p, terminLink: null });
+        toast('Terminvorschläge zurückgezogen', 'ok');
+        route({ scroll: window.scrollY });
+      }
+    } catch (err) { toast(err.message, 'fehler'); }
+  }));
   view.querySelectorAll('[data-termin]').forEach((b) => b.addEventListener('click', () => bearbeite((p.termine || []).find((t) => t.id === b.dataset.termin))));
   view.querySelector('#termine-ics')?.addEventListener('click', () => ladeKalender((p.termine || []).filter((t) => t.datum >= heuteIso()).map((t) => ({ ...t, projekt: p })), 'Termine.ics'));
 }

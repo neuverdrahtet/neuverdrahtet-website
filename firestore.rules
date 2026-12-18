@@ -611,6 +611,7 @@ service cloud.firestore {
     //   (freigaben: Wochenfreigaben der Werkora-Zeiten, Team → Zeiten)
     //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
     //   bergerKiLinks/{token}          Angebot per Link (siehe unten)
+    //   bergerKiTermine/{token}        Terminvorschläge per Link (siehe unten)
     //   bergerKi/gemeinsam             gemeinsamer Bestand aller Admin-/Büro-
     //                                  Konten (CONFIG.gemeinsamerBestand); der
     //                                  eigene Bestand bergerKi/{uid} bleibt als
@@ -821,6 +822,45 @@ service cloud.firestore {
         && request.resource.data.status in ['angenommen', 'abgelehnt']
         && request.resource.data.antwortAm == request.time
         && linkAntwortOk(request.resource.data);
+    }
+
+    // Terminvorschläge per Link: Wer den nicht erratbaren Schlüssel (>= 32
+    // Zeichen) kennt, darf die Vorschläge bis zum Ablauf lesen und genau einmal
+    // einen davon buchen oder „keiner passt“ melden. Auflisten ist nie erlaubt.
+    // Admin-/Büro-Konten: anlegen (1–12 Vorschläge, max. 31 Tage gültig), lesen, löschen.
+    match /bergerKiTermine/{token} {
+      function terminAntwortOk(d) {
+        return d.antwort is map
+          && d.antwort.keys().hasOnly(['wahl', 'name', 'telefon', 'notiz'])
+          && d.antwort.get('name', '') is string && d.antwort.get('name', '').size() <= 100
+          && d.antwort.get('telefon', '') is string && d.antwort.get('telefon', '').size() <= 40
+          && d.antwort.get('notiz', '') is string && d.antwort.get('notiz', '').size() <= 1000
+          && (d.status == 'abgelehnt' || (
+            d.status == 'gebucht'
+            && d.antwort.get('name', '').size() > 0
+            && d.antwort.get('wahl', -1) is int
+            && d.antwort.get('wahl', -1) >= 0
+            && d.antwort.get('wahl', -1) < d.slots.size()));
+      }
+      allow get: if bkBuero() || resource.data.ablaufAm > request.time;
+      allow list: if false;
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero()
+        && token.size() >= 32
+        && request.resource.data.token == token
+        && request.resource.data.status == 'offen'
+        && request.resource.data.ablaufAm is timestamp
+        && request.resource.data.ablaufAm < request.time + duration.value(31, 'd')
+        && request.resource.data.slots is list
+        && request.resource.data.slots.size() > 0
+        && request.resource.data.slots.size() <= 12
+        && !('antwort' in request.resource.data);
+      allow delete: if isSignedIn() && bkBuero();
+      allow update: if resource.data.status == 'offen'
+        && resource.data.ablaufAm > request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'antwort', 'antwortAm'])
+        && request.resource.data.status in ['gebucht', 'abgelehnt']
+        && request.resource.data.antwortAm == request.time
+        && terminAntwortOk(request.resource.data);
     }
 
     match /{collectionId}/{docId} {
