@@ -7014,6 +7014,8 @@ async function handleBergerKi(request, env) {
     KONTEN_SAMMLUNG: 'bergerKiKonten',
     LINK_SAMMLUNG: 'bergerKiLinks',
     TERMIN_SAMMLUNG: 'bergerKiTermine',
+    // Online bezahlen: Stripe-Schlüssel des Betriebs liegt in PUSH_SAMMLUNG (gesperrt)
+    RECHNUNG_SAMMLUNG: 'bergerKiRechnungen',
   }, { pruefeZugang, praefix: '/berger-ki', pushKonto });
 }
 

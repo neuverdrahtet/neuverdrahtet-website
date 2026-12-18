@@ -10,6 +10,8 @@
 //   POST /api/abo/portal   -> { url } Stripe-Kundenportal (Abo kündigen, Zahlungsart)
 //   POST /api/stripe/webhook (ohne Login, Stripe-Signatur) -> setzt pro:<uid> im KV
 //   POST /api/ids/rueckweg   (ohne Login) IDS-Connect: Warenkorb vom Shop an die App weiterreichen
+//   POST /api/zahlung/status|einrichten|entfernen  Stripe-Konto des Betriebs für Bezahllinks (siehe zahlung.js)
+//   POST /api/zahlung/checkout|pruefen  (ohne Login) Kundenseite rechnung.html: online bezahlen
 //
 // Umgebung (wrangler.toml / Secrets):
 //   ANTHROPIC_API_KEY       (Secret)  Anthropic-Schlüssel
@@ -24,7 +26,7 @@
 //   STRIPE_PRICE_ID         (Variable, optional) Preis-ID des Monatsabos (price_…)
 //   STRIPE_WEBHOOK_SECRET   (Secret, optional)  Signaturgeheimnis des Webhooks (whsec_…)
 //   FIREBASE_SERVICE_ACCOUNT_JSON (Secret, optional) Push-Benachrichtigungen: Abos/Schlüssel in Firestore (siehe push.js)
-//   PUSH_SAMMLUNG, PUSH_KONTAKT, KONTEN_SAMMLUNG, LINK_SAMMLUNG, TERMIN_SAMMLUNG (optional, siehe README)
+//   PUSH_SAMMLUNG, PUSH_KONTAKT, KONTEN_SAMMLUNG, LINK_SAMMLUNG, TERMIN_SAMMLUNG, RECHNUNG_SAMMLUNG (optional, siehe README)
 
 import {
   auftragstext, fragenSystem, normalisiereFragen, katalogText, kalkulationsSystem, normalisierePositionen,
@@ -35,6 +37,9 @@ import {
 
 export { auftragstext, normalisierePositionen };
 import { pushDienst } from './push.js';
+import { zahlungDienst, stripeFormular } from './zahlung.js';
+
+export { stripeFormular };
 
 const STANDARD_MODELL = 'claude-opus-4-8';
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
@@ -136,18 +141,6 @@ export function aboVerfuegbar(env) {
 }
 
 /** Flaches Objekt → application/x-www-form-urlencoded mit Stripe-Klammer-Schreibweise. */
-export function stripeFormular(daten, praefix = '') {
-  const teile = [];
-  for (const [k, v] of Object.entries(daten)) {
-    if (v === undefined || v === null || v === '') continue;
-    const name = praefix ? `${praefix}[${k}]` : k;
-    if (Array.isArray(v)) v.forEach((x, i) => teile.push(typeof x === 'object' ? stripeFormular(x, `${name}[${i}]`) : `${encodeURIComponent(`${name}[${i}]`)}=${encodeURIComponent(x)}`));
-    else if (typeof v === 'object') teile.push(stripeFormular(v, name));
-    else teile.push(`${encodeURIComponent(name)}=${encodeURIComponent(v)}`);
-  }
-  return teile.filter(Boolean).join('&');
-}
-
 async function stripe(env, pfad, daten, fetchFn) {
   const res = await fetchFn(`${STRIPE_API}${pfad}`, {
     method: 'POST',
@@ -642,6 +635,29 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       const status = err.status || 500;
       if (status >= 500) console.error(err);
       return json(status, { error: status >= 500 ? 'Benachrichtigung fehlgeschlagen.' : err.message }, headers);
+    }
+  }
+
+  // Online bezahlen per Link (Stripe-Konto des Betriebs, siehe zahlung.js)
+  if (pfad.startsWith('/api/zahlung/')) {
+    try {
+      const dienst = zahlungDienst(env, { fetchFn, kontoFuer: pushKonto });
+      if (!dienst) return json(501, { error: 'Online-Zahlung ist nicht eingerichtet.' }, headers);
+      if (request.method !== 'POST') return json(404, { error: 'Nicht gefunden.' }, headers);
+      // ohne Login: Kundenseite (geprüft am Rechnungslink)
+      if (pfad === '/api/zahlung/checkout') return json(200, await dienst.checkout(await leseJson(request, 1024)), headers);
+      if (pfad === '/api/zahlung/pruefen') return json(200, await dienst.pruefen(await leseJson(request, 1024)), headers);
+      const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+      const nutzer = env.DEV_OHNE_AUTH === 'true' ? { uid: 'dev', email: '' } : await pruefeIdToken(token, env.FIREBASE_PROJECT_ID, { fetchFn });
+      const body = await leseJson(request, 2048);
+      if (pfad === '/api/zahlung/status') return json(200, await dienst.status(nutzer), headers);
+      if (pfad === '/api/zahlung/einrichten') return json(200, await dienst.einrichten(nutzer, body), headers);
+      if (pfad === '/api/zahlung/entfernen') return json(200, await dienst.entfernen(nutzer), headers);
+      return json(404, { error: 'Nicht gefunden.' }, headers);
+    } catch (err) {
+      const status = err.status || 500;
+      if (status >= 500 && status !== 502) console.error(err);
+      return json(status, { error: status >= 500 && status !== 502 ? 'Zahlung fehlgeschlagen.' : err.message }, headers);
     }
   }
 

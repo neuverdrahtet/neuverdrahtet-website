@@ -9,7 +9,7 @@ import { esc, toast, sheet, schliesseSheet } from './ui.js';
 
 const TEXTE = {
   meldung: ['Meldungen von der Baustelle', 'Mitarbeiter melden Material, Mängel, Fotos'],
-  kunde: ['Kunde hat reagiert', 'Angebot angenommen/abgelehnt, Termin gebucht'],
+  kunde: ['Kunde hat reagiert', 'Angebot angenommen/abgelehnt, Termin gebucht, online bezahlt'],
   anfrage: ['Neue Anfrage über die Website', 'Kontaktformular und Kostenrechner'],
   einplanung: ['Ich wurde eingeplant', 'Neuer oder geänderter Termin für mich'],
 };

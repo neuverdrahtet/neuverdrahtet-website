@@ -18,7 +18,7 @@ Variable `BERGER_KI_MODEL_ID`, sonst gilt `MODEL_ID`.
 
 Dateien:
 
-- `worker.js`, `prompts.js`, `push.js` – Kopie aus dem Repo `neuverdrahtet/ki-kalkulator`
+- `worker.js`, `prompts.js`, `push.js`, `zahlung.js` – Kopie aus dem Repo `neuverdrahtet/ki-kalkulator`
   (dort weiterentwickeln und hierher kopieren, Importpfad `./prompts.js`).
 - `zugang.js` – Rollenprüfung.
 - `tests/test_berger_ki.mjs` – läuft in `npm run test:unit` mit.
@@ -39,3 +39,12 @@ und Techniker dürfen Push nutzen, die KI weiterhin nicht.
 „Neue Anfrage“: Der Formular-Worker `neuverdrahtet-kostenschaetzer` ruft nach dem
 Speichern der Anfrage `/berger-ki/api/push/anfrage` über die Service-Bindung
 `KI_ANGEBOTE` auf (siehe dessen `wrangler.toml`).
+
+## Online bezahlen per Link
+
+Route `/berger-ki/api/zahlung/*` (siehe README im Repo `ki-kalkulator`). Der
+Stripe-Schlüssel des Betriebs wird in der App unter Firmendaten › Online
+bezahlen eingetragen und vom Worker unter `bergerKiIntern/gemeinsam/zahlung/stripe`
+gespeichert (für Apps gesperrt, nur Admin/Büro dürfen ihn setzen). Rechnungslinks
+liegen in `bergerKiRechnungen/{token}`; „bezahlt“ schreibt nur der Worker nach
+Rückfrage bei Stripe. Kein neues Secret und kein Stripe-Webhook nötig.

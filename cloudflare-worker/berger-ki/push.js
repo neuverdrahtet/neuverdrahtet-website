@@ -26,7 +26,7 @@ const verbinde = (...teile) => {
 
 export const EREIGNISSE = {
   meldung: 'Meldungen von der Baustelle',
-  kunde: 'Kunde nimmt Angebot an / bucht Termin',
+  kunde: 'Kunde nimmt Angebot an, bucht Termin oder bezahlt online',
   anfrage: 'Neue Anfrage über die Website',
   einplanung: 'Ich wurde für einen Termin eingeplant',
 };
@@ -179,6 +179,14 @@ export function firestoreRest(env, { fetchFn = fetch } = {}) {
       const q = nurNeu ? '?currentDocument.exists=false' : '';
       const r = await fetchFn(`${basis}/${pfad(p)}${q}`, { method: 'PATCH', headers: await kopf(), body: JSON.stringify({ fields: zuFs(daten).mapValue.fields }) });
       if (nurNeu && (r.status === 409 || r.status === 400 || r.status === 412)) return false;
+      if (!r.ok) throw new Error(`Firestore ${r.status}`);
+      return true;
+    },
+    /** Nur die genannten Felder ändern (updateMask), das Dokument muss es geben. */
+    async aendere(p, felder) {
+      const maske = Object.keys(felder).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+      const r = await fetchFn(`${basis}/${pfad(p)}?${maske}&currentDocument.exists=true`, { method: 'PATCH', headers: await kopf(), body: JSON.stringify({ fields: zuFs(felder).mapValue.fields }) });
+      if (r.status === 404 || r.status === 400 || r.status === 412) return false;
       if (!r.ok) throw new Error(`Firestore ${r.status}`);
       return true;
     },
@@ -353,6 +361,12 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
         n.url = l.projektId ? `#/p/${encodeURIComponent(l.projektId)}` : '#/';
       }
       return verteile(k.bestand, (a) => istBuero(a.rolle) && (a.ereignisse || []).includes('kunde'), nachrichtAus({ ...n, tag: `${art}-${token.slice(0, 8)}` }));
+    },
+
+    /** Vom Server selbst (z. B. Online-Zahlung eingegangen): ans Büro, Ereignis "kunde". */
+    async anBuero(bestand, n) {
+      if (!bestand) return { gesendet: 0 };
+      return verteile(bestand, (a) => istBuero(a.rolle) && (a.ereignisse || []).includes('kunde'), nachrichtAus(n));
     },
 
     /** Formular-Worker meldet eine neue Website-Anfrage (geprüft am Dokument, nur einmal). */
