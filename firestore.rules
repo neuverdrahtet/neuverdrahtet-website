@@ -718,9 +718,9 @@ service cloud.firestore {
 
       match /{sammlung}/{id} {
         allow read, delete: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar'];
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat'];
         allow create, update: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar']
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat']
           && request.resource.data.id == id;
       }
 
@@ -748,6 +748,33 @@ service cloud.firestore {
           && request.resource.data.am is string && request.resource.data.am.size() <= 40
           && request.resource.data.projektId is string
           && bkMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(request.resource.data.projektId)).data.mitarbeiterIds;
+      }
+
+      // Chat Baustelle <-> Büro: Mitarbeiter lesen Nachrichten der Baustellen,
+      // denen sie zugeteilt sind, und schreiben nur als sie selbst; das Team
+      // der Nachricht ist das Team der Baustelle (wie ki-kalkulator/firestore.rules).
+      match /chat/{id} {
+        function chatOk(d) {
+          return d.keys().hasOnly(['id', 'projektId', 'uid', 'name', 'rolle', 'mitarbeiterId', 'mitarbeiterIds', 'text', 'foto', 'am'])
+            && d.keys().hasAll(['id', 'projektId', 'uid', 'name', 'rolle', 'mitarbeiterIds', 'text', 'am'])
+            && d.id == id
+            && d.uid == request.auth.uid
+            && d.rolle == 'mitarbeiter'
+            && d.mitarbeiterId == bkMitarbeiterId()
+            && d.projektId is string && d.projektId.size() > 0 && d.projektId.size() <= 64
+            && d.name is string && d.name.size() <= 80
+            && d.text is string && d.text.size() <= 2000
+            && d.am is string && d.am.size() <= 40
+            && d.mitarbeiterIds is list && d.mitarbeiterIds.size() <= 50
+            && bkMitarbeiterId() in d.mitarbeiterIds
+            && (!('foto' in d) || (d.foto is map && d.foto.keys().hasOnly(['url', 'pfad', 'name'])
+              && d.foto.url is string && d.foto.url.size() <= 2000 && d.foto.pfad is string && d.foto.pfad.size() <= 300
+              && d.foto.name is string && d.foto.name.size() <= 120))
+            && (d.text.size() > 0 || 'foto' in d)
+            && d.mitarbeiterIds == get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(d.projektId)).data.mitarbeiterIds;
+        }
+        allow get, list: if teamKonto() && bkMitarbeiterId() in resource.data.mitarbeiterIds;
+        allow create: if teamKonto() && chatOk(request.resource.data);
       }
 
       // Team in Berger KI (config werkora.team = 'bergerKi'): Plantafel-Termine

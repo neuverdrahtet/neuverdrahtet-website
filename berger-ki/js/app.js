@@ -55,6 +55,8 @@ import { mail } from './mail.js';
 import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes, htmlZuText } from './postfach.js';
 import { lohnMonat, lohnUebersichtCsv, lohnEinzelnachweisCsv, lohnStundenzettel, lodasDatei, LOHN_ARTEN } from './lohn.js';
 import { pushMelde, pushMeldeUrl, pushEmpfang, oeffnePushEinstellungen } from './push.js';
+import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, chatVorschau, teamVeraltet, CHAT_SAMMLUNG } from './chat.js';
+import { oeffneChat, chatOffenFuer } from './chat-ansicht.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
@@ -310,6 +312,12 @@ function route({ scroll = 0 } = {}) {
   };
   let render;
   let tab = '';
+  if (teile[0] === 'chat' && teile[1]) {
+    // Aus einer Push-Benachrichtigung: Projekt öffnen, dann den Chat
+    chatNachRoute = teile[1];
+    plattform.ersetze(`#/p/${encodeURIComponent(teile[1])}`);
+    return;
+  }
   if (teile[0] === 'k' && teile[1]) {
     render = () => renderKunde(teile[1]);
   } else if (teile[0] === 'p' && teile[1]) {
@@ -1019,6 +1027,7 @@ async function renderProjekte() {
   setTimeout(() => synchronisiereZahlLinks(projekte), 0);
   setTimeout(() => synchronisierePortale(projekte, kunden), 0);
   setTimeout(() => zeichnePortalPost(view.querySelector('#portal-post'), kunden).catch((err) => console.warn('Portal-Nachrichten:', err.message)), 0);
+  setTimeout(() => zeichneChatPost(view.querySelector('#chat-post'), projekte).catch((err) => console.warn('Chat:', err.message)), 0);
   setTimeout(() => { const box = view.querySelector('#plantafel'); if (box) zeichnePlantafel(box).catch((err) => { console.error(err); box.innerHTML = ''; }); }, 0);
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
@@ -1039,6 +1048,7 @@ async function renderProjekte() {
     <div class="uebersicht-kopf">
     <div id="web-anfragen"></div>
     <div id="portal-post"></div>
+    <div id="chat-post"></div>
     <div id="anfragen"></div>
     ${aufgaben.length || vHinweis || versandOffen.length || kalOffen || invFaellig.length ? `<div>
       <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0)}</span></div>
@@ -1403,6 +1413,7 @@ async function veroeffentlicheBaustelle(p) {
       p = { ...p, baustelleAktiv: false };
       await store.put('projekte', p);
     }
+    chatTeamNachziehen(p.id, ids).catch((err) => console.warn('Chat-Team:', err?.message || err));
   } catch (err) { console.error('Baustellenblatt:', err); toast('Baustellenblatt fürs Team konnte nicht aktualisiert werden.', 'fehler'); }
   return p;
 }
@@ -1461,6 +1472,13 @@ function starteLive() {
       if (!aenderungen.some((a) => a.typ === 'added')) return;
       holeMeldungen({ sofort: true }).then((n) => { if (n) { liveGeaendert.add('meldungen:'); planeLiveAktualisierung(); } });
     }));
+    // Chat: Zähler im Projekt und Übersicht auffrischen (nicht, solange der Chat offen ist)
+    liveBeenden.push(store.beobachte(CHAT_SAMMLUNG, (aenderungen) => {
+      const neu = aenderungen.filter((a) => a.typ === 'added' && a.daten?.uid !== nutzer?.uid);
+      if (!neu.length || neu.every((a) => a.daten?.projektId === chatOffenFuer())) return;
+      liveGeaendert.add('chat:');
+      planeLiveAktualisierung();
+    }));
   }
 }
 
@@ -1475,7 +1493,7 @@ function planeLiveAktualisierung() {
   liveTimer = setTimeout(() => {
     const seite = (plattform.pfad().replace(/^#\/?/, '') || '').split('/').filter(Boolean);
     const sicher = ['', 'kunden', 'vertraege', 'auswertung', 'team'].includes(seite[0] || '') || (['p', 'k'].includes(seite[0]) && !seite[2]);
-    const betrifft = seite[0] === 'p' ? [...liveGeaendert].some((k) => k === `projekte:${seite[1]}` || k.startsWith('akte:') || k === 'meldungen:')
+    const betrifft = seite[0] === 'p' ? [...liveGeaendert].some((k) => k === `projekte:${seite[1]}` || k.startsWith('akte:') || k === 'meldungen:' || k === 'chat:')
       : seite[0] === 'k' ? [...liveGeaendert].some((k) => k === `kunden:${seite[1]}` || k.startsWith('projekte:') || k.startsWith('akte:')) : true;
     const beschaeftigt = document.getElementById('sheet-bg') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
     if (!betrifft) { liveGeaendert.clear(); return; }
@@ -1502,7 +1520,66 @@ function zeigeLiveHinweis() {
 function teamAbschnitt(p) {
   if (!teamZugangMoeglich() && !tafel.eigen) return '';
   return `<h2 class="h2">Team auf der Baustelle</h2>
-    <div class="chip-reihe" id="team-baustelle"><button type="button" class="chip ${(p.mitarbeiterIds || []).length ? '' : 'grau'}" id="team-zuteilen">👷 ${(p.mitarbeiterIds || []).length ? `${p.mitarbeiterIds.length} zugeteilt …` : 'Mitarbeiter zuteilen'}</button></div>`;
+    <div class="chip-reihe" id="team-baustelle"><button type="button" class="chip ${(p.mitarbeiterIds || []).length ? '' : 'grau'}" id="team-zuteilen">👷 ${(p.mitarbeiterIds || []).length ? `${p.mitarbeiterIds.length} zugeteilt …` : 'Mitarbeiter zuteilen'}</button>${teamZugangMoeglich() ? '<button type="button" class="chip" id="chat-oeffnen">💬 Chat mit der Baustelle</button>' : ''}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Chat Baustelle <-> Büro (Büro-Seite); Fenster in chat-ansicht.js
+// ---------------------------------------------------------------------------
+let chatNachRoute = null;
+
+function oeffneBueroChat(p) {
+  return oeffneChat({
+    nachSchliessen: () => { const k = view.querySelector('#chat-oeffnen'); if (k) { k.textContent = '💬 Chat mit der Baustelle'; k.classList.remove('neu'); } },
+    projektId: p.id,
+    titel: anzeigeTitel(p),
+    ich: { uid: nutzer.uid, name: meinName(), rolle: 'buero', mitarbeiterId: '' },
+    team: async () => ((await store.get('baustellen', p.id).catch(() => null))?.mitarbeiterIds || []),
+    laden: () => store.abfrage(CHAT_SAMMLUNG, 'projektId', '==', p.id),
+    beobachte: (fn) => store.beobachte(CHAT_SAMMLUNG, fn),
+    kannLoeschen: true,
+  });
+}
+
+/** Zähler am Chat-Knopf im Projekt (ungelesene Nachrichten anderer). */
+async function zeichneChatKnopf(p) {
+  const knopf = view.querySelector('#chat-oeffnen');
+  if (!knopf) return;
+  knopf.addEventListener('click', () => oeffneBueroChat(p));
+  const n = ungelesen(await store.abfrage(CHAT_SAMMLUNG, 'projektId', '==', p.id).catch(() => []), gelesenBis(p.id), nutzer.uid);
+  if (knopf.isConnected && n) { knopf.textContent = `💬 Chat mit der Baustelle · ${n} neu`; knopf.classList.add('neu'); }
+}
+
+/**
+ * Ändert sich das Team einer Baustelle, sehen neue Mitarbeiter den bisherigen
+ * Verlauf, ausgeschiedene nicht mehr (Leserecht hängt an mitarbeiterIds).
+ */
+const chatTeamStand = new Map();
+async function chatTeamNachziehen(projektId, team) {
+  const schluessel = [...team].sort().join(',');
+  if (chatTeamStand.get(projektId) === schluessel) return;
+  const alle = await store.abfrage(CHAT_SAMMLUNG, 'projektId', '==', projektId);
+  for (const n of alle.filter((x) => teamVeraltet(x, team))) await store.put(CHAT_SAMMLUNG, { ...n, mitarbeiterIds: [...new Set(team)] });
+  chatTeamStand.set(projektId, schluessel);
+}
+
+/** Übersicht: neue Nachrichten von der Baustelle (letzte 30 Tage). */
+async function zeichneChatPost(box, projekte) {
+  if (!box || !teamZugangMoeglich()) return;
+  const seit = new Date(Date.now() - 30 * 86400000).toISOString();
+  const alle = (await store.list(CHAT_SAMMLUNG).catch(() => [])).filter((n) => String(n.am) >= seit);
+  const je = ungelesenJeProjekt(alle, gelesenAlle(), nutzer.uid);
+  if (!box.isConnected) return;
+  if (!je.length) { box.innerHTML = ''; return; }
+  const titel = (id) => { const p = projekte.find((x) => x.id === id); return p ? anzeigeTitel(p) : 'Projekt'; };
+  const summe = je.reduce((s2, e) => s2 + e.anzahl, 0);
+  box.innerHTML = `
+    <div class="label"><span>💬 Neu im Baustellen-Chat</span><span>${summe}</span></div>
+    <div class="karte" style="margin-bottom:22px">${je.slice(0, 6).map((e) => `
+      <a class="zeile" href="#/chat/${encodeURIComponent(e.projektId)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(titel(e.projektId))} <span class="chip klein">${e.anzahl} neu</span></span>
+        <span class="zeile-sub">${esc(e.letzte.name)}: ${esc(chatVorschau(e.letzte, 90))}</span></span><span class="pfeil">›</span></a>`).join('')}
+      ${je.length > 6 ? `<p class="mute klein" style="padding:8px 14px">… und ${je.length - 6} weitere Projekte</p>` : ''}</div>`;
 }
 
 async function bindeTeamAbschnitt(p) {
@@ -1885,6 +1962,8 @@ async function renderProjekt(id) {
   }));
   view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
   bindeTeamAbschnitt(p);
+  zeichneChatKnopf(p).catch((err) => console.warn('Chat:', err?.message));
+  if (chatNachRoute === p.id) { chatNachRoute = null; setTimeout(() => oeffneBueroChat(p), 0); }
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
   view.querySelector('#mahnen')?.addEventListener('click', async () => mahnDialog(p, p.rechnung, await store.get('kunden', p.kundeId)));
   view.querySelector('#abnahme')?.addEventListener('click', () => (p.abnahme ? abnahmeSheet(p) : abnahmeDialog(p)));

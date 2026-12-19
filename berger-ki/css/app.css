@@ -775,3 +775,26 @@ body.mk-offen { overflow: hidden; }
 .mk-text { position: absolute; left: 12px; right: 12px; top: 64px; display: flex; gap: 8px; background: #1f2937; padding: 10px; border-radius: 12px; }
 .mk-text input { flex: 1; min-width: 0; font-size: 16px; padding: 8px 10px; border-radius: 8px; border: 0; }
 .akte-markiert { display: inline-block; font-size: 12px; margin-left: 6px; }
+
+/* Chat Baustelle <-> Büro */
+.chip.neu { background: var(--akzent); color: #fff; }
+.chip.klein { min-height: 0; padding: 1px 8px; font-size: 12px; vertical-align: middle; }
+.chat-sheet { display: flex; flex-direction: column; }
+.chat-liste { flex: 1; min-height: 200px; max-height: 58vh; overflow-y: auto; padding: 6px 2px 10px; display: flex; flex-direction: column; gap: 6px; }
+.chat-leer { margin: auto 0; text-align: center; }
+.chat-tag { align-self: center; font-size: 12px; color: var(--mute); background: var(--karte); border-radius: 99px; padding: 2px 10px; margin: 6px 0 2px; box-shadow: inset 0 0 0 1px var(--linie); }
+.chat-msg { align-self: flex-start; max-width: 82%; background: var(--karte); border-radius: 16px 16px 16px 4px; padding: 7px 11px 5px; box-shadow: inset 0 0 0 1px var(--linie); overflow-wrap: anywhere; }
+.chat-msg.buero:not(.eigen) { background: #fff7e6; }
+.chat-msg.eigen { align-self: flex-end; background: var(--akzent-hell); border-radius: 16px 16px 4px 16px; box-shadow: none; }
+.chat-name { font-size: 12px; font-weight: 700; color: var(--akzent); margin-bottom: 2px; }
+.chat-text { white-space: pre-wrap; font-size: 15px; line-height: 1.35; }
+.chat-zeit { font-size: 11px; color: var(--mute); text-align: right; margin-top: 2px; }
+.chat-weg { border: 0; background: none; padding: 0 0 0 4px; cursor: pointer; font-size: 12px; opacity: .55; }
+.chat-weg:hover { opacity: 1; }
+.chat-bild { display: block; border: 0; padding: 0; margin: 2px 0 4px; background: none; cursor: zoom-in; }
+.chat-bild img { display: block; max-width: 100%; max-height: 240px; border-radius: 10px; }
+.chat-eingabe { display: flex; gap: 8px; align-items: flex-end; padding-top: 8px; border-top: 1px solid var(--linie); }
+.chat-eingabe textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--linie); font: inherit; background: var(--karte); color: var(--text); }
+.chat-eingabe .btn { min-width: 46px; padding-left: 12px; padding-right: 12px; }
+.chat-foto { cursor: pointer; }
+.btn.neu-hinweis { background: var(--akzent); color: #fff; }

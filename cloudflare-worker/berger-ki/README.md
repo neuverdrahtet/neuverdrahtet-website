@@ -55,3 +55,12 @@ Portale liegen in `bergerKiPortale/{token}` (PDFs unter `dateien/`, Nachrichten
 des Kunden unter `nachrichten/`). Schreibt der Kunde eine Nachricht, meldet die
 Portalseite das an `/berger-ki/api/push/kunde` (`art: 'portal'`); der Worker
 prüft am Dokument, ob sie frisch ist, und schickt den Push nur einmal ans Büro.
+
+## Chat zwischen Baustelle und Büro
+
+Nachrichten liegen in `bergerKi/gemeinsam/chat/{id}` (Regeln: Büro alles,
+Mitarbeiter lesen nur Nachrichten ihrer Baustellen und schreiben nur als sie
+selbst mit dem Team aus dem Baustellenblatt). Den Push schickt die App über
+`/berger-ki/api/push/senden` (`art: 'chat'`, `projektId`). Der Worker liest das
+Team aus `bergerKi/gemeinsam/baustellen/{projektId}`, prüft, dass ein
+Mitarbeiter dazugehört, und schickt an Büro und Team (ohne Absender).

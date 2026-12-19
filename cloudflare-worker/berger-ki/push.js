@@ -29,10 +29,15 @@ export const EREIGNISSE = {
   kunde: 'Kunde nimmt Angebot an, bucht Termin, bezahlt online oder schreibt im Kundenportal',
   anfrage: 'Neue Anfrage über die Website',
   einplanung: 'Ich wurde für einen Termin eingeplant',
+  chat: 'Chat-Nachrichten zu Baustellen',
 };
 export const BUERO_EREIGNISSE = ['meldung', 'kunde', 'anfrage'];
-export const MITARBEITER_EREIGNISSE = ['einplanung'];
+export const MITARBEITER_EREIGNISSE = ['einplanung', 'chat'];
 const istBuero = (rolle) => ['admin', 'buero'].includes(rolle);
+// Stand der Abos: Abos von vor dem Chat (ohne stand) bekommen Chat-Nachrichten
+// mit, bis jemand die Auswahl auf dem Gerät neu speichert.
+const ABO_STAND = 2;
+const will = (a, ereignis) => (a.ereignisse || []).includes(ereignis) || (ereignis === 'chat' && !a.stand);
 
 // ---------------------------------------------------------------------------
 // VAPID und Verschlüsselung
@@ -292,6 +297,27 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
     const ziel = portal.kundeId ? `#/k/${encodeURIComponent(portal.kundeId)}` : '#/';
     return verteile(k.bestand, (a) => istBuero(a.rolle) && (a.ereignisse || []).includes('kunde'), nachrichtAus({ titel: '💬 Nachricht aus dem Kundenportal', text, url: ziel, tag: `portal-${id.slice(0, 8)}` }));
   }
+  /**
+   * Chat-Nachricht zu einer Baustelle: an das Büro und an das Team der
+   * Baustelle (Team aus dem Baustellenblatt, nicht vom Absender). Mitarbeiter
+   * dürfen nur in Baustellen schreiben, denen sie zugeteilt sind. Das Ziel
+   * der Benachrichtigung setzt der Server.
+   */
+  async function chat(nutzer, k, body, n) {
+    const pid = String(body?.projektId || '');
+    if (!/^[\w-]{1,64}$/.test(pid)) throw Object.assign(new Error('Projekt fehlt.'), { status: 400 });
+    const b = await db.get(`${SAMMLUNG}/${k.bestand}/baustellen/${pid}`);
+    const team = new Set((Array.isArray(b?.mitarbeiterIds) ? b.mitarbeiterIds : []).map(String));
+    if (!istBuero(k.rolle) && !(k.mitarbeiterId && team.has(String(k.mitarbeiterId)))) throw Object.assign(new Error('Nicht für diese Baustelle.'), { status: 403 });
+    const p = encodeURIComponent(pid);
+    const tag = `chat-${pid.slice(0, 40)}`;
+    const [buero, mitarbeiter] = await Promise.all([
+      verteile(k.bestand, (a) => istBuero(a.rolle) && a.uid !== nutzer.uid && will(a, 'chat'), { ...n, url: `#/chat/${p}`, tag }),
+      team.size ? verteile(k.bestand, (a) => !istBuero(a.rolle) && a.mitarbeiterId && team.has(a.mitarbeiterId) && a.uid !== nutzer.uid && will(a, 'chat'), { ...n, url: `#/b/${p}/chat`, tag }) : { gesendet: 0, empfaenger: 0 },
+    ]);
+    return { gesendet: buero.gesendet + mitarbeiter.gesendet, empfaenger: buero.empfaenger + mitarbeiter.empfaenger };
+  }
+
   /** Ereignis nur einmal melden (Dokument anlegen, das es noch nicht gibt). */
   const einmal = (bestand, key) => db.setze(`${INTERN}/${bestand}/gemeldet/${key}`, { am: new Date(jetzt()).toISOString() }, { nurNeu: true });
 
@@ -308,7 +334,7 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
       const id = await aboId(endpoint);
       await db.setze(`${INTERN}/${k.bestand}/abos/${id}`, {
         id, uid: nutzer.uid, rolle: k.rolle, mitarbeiterId: k.mitarbeiterId || '', endpoint,
-        p256dh: kurz(s.keys.p256dh, 200), auth: kurz(s.keys.auth, 100), ereignisse, geraet: kurz(body.geraet, 80), seit: new Date(jetzt()).toISOString(),
+        p256dh: kurz(s.keys.p256dh, 200), auth: kurz(s.keys.auth, 100), ereignisse, geraet: kurz(body.geraet, 80), seit: new Date(jetzt()).toISOString(), stand: ABO_STAND,
       });
       return { ok: true, ereignisse, moeglich: erlaubt };
     },
@@ -318,7 +344,9 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
       const id = await aboId(String(body?.endpoint || ''));
       const a = await db.get(`${INTERN}/${k.bestand}/abos/${id}`);
       const moeglich = istBuero(k.rolle) ? [...BUERO_EREIGNISSE, ...MITARBEITER_EREIGNISSE] : MITARBEITER_EREIGNISSE;
-      return { aktiv: !!a && a.uid === nutzer.uid, ereignisse: a?.uid === nutzer.uid ? a.ereignisse : moeglich, moeglich };
+      const eigen = a?.uid === nutzer.uid;
+      const ereignisse = eigen ? moeglich.filter((e) => will(a, e)) : moeglich;
+      return { aktiv: !!a && eigen, ereignisse, moeglich };
     },
 
     async abmelden(nutzer, body) {
@@ -329,7 +357,7 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
       return { ok: true };
     },
 
-    /** Von der App ausgelöst: test (eigene Geräte), meldung (ans Büro), einplanung (an Mitarbeiter). */
+    /** Von der App ausgelöst: test (eigene Geräte), meldung (ans Büro), einplanung (an Mitarbeiter), chat (Büro + Team der Baustelle). */
     async sende(nutzer, body) {
       const k = await mitglied(nutzer.uid);
       const n = nachrichtAus(body || {});
@@ -341,6 +369,7 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
         const ids = new Set((Array.isArray(body.mitarbeiterIds) ? body.mitarbeiterIds : []).map(String).slice(0, 30));
         return verteile(k.bestand, (a) => a.mitarbeiterId && ids.has(a.mitarbeiterId) && a.uid !== nutzer.uid && (a.ereignisse || []).includes('einplanung'), n);
       }
+      if (body.art === 'chat') return chat(nutzer, k, body, n);
       throw Object.assign(new Error('Unbekannte Benachrichtigung.'), { status: 400 });
     },
 
