@@ -10,6 +10,8 @@ import { meldung, MELDUNG_ARTEN, meldungPush } from './baustelle.js';
 import { markiereFoto } from './markieren.js';
 import { online, istAusstehend, istNetzFehler } from './offline.js';
 import { pushMelde, oeffnePushEinstellungen } from './push.js';
+import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, CHAT_SAMMLUNG } from './chat.js';
+import { oeffneChat } from './chat-ansicht.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
   wochenStart, plusTageIso, kalenderwoche, freigabeId, zeitkonto,
@@ -38,7 +40,7 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
     return;
   }
   const ctx = { view, nutzer, maId, name, eigen, abmelden, fotoQueue };
-  if (teile[0] === 'b' && teile[1]) return renderBaustelle({ ...ctx, id: teile[1] });
+  if (teile[0] === 'b' && teile[1]) return renderBaustelle({ ...ctx, id: teile[1], chatAuf: teile[2] === 'chat' });
   if (eigen && teile[0] === 'zeiten') return renderZeiten({ ...ctx, wocheRoh: teile[1] });
   return renderListe(ctx);
 }
@@ -57,6 +59,8 @@ async function meineZeiten(maId) {
 }
 const gesperrt = (z, freigaben, maId) => freigaben.some((f) => f.id === freigabeId(maId, z.woche || wochenStart(z.datum)));
 const baustellenFuer = (maId) => store.abfrage('baustellen', 'mitarbeiterIds', 'array-contains', maId).catch(() => []);
+// Chat: alle Nachrichten der Baustellen, denen man zugeteilt ist (Regeln lassen nur diese zu)
+const meineChats = (maId) => store.abfrage(CHAT_SAMMLUNG, 'mitarbeiterIds', 'array-contains', maId).catch(() => []);
 
 function stempelKarte(laufend, baustellen, { hier = '' } = {}) {
   if (laufend) {
@@ -218,11 +222,13 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}<h1 class="h1">Meine Baustellen</h1><p class="mute">Lade …</p>`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
   const heute = heuteIso();
-  const [baustellen, zeitDaten, termine] = await Promise.all([
+  const [baustellen, zeitDaten, termine, chats] = await Promise.all([
     store.abfrage('baustellen', 'mitarbeiterIds', 'array-contains', maId),
     eigen ? meineZeiten(maId) : null,
     eigen ? store.abfrage('termine', 'mitarbeiterIds', 'array-contains', maId).catch(() => []) : [],
+    meineChats(maId),
   ]);
+  const chatNeu = Object.fromEntries(ungelesenJeProjekt(chats, gelesenAlle(), nutzer.uid).map((e) => [e.projektId, e.anzahl]));
   const liste = baustellen
     .map((b) => ({ b, t: naechsterTermin(b) }))
     .sort((x, y) => (x.t ? `${x.t.datum}${x.t.von}` : '9').localeCompare(y.t ? `${y.t.datum}${y.t.von}` : '9') || x.b.titel.localeCompare(y.b.titel));
@@ -244,7 +250,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
     <h1 class="h1" ${eigen ? 'style="font-size:1.25rem;margin-top:22px"' : ''}>Meine Baustellen</h1>
     ${liste.length ? `<div class="karte">${liste.map(({ b, t }) => `
       <a class="zeile" href="#/b/${encodeURIComponent(b.id)}" data-baustelle="${esc(b.id)}">
-        <span class="zeile-main"><span class="zeile-titel">${esc(b.titel)}</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(b.titel)}${chatNeu[b.id] ? ` <span class="chip klein neu">💬 ${chatNeu[b.id]} neu</span>` : ''}</span>
         <span class="zeile-sub">${esc([b.ort, t ? `📅 ${terminText(t)}` : ''].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>`
       : '<div class="leer"><div class="leer-icon">🏗️</div><p>Dir ist gerade keine Baustelle zugeteilt.</p></div>'}
     <p class="mute klein">Du siehst nur die Baustellen, denen dich das Büro zugeteilt hat – ohne Preise und Rechnungen.</p>`;
@@ -252,7 +258,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   if (eigen) bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten: zeitDaten.zeiten, neu: () => { schliesseSheet(); return renderListe({ view, nutzer, maId, name, eigen, abmelden }); } });
 }
 
-async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue }) {
+async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue, chatAuf = false }) {
   let b;
   try { b = await store.get('baustellen', id); } catch { b = null; }
   if (!b || !(b.mitarbeiterIds || []).includes(maId)) {
@@ -288,6 +294,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
         <button type="button" class="btn sekundaer" id="mangel">⚠ Mangel</button>
         <button type="button" class="btn sekundaer" id="notiz">✎ Notiz</button>
       </div>
+      <button type="button" class="btn sekundaer block" id="chat">💬 Chat mit dem Büro</button>
     </div>
 
     ${offen.length || fotosWartend.length ? `<h2 class="h2">Gemeldet <small>${offen.length + fotosWartend.length}</small></h2>
@@ -319,6 +326,26 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   };
   const neu = () => { schliesseSheet(); return renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue }); };
   view.querySelector('#abmelden').addEventListener('click', abmelden);
+  // Chat mit dem Büro: Team kommt aus dem Baustellenblatt (so prüfen es auch die Regeln)
+  const chatKnopf = view.querySelector('#chat');
+  const chatOeffnen = () => oeffneChat({
+    nachSchliessen: () => { chatKnopf.textContent = '💬 Chat mit dem Büro'; chatKnopf.classList.remove('neu-hinweis'); },
+    projektId: id,
+    titel: b.titel,
+    ich: { uid: nutzer.uid, name, rolle: 'mitarbeiter', mitarbeiterId: maId },
+    team: async () => ((await store.get('baustellen', id).catch(() => null)) || b).mitarbeiterIds || [],
+    laden: async () => (await meineChats(maId)).filter((n) => n.projektId === id),
+  });
+  chatKnopf.addEventListener('click', () => {
+    chatKnopf.textContent = '💬 Chat mit dem Büro';
+    chatKnopf.classList.remove('neu-hinweis');
+    chatOeffnen();
+  });
+  meineChats(maId).then((alle) => {
+    const anzahl = ungelesen(alle.filter((n) => n.projektId === id), gelesenBis(id), nutzer.uid);
+    if (anzahl && chatKnopf.isConnected) { chatKnopf.textContent = `💬 Chat mit dem Büro · ${anzahl} neu`; chatKnopf.classList.add('neu-hinweis'); }
+  });
+  if (chatAuf) setTimeout(chatOeffnen, 0);
   if (eigen) {
     meineZeiten(maId).then(async ({ zeiten }) => {
       const box = view.querySelector('#stempel-box');

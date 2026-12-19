@@ -220,7 +220,7 @@ await pruefe('B12: IDS-Connect-Rücksprung vom Shop ohne Login, nur an neuverdra
   assert(!(await boese.text()).includes('boese.example'), 'keine fremde Weiterleitung');
 });
 
-await pruefe('B13: Push - Mitarbeiter darf Benachrichtigungen (nur Einplanung), Kunde nicht; Ablage in bergerKiIntern', async () => {
+await pruefe('B13: Push - Mitarbeiter darf Benachrichtigungen (Einplanung, Chat), Kunde nicht; Ablage in bergerKiIntern', async () => {
   const schl = await worker.fetch(anfrage('/berger-ki/api/push/schluessel', { method: 'GET' }), ENV);
   assert(schl.status === 200, `Schlüssel ${schl.status}`);
   assert(Buffer.from((await schl.json()).publicKey, 'base64url').length === 65, 'VAPID-Schlüssel');
@@ -229,7 +229,7 @@ await pruefe('B13: Push - Mitarbeiter darf Benachrichtigungen (nur Einplanung), 
   const ma = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('mitarbeiter-1'), body: { subscription } }), ENV);
   assert(ma.status === 200, `Mitarbeiter ${ma.status} ${await ma.clone().text()}`);
   const d = await ma.json();
-  assert(JSON.stringify(d.ereignisse) === '["einplanung"]', `Ereignisse ${JSON.stringify(d.ereignisse)}`);
+  assert(JSON.stringify(d.ereignisse) === '["einplanung","chat"]', `Ereignisse ${JSON.stringify(d.ereignisse)}`);
   assert([...intern.keys()].some((k) => k.startsWith('bergerKiIntern/gemeinsam/abos/')), 'Abo im gemeinsamen Bestand');
   const kd = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('kunde-1'), body: { subscription } }), ENV);
   assert(kd.status === 403, `Kunde erwartet 403, war ${kd.status}`);

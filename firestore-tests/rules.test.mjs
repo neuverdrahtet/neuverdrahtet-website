@@ -1061,6 +1061,36 @@ await pruefe('R91: Kundenportal: Büro schreibt den Stand, Kunde liest, lädt PD
   await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), P, tok)));
 });
 
+await pruefe('R92: Chat Baustelle <-> Büro: Team liest und schreibt nur zugeteilte Baustellen, Büro alles', async () => {
+  const { query, where } = await import('firebase/firestore');
+  const C = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'chat', id);
+  const team = ['ma-2', 'ma-tech-1'];
+  const chat = (id, d = {}) => ({ id, projektId: 'p1', uid: 'mitarbeiter-2', name: 'Max', rolle: 'mitarbeiter', mitarbeiterId: 'ma-2', mitarbeiterIds: team, text: 'Material fehlt', am: '2026-12-19T10:00:00.000Z', ...d });
+  const ma = bergerDb('mitarbeiter-2');
+  await assertSucceeds(setDoc(C(bergerDb('buero-1'), 'c0'), chat('c0', { uid: 'buero-1', name: 'Büro', rolle: 'buero', mitarbeiterId: '' })));
+  await assertSucceeds(setDoc(C(ma, 'c1'), chat('c1')));
+  await assertSucceeds(setDoc(C(ma, 'c2'), chat('c2', { text: '', foto: { url: 'https://x/y.jpg', pfad: 'bergerKi/gemeinsam/a/y.jpg', name: 'y.jpg' } })));
+  await assertFails(setDoc(C(ma, 'c3'), chat('c3', { text: '' })), 'leer');
+  await assertFails(setDoc(C(ma, 'c4'), chat('c4', { projektId: 'p9', mitarbeiterIds: ['ma-3', 'ma-2'] })), 'fremde Baustelle');
+  await assertFails(setDoc(C(ma, 'c5'), chat('c5', { mitarbeiterIds: ['ma-2'] })), 'Team erfunden');
+  await assertFails(setDoc(C(ma, 'c6'), chat('c6', { rolle: 'buero' })), 'als Büro');
+  await assertFails(setDoc(C(ma, 'c7'), chat('c7', { mitarbeiterId: 'ma-tech-1' })), 'als Kollege');
+  await assertFails(setDoc(C(ma, 'c8'), chat('c8', { uid: 'buero-1' })), 'fremde uid');
+  await assertFails(setDoc(C(ma, 'c9'), chat('c9', { preis: 1 })), 'Zusatzfeld');
+  await assertFails(setDoc(C(ma, 'c10'), chat('c11')), 'id passt nicht');
+  await assertFails(setDoc(C(bergerDb('kunde-1'), 'c12'), chat('c12', { uid: 'kunde-1' })), 'Kunde');
+  await assertSucceeds(getDocs(query(collection(ma, 'bergerKi', 'gemeinsam', 'chat'), where('mitarbeiterIds', 'array-contains', 'ma-2'))));
+  await assertFails(getDocs(collection(ma, 'bergerKi', 'gemeinsam', 'chat')), 'alles auflisten');
+  await testEnv.withSecurityRulesDisabled((ctx) => setDoc(C(ctx.firestore(), 'fremd'), chat('fremd', { projektId: 'p9', mitarbeiterId: 'ma-3', mitarbeiterIds: ['ma-3'], uid: 'mitarbeiter-3' })));
+  await assertFails(getDoc(C(ma, 'fremd')), 'fremde Nachricht');
+  await assertFails(updateDoc(C(ma, 'c1'), { text: 'anders' }), 'nicht ändern');
+  await assertFails(deleteDoc(C(ma, 'c1')), 'nicht löschen');
+  await assertFails(getDocs(collection(bergerDb('kunde-1'), 'bergerKi', 'gemeinsam', 'chat')), 'Kunde liest nicht');
+  await assertSucceeds(getDocs(collection(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'chat')));
+  await assertSucceeds(updateDoc(C(bergerDb('buero-1'), 'c1'), { mitarbeiterIds: ['ma-2', 'ma-3'] }));
+  await assertSucceeds(deleteDoc(C(bergerDb('admin-1'), 'c2')));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

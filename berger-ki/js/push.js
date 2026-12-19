@@ -12,6 +12,7 @@ const TEXTE = {
   kunde: ['Kunde hat reagiert', 'Angebot angenommen/abgelehnt, Termin gebucht, online bezahlt'],
   anfrage: ['Neue Anfrage über die Website', 'Kontaktformular und Kostenrechner'],
   einplanung: ['Ich wurde eingeplant', 'Neuer oder geänderter Termin für mich'],
+  chat: ['Chat-Nachrichten', 'Neue Nachricht zu einer Baustelle (Büro ↔ Team)'],
 };
 
 const istIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -66,12 +67,12 @@ export async function pushAusschalten() {
 }
 
 /**
- * Ereignis melden (Meldung ans Büro, Einplanung an Mitarbeiter). Läuft im
+ * Ereignis melden (Meldung ans Büro, Einplanung an Mitarbeiter, Chat). Läuft im
  * Hintergrund; ohne Netz oder Server passiert einfach nichts.
  */
-export function pushMelde(art, { titel, text = '', url = '#/', mitarbeiterIds } = {}) {
+export function pushMelde(art, { titel, text = '', url = '#/', mitarbeiterIds, projektId } = {}) {
   if (DEMO_MODUS || !navigator.onLine) return;
-  ki.push.senden({ art, titel, text, url, mitarbeiterIds }).catch((err) => console.warn('Push:', err?.message || err));
+  ki.push.senden({ art, titel, text, url, mitarbeiterIds, projektId }).catch((err) => console.warn('Push:', err?.message || err));
 }
 
 /** Adresse, an die eine Kundenseite ihre Antwort meldet (wird im Link gespeichert). */

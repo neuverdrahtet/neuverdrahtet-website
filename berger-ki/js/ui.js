@@ -51,7 +51,7 @@ export function schliesseSheet() {
   nachSchliessen?.();
 }
 
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') schliesseSheet(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.body.classList.contains('mk-offen')) schliesseSheet(); });
 
 /** Rückfrage als Sheet (window.confirm ist in eingebetteten Ansichten gesperrt). */
 export function bestaetigen(text, { ja = 'Ja', nein = 'Abbrechen', gefahr = true } = {}) {

@@ -14,7 +14,7 @@ import { schreibeMitFrist, leseMitFrist, online, mitFrist, AUSSTEHEND, OHNE_NETZ
 export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'belege', 'anfragen', 'inventar'];
 // Mitarbeiter-Zugang (siehe baustelle.js): Baustellenblätter ohne Preise und
 // Meldungen von der Baustelle. Werden nicht exportiert oder übernommen.
-export const TEAM_SAMMLUNGEN = ['baustellen', 'meldungen'];
+export const TEAM_SAMMLUNGEN = ['baustellen', 'meldungen', 'chat'];
 
 let impl = null;
 // Gemeinsamer Datenbestand: alle berechtigten Konten arbeiten in
@@ -180,6 +180,8 @@ async function firestoreStore(uid) {
     async loescheAlles() {
       const akte = await getDocs(collection(betriebRef, 'akte'));
       for (const d of akte.docs) await dateien.loeschen(d.data().pfad);
+      const chat = await getDocs(collection(betriebRef, 'chat'));
+      for (const d of chat.docs) await dateien.loeschen(d.data().foto?.pfad);
       for (const samm of [...SAMMLUNGEN, ...TEAM_SAMMLUNGEN]) {
         const s = await getDocs(collection(betriebRef, samm));
         for (let i = 0; i < s.docs.length; i += 400) {
