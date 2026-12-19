@@ -9,6 +9,7 @@ import {
 } from './logik.js';
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
 import { girocodeFuerBeleg, qrMatrix } from './girocode.js';
+import { zeitachse, kw } from './bauzeitenplan.js';
 
 function ladeSkript(src) {
   return new Promise((resolve, reject) => {
@@ -1326,4 +1327,120 @@ function zeichneGirocode(doc, text, { x, y, betrag, dunkel, grau, mm = 28, breit
   doc.text(doc.splitTextToSize(erkl, breite - mm - 10), tx, y + (schmal ? 16.5 : 13.5));
   doc.setTextColor(0);
   return y + mm + 10;
+}
+
+/**
+ * Bauzeitenplan als Balkenplan (A4 quer). berechnet = berechne(plan) aus
+ * bauzeitenplan.js, frei = Set der Feiertage. Lange Pläne werden in Wochen
+ * gestaucht; viele Vorgänge gehen auf Folgeseiten weiter.
+ */
+export async function bauzeitenplanPdf({ projekt, betrieb, kunde, berechnet, frei = new Set(), heute = heuteIso() }) {
+  const JsPDF = await jsPdf();
+  const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
+  doc.setFont('helvetica', 'normal');
+  const B = 297; const H = 210; const RAND = 12;
+  const dunkel = [22, 33, 62]; const grau = [107, 114, 128]; const linie = [220, 223, 228];
+  const akzent = [15, 92, 87]; const fremd = [138, 148, 166]; const rot = [179, 54, 43];
+  const NAME_B = 78;
+  const achse = zeitachse(berechnet.start, berechnet.ende);
+  const tage = achse.tage;
+  const x0 = RAND + NAME_B;
+  const tagB = (B - RAND - x0) / tage.length;
+  const xVon = (iso) => x0 + tage.indexOf(iso) * tagB;
+  const zeilen = [...berechnet.vorgaenge].sort((a, b) => a.von.localeCompare(b.von) || a.bis.localeCompare(b.bis) || a.name.localeCompare(b.name));
+  const ZEILE_H = 7.2;
+  const kunde1 = kundenAnschrift(kunde)[0] || '';
+
+  const seitenkopf = () => {
+    doc.setFontSize(15).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Bauzeitenplan', RAND, 15);
+    doc.setFontSize(9).setFont('helvetica', 'normal').setTextColor(40);
+    doc.text([
+      `Bauvorhaben: ${projekt.ergebnis?.betreff || anzeigeTitel(projekt)}${projekt.ort ? `, ${projekt.ort}` : ''}`,
+      [kunde1 ? `Auftraggeber: ${kunde1}` : '', `Zeitraum: ${formatDatum(berechnet.start)} – ${formatDatum(berechnet.ende)} (${berechnet.arbeitstage} Arbeitstage)`].filter(Boolean).join('   ·   '),
+    ], RAND, 21);
+    doc.setFontSize(8).setTextColor(...grau).text([betrieb.firmenname || '', `Stand: ${formatDatum(heute)}`].filter(Boolean), B - RAND, 15, { align: 'right' });
+    // Zeitachse
+    let y = 31;
+    doc.setFillColor(243, 244, 246).rect(RAND, y, B - 2 * RAND, 10, 'F');
+    tage.forEach((t, i) => {
+      const x = x0 + i * tagB;
+      if (i % 7 >= 5 || frei.has(t)) doc.setFillColor(232, 234, 238).rect(x, y + 5, tagB, 5, 'F');
+      if (i % 7 === 0) {
+        doc.setDrawColor(...linie).line(x, y, x, y + 10);
+        doc.setFontSize(7).setTextColor(60).setFont('helvetica', 'bold').text(`KW ${kw(t)}`, x + 0.8, y + 3.6);
+        if (tagB * 7 > 22) doc.setFont('helvetica', 'normal').setTextColor(...grau).text(formatDatum(t).slice(0, 6), x + 9.5, y + 3.6);
+      }
+      if (tagB >= 3.2) doc.setFontSize(tagB >= 4.5 ? 6.5 : 5.5).setFont('helvetica', 'normal').setTextColor(...grau).text(String(Number(t.slice(8))), x + tagB / 2, y + 8.7, { align: 'center' });
+    });
+    doc.setFontSize(8).setFont('helvetica', 'bold').setTextColor(60).text('Vorgang', RAND + 1.5, y + 6.5);
+    return y + 10;
+  };
+  const fuss = () => {
+    doc.setFontSize(7).setFont('helvetica', 'normal').setTextColor(...grau);
+    const lx = RAND; const ly = H - 9;
+    const punkt = (x, farbe, text, rahmen = false) => {
+      doc.setFillColor(...farbe).roundedRect(x, ly - 2.4, 6, 3, 0.8, 0.8, 'F');
+      if (rahmen) doc.setDrawColor(...rot).setLineWidth(0.5).roundedRect(x, ly - 2.4, 6, 3, 0.8, 0.8, 'S').setLineWidth(0.2);
+      doc.text(text, x + 7.5, ly);
+      return x + 9 + doc.getTextWidth(text) + 5;
+    };
+    let x = punkt(lx, akzent, betrieb.firmenname ? `${betrieb.firmenname} (eigene Leistung)` : 'eigene Leistung');
+    x = punkt(x, fremd, 'andere Gewerke');
+    x = punkt(x, [255, 255, 255], 'kritisch (verschiebt die Fertigstellung)', true);
+    punkt(x, [232, 234, 238], 'Wochenende / Feiertag');
+    doc.text('Geplante Termine, Änderungen durch Witterung, Lieferzeiten oder andere Gewerke vorbehalten.', B - RAND, ly, { align: 'right' });
+  };
+
+  let y = seitenkopf();
+  const yStart = y;
+  const rasterBis = (yEnde) => {
+    // Wochenlinien und Feiertage über die ganze Höhe, heute rot
+    tage.forEach((t, i) => {
+      const x = x0 + i * tagB;
+      if (i % 7 >= 5 || frei.has(t)) doc.setFillColor(246, 247, 249).rect(x, yStart, tagB, yEnde - yStart, 'F');
+    });
+    tage.forEach((t, i) => { if (i % 7 === 0) doc.setDrawColor(...linie).line(x0 + i * tagB, yStart, x0 + i * tagB, yEnde); });
+  };
+  const heuteLinie = (yEnde) => {
+    if (!tage.includes(heute)) return;
+    const x = xVon(heute) + tagB / 2;
+    doc.setDrawColor(...rot).setLineWidth(0.4).line(x, yStart - 10, x, yEnde).setLineWidth(0.2);
+  };
+  const maxY = H - 16;
+  let seiteZeilen = [];
+  const zeichneSeite = (liste) => {
+    const yEnde = yStart + liste.length * ZEILE_H;
+    rasterBis(yEnde);
+    liste.forEach((v, i) => {
+      const yy = yStart + i * ZEILE_H;
+      doc.setDrawColor(...linie).line(RAND, yy + ZEILE_H, B - RAND, yy + ZEILE_H);
+      doc.setFontSize(8).setFont('helvetica', 'bold').setTextColor(v.erledigt ? 150 : 30);
+      const name = doc.splitTextToSize(`${v.name}${v.erledigt ? ' (erledigt)' : ''}`, NAME_B - 3)[0];
+      doc.text(name, RAND + 1.5, yy + 3.2);
+      doc.setFontSize(6.5).setFont('helvetica', 'normal').setTextColor(...grau)
+        .text(doc.splitTextToSize([v.gewerk, `${formatDatum(v.von).slice(0, 6)} – ${formatDatum(v.bis).slice(0, 6)}`, `${v.dauer} AT`].filter(Boolean).join(' · '), NAME_B - 3)[0], RAND + 1.5, yy + 6.2);
+      const x = xVon(v.von); const w = xVon(v.bis) + tagB - x;
+      doc.setFillColor(...(v.eigen ? akzent : fremd));
+      if (v.erledigt) doc.setFillColor(...(v.eigen ? [159, 190, 187] : [200, 205, 214]));
+      doc.roundedRect(x + 0.3, yy + 1.4, Math.max(1, w - 0.6), ZEILE_H - 2.8, 1, 1, 'F');
+      if (v.kritisch && !v.erledigt) doc.setDrawColor(...rot).setLineWidth(0.5).roundedRect(x + 0.3, yy + 1.4, Math.max(1, w - 0.6), ZEILE_H - 2.8, 1, 1, 'S').setLineWidth(0.2);
+      if (w > 18 && v.gewerk) doc.setFontSize(6.5).setTextColor(255).text(doc.splitTextToSize(v.gewerk, w - 2)[0], x + 1.5, yy + ZEILE_H / 2 + 1.1);
+    });
+    doc.setDrawColor(...linie).line(x0, yStart - 10, x0, yEnde);
+    heuteLinie(yEnde);
+    fuss();
+  };
+  for (const v of zeilen) {
+    if (yStart + (seiteZeilen.length + 1) * ZEILE_H > maxY) {
+      zeichneSeite(seiteZeilen);
+      seiteZeilen = [];
+      doc.addPage();
+      seitenkopf();
+    }
+    seiteZeilen.push(v);
+  }
+  zeichneSeite(seiteZeilen);
+  const seiten = doc.getNumberOfPages();
+  for (let i = 1; i <= seiten; i++) { doc.setPage(i); doc.setFontSize(7).setTextColor(...grau).text(`Seite ${i} von ${seiten}`, B - RAND, H - 4, { align: 'right' }); }
+  return { blob: doc.output('blob'), dateiname: `Bauzeitenplan_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
 }

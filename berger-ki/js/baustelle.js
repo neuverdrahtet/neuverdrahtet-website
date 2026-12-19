@@ -4,6 +4,7 @@
 // Tagebuch, Mängel, Checkliste, Fotos und Notizen; das Büro übernimmt die
 // Meldungen ins Projekt. Reine Logik ohne DOM, in Node testbar.
 import { tagebuchEintrag, mitTagebuch, mangel, checklistePunkte, hakeCheckliste, akteEintrag, kundenName, anzeigeTitel } from './logik.js';
+import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
 export const MELDUNG_ARTEN = {
@@ -51,6 +52,8 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     checkliste: checklistePunkte(p, betrieb).map((c) => ({ id: c.id, text: c.text, erledigt: c.erledigt })),
     tagebuch: (p.tagebuch || []).slice(-30).map((e) => ({ id: e.id, datum: e.datum, arbeiten: e.arbeiten, besonderheiten: e.besonderheiten || '', anwesend: e.anwesend || '' })),
     maengel: (p.maengel || []).map((m) => ({ id: m.id, text: m.text, ort: m.ort || '', frist: m.frist || '', status: m.status })),
+    // Bauzeitenplan: wer wann was macht (ohne Notizen des Büros)
+    ablauf: p.bauzeitenplan?.start ? ablaufFuerBaustelle(p.bauzeitenplan, { frei: freieTage(p.bauzeitenplan.start, betrieb?.bundesland) }) : [],
     aktualisiertAm: jetzt,
   };
 }

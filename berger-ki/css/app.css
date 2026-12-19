@@ -798,3 +798,37 @@ body.mk-offen { overflow: hidden; }
 .chat-eingabe .btn { min-width: 46px; padding-left: 12px; padding-right: 12px; }
 .chat-foto { cursor: pointer; }
 .btn.neu-hinweis { background: var(--akzent); color: #fff; }
+
+/* Bauzeitenplan (Balkenplan) */
+.bz-kacheln { margin-bottom: 14px; }
+.bz-gantt { --bz-name: 190px; overflow-x: auto; background: var(--karte); border-radius: var(--radius); box-shadow: var(--schatten); padding-bottom: 4px; margin-bottom: 10px; }
+.bz-zeile { display: grid; grid-template-columns: var(--bz-name) repeat(var(--bz-tage), var(--bz-tag)); grid-template-rows: 1fr; min-height: 42px; position: relative; width: max-content; border-bottom: 1px solid var(--linie); }
+.bz-zeile > * { grid-row: 1; }
+.bz-name { grid-column: 1; position: sticky; left: 0; z-index: 3; background: var(--karte); border: 0; border-right: 1px solid var(--linie); text-align: left; padding: 5px 8px; display: flex; flex-direction: column; justify-content: center; font: inherit; color: inherit; cursor: pointer; min-width: 0; }
+.bz-titel { font-size: 13px; font-weight: 650; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bz-sub { font-size: 11px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bz-kopf { min-height: 26px; background: var(--bg); }
+.bz-kopf .bz-name { background: var(--bg); font-size: 12px; font-weight: 700; cursor: default; }
+.bz-woche { font-size: 11px; font-weight: 700; color: var(--mute); padding: 5px 4px; border-left: 1px solid var(--linie); white-space: nowrap; overflow: hidden; }
+.bz-tage { min-height: 22px; }
+.bz-tag { font-size: 10px; color: var(--mute); text-align: center; line-height: 22px; white-space: nowrap; overflow: hidden; }
+.bz-tag.we { background: rgba(0,0,0,.05); }
+.bz-tag.heute { color: #fff; background: var(--rot); border-radius: 4px; }
+.bz-raster { grid-column: 2 / -1; background: repeating-linear-gradient(90deg, transparent 0 calc(var(--bz-tag) * 5), rgba(0,0,0,.045) calc(var(--bz-tag) * 5) calc(var(--bz-tag) * 7)); }
+.bz-frei { background: rgba(0,0,0,.045); }
+.bz-heute { width: 2px; justify-self: center; background: var(--rot); opacity: .7; z-index: 2; }
+.bz-balken { align-self: center; height: 24px; margin: 0 1px; border-radius: 7px; border: 0; z-index: 1; cursor: pointer; font: inherit; font-size: 11px; font-weight: 600; color: #fff; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.bz-balken.eigen { background: var(--akzent); }
+.bz-balken.fremd { background: #8a94a6; }
+.bz-balken.kritisch { box-shadow: inset 0 0 0 2px var(--rot); }
+.bz-balken.erledigt { opacity: .45; background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.25) 0 6px, transparent 6px 12px); }
+.bz-legende { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.bz-punkt { display: inline-block; width: 14px; height: 10px; border-radius: 3px; vertical-align: middle; }
+.bz-punkt.eigen { background: var(--akzent); }
+.bz-punkt.fremd { background: #8a94a6; }
+.bz-punkt.kritisch { box-shadow: inset 0 0 0 2px var(--rot); }
+.bz-punkt.frei { background: rgba(0,0,0,.12); }
+.bz-nach { max-height: 220px; overflow-y: auto; }
+@media (max-width: 520px) { .bz-gantt { --bz-name: 130px; } }
+/* Mitarbeiter: Ablauf im Baustellenblatt */
+.ablauf-zeile.laeuft { background: var(--akzent-hell); }
