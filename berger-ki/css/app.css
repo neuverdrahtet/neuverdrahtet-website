@@ -758,3 +758,20 @@ body.mit-netz-hinweis .toasts { top: calc(40px + env(safe-area-inset-top, 0px));
 .portal-aktionen { margin-top: 6px; gap: 6px; }
 .portal-aktionen .chip { font-size: 13px; padding: 4px 10px; }
 .portal-zahlen { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+/* Fotos markieren */
+body.mk-offen { overflow: hidden; }
+.mk-editor { position: fixed; inset: 0; z-index: 98; background: #0b0f14; color: #fff; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.mk-kopf { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; }
+.mk-kopf b { font-size: 15px; text-align: center; flex: 1; }
+.mk-flaeche { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 4px; }
+.mk-flaeche canvas { max-width: 100%; max-height: 100%; touch-action: none; cursor: crosshair; border-radius: 4px; }
+.mk-leiste { padding: 8px 10px 12px; display: grid; gap: 8px; }
+.mk-reihe { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.mk-wz { width: 44px; height: 44px; border-radius: 12px; border: 1px solid #374151; background: #1f2937; color: #fff; font-size: 20px; }
+.mk-wz.aktiv { background: #fff; color: #111827; }
+.mk-wz:disabled { opacity: .35; }
+.mk-farbe { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #374151; align-self: center; }
+.mk-farbe.aktiv { outline: 3px solid #fff; outline-offset: 2px; }
+.mk-text { position: absolute; left: 12px; right: 12px; top: 64px; display: flex; gap: 8px; background: #1f2937; padding: 10px; border-radius: 12px; }
+.mk-text input { flex: 1; min-width: 0; font-size: 16px; padding: 8px 10px; border-radius: 8px; border: 0; }
+.akte-markiert { display: inline-block; font-size: 12px; margin-left: 6px; }

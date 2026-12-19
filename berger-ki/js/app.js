@@ -26,6 +26,7 @@ import {
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
 import { links, terminLinks, rechnungLinks, portale } from './links.js';
+import { markiereFoto } from './markieren.js';
 import { PORTAL_TAGE, portalInhalt, portalPdfs, pruefwert, dateiId } from './portal.js';
 import { rechnungLinkInhalt, paypalMeName, mitBezahllink, onlineZahlung } from './zahllink.js';
 import { kalender } from './kalender.js';
@@ -3024,13 +3025,17 @@ async function maengelSheet(p) {
     const f = input.files?.[0];
     if (!f) return;
     const m = p.maengel.find((x) => x.id === input.dataset.mFoto);
+    const markiert = await markierenNachAufnahme(f);
+    if (!markiert) return;
     try {
       toast('Foto wird gespeichert …');
       const blob = await bildAlsBlob(f, dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.82 });
       const id = uid();
       const name = `Mangel ${m.text.slice(0, 40)}.jpg`;
       const { pfad, url } = await dateien.hochladen(id, name, blob, 'image/jpeg');
-      await store.put('akte', akteEintrag({ id, art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name, mime: 'image/jpeg', groesse: blob.size, pfad, url }));
+      const eintrag = akteEintrag({ id, art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name, mime: 'image/jpeg', groesse: blob.size, pfad, url });
+      await store.put('akte', eintrag);
+      if (markiert !== 'ohne') await speichereMarkierung(eintrag, markiert).catch((err) => toast(`Markierung: ${err.message}`, 'fehler'));
       await neuLaden((x) => ({ ...x, maengel: x.maengel.map((y) => (y.id === m.id ? { ...y, fotoId: id } : y)) }));
       toast('Foto gespeichert – auch in der Projektakte', 'ok');
     } catch (err) { toast(err.message || 'Foto fehlgeschlagen', 'fehler'); }
@@ -6595,6 +6600,12 @@ function bindeAkte(eintraege, kontext, kiFotos = [], projektNamen = null) {
 
 async function ladeDateienHoch(files, kontext) {
   let ok = 0;
+  // Ein einzelnes Foto: gleich markieren lassen (optional)
+  let markiert = null;
+  if (files.length === 1 && (files[0].type || '').startsWith('image/')) {
+    markiert = await markierenNachAufnahme(files[0]);
+    if (!markiert) return false;
+  }
   const chips = view.querySelectorAll('.akte .chip');
   chips.forEach((c) => c.classList.add('beschaeftigt'));
   try {
@@ -6616,6 +6627,7 @@ async function ladeDateienHoch(files, kontext) {
         const { pfad, url } = await dateien.hochladen(id, name, blob, mime);
         const eintrag = akteEintrag({ id, art: istBild ? 'foto' : 'dokument', ...kontext, name, mime, groesse: blob.size, pfad, url });
         try { await store.put('akte', eintrag); } catch (err) { await dateien.loeschen(pfad).catch(() => {}); throw err; }
+        if (markiert && markiert !== 'ohne') await speichereMarkierung(eintrag, markiert).catch((err) => toast(`Markierung: ${err.message}`, 'fehler'));
         ok++;
       } catch (err) {
         console.error(err);
@@ -6635,13 +6647,23 @@ function zeigeEintrag(e, projektNamen = null) {
   const info = `${esc(formatDatum(e.erstelltAm))} · ${esc(dateiGroesse(e.groesse))}${e.projektId && projektNamen?.has(e.projektId) ? ` · ${esc(projektNamen.get(e.projektId))}` : ''}`;
   const s = sheet(`
     ${e.art === 'foto' ? `<img src="${esc(e.url)}" alt="Foto" class="akte-bild">` : `<h3>📄 ${esc(e.name || 'Dokument')}</h3>`}
-    <p class="mute klein">${info}</p>
+    <p class="mute klein">${info}${e.markierung ? ' · ✏️ markiert' : ''}</p>
     <div class="stack">
+      ${e.art === 'foto' ? `<button type="button" class="btn block" data-markieren>✏️ ${e.markierung ? 'Markierung bearbeiten' : 'Markieren (Pfeil, Kreis, Text …)'}</button>` : ''}
       <button type="button" class="btn ${e.art === 'foto' ? 'sekundaer' : ''} block" data-oeffnen>${e.art === 'foto' ? 'In voller Größe öffnen' : 'Öffnen'}</button>
+      ${e.original ? '<button type="button" class="btn sekundaer block" data-unmarkiert>Markierung entfernen (Original)</button>' : ''}
       ${e.projektId && projektNamen ? `<a class="btn sekundaer block" href="#/p/${encodeURIComponent(e.projektId)}">Zum Projekt</a>` : ''}
       <button type="button" class="btn gefahr block" data-loeschen>Löschen</button>
     </div>`);
   s.querySelector('[data-oeffnen]').addEventListener('click', () => oeffneDatei(e.url));
+  s.querySelector('[data-markieren]')?.addEventListener('click', async () => {
+    schliesseSheet();
+    try { const neu = await markiereEintrag(e); if (neu) { toast('Markiertes Foto gespeichert', 'ok'); route(); } } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('[data-unmarkiert]')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Markierungen entfernen und wieder das Original-Foto zeigen?', { ja: 'Entfernen' }))) return;
+    try { await entferneMarkierung(e); toast('Original wiederhergestellt', 'ok'); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
   s.querySelector('a')?.addEventListener('click', () => schliesseSheet());
   s.querySelector('[data-loeschen]').addEventListener('click', async () => {
     if (!(await bestaetigen(`${e.art === 'foto' ? 'Foto' : 'Dokument'} endgültig löschen?`, { ja: 'Löschen' }))) return;
@@ -6676,7 +6698,59 @@ function notizSheet(e, kontext = {}) {
 
 async function loescheEintrag(e) {
   await dateien.loeschen(e.pfad);
+  if (e.original?.pfad && e.original.pfad !== e.pfad) await dateien.loeschen(e.original.pfad).catch(() => {});
   await store.remove('akte', e.id);
+}
+
+// ---------------------------------------------------------------------------
+// Fotos markieren (Original bleibt erhalten, Markierung bleibt bearbeitbar)
+// ---------------------------------------------------------------------------
+const markierGroesse = () => (dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.85 });
+
+/** Direkt nach der Aufnahme fragen: markieren oder so speichern. Liefert {blob, markierung}, 'ohne' oder null (abgebrochen). */
+async function markierenNachAufnahme(datei, { ohne = 'Ohne Markierung speichern', fertig = 'Speichern' } = {}) {
+  try {
+    return await markiereFoto(datei, { titel: 'Foto markieren (optional)', ohne, fertig, ...markierGroesse() });
+  } catch (err) {
+    console.warn('Markieren nicht möglich:', err.message);
+    return 'ohne';
+  }
+}
+
+/** Akte-Foto markieren: Editor mit Original und vorhandenen Formen, Ergebnis speichern. */
+async function markiereEintrag(e) {
+  let erg;
+  try {
+    erg = await markiereFoto(e.original?.url || e.url, { markierung: e.markierung, fertig: 'Speichern', ...markierGroesse() });
+  } catch (err) {
+    // Speicher gibt das Foto nicht frei: mit der gespeicherten Vorschau arbeiten
+    const vorschau = e.original ? e.original.vorschau : e.vorschau;
+    if (!vorschau) throw err;
+    erg = await markiereFoto(vorschau, { markierung: e.markierung, fertig: 'Speichern', ...markierGroesse() });
+  }
+  if (!erg || erg === 'ohne') return null;
+  return speichereMarkierung(e, erg);
+}
+
+async function speichereMarkierung(e, { blob, markierung }) {
+  toast('Markiertes Foto wird gespeichert …');
+  const original = e.original || { pfad: e.pfad || '', url: e.url, groesse: e.groesse || 0, ...(e.vorschau ? { vorschau: e.vorschau } : {}) };
+  const { pfad, url } = await dateien.hochladen(e.id, `markiert-${Date.now().toString(36)}.jpg`, blob, 'image/jpeg');
+  const vorschau = e.vorschau ? await bildAlsDataUrl(blob, { maxSeite: 900, qualitaet: 0.6 }) : null;
+  const neu = { ...e, url, pfad, groesse: blob.size, mime: 'image/jpeg', original, markierung, markiertAm: new Date().toISOString(), ...(vorschau ? { vorschau } : {}) };
+  try { await store.put('akte', neu); } catch (err) { await dateien.loeschen(pfad).catch(() => {}); throw err; }
+  if (e.original && e.pfad && e.pfad !== original.pfad) await dateien.loeschen(e.pfad).catch(() => {});
+  return neu;
+}
+
+async function entferneMarkierung(e) {
+  const o = e.original;
+  if (!o) return e;
+  const { original, markierung, markiertAm, ...rest } = e;
+  const neu = { ...rest, url: o.url, pfad: o.pfad, groesse: o.groesse, ...(o.vorschau ? { vorschau: o.vorschau } : {}) };
+  await store.put('akte', neu);
+  if (e.pfad && e.pfad !== o.pfad) await dateien.loeschen(e.pfad).catch(() => {});
+  return neu;
 }
 
 // ---------------------------------------------------------------------------

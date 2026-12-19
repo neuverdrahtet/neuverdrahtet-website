@@ -7,6 +7,7 @@ import { store, dateien, uid } from './store.js';
 import { esc, toast, sheet, schliesseSheet, formularDaten, bildAlsBlob, bestaetigen } from './ui.js';
 import { formatDatum, formatMenge, heuteIso, WETTER } from './logik.js';
 import { meldung, MELDUNG_ARTEN, meldungPush } from './baustelle.js';
+import { markiereFoto } from './markieren.js';
 import { online, istAusstehend, istNetzFehler } from './offline.js';
 import { pushMelde, oeffnePushEinstellungen } from './push.js';
 import {
@@ -353,8 +354,14 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   view.querySelector('#notiz').addEventListener('click', () => formular('Notiz ans Büro', `
     <label class="feld"><span>Notiz</span><textarea name="text" rows="4" required placeholder="z. B. Material fehlt, Kunde wünscht zusätzlich …"></textarea></label>`, 'notiz', (d) => d));
   view.querySelector('#foto').addEventListener('change', async (e) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
+    const datei = e.target.files?.[0];
+    e.target.value = '';
+    if (!datei) return;
+    // Optional markieren (Pfeil, Kreis, Text …), bevor es ans Büro geht
+    const groesse = dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.82 };
+    const markiert = await markiereFoto(datei, { titel: 'Foto markieren (optional)', ohne: 'Ohne Markierung senden', fertig: 'Senden', ...groesse }).catch(() => 'ohne');
+    if (!markiert) return;
+    const f = markiert === 'ohne' ? datei : markiert.blob;
     let vormerken = null;
     try {
       const blob = await bildAlsBlob(f, dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.82 });
