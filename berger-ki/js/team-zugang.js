@@ -300,6 +300,8 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     ${offen.length || fotosWartend.length ? `<h2 class="h2">Gemeldet <small>${offen.length + fotosWartend.length}</small></h2>
       <div class="karte">${fotosWartend.map((e) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">📴 Foto</span><span class="zeile-sub">${esc(e.name)} · auf dem Gerät, wird hochgeladen, sobald Netz da ist</span></span></div>`).join('')}${offen.map((m) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${istAusstehend(m) ? '📴 ' : ''}${esc(MELDUNG_ARTEN[m.art])}</span><span class="zeile-sub">${esc(meldungKurz(m, b))} · ${istAusstehend(m) ? 'noch nicht übertragen (kein Netz)' : 'wartet auf Übernahme im Büro'}</span></span></div>`).join('')}</div>` : ''}
 
+    ${ablaufHtml(b, maId)}
+
     <h2 class="h2">Termine</h2>
     ${termine.length ? `<div class="karte">${termine.map((t) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(terminText(t))}</span>${t.notiz ? `<span class="zeile-sub">${esc(t.notiz)}</span>` : ''}</span></div>`).join('')}</div>` : '<p class="mute">Keine kommenden Termine.</p>'}
 
@@ -411,6 +413,20 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
       toast(err.message || 'Foto fehlgeschlagen', 'fehler');
     } finally { e.target.value = ''; }
   });
+}
+
+/** Bauzeitenplan des Büros: was läuft, was kommt (eigene Vorgänge mit 👷). */
+function ablaufHtml(b, maId, heute = heuteIso()) {
+  const liste = (b.ablauf || []).filter((v) => !v.erledigt && v.bis >= heute);
+  if (!liste.length) return '';
+  const kurz = (iso) => formatDatum(iso).slice(0, 6);
+  return `<h2 class="h2">Bauablauf <small>${liste.length}</small></h2>
+    <div class="karte">${liste.slice(0, 12).map((v) => {
+      const laeuft = v.von <= heute;
+      const ich = (v.mitarbeiterIds || []).includes(maId);
+      return `<div class="zeile ablauf-zeile ${laeuft ? 'laeuft' : ''}"><span class="zeile-main"><span class="zeile-titel">${ich ? '👷 ' : ''}${esc(v.name)}</span>
+        <span class="zeile-sub">${esc([v.von === v.bis ? kurz(v.von) : `${kurz(v.von)} – ${kurz(v.bis)}`, v.gewerk, laeuft ? 'läuft gerade' : ''].filter(Boolean).join(' · '))}</span></span></div>`;
+    }).join('')}</div>`;
 }
 
 function meldungKurz(m, b) {

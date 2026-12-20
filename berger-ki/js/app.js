@@ -57,6 +57,10 @@ import { lohnMonat, lohnUebersichtCsv, lohnEinzelnachweisCsv, lohnStundenzettel,
 import { pushMelde, pushMeldeUrl, pushEmpfang, oeffnePushEinstellungen } from './push.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, chatVorschau, teamVeraltet, CHAT_SAMMLUNG } from './chat.js';
 import { oeffneChat, chatOffenFuer } from './chat-ansicht.js';
+import {
+  bauzeitenplan, vorgang as bzVorgang, berechne as bzBerechne, zeitachse as bzZeitachse, kw as bzKw, verschiebe as bzVerschiebe, fortschritt as bzFortschritt,
+  freieTage as bzFrei, naechsterArbeitstag, ausVorlage as bzAusVorlage, VORLAGEN as BZ_VORLAGEN, tafelDaten as bzTafelDaten, heuteImPlan as bzHeute,
+} from './bauzeitenplan.js';
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
@@ -321,7 +325,7 @@ function route({ scroll = 0 } = {}) {
   if (teile[0] === 'k' && teile[1]) {
     render = () => renderKunde(teile[1]);
   } else if (teile[0] === 'p' && teile[1]) {
-    render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : teile[2] === 'pruefung' && teile[3] ? () => renderPruefung(teile[1], teile[3]) : teile[2] === 'geraete' && teile[3] ? () => renderGeraetepruefung(teile[1], teile[3]) : teile[2] === 'protokoll' && teile[3] ? () => renderProtokoll(teile[1], teile[3]) : () => renderProjekt(teile[1]);
+    render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : teile[2] === 'bauzeiten' ? () => renderBauzeiten(teile[1]) : teile[2] === 'pruefung' && teile[3] ? () => renderPruefung(teile[1], teile[3]) : teile[2] === 'geraete' && teile[3] ? () => renderGeraetepruefung(teile[1], teile[3]) : teile[2] === 'protokoll' && teile[3] ? () => renderProtokoll(teile[1], teile[3]) : () => renderProjekt(teile[1]);
   } else {
     [render, tab] = routen[teile[0] || ''] || routen[''];
   }
@@ -2968,13 +2972,212 @@ function baustelleAbschnitt(p) {
   const offen = offeneMaengel(p).length;
   const ueber = offeneMaengel(p).filter((m) => m.frist && m.frist < heuteIso()).length;
   const cl = checklisteStand(p, betrieb);
+  const bz = p.bauzeitenplan?.vorgaenge?.length ? p.bauzeitenplan : null;
+  let bzText = 'Ablauf der Gewerke als Balkenplan, PDF für den Kunden';
+  if (bz) {
+    try {
+      const b = bzBerechne(bz, { frei: bzFrei(bz.start, betrieb.bundesland) });
+      bzText = `${bz.vorgaenge.length} Vorgänge · ${formatDatum(b.start)} – ${formatDatum(b.ende)} · ${bzFortschritt(bz)} % erledigt`;
+    } catch (err) { bzText = err.message; }
+  }
   return `
     <h2 class="h2">Baustelle</h2>
     <div class="karte">
+      <a class="zeile" href="#/p/${encodeURIComponent(p.id)}/bauzeiten" id="bauzeiten"><span class="aufgabe-icon" aria-hidden="true">📊</span><span class="zeile-main"><span class="zeile-titel">Bauzeitenplan</span><span class="zeile-sub">${esc(bzText)}</span></span><span class="pfeil">›</span></a>
       <button type="button" class="zeile" id="tagebuch"><span class="aufgabe-icon" aria-hidden="true">📔</span><span class="zeile-main"><span class="zeile-titel">Bautagebuch</span><span class="zeile-sub">${tb ? `${tb} Eintr${tb === 1 ? 'ag' : 'äge'} · zuletzt ${esc(formatDatum(p.tagebuch.at(-1).datum))}` : 'Noch keine Einträge – KI formuliert aus Stichworten'}</span></span><span class="pfeil">›</span></button>
       <button type="button" class="zeile" id="maengel"><span class="aufgabe-icon" aria-hidden="true">⚠</span><span class="zeile-main"><span class="zeile-titel">Mängelliste</span><span class="zeile-sub">${(p.maengel || []).length ? `${offen} offen${ueber ? ` · ${ueber} über der Frist` : ''} · ${(p.maengel || []).length - offen} erledigt` : 'Keine Mängel erfasst'}</span></span><span class="pfeil">›</span></button>
       <button type="button" class="zeile" id="checkliste"><span class="aufgabe-icon" aria-hidden="true">✅</span><span class="zeile-main"><span class="zeile-titel">Baustellenende-Checkliste</span><span class="zeile-sub">${cl.erledigt} von ${cl.gesamt} erledigt</span></span><span class="pfeil">›</span></button>
     </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Bauzeitenplan (Logik in bauzeitenplan.js)
+// ---------------------------------------------------------------------------
+const BZ_GEWERKE = ['Elektro', 'Sanitär', 'Heizung', 'Trockenbau', 'Putz', 'Estrich', 'Fliesen', 'Maler', 'Tischler', 'Dachdecker', 'Gerüstbau', 'Abbruch', 'Netzbetreiber'];
+const WT_KURZ = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+
+async function renderBauzeiten(id) {
+  let p = await ladeProjekt(id);
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  let ma = [];
+  try { ma = await tafel.mitarbeiter(); } catch { /* ohne Namen */ }
+  const maName = (mid) => ma.find((m) => m.id === mid)?.name || 'Mitarbeiter';
+  const plan = () => bauzeitenplan(p.bauzeitenplan || {}, { start: naechsterArbeitstag(heuteIso()) });
+  const frei = () => bzFrei(plan().start, betrieb.bundesland);
+  let kette = Promise.resolve();
+  const speichere = (neuerPlan, { neuZeichnen = true } = {}) => {
+    kette = kette.then(async () => {
+      p = await speichereProjekt({ ...p, bauzeitenplan: { ...bauzeitenplan(neuerPlan), stand: new Date().toISOString() } });
+      // Diese Seite zeichnet sich selbst neu; kein Neuaufbau beim Schließen eines Sheets
+      ansichtVeraltet = false;
+      if (neuZeichnen) zeichne();
+    }).catch((err) => { if (err.code !== 'konflikt') toast(err.message, 'fehler'); });
+    return kette;
+  };
+
+  const zeichne = () => {
+    const pl = plan();
+    const kopf = `<a href="#/p/${encodeURIComponent(p.id)}" class="mute klein">‹ ${esc(anzeigeTitel(p))}</a>
+      <h1 class="h1 h1-detail">Bauzeitenplan</h1>`;
+    if (!pl.vorgaenge.length) {
+      view.innerHTML = `${kopf}
+        <p class="mute">Lege fest, welche Gewerke wann arbeiten und was worauf wartet. Wochenenden und Feiertage (${esc(BUNDESLAENDER.find(([k]) => k === (betrieb.bundesland || 'NW'))?.[1] || 'NRW')}) rechnet die App heraus. Verschiebt sich ein Vorgang, rutschen alle Nachfolger mit.</p>
+        <label class="feld"><span>Baubeginn</span><input type="date" id="bz-start" value="${esc(pl.start)}"></label>
+        <div class="label"><span>Mit einer Vorlage beginnen</span></div>
+        <div class="karte">${Object.entries(BZ_VORLAGEN).map(([k, v]) => `<button type="button" class="zeile" data-vorlage="${esc(k)}"><span class="zeile-main"><span class="zeile-titel">${esc(v.name)}</span><span class="zeile-sub">${v.vorgaenge.length} Vorgänge: ${esc(v.vorgaenge.slice(0, 3).map((x) => x[0]).join(', '))} …</span></span><span class="pfeil">›</span></button>`).join('')}</div>
+        <button type="button" class="btn sekundaer block" id="bz-leer" style="margin-top:12px">＋ Leer beginnen (ersten Vorgang anlegen)</button>`;
+      const start = () => view.querySelector('#bz-start').value || pl.start;
+      view.querySelectorAll('[data-vorlage]').forEach((b) => b.addEventListener('click', () => speichere({ start: start(), vorgaenge: bzAusVorlage(b.dataset.vorlage, uid) })));
+      view.querySelector('#bz-leer').addEventListener('click', () => { p = { ...p, bauzeitenplan: { ...pl, start: start() } }; vorgangSheet(null); });
+      return;
+    }
+    let b;
+    try { b = bzBerechne(pl, { frei: frei() }); } catch (err) {
+      view.innerHTML = `${kopf}<p class="hinweis-band">${esc(err.message)} Bitte bei einem der Vorgänge „Beginnt nach“ ändern.</p><div class="karte">${pl.vorgaenge.map((v) => `<button type="button" class="zeile" data-bz="${esc(v.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(v.name)}</span></span><span class="pfeil">›</span></button>`).join('')}</div>`;
+      view.querySelectorAll('[data-bz]').forEach((x) => x.addEventListener('click', () => vorgangSheet(pl.vorgaenge.find((v) => v.id === x.dataset.bz))));
+      return;
+    }
+    const heute = heuteIso();
+    const achse = bzZeitachse(b.start, b.ende);
+    const fr = frei();
+    const breite = achse.tage.length > 120 ? 10 : achse.tage.length > 63 ? 14 : 22;
+    const spalte = (iso) => achse.tage.indexOf(iso) + 2;
+    const zeilen = [...b.vorgaenge].sort((x, y) => x.von.localeCompare(y.von) || x.bis.localeCompare(y.bis) || x.name.localeCompare(y.name));
+    const freiSpalten = achse.tage.map((t, i) => (fr.has(t) && i % 7 < 5 ? `<div class="bz-frei" style="grid-column:${i + 2}" title="Feiertag"></div>` : '')).join('');
+    const heuteSpalte = achse.tage.includes(heute) ? `<div class="bz-heute" style="grid-column:${spalte(heute)}"></div>` : '';
+    const laufend = bzHeute(b, heute);
+    view.innerHTML = `${kopf}
+      <div class="kacheln bz-kacheln">
+        <div class="kachel"><span class="kachel-titel">Beginn</span><b>${esc(formatDatum(b.start))}</b><span class="kachel-sub">KW ${bzKw(b.start)}</span></div>
+        <div class="kachel"><span class="kachel-titel">Fertig</span><b>${esc(formatDatum(b.ende))}</b><span class="kachel-sub">KW ${bzKw(b.ende)}</span></div>
+        <div class="kachel"><span class="kachel-titel">Dauer</span><b>${b.arbeitstage} AT</b><span class="kachel-sub">Arbeitstage</span></div>
+        <div class="kachel"><span class="kachel-titel">Erledigt</span><b>${bzFortschritt(pl)} %</b><span class="kachel-sub">${laufend.length ? `heute: ${esc(laufend.map((v) => v.name).join(', ').slice(0, 60))}` : 'nach Arbeitstagen'}</span></div>
+      </div>
+      <div class="bz-gantt" style="--bz-tag:${breite}px;--bz-tage:${achse.tage.length}">
+        <div class="bz-zeile bz-kopf"><div class="bz-name">Vorgang</div>${achse.wochen.map((w, i) => `<div class="bz-woche" style="grid-column:${i * 7 + 2} / span 7">KW ${bzKw(w)}${breite >= 14 ? ` · ${esc(formatDatum(w).slice(0, 6))}` : ''}</div>`).join('')}</div>
+        ${breite >= 14 ? `<div class="bz-zeile bz-kopf bz-tage"><div class="bz-name"></div>${achse.tage.map((t, i) => `<div class="bz-tag ${i % 7 >= 5 || fr.has(t) ? 'we' : ''} ${t === heute ? 'heute' : ''}" style="grid-column:${i + 2}">${breite >= 22 ? WT_KURZ[i % 7].slice(0, 1) : ''}${Number(t.slice(8))}</div>`).join('')}</div>` : ''}
+        ${zeilen.map((v) => `
+          <div class="bz-zeile" data-bz="${esc(v.id)}">
+            <button type="button" class="bz-name" data-bz-name="${esc(v.id)}"><span class="bz-titel">${v.erledigt ? '✓ ' : ''}${esc(v.name)}</span><span class="bz-sub">${esc([v.gewerk, v.eigen ? '' : 'fremd', `${formatDatum(v.von).slice(0, 6)}–${formatDatum(v.bis).slice(0, 6)}`, `${v.dauer} AT`].filter(Boolean).join(' · '))}</span></button>
+            <div class="bz-raster"></div>${freiSpalten}${heuteSpalte}
+            <button type="button" class="bz-balken ${v.eigen ? 'eigen' : 'fremd'} ${v.kritisch ? 'kritisch' : ''} ${v.erledigt ? 'erledigt' : ''}" style="grid-column:${spalte(v.von)} / ${spalte(v.bis) + 1}" data-bz-balken="${esc(v.id)}" title="${esc(`${v.name}: ${formatDatum(v.von)} – ${formatDatum(v.bis)}${v.kritisch ? ' (kritisch)' : ` (${v.spielraum} AT Spielraum)`}`)}">${breite * (spalte(v.bis) - spalte(v.von) + 1) > 70 ? esc((v.mitarbeiterIds || []).map(maName).map((n) => n.split(' ')[0]).join(', ') || v.gewerk) : ''}</button>
+          </div>`).join('')}
+      </div>
+      <p class="mute klein bz-legende"><span class="bz-punkt eigen"></span> eigene Leistung <span class="bz-punkt fremd"></span> anderes Gewerk <span class="bz-punkt kritisch"></span> kritisch (verschiebt das Ende) <span class="bz-punkt frei"></span> Wochenende/Feiertag · AT = Arbeitstage</p>
+      <div class="chip-reihe">
+        <button type="button" class="chip" id="bz-neu">＋ Vorgang</button>
+        <button type="button" class="chip" id="bz-pdf">📄 PDF für den Kunden</button>
+        <button type="button" class="chip" id="bz-tafel">🗓 In die ${esc(tafel.name)}</button>
+        <label class="chip grau">Baubeginn <input type="date" id="bz-start" value="${esc(pl.start)}" style="border:0;background:none;font:inherit;color:inherit"></label>
+        <button type="button" class="chip grau" id="bz-weg">Plan löschen</button>
+      </div>`;
+    view.querySelectorAll('[data-bz-name],[data-bz-balken]').forEach((x) => x.addEventListener('click', () => vorgangSheet(pl.vorgaenge.find((v) => v.id === (x.dataset.bzName || x.dataset.bzBalken)))));
+    view.querySelector('#bz-neu').addEventListener('click', () => vorgangSheet(null));
+    view.querySelector('#bz-start').addEventListener('change', (e) => { if (e.target.value) speichere({ ...pl, start: e.target.value }); });
+    view.querySelector('#bz-pdf').addEventListener('click', () => pdfSheet({
+      titel: 'Bauzeitenplan', untertitel: `${formatDatum(b.start)} – ${formatDatum(b.ende)}`, kunde,
+      erzeuge: async () => (await import('./pdf.js')).bauzeitenplanPdf({ projekt: p, betrieb, kunde, berechnet: b, frei: fr }),
+      mail: { betreff: `Bauzeitenplan ${anzeigeTitel(p)}`, text: `${briefAnredeText(kunde)}
+
+anbei erhalten Sie den Bauzeitenplan zu ${anzeigeTitel(p)}. Voraussichtlicher Beginn ist der ${formatDatum(b.start)}, die Fertigstellung planen wir bis ${formatDatum(b.ende)}.
+
+Mit freundlichen Grüßen
+${betrieb.inhaber || betrieb.firmenname}` },
+    }));
+    view.querySelector('#bz-tafel').addEventListener('click', () => inPlantafel(b));
+    view.querySelector('#bz-weg').addEventListener('click', async () => {
+      if (!(await bestaetigen('Den ganzen Bauzeitenplan löschen? Termine in der Plantafel bleiben bestehen.', { ja: 'Löschen' }))) return;
+      kette = kette.then(async () => { const { bauzeitenplan: _weg, ...rest } = p; p = await speichereProjekt(rest); ansichtVeraltet = false; zeichne(); }).catch((err) => { if (err.code !== 'konflikt') toast(err.message, 'fehler'); });
+    });
+  };
+
+  const vorgangSheet = (v) => {
+    const pl = plan();
+    const andere = pl.vorgaenge.filter((x) => x.id !== v?.id);
+    const gewerke = [...new Set([...BZ_GEWERKE, ...pl.vorgaenge.map((x) => x.gewerk).filter(Boolean)])];
+    const s = sheet(`
+      <h3>${v ? 'Vorgang bearbeiten' : 'Neuer Vorgang'}</h3>
+      <form id="bzf">
+        <label class="feld"><span>Was?</span><input name="name" value="${esc(v?.name || '')}" placeholder="z. B. Rohinstallation, Estrich, Fliesen" required></label>
+        <div class="reihe">
+          <label class="feld"><span>Gewerk</span><input name="gewerk" value="${esc(v?.gewerk ?? 'Elektro')}" list="bz-gewerke"></label>
+          <label class="feld"><span>Dauer (Arbeitstage)</span><input name="dauer" type="number" min="1" max="250" value="${esc(String(v?.dauer || 1))}" required></label>
+        </div>
+        <datalist id="bz-gewerke">${gewerke.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+        <label class="check"><input type="checkbox" name="eigen" ${v?.eigen === false ? '' : 'checked'}> <span>Machen wir selbst (sonst: anderes Gewerk)</span></label>
+        ${andere.length ? `<div class="label"><span>Beginnt nach</span></div><div class="karte bz-nach">${andere.map((x) => `<label class="check zeile"><input type="checkbox" name="nach" value="${esc(x.id)}" ${(v?.nach || []).includes(x.id) ? 'checked' : ''}> <span>${esc(x.name)}${x.gewerk ? ` <small class="mute">${esc(x.gewerk)}</small>` : ''}</span></label>`).join('')}</div>` : ''}
+        <div class="reihe">
+          <label class="feld"><span>Puffer danach (Arbeitstage, z. B. Trocknung)</span><input name="puffer" type="number" min="0" max="60" value="${esc(String(v?.puffer || 0))}"></label>
+          <label class="feld"><span>Frühestens am</span><input name="fest" type="date" value="${esc(v?.fest || '')}"></label>
+        </div>
+        ${ma.length ? `<div class="label"><span>Mitarbeiter (für die ${esc(tafel.name)})</span></div><div class="chips-wrap">${ma.filter((m) => !m.ausgeschieden || (v?.mitarbeiterIds || []).includes(m.id)).map((m) => `<label class="chip-check"><input type="checkbox" name="ma" value="${esc(m.id)}" ${(v?.mitarbeiterIds || []).includes(m.id) ? 'checked' : ''}><span>${esc(m.name)}</span></label>`).join('')}</div>` : ''}
+        <label class="feld" style="margin-top:10px"><span>Notiz (nur intern)</span><input name="notiz" value="${esc(v?.notiz || '')}"></label>
+        ${v ? `<label class="check"><input type="checkbox" name="erledigt" ${v.erledigt ? 'checked' : ''}> <span>Erledigt</span></label>` : ''}
+        <button class="btn block" type="submit">Speichern</button>
+        ${v ? `<div class="reihe" style="margin-top:10px"><button type="button" class="btn sekundaer" data-schieb="-1">◀ 1 Tag früher</button><button type="button" class="btn sekundaer" data-schieb="1">1 Tag später ▶</button></div>
+        <button type="button" class="btn gefahr block" id="bz-del" style="margin-top:10px">Vorgang löschen</button>` : ''}
+      </form>`);
+    s.querySelector('#bzf').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        const neu = bzVorgang({
+          ...(v || {}), id: v?.id || uid(), name: f.name.value, gewerk: f.gewerk.value, dauer: f.dauer.value, eigen: f.eigen.checked,
+          nach: [...f.querySelectorAll('input[name="nach"]:checked')].map((x) => x.value), puffer: f.puffer.value, fest: f.fest.value,
+          mitarbeiterIds: [...f.querySelectorAll('input[name="ma"]:checked')].map((x) => x.value), notiz: f.notiz.value, erledigt: f.erledigt?.checked || false,
+        });
+        const vorgaenge = v ? pl.vorgaenge.map((x) => (x.id === v.id ? neu : x)) : [...pl.vorgaenge, neu];
+        bzBerechne({ ...pl, vorgaenge }, { frei: frei() }); // Kreis? dann Fehler anzeigen, nicht speichern
+        schliesseSheet();
+        speichere({ ...pl, vorgaenge });
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelectorAll('[data-schieb]').forEach((x) => x.addEventListener('click', () => {
+      schliesseSheet();
+      speichere(bzVerschiebe(pl, v.id, Number(x.dataset.schieb), { frei: frei() }));
+    }));
+    s.querySelector('#bz-del')?.addEventListener('click', async () => {
+      if (!(await bestaetigen(`„${v.name}“ löschen?`, { ja: 'Löschen' }))) { zeichne(); return; }
+      if (v.tafelTerminId && tafel.eigen) await tafel.loesche(v.tafelTerminId).catch(() => {});
+      speichere({ ...pl, vorgaenge: pl.vorgaenge.filter((x) => x.id !== v.id).map((x) => ({ ...x, nach: x.nach.filter((n) => n !== v.id) })) });
+    });
+  };
+
+  /** Eigene Vorgänge mit Mitarbeitern als Termine in die Plantafel (und ins Projekt). */
+  const inPlantafel = async (b) => {
+    const offen = b.vorgaenge.filter((v) => v.eigen && !v.erledigt && (v.mitarbeiterIds || []).length);
+    if (!offen.length) { toast('Keine offenen eigenen Vorgänge mit Mitarbeitern. Im Vorgang Mitarbeiter auswählen.', 'fehler'); return; }
+    if (!(await bestaetigen(`${offen.length} Vorgang${offen.length === 1 ? '' : 'e'} in die ${tafel.name} eintragen bzw. dort aktualisieren?`, { ja: 'Eintragen', gefahr: false }))) { zeichne(); return; }
+    try {
+      const pl = plan();
+      let termine = [...(p.termine || [])];
+      const ids = {};
+      let geaendert = 0;
+      for (const v of offen) {
+        const daten = bzTafelDaten(v, { titel: anzeigeTitel(p), ort: p.ort || '' });
+        const tid = v.tafelTerminId || tafel.neueId();
+        const alt = v.tafelTerminId ? await tafel.lies(v.tafelTerminId).catch(() => null) : null;
+        const t = tafel.eigen
+          ? tafelTermin({ ...daten, id: tid, kundeId: p.kundeId || '', kiProjektId: p.id })
+          : werkoraTermin({ ...daten, id: tid, kundeId: kunde?.werkoraId || '', projektId: '' });
+        const gleich = alt && String(alt.start).slice(0, 10) === daten.datum && (alt.ende || '') === daten.bisDatum && JSON.stringify([...(alt.mitarbeiterIds || [])].sort()) === JSON.stringify([...daten.mitarbeiterIds].sort());
+        if (!gleich) {
+          await tafel.schreibe(alt ? { ...alt, ...t, erstelltAm: alt.erstelltAm || t.erstelltAm } : t);
+          meldeEinplanung(daten.mitarbeiterIds, { datum: daten.datum, von: daten.uhrzeit, titel: daten.titel, ort: daten.ort });
+          geaendert += 1;
+        }
+        ids[v.id] = tid;
+        const ref = tafel.eigen ? 'tafelTerminId' : 'werkoraTerminId';
+        const pt = termin({ id: termine.find((x) => x[ref] === tid)?.id || uid(), datum: v.von, von: daten.uhrzeit, titel: v.name, notiz: v.bis > v.von ? `bis ${formatDatum(v.bis)} (Bauzeitenplan)` : 'Bauzeitenplan' });
+        termine = [...termine.filter((x) => x[ref] !== tid), { ...pt, [ref]: tid }];
+      }
+      p = { ...p, termine };
+      await speichere({ ...pl, vorgaenge: pl.vorgaenge.map((v) => (ids[v.id] ? { ...v, tafelTerminId: ids[v.id] } : v)) });
+      toast(geaendert ? `${geaendert} Termin${geaendert === 1 ? '' : 'e'} in der ${tafel.name} eingetragen` : `${tafel.name} ist schon aktuell`, 'ok');
+    } catch (err) { toast(err.message, 'fehler'); }
+  };
+
+  zeichne();
 }
 
 const sheetZuRoute = (s) => { const zu = s.closest('.sheet-bg'); zu.addEventListener('click', (e) => { if (e.target === zu) route(); }); };
