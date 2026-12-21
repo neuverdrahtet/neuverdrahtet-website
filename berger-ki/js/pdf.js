@@ -6,6 +6,7 @@ import {
   logoHoehe, belegBetraege, zeitBestaetigungGueltig, heuteIso,
   aufmassPositionen, aufmassFormel, aufmassWert, aufmassMenge,
   steuerFuer, belegSteuer, steuerHinweis,
+  VARIANTEN, variantenBetrag, variantenText, variantenPositionen, summenMitWahl,
 } from './logik.js';
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
 import { girocodeFuerBeleg, qrMatrix } from './girocode.js';
@@ -304,7 +305,17 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   // Positionen
   const gruppen = gruppiereNachArt(positionen);
   const body = [];
-  const gpText = (pos) => (pos.ohneGb ? (pos.gaeb?.art === 'alternativ' ? 'Alternative' : pos.gaeb?.art === 'entfaellt' ? 'entfällt' : 'nur EP') : formatEuro(positionsBetrag(pos)));
+  const gpText = (pos) => (VARIANTEN[pos.variante] ? `(${formatEuro(variantenBetrag(pos))})` : pos.ohneGb ? (pos.gaeb?.art === 'alternativ' ? 'Alternative' : pos.gaeb?.art === 'entfaellt' ? 'entfällt' : 'nur EP') : formatEuro(positionsBetrag(pos)));
+  // Positionsnummern (für "Alternative zu Pos. 1.2") und Kennzeichnung der Bedarfs-/Alternativpositionen
+  const posNr = new Map();
+  gruppen.forEach((g, gi) => g.positionen.forEach(({ pos }, pi) => { if (pos.id) posNr.set(pos.id, `${gi + 1}.${pi + 1}`); }));
+  const wahlAngebot = !istRechnung && !istNachtrag ? (a.wahl || []) : [];
+  const variantenZeile = (pos) => {
+    if (!VARIANTEN[pos.variante]) return '';
+    const t = variantenText(positionen, pos, { nummer: (b) => posNr.get(b.id) || '' });
+    return `\n${t}${a.unterschrift && wahlAngebot.includes(pos.id) ? ' · vom Kunden gewählt' : ''}`;
+  };
+  const posText = (pos) => `${pos.beschreibung ? `${pos.bezeichnung}\n${pos.beschreibung}` : pos.bezeichnung}${variantenZeile(pos)}`;
   if (projekt.gaeb && !istAbschlag && detailgrad !== 'abschnitte') {
     // Leistungsverzeichnis (GAEB): Reihenfolge und Ordnungszahlen wie im LV
     let bereich = null;
@@ -314,7 +325,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
         bereich = b;
         if (b) body.push([{ content: b, colSpan: 5, styles: { fontStyle: 'bold', fillColor: [243, 244, 246] } }]);
       }
-      const text = pos.beschreibung ? `${pos.bezeichnung}\n${pos.beschreibung}` : pos.bezeichnung;
+      const text = posText(pos);
       body.push([pos.oz ? `${pos.oz}  ${text}` : text, formatMenge(pos.menge), pos.einheit, formatEuro(pos.einzelpreis), gpText(pos)]);
     });
   } else if (istAbschlag) {
@@ -330,8 +341,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     }
     body.push([{ content: kopf, colSpan: 5, styles: { fontStyle: 'bold', fillColor: [243, 244, 246] } }]);
     g.positionen.forEach(({ pos }, pi) => {
-      const text = pos.beschreibung ? `${pos.bezeichnung}\n${pos.beschreibung}` : pos.bezeichnung;
-      body.push([`${gi + 1}.${pi + 1}  ${text}`, formatMenge(pos.menge), pos.einheit, formatEuro(pos.einzelpreis), gpText(pos)]);
+      body.push([`${gi + 1}.${pi + 1}  ${posText(pos)}`, formatMenge(pos.menge), pos.einheit, formatEuro(pos.einzelpreis), gpText(pos)]);
     });
     body.push([{ content: `Summe ${g.titel}`, colSpan: 4, styles: { halign: 'right', textColor: grau } }, { content: formatEuro(g.netto), styles: { textColor: grau } }]);
   });
@@ -394,6 +404,15 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     epcGezeichnet = true;
   }
   zeichneZeilen(sumZeilen, { fettLetzte: !abzugZeilen.length });
+  // Unterschriebenes Angebot mit gewählten Bedarfs-/Alternativpositionen: beauftragte Summe
+  const mitVarianten = !istRechnung && !istNachtrag && variantenPositionen(positionen).length > 0;
+  if (mitVarianten && a.unterschrift && wahlAngebot.length) {
+    try {
+      const sw = summenMitWahl(positionen, wahlAngebot, steuer);
+      y += 2;
+      zeichneZeilen([[steuer.kleinunternehmer || steuer.steuerart === '13b' ? 'Beauftragt (mit Wahl, netto)' : 'Beauftragt (mit Wahl)', formatEuro(steuer.kleinunternehmer || steuer.steuerart === '13b' ? sw.netto : sw.brutto)]]);
+    } catch { /* widersprüchliche Wahl: nur Grundangebot zeigen */ }
+  }
   if (abzugZeilen.length) {
     if (y > 245) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
     zeichneZeilen(abzugZeilen, { fettLetzte: false });
@@ -410,6 +429,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   const schluss = [];
   if (steuer.kleinunternehmer) schluss.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
   if (steuerHinweis(steuer.steuerart)) schluss.push(steuerHinweis(steuer.steuerart));
+  if (mitVarianten) schluss.push('Preise in Klammern gehören zu Bedarfs- bzw. Alternativpositionen: Sie sind in der Summe nicht enthalten und werden nur ausgeführt und berechnet, wenn Sie sie beauftragen.');
   if (steuer.steuerart === '13b' && kunde?.ustId) schluss.push(`USt-IdNr. des Leistungsempfängers: ${kunde.ustId}`);
   if (istGutschrift) {
     schluss.push(`Diese Rechnungskorrektur mindert den Betrag der Rechnung ${re.bezug?.nummer || ''}. Ist die Rechnung schon bezahlt, erstatten wir Ihnen den Betrag bzw. verrechnen ihn mit offenen Forderungen; sonst überweisen Sie bitte nur den verbleibenden Betrag.`);
@@ -459,7 +479,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     if (y > 225) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
     doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...dunkel).text('Auftragserteilung', RAND, y);
     doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(0);
-    doc.text(doc.splitTextToSize(`Hiermit erteile ich den Auftrag gemäß diesem Angebot ${a.nummer || ''}.`, BREITE), RAND, y + 5);
+    doc.text(`Hiermit erteile ich den Auftrag gemäß diesem Angebot ${a.nummer || ''}${u && wahlAngebot.length ? ' mit den als gewählt markierten Positionen' : ''}.`, RAND, y + 5);
     zeichneUnterschrift(doc, u, RAND, y + 9, { beschriftung: u ? 'Auftraggeber (digital unterschrieben)' : 'Ort, Datum, Unterschrift Auftraggeber', grau });
   }
 

@@ -904,3 +904,16 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .regie-zeile input.regie-einheit { flex: 0 0 70px; padding: 0 6px; }
 .regie-zeile .rund.klein-rund { flex: none; width: 32px; height: 32px; }
 .regie-unterschrift { display: block; max-width: 260px; width: 100%; margin: 12px 0 0; border-bottom: 1px solid #cbd5e1; }
+
+/* Bedarfs- und Alternativpositionen */
+.pos-variante { background: repeating-linear-gradient(135deg, transparent 0 10px, rgba(100, 116, 139, .05) 10px 20px); }
+.pos-variante .pos-kopf > span:last-child { color: #64748b; }
+.pos-variante-text { display: block; font-size: 13px; color: #334155; background: #eef2ff; border-radius: 8px; padding: 4px 8px; margin-top: 6px; }
+.wahl { display: grid; gap: 12px; }
+.wahl-gruppe { border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px 12px 10px; margin: 0; }
+.wahl-gruppe legend { font-weight: 600; padding: 0 6px; }
+.wahl-zeile { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 8px 0; border-top: 1px solid #f1f5f9; cursor: pointer; }
+.wahl-zeile:first-of-type { border-top: 0; }
+.wahl-zeile input { margin-top: 3px; width: 20px; height: 20px; }
+.wahl-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wahl-marke { font-size: 12px; color: #475569; background: #f1f5f9; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }

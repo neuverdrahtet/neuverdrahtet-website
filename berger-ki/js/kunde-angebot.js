@@ -7,7 +7,9 @@ import { esc, toast, sheet, schliesseSheet, formularDaten } from './ui.js';
 import { unterschreibenLassen } from './unterschrift.js';
 import {
   summen, gruppiereNachArt, positionsBetrag, formatEuro, formatMenge, formatDatum, kundenName, auftragsText, heuteIso,
+  VARIANTEN, variantenBetrag, variantenText, summenMitWahl,
 } from './logik.js';
+import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
 import { anhangSeiten } from './texte.js';
 
 const view = document.getElementById('view');
@@ -48,14 +50,30 @@ async function zeige() {
   const zeigeAgb = !!link.anhaenge?.agb;
   document.title = `Angebot ${a.nummer} – ${b.firmenname || ''}`;
   const logo = /^data:image\/(png|jpe?g|webp|svg\+xml);base64,/.test(b.logoDataUrl || '') ? `<img class="kunde-logo" src="${b.logoDataUrl}" alt="${esc(b.firmenname)}">` : `<div class="kunde-firma">${esc(b.firmenname)}</div>`;
+  const nummern = new Map();
+  gruppiereNachArt(pos).forEach((g, gi) => g.positionen.forEach(({ pos: ps }, i) => nummern.set(ps.id, `${gi + 1}.${i + 1}`)));
+  const offen = link.status === 'offen' && !fristAbgelaufen;
+  const wahlTeil = offen ? wahlHtml(pos, []) : '';
+  const gewaehlt = link.status === 'angenommen' && Array.isArray(link.antwort?.wahl) ? link.antwort.wahl : [];
+  const summenHtml = (wahl) => {
+    let sw = sum;
+    try { sw = summenMitWahl(pos, wahl, b); } catch { /* je Position nur eine Alternative */ }
+    return b.kleinunternehmer
+      ? `<div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sw.netto))}</span></div>
+         <p class="mute klein">Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>`
+      : `<div class="summe"><span>Netto</span><span>${esc(formatEuro(sw.netto))}</span></div>
+         <div class="summe"><span>MwSt. ${esc(formatMenge(b.steuersatz ?? 19))} %</span><span>${esc(formatEuro(sw.steuer))}</span></div>
+         <div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sw.brutto))}</span></div>`;
+  };
   const positionenHtml = detailgrad === 'abschnitte'
     ? gruppiereNachArt(pos).filter((g) => g.positionen.length).map((g) => `
         <div class="pos"><span class="pos-kopf"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></span></div>`).join('')
     : gruppiereNachArt(pos).filter((g) => g.positionen.length).map((g, gi) => `
         <div class="pos kunde-gruppe"><span class="pos-kopf"><span>${gi + 1}. ${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></span></div>
         ${g.positionen.map(({ pos: ps }, i) => `
-        <div class="pos">
-          <span class="pos-kopf"><span>${gi + 1}.${i + 1} ${esc(ps.bezeichnung)}</span><span>${esc(formatEuro(positionsBetrag(ps)))}</span></span>
+        <div class="pos ${VARIANTEN[ps.variante] ? 'pos-variante' : ''}">
+          <span class="pos-kopf"><span>${gi + 1}.${i + 1} ${esc(ps.bezeichnung)}</span><span>${VARIANTEN[ps.variante] ? `(${esc(formatEuro(variantenBetrag(ps)))})` : esc(formatEuro(positionsBetrag(ps)))}</span></span>
+          ${VARIANTEN[ps.variante] ? `<span class="pos-variante-text">${esc(variantenText(pos, ps, { nummer: (x) => nummern.get(x.id) || '' }))}</span>` : ''}
           <span class="pos-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}</span>
           ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
         </div>`).join('')}`).join('');
@@ -82,14 +100,11 @@ async function zeige() {
     ${p.ergebnis.betreff ? `<h2 class="h2">${esc(p.ergebnis.betreff)}</h2>` : ''}
     ${p.ort ? `<p class="text">📍 ${esc(p.ort)}</p>` : ''}
     <div class="karte">${positionenHtml}</div>
-    <div class="summen">
-      ${b.kleinunternehmer
-        ? `<div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sum.netto))}</span></div>
-           <p class="mute klein">Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>`
-        : `<div class="summe"><span>Netto</span><span>${esc(formatEuro(sum.netto))}</span></div>
-           <div class="summe"><span>MwSt. ${esc(formatMenge(b.steuersatz ?? 19))} %</span><span>${esc(formatEuro(sum.steuer))}</span></div>
-           <div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sum.brutto))}</span></div>`}
-    </div>
+    ${wahlTeil ? `<h2 class="h2">Ihre Auswahl</h2>
+      <p class="mute klein" style="margin-top:-6px">Preise in Klammern sind Bedarfs- bzw. Alternativpositionen und noch nicht in der Summe. Kreuzen Sie an, was Sie zusätzlich oder stattdessen beauftragen möchten – die Summe rechnet sich mit.</p>
+      <form id="wahl">${wahlTeil}</form>` : ''}
+    ${gewaehlt.length ? `<p class="mute klein">Von Ihnen gewählt: ${gewaehlt.map((id) => pos.find((x) => x.id === id)).filter(Boolean).map((x) => esc(x.bezeichnung)).join(', ')}</p>` : ''}
+    <div class="summen" id="summen">${summenHtml(gewaehlt)}</div>
     <button type="button" class="btn sekundaer block" id="pdf" style="margin:16px 0 22px">📄 Angebot als PDF</button>
     ${status}
     ${b.telefon || b.email ? `<div class="chip-reihe" style="margin-top:18px">
@@ -98,12 +113,15 @@ async function zeige() {
     </div>` : ''}
     ${fusszeile(b)}`;
 
+  const aktuelleWahl = () => (view.querySelector('#wahl') ? wahlAusFormular(view.querySelector('#wahl')) : []);
+  view.querySelector('#wahl')?.addEventListener('change', () => { view.querySelector('#summen').innerHTML = summenHtml(aktuelleWahl()); });
+
   view.querySelector('#pdf').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
       const { angebotPdf } = await import('./pdf.js');
-      const projekt = link.status === 'angenommen' ? { ...p, angebot: { ...a, unterschrift: link.antwort, positionen: pos } } : p;
+      const projekt = link.status === 'angenommen' ? { ...p, angebot: { ...a, unterschrift: link.antwort, positionen: pos, wahl: gewaehlt } } : p;
       const { blob, dateiname } = await angebotPdf({
         projekt, betrieb: b, kunde: k, detailgrad, schlusstext: b.angebotSchlusstext || '',
         anhaenge: anhangSeiten({ agb: zeigeAgb, widerruf: zeigeWiderruf }, { agb: { text: b.agbText }, widerruf: { text: b.widerrufText } }),
@@ -117,10 +135,13 @@ async function zeige() {
   });
 
   view.querySelector('#annehmen')?.addEventListener('click', async () => {
-    const u = await unterschreibenLassen({ titel: 'Auftrag erteilen', text: auftragsText(p, b), name: personName(k), ort: p.ort || k?.ort || '' });
+    const wahl = aktuelleWahl();
+    let text;
+    try { text = auftragsText(p, b, wahl); } catch (err) { toast(err.message, 'fehler'); return; }
+    const u = await unterschreibenLassen({ titel: 'Auftrag erteilen', text, name: personName(k), ort: p.ort || k?.ort || '' });
     if (!u) return;
     try {
-      await links.antworte(token, 'angenommen', u, { meldeUrl: link.meldeUrl });
+      await links.antworte(token, 'angenommen', wahl.length ? { ...u, wahl } : u, { meldeUrl: link.meldeUrl });
       toast('Vielen Dank – Ihr Auftrag ist eingegangen.', 'ok');
     } catch (err) { toast(err.message, 'fehler'); }
     zeige();
