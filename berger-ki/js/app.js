@@ -6,7 +6,8 @@ import * as auth from './auth.js';
 import { sprache, setzeSprache } from './sprache.js';
 import { entscheideAntrag, urlaubInAkte, urlaubSpiegel, spiegelGleich, uebertragVorschlag, mitUebertrag, zeitraumText, ANTRAG_STATUS } from './urlaub.js';
 import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
-import { ibanGueltig } from './girocode.js';
+import { ibanGueltig, qrMatrix } from './girocode.js';
+import { schluesselGruppen } from './zweifaktor.js';
 import { ki, kiServerBasis } from './ki.js';
 import { aufmassAusAnsage } from './aufmass-sprache.js';
 import { xlsxText, textFuerKi, inEigenePreise, inKatalog } from './preisliste.js';
@@ -297,6 +298,7 @@ function route({ scroll = 0 } = {}) {
     neu: [renderNeu, 'neu'],
     profil: [renderProfil, 'profil'],
     firma: [renderFirma, ''],
+    sicherheit: [renderSicherheit, ''],
     kunden: [renderKunden, 'kunden'],
     vorlagen: [renderVorlagen, ''],
     auswertung: [renderAuswertung, ''],
@@ -804,6 +806,7 @@ function menue() {
     ] },
     { titel: 'Einstellungen', eintraege: [
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
+      { route: 'sicherheit', icon: '🔐', titel: 'Sicherheit', sub: 'Zwei-Faktor-Anmeldung mit Authenticator-App' },
       eigeneKonten() && rolle?.role === 'admin' && { route: 'benutzer', icon: '🔑', titel: 'Benutzer & Rollen', kurz: 'Benutzer', sub: 'Wer Berger KI nutzen darf, Einladungen, Verbindungen' },
       { route: 'kalender', icon: '🗓', titel: 'Google Kalender', sub: 'Projekttermine automatisch in deinen Google-Kalender' },
       { route: 'felder', icon: '🧩', titel: 'Eigene Datenfelder', kurz: 'Datenfelder', sub: 'Zusätzliche Angaben bei Projekten und Kunden' },
@@ -937,9 +940,46 @@ function renderLogin(modus = 'login') {
       await ladeBetrieb();
       geheZu('#/');
     } catch (err) {
+      if (err.code === 'zweiter-faktor') { zweiterFaktorSchritt(form); return; }
       fehler.textContent = err.message;
       fehler.hidden = false;
       btn.disabled = false;
+    }
+  });
+}
+
+/** Anmeldung, Schritt 2: Code aus der Authenticator-App. */
+function zweiterFaktorSchritt(form) {
+  form.outerHTML = `<form id="code-login" class="karte" style="padding:20px">
+    <h2 class="h2" style="margin-top:0">🔐 Zwei-Faktor-Anmeldung</h2>
+    <p class="mute">Öffne deine Authenticator-App und gib den aktuellen 6-stelligen Code für ${esc(CONFIG.appName)} ein.</p>
+    <label class="feld"><span>Code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]{6,7}" required autofocus></label>
+    <button class="btn block" type="submit">Anmelden</button>
+    <p class="fehler" id="code-fehler" hidden></p>
+    <div class="login-links"><a href="#" id="code-zurueck">Zurück zur Anmeldung</a></div>
+    <p class="mute klein" style="margin-top:12px">Kein Zugriff auf die App (z. B. Handy verloren)? Ein Admin kann die Zwei-Faktor-Anmeldung in der Firebase-Konsole zurücksetzen.</p>
+  </form>`;
+  const f = view.querySelector('#code-login');
+  f.code.focus();
+  view.querySelector('#code-zurueck').addEventListener('click', (e) => { e.preventDefault(); renderLogin('login'); });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = f.querySelector('button[type=submit]');
+    const fehler = f.querySelector('#code-fehler');
+    btn.disabled = true;
+    fehler.hidden = true;
+    try {
+      await auth.anmeldenMitCode(f.code.value);
+      nutzer = await auth.aktuellerNutzer();
+      await ladeBetrieb();
+      geheZu('#/');
+      route();
+    } catch (err) {
+      fehler.textContent = err.message;
+      fehler.hidden = false;
+      btn.disabled = false;
+      f.code.value = '';
+      f.code.focus();
     }
   });
 }
@@ -7310,6 +7350,115 @@ async function preislistePruefen(r, { ziel, gekuerzt, dateiname }) {
       zeige();
       toast(err.message || String(err), 'fehler');
     }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sicherheit: Zwei-Faktor-Anmeldung (TOTP, Authenticator-App)
+// ---------------------------------------------------------------------------
+function qrSvgCode(text, label) {
+  const { groesse, dunkel } = qrMatrix(text);
+  const rand = 4;
+  let pfad = '';
+  for (let r = 0; r < groesse; r++) for (let c = 0; c < groesse; c++) if (dunkel(r, c)) pfad += `M${c + rand} ${r + rand}h1v1h-1z`;
+  const g = groesse + 2 * rand;
+  return `<svg class="tf-qr" viewBox="0 0 ${g} ${g}" role="img" aria-label="${esc(label)}" shape-rendering="crispEdges"><rect width="${g}" height="${g}" fill="#fff"/><path d="${pfad}" fill="#000"/></svg>`;
+}
+
+/** Aktion, die Firebase nur mit frischer Anmeldung erlaubt: bei Bedarf Passwort abfragen, dann wiederholen. */
+async function mitFrischerAnmeldung(aktion) {
+  try { return await aktion(); } catch (err) {
+    if (err.code !== 'neu-anmelden') throw err;
+    await new Promise((ok, abbruch) => {
+      const s = sheet(`<h3>Passwort bestätigen</h3>
+        <p class="mute">Für diese Änderung verlangt die Anmeldung zur Sicherheit noch einmal dein Passwort.</p>
+        <form id="reauth"><label class="feld"><span>Passwort</span><input name="passwort" type="password" autocomplete="current-password" required></label>
+        <button class="btn block" type="submit">Bestätigen</button></form>`);
+      let fertig = false;
+      // Sheet ohne Bestätigen geschlossen (Hintergrund, Esc) → abbrechen
+      const wache = setInterval(() => { if (!s.isConnected) { clearInterval(wache); if (!fertig) abbruch(Object.assign(new Error('Abgebrochen'), { code: 'abgebrochen' })); } }, 300);
+      s.querySelector('#reauth').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try { await auth.zweiFaktor.erneutAnmelden(e.target.passwort.value); fertig = true; schliesseSheet(); ok(); } catch (er) { toast(er.message, 'fehler'); }
+      });
+    });
+    return aktion();
+  }
+}
+
+async function renderSicherheit() {
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Sicherheit</h1><p class="mute">Lade …</p>`;
+  let st;
+  try { st = await auth.zweiFaktor.status(); } catch (err) { view.querySelector('.mute').textContent = err.message; return; }
+  if (st.demo) {
+    view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Sicherheit</h1><p class="hinweis-band">Im Demo-Modus gibt es keine Anmeldung und damit keine Zwei-Faktor-Anmeldung.</p>`;
+    return;
+  }
+  const f = st.faktor;
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Sicherheit</h1>
+    <p class="mute" style="margin-top:-12px">Angemeldet als ${esc(st.email)}</p>
+    ${!st.verifiziert ? `<div class="karte" style="padding:16px;margin-bottom:16px">
+      <h2 class="h2" style="margin-top:0">E-Mail-Adresse bestätigen</h2>
+      <p class="mute">Vor der Zwei-Faktor-Anmeldung muss deine E-Mail-Adresse bestätigt sein. Du bekommst dazu eine E-Mail mit einem Link.</p>
+      <div class="stack"><button type="button" class="btn block" id="tf-mail">Bestätigungs-E-Mail senden</button>
+      <button type="button" class="btn sekundaer block" id="tf-neu">Ich habe bestätigt – aktualisieren</button></div>
+    </div>` : ''}
+    <div class="karte" style="padding:16px">
+      <h2 class="h2" style="margin-top:0">🔐 Zwei-Faktor-Anmeldung</h2>
+      <p class="mute">Zusätzlich zum Passwort fragt ${esc(CONFIG.appName)} bei der Anmeldung nach einem Code aus einer Authenticator-App (z. B. Google Authenticator, Microsoft Authenticator, 1Password). Wer nur dein Passwort kennt, kommt dann nicht an Kunden, Angebote und Rechnungen.</p>
+      ${f ? `<p><span class="marke ok">✓ aktiv</span> ${esc(f.name)}${f.seit ? ` · seit ${esc(formatDatum(String(new Date(f.seit).toISOString()).slice(0, 10)))}` : ''}</p>
+        <button type="button" class="btn gefahr block" id="tf-aus">Ausschalten</button>`
+      : `<p><span class="marke grau">nicht aktiv</span></p>
+        <button type="button" class="btn block" id="tf-an" ${st.verifiziert ? '' : 'disabled'}>Einrichten</button>`}
+      <p class="mute klein" style="margin-top:12px">Gilt für dein Konto, also auch für andere Programme mit derselben Anmeldung (z. B. Werkora). Jeder im Team richtet sie für sein eigenes Konto ein.</p>
+    </div>`;
+  view.querySelector('#tf-mail')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try { await auth.zweiFaktor.sendeBestaetigung(); toast('E-Mail gesendet – bitte den Link darin öffnen und dann „aktualisieren“ tippen.', 'ok'); } catch (err) { toast(err.message, 'fehler'); }
+    e.target.disabled = false;
+  });
+  view.querySelector('#tf-neu')?.addEventListener('click', async () => {
+    try { await auth.zweiFaktor.aktualisiere(); } catch (err) { toast(err.message, 'fehler'); return; }
+    const neu = await auth.zweiFaktor.status();
+    toast(neu.verifiziert ? 'E-Mail-Adresse ist bestätigt.' : 'Noch nicht bestätigt – bitte zuerst den Link in der E-Mail öffnen.', neu.verifiziert ? 'ok' : 'fehler');
+    route();
+  });
+  view.querySelector('#tf-aus')?.addEventListener('click', async () => {
+    if (!await bestaetigen('Zwei-Faktor-Anmeldung ausschalten? Dein Konto ist dann nur noch durch das Passwort geschützt.', { ja: 'Ausschalten', gefahr: true })) return;
+    try { await mitFrischerAnmeldung(() => auth.zweiFaktor.deaktiviere(f.uid)); toast('Zwei-Faktor-Anmeldung ausgeschaltet', 'ok'); route(); } catch (err) { if (err.code !== 'abgebrochen') toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#tf-an')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    let g;
+    try { g = await mitFrischerAnmeldung(() => auth.zweiFaktor.starte(CONFIG.appName)); } catch (err) {
+      e.target.disabled = false;
+      if (err.code !== 'abgebrochen') toast(`Einrichtung nicht möglich: ${err.message}`, 'fehler');
+      return;
+    }
+    e.target.disabled = false;
+    const s = sheet(`<h3>Zwei-Faktor-Anmeldung einrichten</h3>
+      <ol class="tf-schritte">
+        <li>Authenticator-App öffnen (z. B. Google Authenticator) und „Konto hinzufügen“ bzw. ＋ tippen.</li>
+        <li>Diesen QR-Code scannen. Auf dem Handy, mit dem du gerade arbeitest: den Schlüssel kopieren oder abtippen.</li>
+        <li>Den 6-stelligen Code aus der App hier eingeben.</li>
+      </ol>
+      <div class="tf-qr-box">${qrSvgCode(g.uri, 'QR-Code für die Authenticator-App')}</div>
+      <p class="mute klein" style="text-align:center">Schlüssel: <code id="tf-schluessel" style="user-select:all">${esc(schluesselGruppen(g.schluessel))}</code> <button type="button" class="link-knopf" id="tf-kopie">kopieren</button></p>
+      <form id="tf-form"><label class="feld"><span>Code aus der App</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+      <button class="btn block" type="submit">Einschalten</button></form>`);
+    s.querySelector('#tf-kopie').addEventListener('click', async () => { try { await navigator.clipboard.writeText(g.schluessel); toast('Schlüssel kopiert', 'ok'); } catch { toast('Bitte den Schlüssel markieren und kopieren.'); } });
+    s.querySelector('#tf-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = ev.target.querySelector('button[type=submit]');
+      btn.disabled = true;
+      try {
+        await mitFrischerAnmeldung(() => auth.zweiFaktor.bestaetige(ev.target.code.value));
+        toast('Zwei-Faktor-Anmeldung ist eingeschaltet', 'ok');
+        schliesseSheet();
+        route();
+      } catch (err) { btn.disabled = false; if (err.code !== 'abgebrochen') toast(err.message, 'fehler'); }
+    });
   });
 }
 
