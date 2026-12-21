@@ -71,6 +71,7 @@ globalThis.fetch = async (url, init = {}) => {
     const body = JSON.parse(init.body);
     protokoll.push(`modell:${body.model}`);
     const text = String(body.system).includes('Eingangsrechnung') ? JSON.stringify({ lieferant: 'Großhandel', rechnungsnummer: 'R-1', datum: '2026-12-01', faelligAm: '', netto: 100, steuer: 19, brutto: 119, steuersatz: 19, reverseCharge: false, art: 'material', kommission: '', positionen: [] })
+      : String(body.system).includes('Preisliste oder ein Angebot') ? JSON.stringify({ lieferant: 'Großhandel', stand: '', artikel: [{ nr: '1', text: 'Dose', einheit: 'Stk.', preis: 0.9, preiseinheit: 1, art: 'netto', rabattgruppe: '' }], hinweis: '' })
       : String(body.system).includes('Aufmaß-Zeilen') ? JSON.stringify({ zeilen: [{ text: 'Wand', anzahl: 1, laenge: 3.5, breite: 0, hoehe: 2.6, abzug: false }], hinweis: '' })
       : String(body.system).includes('Antwortvorschlag') ? JSON.stringify({ antwort: 'Guten Tag, gern am Dienstag.' })
       : JSON.stringify({ titel: 'Bad', fragen: [{ frage: 'Wanne?', optionen: ['Ja', 'Nein'] }] });
@@ -190,6 +191,18 @@ await pruefe('B12a: Aufmaß per Sprache nur für Admin/Büro', async () => {
   assert(r.zeilen?.length === 1 && r.zeilen[0].laenge === 3.5 && r.zeilen[0].breite === null, JSON.stringify(r));
   protokoll.length = 0;
   const nein = await worker.fetch(anfrage('/berger-ki/api/aufmass', { body: ANSAGE, tok: await idToken('mitarbeiter-1') }), ENV);
+  assert(nein.status === 403, `Mitarbeiter: erwartet 403, war ${nein.status}`);
+  assert(!protokoll.some((u) => u.startsWith('https://api.anthropic.com/')), 'Anthropic trotz fehlender Rolle aufgerufen');
+});
+
+await pruefe('B12b: Preisliste mit KI einlesen nur für Admin/Büro', async () => {
+  const LISTE = { text: 'Art.-Nr. | Bezeichnung | Preis\n1 | Dose | 0,90' };
+  const ok = await worker.fetch(anfrage('/berger-ki/api/preisliste', { body: LISTE, tok: await idToken('buero-1') }), ENV);
+  assert(ok.status === 200, `erwartet 200, war ${ok.status}`);
+  const r = await ok.json();
+  assert(r.artikel?.length === 1 && r.artikel[0].preis === 0.9, JSON.stringify(r));
+  protokoll.length = 0;
+  const nein = await worker.fetch(anfrage('/berger-ki/api/preisliste', { body: LISTE, tok: await idToken('mitarbeiter-1') }), ENV);
   assert(nein.status === 403, `Mitarbeiter: erwartet 403, war ${nein.status}`);
   assert(!protokoll.some((u) => u.startsWith('https://api.anthropic.com/')), 'Anthropic trotz fehlender Rolle aufgerufen');
 });

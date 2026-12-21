@@ -7,6 +7,7 @@
 //   POST /api/bericht      -> kurzer Arbeitsbericht für die Rechnung (zählt nicht)
 //   POST /api/beleg        -> Eingangsrechnung aus Foto/PDF auslesen (zählt nicht)
 //   POST /api/aufmass      -> angesagte Maße in Aufmaß-Zeilen umwandeln (zählt nicht)
+//   POST /api/preisliste   -> Lieferanten-Preisliste (Foto/PDF/Tabellentext) auslesen (zählt nicht)
 //   POST /api/abo/checkout -> { url } Stripe-Checkout für das Pro-Abo
 //   POST /api/abo/portal   -> { url } Stripe-Kundenportal (Abo kündigen, Zahlungsart)
 //   POST /api/stripe/webhook (ohne Login, Stripe-Signatur) -> setzt pro:<uid> im KV
@@ -35,6 +36,7 @@ import {
   antwortSystem, antwortText, normalisiereAntwort,
   belegSystem, normalisiereBeleg,
   aufmassSystem, aufmassText, normalisiereAufmass,
+  preislisteSystem, normalisierePreisliste,
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
@@ -393,6 +395,29 @@ const AUFMASS_SCHEMA = {
   additionalProperties: false,
 };
 
+const PREISLISTE_SCHEMA = {
+  type: 'object',
+  properties: {
+    lieferant: { type: 'string' },
+    stand: { type: 'string' },
+    artikel: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          nr: { type: 'string' }, text: { type: 'string' }, einheit: { type: 'string' }, preis: { type: 'number' }, preiseinheit: { type: 'number' },
+          art: { type: 'string', enum: ['netto', 'liste'] }, rabattgruppe: { type: 'string' },
+        },
+        required: ['nr', 'text', 'einheit', 'preis', 'preiseinheit', 'art', 'rabattgruppe'],
+        additionalProperties: false,
+      },
+    },
+    hinweis: { type: 'string' },
+  },
+  required: ['lieferant', 'stand', 'artikel', 'hinweis'],
+  additionalProperties: false,
+};
+
 const BELEG_SCHEMA = {
   type: 'object',
   properties: {
@@ -446,6 +471,29 @@ export async function erzeugeBeleg({ apiKey, model, datei, fetchFn }) {
     },
   });
   return normalisiereBeleg(jsonAusAntwort(data));
+}
+
+export async function erzeugePreisliste({ apiKey, model, datei, text, fetchFn }) {
+  const block = datei ? dateiZuContent(datei) : null;
+  const tabelle = typeof text === 'string' ? text.trim().slice(0, 120000) : '';
+  if (datei && !block) throw Object.assign(new Error('Bitte ein Foto (JPG, PNG, WebP), eine PDF-Datei oder eine Tabelle senden.'), { status: 400 });
+  if (!block && tabelle.length < 10) throw Object.assign(new Error('Die Preisliste ist leer.'), { status: 400 });
+  const content = block
+    ? [block, { type: 'text', text: 'Bitte die Artikel und Preise aus dieser Preisliste auslesen.' }]
+    : [{ type: 'text', text: `Preisliste als Tabelle (Zellen mit | getrennt):\n${tabelle}` }];
+  const data = await anthropic({
+    apiKey,
+    fetchFn,
+    body: {
+      model,
+      max_tokens: 20000,
+      system: preislisteSystem(),
+      messages: [{ role: 'user', content }],
+      output_config: { format: { type: 'json_schema', schema: PREISLISTE_SCHEMA } },
+    },
+  });
+  if (data.stop_reason === 'max_tokens') throw Object.assign(new Error('Die Preisliste ist zu lang für einen Durchgang – bitte in Teilen einlesen (z. B. einzelne Seiten).'), { status: 422 });
+  return normalisierePreisliste(jsonAusAntwort(data));
 }
 
 export async function erzeugeAufmass({ apiKey, model, text, einheit, bezeichnung, fetchFn }) {
@@ -719,7 +767,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       try { body = JSON.parse((await request.text()).slice(0, 4096) || '{}'); } catch { body = {}; }
       return json(200, await (pfad === '/api/abo/checkout' ? aboCheckout : aboPortal)(env, nutzer, body, fetchFn), headers);
     }
-    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg', '/api/aufmass'].includes(pfad)) {
+    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg', '/api/aufmass', '/api/preisliste'].includes(pfad)) {
       return json(404, { error: 'Nicht gefunden.' }, headers);
     }
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BODY_BYTES) return json(413, { error: 'Anfrage zu groß (Fotos verkleinern).' }, headers);
@@ -731,6 +779,14 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
       await pruefeFragenLimit(env, nutzer.uid);
       return json(200, await erzeugeBeleg({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, datei: body.datei, fetchFn }), headers);
+    }
+    if (pfad === '/api/preisliste') {
+      if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
+      await pruefeFragenLimit(env, nutzer.uid);
+      return json(200, await erzeugePreisliste({
+        apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL,
+        datei: typeof body.datei === 'string' ? body.datei : '', text: body.text, fetchFn,
+      }), headers);
     }
     if (pfad === '/api/aufmass') {
       const ansage = typeof body.text === 'string' ? body.text.trim().slice(0, 4000) : '';

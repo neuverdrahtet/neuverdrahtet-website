@@ -228,3 +228,37 @@ export function normalisiereAufmass(r) {
   if (!zeilen.length) throw new Error('Die KI hat in der Ansage keine Maße erkannt – bitte noch einmal deutlicher ansagen.');
   return { zeilen, hinweis: kurz(r?.hinweis, 300) };
 }
+
+// ---- Lieferanten-Preisliste auslesen ----
+export const PREISLISTE_MAX = 300;
+
+export function preislisteSystem() {
+  return `Du liest für einen deutschen Handwerks- oder Baubetrieb eine Preisliste oder ein Angebot eines Lieferanten bzw. Großhändlers aus (Foto, PDF oder Tabelle als Text). Ziel: Artikel mit Einkaufspreis für die eigene Kalkulation.
+
+Regeln:
+- Je Artikel: nr (Artikelnummer, Bestellnummer oder SKU, sonst ""), text (Bezeichnung, mit Hersteller/Typ, wenn angegeben, ohne Zeilenumbrüche), einheit (z. B. "Stk.", "m", "m²", "kg", "Pak.", "Rolle"), preis, preiseinheit, art, rabattgruppe.
+- preis: der Preis in Euro netto als Zahl mit Punkt als Dezimaltrenner, so wie er dasteht. preiseinheit: für wie viele Einheiten der Preis gilt (z. B. 100 bei "€/100 m" oder "Preis je 100 Stk.", sonst 1).
+- art: "netto", wenn es der Einkaufs-/Netto-/Ihr-Preis ist; "liste", wenn es ein Listenpreis vor Rabatt ist (z. B. "Listenpreis", "Bruttopreis" im Sinne Großhandelsliste). Gibt es beide, nimm den Nettopreis.
+- Bei Preisen inklusive Mehrwertsteuer (Endkundenpreise) den Nettopreis berechnen (geteilt durch 1,19) und in hinweis erwähnen.
+- Staffelpreise: den Preis für die kleinste Menge. Zuschläge (z. B. Kupfer- oder Metallzuschlag) nicht einrechnen, aber in hinweis erwähnen.
+- Nur übernehmen, was in der Liste steht. Nichts erfinden; Zeilen ohne Preis weglassen. Überschriften, Summen, Fracht und Rabattzeilen sind keine Artikel.
+- lieferant: Firmenname des Lieferanten, stand: Datum der Liste als JJJJ-MM-TT, sonst "".
+- Höchstens ${PREISLISTE_MAX} Artikel, in der Reihenfolge der Liste. Wenn es mehr sind, in hinweis sagen, dass die Liste gekürzt wurde.`;
+}
+
+export function normalisierePreisliste(r) {
+  const zahl4 = (v) => { const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+  const artikel = (Array.isArray(r?.artikel) ? r.artikel : []).slice(0, PREISLISTE_MAX).map((a) => {
+    const pe = zahl4(a?.preiseinheit) > 0 ? zahl4(a.preiseinheit) : 1;
+    return {
+      nr: kurz(a?.nr, 40).replace(/\s+/g, ' '),
+      text: kurz(String(a?.text ?? '').replace(/\s+/g, ' '), 200),
+      einheit: kurz(a?.einheit, 20) || 'Stk.',
+      preis: Math.round((zahl4(a?.preis) / pe) * 10000) / 10000,
+      art: a?.art === 'liste' ? 'liste' : 'netto',
+      rabattgruppe: kurz(a?.rabattgruppe, 20),
+    };
+  }).filter((a) => a.text && a.preis > 0 && a.preis < 1000000);
+  if (!artikel.length) throw new Error('In der Preisliste wurden keine Artikel mit Preis erkannt – bitte eine deutlichere Datei oder ein schärferes Foto versuchen.');
+  return { lieferant: kurz(r?.lieferant, 80), stand: datum(r?.stand), artikel, hinweis: kurz(r?.hinweis, 500) };
+}

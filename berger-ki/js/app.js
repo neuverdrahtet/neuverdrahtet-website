@@ -9,6 +9,7 @@ import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
 import { ibanGueltig } from './girocode.js';
 import { ki, kiServerBasis } from './ki.js';
 import { aufmassAusAnsage } from './aufmass-sprache.js';
+import { xlsxText, textFuerKi, inEigenePreise, inKatalog } from './preisliste.js';
 import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
   bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
@@ -68,7 +69,7 @@ import {
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
-  einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv,
+  einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv, dekodiere,
 } from './datanorm.js';
 import {
   ARTEN, NETZFORMEN, SCHUTZ, RCD_TYPEN, BESICHTIGUNG, ERPROBUNG, bewerteStromkreis, bewertePruefung, zsGrenze,
@@ -6083,6 +6084,7 @@ async function renderGrosshandel() {
     ${lieferanten.some(idsBereit) ? `<div class="label" style="margin-top:14px"><span>Im Shop einkaufen (IDS-Connect)</span></div><div class="karte">${lieferanten.filter(idsBereit).map((l) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(l.name)}</span><span class="zeile-sub">Warenkorb im Shop zusammenstellen und hierher holen</span></span><button type="button" class="btn klein" data-ids-wke="${esc(l.id)}">🛒 Shop öffnen</button></div>`).join('')}</div>` : ''}
     <label class="btn block" style="margin-top:14px">⬆ Katalog einlesen (Datanorm, ZIP oder CSV)<input type="file" id="dn-datei" multiple hidden accept=".zip,.csv,.txt,.rab,.wrg,.RAB,.WRG,.001,.002,.003,.004,.005,.006,.007,.008,.009,.010,application/zip,text/csv,text/plain"></label>
     <button type="button" class="btn sekundaer block" id="gh-ohne">＋ Großhändler nur mit Shop (IDS-Connect)</button>
+    ${PREISLISTE_KNOPF}
     <p class="mute klein">Alle Dateien der Lieferung auf einmal auswählen (z. B. DATANORM.001, DATANORM.RAB, DATANORM.WRG, DATPREIS.001) oder die ZIP-Datei. Datanorm 4 wird gelesen; Datanorm 5 bitte als Datanorm 4 beim Großhändler anfordern.</p>
     ${anzahl ? `<h2 class="h2">Artikel suchen</h2>
       <input class="eingabe" id="gs" type="search" placeholder="Bezeichnung, Artikelnummer oder EAN" autocomplete="off">
@@ -6090,6 +6092,7 @@ async function renderGrosshandel() {
   view.querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => lieferantSheet(lieferanten.find((l) => l.id === b.dataset.l))));
   view.querySelector('#dn-datei').addEventListener('change', (e) => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) katalogImport(f, lieferanten); });
   view.querySelector('#gh-ohne')?.addEventListener('click', () => lieferantOhneKatalog());
+  bindePreisliste(view, 'katalog');
   view.querySelectorAll('[data-ids-wke]').forEach((b) => b.addEventListener('click', () => idsOeffnen(lieferanten.find((l) => l.id === b.dataset.idsWke), 'WKE')));
   const feld = view.querySelector('#gs');
   if (feld) {
@@ -7153,7 +7156,9 @@ async function renderPreise() {
       <button type="button" class="zeile" data-id="${esc(pr.id)}">
         <span class="zeile-main"><span class="zeile-titel">${esc(pr.bezeichnung)}</span><span class="zeile-sub">${esc(pr.einheit || '')}</span></span>
         <span class="betrag">${esc(formatEuro(pr.preis))}</span>
-      </button>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine eigenen Preise.</p>'}</div>`;
+      </button>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine eigenen Preise.</p>'}</div>
+    ${PREISLISTE_KNOPF}`;
+  bindePreisliste(view, 'preise');
   const oeffne = (pr) => {
     const s = sheet(`
       <h3>${pr ? 'Preis bearbeiten' : 'Neuer Preis'}</h3>
@@ -7176,6 +7181,136 @@ async function renderPreise() {
   };
   view.querySelector('#neu').addEventListener('click', () => oeffne(null));
   view.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => oeffne(preise.find((x) => x.id === b.dataset.id))));
+}
+
+// ---------------------------------------------------------------------------
+// KI liest Lieferanten-Preislisten (PDF, Foto, Excel, CSV)
+// ---------------------------------------------------------------------------
+const PREISLISTE_KNOPF = `<label class="btn sekundaer block" style="margin-top:14px">📄 Preisliste mit KI einlesen (PDF, Foto, Excel)<input type="file" id="pl-datei" hidden accept="application/pdf,.pdf,image/*,.xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+    <p class="mute klein">Preisliste oder Angebot eines Lieferanten hochladen oder abfotografieren: Die KI liest Artikel und Einkaufspreise aus, du prüfst und übernimmst sie in deine eigenen Preise oder als Großhändler-Katalog.</p>`;
+
+function bindePreisliste(host, ziel) {
+  host.querySelector('#pl-datei')?.addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) preislisteMitKi(f, ziel);
+  });
+}
+
+/** Datei → { datei } (Foto/PDF als data:-URL) oder { text } (Excel/CSV), plus Hinweis, ob gekürzt. */
+async function preislisteDatei(file) {
+  const name = String(file.name || '').toLowerCase();
+  if (/\.xlsx$/.test(name) || file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+    return textFuerKi(await xlsxText(new Uint8Array(await file.arrayBuffer())));
+  }
+  if (/\.xls$/.test(name)) throw new Error('Alte Excel-Dateien (.xls) bitte in Excel als .xlsx oder CSV speichern.');
+  if (/\.(csv|txt)$/.test(name) || /^text\//.test(file.type)) return textFuerKi(dekodiere(new Uint8Array(await file.arrayBuffer())).replace(/;/g, ' | '));
+  if (file.type === 'application/pdf' || /\.pdf$/.test(name)) {
+    if (file.size > MAX_BELEG_BYTES) throw new Error('PDF zu groß für die KI (max. 3,5 MB) – bitte nur die benötigten Seiten speichern oder die Preisliste als Excel/CSV anfordern.');
+    const url = await new Promise((ok, fehler) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => fehler(new Error('Datei konnte nicht gelesen werden.')); r.readAsDataURL(file); });
+    return { datei: String(url).replace(/^data:[^;]*;/, 'data:application/pdf;') };
+  }
+  if (!/^image\//.test(file.type)) throw new Error('Bitte eine PDF-, Excel- (.xlsx), CSV-Datei oder ein Foto wählen.');
+  let datei = await bildAlsDataUrl(file, { maxSeite: 2400, qualitaet: 0.85 });
+  if (datei.length > MAX_BELEG_BYTES) datei = await bildAlsDataUrl(file, { maxSeite: 1800, qualitaet: 0.75 });
+  return { datei };
+}
+
+async function preislisteMitKi(file, ziel = 'preise') {
+  let eingabe;
+  try { eingabe = await preislisteDatei(file); } catch (err) { toast(err.message, 'fehler'); return; }
+  const warte = sheet(`<div class="laden" style="padding:10px 0"><div class="spinner"></div><h3>Preisliste wird gelesen …</h3><p class="mute">Die KI liest Artikelnummern, Bezeichnungen, Einheiten und Preise aus. Bei langen Listen kann das 1–2 Minuten dauern.</p></div>`);
+  let r;
+  try { r = await ki.preisliste(eingabe); } catch (err) {
+    if (warte.isConnected) { schliesseSheet(); toast(`KI konnte die Preisliste nicht lesen: ${err.message}`, 'fehler'); }
+    return;
+  }
+  if (!warte.isConnected) return;
+  preislistePruefen(r, { ziel, gekuerzt: !!eingabe.gekuerzt, dateiname: file.name || '' });
+}
+
+async function preislistePruefen(r, { ziel, gekuerzt, dateiname }) {
+  const lieferanten = await store.list('lieferanten').catch(() => []);
+  const aufschlag = Number(betrieb.materialaufschlag) || 0;
+  const zahl = (n) => String(n).replace('.', ',');
+  const s = sheet(`<h3>Preisliste prüfen</h3>
+    <p class="hinweis-band klein">Von der KI ausgelesen: <b>${r.artikel.length} Artikel</b>${dateiname ? ` aus „${esc(dateiname)}“` : ''}. Bitte Bezeichnungen und Preise kurz prüfen; Preise sind je 1 Einheit, netto.</p>
+    ${r.hinweis ? `<p class="mute klein">KI-Hinweis: ${esc(r.hinweis)}</p>` : ''}
+    ${gekuerzt ? '<p class="fehler klein">Die Datei war sehr lang; gelesen wurde nur der Anfang. Den Rest bitte in einer zweiten Datei einlesen.</p>' : ''}
+    <form id="plf">
+      <label class="feld"><span>Lieferant</span><input name="lieferant" value="${esc(r.lieferant)}" list="pl-lief" maxlength="80" placeholder="z. B. Elektrogroßhandel Muster"></label>
+      <datalist id="pl-lief">${lieferanten.filter((l) => !l._geloescht).map((l) => `<option value="${esc(l.name)}">`).join('')}</datalist>
+      <div class="label">Übernehmen in</div>
+      <label class="check"><input type="radio" name="ziel" value="preise" ${ziel === 'preise' ? 'checked' : ''}> <span><b>Eigene Preise</b> – Verkaufspreis = EK + Aufschlag; die KI nimmt diese Preise bei Kalkulationen zuerst</span></label>
+      <label class="feld" id="pl-aufschlag-feld"><span>Aufschlag auf den EK (%)</span><input name="aufschlag" inputmode="decimal" value="${esc(zahl(aufschlag))}"></label>
+      <label class="check"><input type="radio" name="ziel" value="katalog" ${ziel === 'katalog' ? 'checked' : ''}> <span><b>Großhandel-Katalog</b> des Lieferanten (EK; Aufschlag und Rabatte wie beim Datanorm-Katalog). Vorhandene Artikel mit gleicher Nummer werden aktualisiert.</span></label>
+      <div class="reihe" style="margin:12px 0 6px"><label class="check"><input type="checkbox" id="pl-alle" checked> <span>alle</span></label><span class="mute klein" id="pl-zahl"></span></div>
+      <div class="karte pl-liste">${r.artikel.map((a, i) => `<div class="pl-zeile" data-i="${i}">
+        <input type="checkbox" name="an" checked aria-label="übernehmen">
+        <div class="pl-mitte"><input class="eingabe" name="text" value="${esc(a.text)}" maxlength="200" aria-label="Bezeichnung"><span class="mute klein">${a.nr ? `Art.-Nr. ${esc(a.nr)} · ` : ''}${esc(a.einheit)}${a.art === 'liste' ? ' · Listenpreis' : ''}</span></div>
+        <input class="eingabe pl-preis" name="preis" inputmode="decimal" value="${esc(zahl(a.preis))}" aria-label="Preis netto je ${esc(a.einheit)}">
+      </div>`).join('')}</div>
+      <button class="btn block" type="submit" id="pl-ok" style="margin-top:12px">Übernehmen</button>
+    </form>`);
+  const f = s.querySelector('#plf');
+  const zeilen = [...s.querySelectorAll('.pl-zeile')];
+  const gewaehlt = () => zeilen.filter((z) => z.querySelector('[name=an]').checked);
+  const zeige = () => {
+    const n = gewaehlt().length;
+    const zielWert = f.querySelector('[name=ziel]:checked')?.value;
+    s.querySelector('#pl-aufschlag-feld').hidden = zielWert !== 'preise';
+    s.querySelector('#pl-zahl').textContent = `${n} von ${zeilen.length} ausgewählt`;
+    s.querySelector('#pl-ok').textContent = `${n} ${n === 1 ? 'Artikel' : 'Artikel'} übernehmen`;
+    s.querySelector('#pl-ok').disabled = !n;
+  };
+  s.querySelector('#pl-alle').addEventListener('change', (e) => { zeilen.forEach((z) => { z.querySelector('[name=an]').checked = e.target.checked; }); zeige(); });
+  f.addEventListener('change', zeige);
+  zeige();
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = s.querySelector('#pl-ok');
+    try {
+      const artikel = gewaehlt().map((z) => {
+        const a = r.artikel[Number(z.dataset.i)];
+        const preis = Number(String(z.querySelector('[name=preis]').value).trim().replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+        const text = z.querySelector('[name=text]').value.trim();
+        if (!text) throw new Error('Bitte bei jedem gewählten Artikel eine Bezeichnung angeben.');
+        if (!(preis > 0)) throw new Error(`Preis bei „${text}“ prüfen.`);
+        return { ...a, text, preis };
+      });
+      const lieferant = f.lieferant.value.trim();
+      btn.disabled = true;
+      if (f.ziel.value === 'preise') {
+        const auf = Number(String(f.aufschlag.value).replace(',', '.'));
+        if (!Number.isFinite(auf) || auf < 0 || auf > 1000) throw new Error('Aufschlag bitte als Prozent zwischen 0 und 1000.');
+        const { eintraege, neu, geaendert } = inEigenePreise(await store.list('preise'), artikel, { aufschlag: auf, lieferant, neueId: uid });
+        for (let i = 0; i < eintraege.length; i++) { btn.textContent = `Speichere … ${i + 1}/${eintraege.length}`; await store.put('preise', eintraege[i]); }
+        toast(`Eigene Preise: ${neu} neu, ${geaendert} aktualisiert`, 'ok');
+        schliesseSheet();
+        if (plattform.pfad().startsWith('#/preise')) route(); else geheZu('#/preise');
+      } else {
+        if (!lieferant) throw new Error('Bitte den Lieferanten angeben – der Katalog wird unter diesem Namen gespeichert.');
+        const alt = lieferanten.find((l) => !l._geloescht && l.name.toLowerCase() === lieferant.toLowerCase());
+        const id = alt?.id || uid();
+        const altePakete = alt ? (await store.list('katalog')).filter((p) => p.lieferantId === id) : [];
+        const { artikel: alle, neu, geaendert } = inKatalog(altePakete, artikel);
+        const pakete = katalogPakete(id, alle);
+        const l = { ...lieferantDatensatz({ id, name: lieferant, gelesen: { kopf: { datum: r.stand }, rabatte: {} }, alt: alt || {}, anzahl: alle.length, pakete: pakete.length }), format: alt?.format || 'Preisliste (KI)' };
+        await store.put('lieferanten', { ...l, _geloescht: !alt });
+        for (let i = 0; i < pakete.length; i++) { btn.textContent = `Speichere … ${Math.round(((i + 1) / pakete.length) * 100)} %`; await store.put('katalog', pakete[i]); }
+        for (let i = pakete.length; i < (alt?.pakete || 0); i++) await store.remove('katalog', `${id}-${String(i).padStart(4, '0')}`);
+        await store.put('lieferanten', l);
+        katalogNeu();
+        toast(`Katalog ${lieferant}: ${neu} neu, ${geaendert} aktualisiert`, 'ok');
+        schliesseSheet();
+        if (plattform.pfad().startsWith('#/grosshandel')) route(); else geheZu('#/grosshandel');
+      }
+    } catch (err) {
+      btn.disabled = false;
+      zeige();
+      toast(err.message || String(err), 'fehler');
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------

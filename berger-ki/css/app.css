@@ -858,3 +858,11 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .ansage-box textarea { min-height: 64px; }
 .ansage-box .reihe { gap: 8px; }
 #ansage-mic.aktiv { background: #dc2626; color: #fff; border-color: #dc2626; }
+
+/* Preisliste prüfen */
+.pl-liste { padding: 4px 10px; max-height: 52vh; overflow: auto; }
+.pl-zeile { display: grid; grid-template-columns: auto 1fr 6.5em; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--linie, #e5e5e5); }
+.pl-zeile:last-child { border-bottom: 0; }
+.pl-mitte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-mitte .eingabe, .pl-preis { padding: 8px 10px; font-size: 15px; }
+.pl-preis { text-align: right; }
