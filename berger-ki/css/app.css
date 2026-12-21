@@ -866,3 +866,8 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .pl-mitte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pl-mitte .eingabe, .pl-preis { padding: 8px 10px; font-size: 15px; }
 .pl-preis { text-align: right; }
+
+/* Zwei-Faktor-Anmeldung */
+.tf-qr-box { display: flex; justify-content: center; margin: 6px 0 8px; }
+.tf-qr { width: 200px; height: 200px; border-radius: 10px; }
+.tf-schritte { padding-left: 20px; margin: 0 0 8px; line-height: 1.45; }

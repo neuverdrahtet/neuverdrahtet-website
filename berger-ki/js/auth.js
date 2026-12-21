@@ -1,6 +1,7 @@
 // Anmeldung: Firebase Auth (E-Mail + Passwort). Im Demo-Modus ein fester
 // lokaler Demo-Nutzer ohne Login.
 import { CONFIG, DEMO_MODUS } from './config.js';
+import { ZWEI_FAKTOR_FEHLER, totpHinweis, faktorInfo } from './zweifaktor.js';
 // Statisch importiert (wie in Werkora): dynamisches import() lieferte in
 // Safari auf iOS ein Modul ohne initializeApp.
 import { initializeApp, getApps } from '../vendor/firebase/firebase-app.js';
@@ -55,6 +56,7 @@ const FEHLER = {
   'auth/too-many-requests': 'Zu viele Versuche. Bitte kurz warten.',
   'auth/network-request-failed': 'Keine Internetverbindung.',
   'auth/requires-recent-login': 'Bitte aus Sicherheitsgründen ab- und wieder anmelden und dann erneut versuchen.',
+  ...ZWEI_FAKTOR_FEHLER,
 };
 function uebersetze(err) {
   return new Error(FEHLER[err.code] || err.message || 'Unbekannter Fehler');
@@ -77,10 +79,90 @@ async function uebernimmAnmeldung() {
   } catch (err) { console.warn('Anmeldung übernehmen:', err?.message || err); }
 }
 
+let mfaResolver = null;
+
 export async function anmelden(email, passwort) {
   await init();
-  try { await authMod.signInWithEmailAndPassword(auth, email, passwort); } catch (e) { throw uebersetze(e); }
+  mfaResolver = null;
+  try { await authMod.signInWithEmailAndPassword(auth, email, passwort); } catch (e) {
+    if (e.code !== 'auth/multi-factor-auth-required') throw uebersetze(e);
+    // Zwei-Faktor-Anmeldung: Passwort stimmt, jetzt fehlt der Code
+    const resolver = authMod.getMultiFactorResolver(auth, e);
+    if (!totpHinweis(resolver.hints, authMod.TotpMultiFactorGenerator.FACTOR_ID)) {
+      throw new Error('Für dieses Konto ist ein zweiter Faktor eingerichtet, den Berger KI nicht unterstützt (z. B. SMS). Bitte auf eine Authenticator-App umstellen.');
+    }
+    mfaResolver = resolver;
+    const err = new Error('Bitte den 6-stelligen Code aus deiner Authenticator-App eingeben.');
+    err.code = 'zweiter-faktor';
+    throw err;
+  }
 }
+
+/** Zweiter Schritt der Anmeldung: Code aus der Authenticator-App. */
+export async function anmeldenMitCode(code) {
+  await init();
+  if (!mfaResolver) throw new Error('Die Anmeldung ist abgelaufen – bitte E-Mail und Passwort erneut eingeben.');
+  const hinweis = totpHinweis(mfaResolver.hints, authMod.TotpMultiFactorGenerator.FACTOR_ID);
+  const c = String(code || '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(c)) throw new Error('Der Code hat 6 Ziffern.');
+  try {
+    await mfaResolver.resolveSignIn(authMod.TotpMultiFactorGenerator.assertionForSignIn(hinweis.uid, c));
+    mfaResolver = null;
+  } catch (e) {
+    if (e.code === 'auth/multi-factor-auth-required' || e.code === 'auth/missing-multi-factor-session' || e.code === 'auth/invalid-multi-factor-session') mfaResolver = null;
+    throw uebersetze(e);
+  }
+}
+
+let totpGeheimnis = null;
+const user = () => {
+  if (!auth?.currentUser) throw new Error('Nicht angemeldet.');
+  return auth.currentUser;
+};
+/** Sicherheitsrelevante Aktion; verlangt Firebase ein frisches Login, Fehler mit code 'neu-anmelden'. */
+async function frisch(aktion) {
+  try { return await aktion(); } catch (e) {
+    if (e.code === 'auth/requires-recent-login') { const err = new Error('Bitte zur Bestätigung dein Passwort eingeben.'); err.code = 'neu-anmelden'; throw err; }
+    throw uebersetze(e);
+  }
+}
+
+/** Zwei-Faktor-Anmeldung (TOTP, Authenticator-App) für das eigene Konto. */
+export const zweiFaktor = {
+  async status() {
+    if (DEMO_MODUS) return { demo: true };
+    await init();
+    const u = user();
+    const faktor = authMod.multiFactor(u).enrolledFactors.find((f) => f.factorId === authMod.TotpMultiFactorGenerator.FACTOR_ID);
+    return { email: u.email || '', verifiziert: !!u.emailVerified, faktor: faktor ? faktorInfo(faktor) : null };
+  },
+  async sendeBestaetigung() { await init(); try { await authMod.sendEmailVerification(user()); } catch (e) { throw uebersetze(e); } },
+  async aktualisiere() { await init(); await user().reload(); },
+  async erneutAnmelden(passwort) {
+    await init();
+    const u = user();
+    try { await authMod.reauthenticateWithCredential(u, authMod.EmailAuthProvider.credential(u.email, passwort)); } catch (e) { throw uebersetze(e); }
+  },
+  /** Neues Geheimnis: { schluessel, uri } für QR-Code bzw. Eingabe in der App. */
+  async starte(aussteller) {
+    await init();
+    const u = user();
+    totpGeheimnis = await frisch(async () => authMod.TotpMultiFactorGenerator.generateSecret(await authMod.multiFactor(u).getSession()));
+    return { schluessel: totpGeheimnis.secretKey, uri: totpGeheimnis.generateQrCodeUrl(u.email || 'Konto', aussteller) };
+  },
+  async bestaetige(code, name = 'Authenticator-App') {
+    await init();
+    if (!totpGeheimnis) throw new Error('Bitte die Einrichtung neu starten.');
+    const c = String(code || '').replace(/\s/g, '');
+    if (!/^\d{6}$/.test(c)) throw new Error('Der Code hat 6 Ziffern.');
+    await frisch(() => authMod.multiFactor(user()).enroll(authMod.TotpMultiFactorGenerator.assertionForEnrollment(totpGeheimnis, c), name));
+    totpGeheimnis = null;
+  },
+  async deaktiviere(faktorUid) {
+    await init();
+    await frisch(() => authMod.multiFactor(user()).unenroll(faktorUid));
+  },
+};
 
 export async function registrieren(email, passwort) {
   if ((passwort || '').length < 8) throw new Error('Das Passwort muss mindestens 8 Zeichen haben.');

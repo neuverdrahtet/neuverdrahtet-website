@@ -55,3 +55,12 @@ gegen diese API verifiziert, konnte aber nicht live durchgespielt werden.
 (nicht dem einzigen Admin-Konto, falls vorhanden) durchklicken: Sicherheit
 öffnen, E-Mail bestätigen, Zwei-Faktor aktivieren (echte Authenticator-App
 scannen), ausloggen, mit Code wieder einloggen, danach wieder deaktivieren.
+
+## Berger KI (berger-ki/)
+
+Berger KI nutzt dasselbe Firebase-Projekt und dieselbe TOTP-Einstellung. Seit
+Dezember 2026 gibt es dort unter **Menü › Einstellungen › 🔐 Sicherheit**
+dieselbe freiwillige Zwei-Faktor-Anmeldung, und der Login fragt nach dem Code,
+wenn für das Konto ein TOTP-Faktor eingerichtet ist (vorher scheiterte die
+Anmeldung in Berger KI für Konten, die in Werkora 2FA eingeschaltet hatten).
+Der Faktor gilt für das Firebase-Konto, also für Werkora und Berger KI zugleich.
