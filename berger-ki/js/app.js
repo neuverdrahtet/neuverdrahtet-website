@@ -34,6 +34,7 @@ import { unterschreibenLassen } from './unterschrift.js';
 import { regiebericht, regieAbrechnen, regieAbrechnungZurueck, regieStatus, regieKurz, regieStunden, REGIE_STATUS_TEXT } from './regie.js';
 import { regieFormular, regieZusammenfassung } from './regie-ansicht.js';
 import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
+import { NACHFASS_MODI, NACHFASS_TEXT_STANDARD, nachfassEinstellungen, nachfassFaellig, nachfassMail, mitNachfassung, nachfassStand } from './nachfassen.js';
 import { links, terminLinks, rechnungLinks, portale } from './links.js';
 import { markiereFoto } from './markieren.js';
 import { PORTAL_TAGE, portalInhalt, portalPdfs, pruefwert, dateiId } from './portal.js';
@@ -808,7 +809,7 @@ function menue() {
       { route: 'eingang', icon: '🧾', titel: 'Eingangsrechnungen', sub: 'Lieferantenrechnungen per Foto oder PDF mit KI erfassen, Projekten zuordnen' },
       { route: 'bank', icon: '🏦', titel: 'Zahlungsabgleich', sub: 'Kontoauszug laden, Zahlungen Rechnungen zuordnen und als bezahlt buchen' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist' },
-      { route: 'automatik', icon: '✉️', titel: 'Automatik: Versand & Buchhaltung', kurz: 'Automatik', sub: `Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}` },
+      { route: 'automatik', icon: '✉️', titel: 'Automatik: Versand & Buchhaltung', kurz: 'Automatik', sub: `Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}, Angebote nachfassen` },
       { route: 'datev', icon: '📤', titel: 'DATEV-Export', sub: 'Ausgangs- und Eingangsrechnungen als Buchungsstapel fürs Steuerbüro' },
       { route: 'gobd', icon: '📘', titel: 'GoBD-Verfahrensdokumentation', kurz: 'GoBD-Dokumentation', sub: 'Für Finanzamt und Steuerbüro als PDF' },
     ] },
@@ -1108,6 +1109,14 @@ async function renderProjekte() {
   const ueberfaelligIds = new Set(aufgaben.filter((a) => a.art === 'mahnen').map((a) => a.projekt.id));
   const termineBald = naechsteTermine(projekte);
   const versandOffen = offeneVersaende(projekte);
+  // Angebote, die automatisch nachgefasst werden: nicht zusätzlich als Aufgabe
+  const nachfassListe = faelligeNachfassungen(projekte, kundenById);
+  if (nachfassListe.length) {
+    const ids = new Set(nachfassListe.map((x) => x.projekt.id));
+    for (let i = aufgaben.length - 1; i >= 0; i--) if (aufgaben[i].art === 'nachfassen' && ids.has(aufgaben[i].projekt.id)) aufgaben.splice(i, 1);
+    if (mail.bereit()) setTimeout(() => automatischNachfassen(), 0);
+  }
+  const nachfassOffen = mail.bereit() ? [] : nachfassListe;
   const kalOffen = kalEinst().auto && kalEinst().offen && !kalender.bereit();
   const invFaellig = inventarFaellig(inventar, heuteIso());
   if (kalEinst().auto && kalender.bereit() && Date.now() - (kalEinst().letzter?.zeit || 0) > 10 * 60000) planeKalenderAbgleich(500);
@@ -1140,11 +1149,12 @@ async function renderProjekte() {
     <div id="portal-post"></div>
     <div id="chat-post"></div>
     <div id="anfragen"></div>
-    ${aufgaben.length || vHinweis || versandOffen.length || kalOffen || invFaellig.length ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0)}</span></div>
+    ${aufgaben.length || vHinweis || versandOffen.length || nachfassOffen.length || kalOffen || invFaellig.length ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0)}</span></div>
       <div class="karte" style="margin-bottom:22px">
         ${kalOffen ? '<div class="zeile aufgabe aufgabe-kalender"><button type="button" class="zeile-link" id="kalender-offen"><span class="aufgabe-icon" aria-hidden="true">🗓</span><span class="zeile-main"><span class="zeile-titel">Termine in den Google-Kalender übertragen</span><span class="zeile-sub">Termine wurden geändert · Google-Verbindung abgelaufen</span></span></button><span class="pfeil">›</span></div>' : ''}
         ${versandOffen.length ? `<div class="zeile aufgabe aufgabe-versand"><button type="button" class="zeile-link" id="versand-offen"><span class="aufgabe-icon" aria-hidden="true">✉️</span><span class="zeile-main"><span class="zeile-titel">${versandOffen.length} Rechnung${versandOffen.length === 1 ? '' : 'en'} per E-Mail senden</span><span class="zeile-sub">${esc(versandOffen.map((x) => x.beleg.nummer).slice(0, 4).join(', '))} · Google-Verbindung fehlte</span></span></button><span class="pfeil">›</span></div>` : ''}
+        ${nachfassOffen.length ? `<div class="zeile aufgabe aufgabe-nachfassen"><button type="button" class="zeile-link" id="nachfass-offen"><span class="aufgabe-icon" aria-hidden="true">📨</span><span class="zeile-main"><span class="zeile-titel">${nachfassOffen.length} Angebot${nachfassOffen.length === 1 ? '' : 'e'} automatisch nachfassen</span><span class="zeile-sub">${esc(nachfassOffen.map((x) => x.projekt.angebot.nummer).slice(0, 4).join(', '))} · Erinnerung per E-Mail · Google-Verbindung fehlt</span></span></button><span class="pfeil">›</span></div>` : ''}
         ${invFaellig.length ? `<div class="zeile aufgabe aufgabe-inventar"><a class="zeile-link" href="#/inventar"><span class="aufgabe-icon" aria-hidden="true">📦</span><span class="zeile-main"><span class="zeile-titel">${invFaellig.length === 1 ? esc(invFaellig[0].titel) : `${invFaellig.length} Punkte bei Lager, Werkzeug & Fahrzeugen`}</span><span class="zeile-sub">${esc(invFaellig.slice(0, 3).map((f) => (f.art === 'nachbestellen' ? `${f.eintrag.name}: Bestand niedrig` : `${f.titel} ${f.ueberfaellig ? 'überfällig' : `am ${formatDatum(f.datum)}`}`)).join(' · '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${vHinweis ? `<div class="zeile aufgabe aufgabe-vertrag"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${vHinweis.anzahlFaellig} Vertragsrechnung${vHinweis.anzahlFaellig === 1 ? '' : 'en'} fällig</span><span class="zeile-sub">${esc(vHinweis.faellig.map((x) => x.v.titel).slice(0, 3).join(', '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${aufgaben.slice(0, 8).map((a) => `
@@ -1272,6 +1282,7 @@ async function renderProjekte() {
   }));
   view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
   view.querySelector('#versand-offen')?.addEventListener('click', () => versandSheet());
+  view.querySelector('#nachfass-offen')?.addEventListener('click', () => nachfassSheet());
   view.querySelector('#kalender-offen')?.addEventListener('click', async () => {
     try { await kalender.verbinden(); await kalenderAbgleich({ melden: true }); route(); } catch (err) { toast(err.message, 'fehler'); }
   });
@@ -1931,6 +1942,7 @@ async function renderProjekt(id) {
         ${p.status === 'versendet' && p.angebot ? `
           <div class="karte nachfassen-karte">
             <p class="klein" style="margin:0 0 8px">📞 Angebot vom ${esc(formatDatum(p.angebot.datum))}${p.nachgefasstAm ? ` · zuletzt nachgefasst am ${esc(formatDatum(p.nachgefasstAm))}` : ' · noch keine Antwort'}</p>
+            ${nachfassStand(p, betrieb) ? `<p class="mute klein" style="margin:-4px 0 8px">📨 ${esc(nachfassStand(p, betrieb))}${nachfassEinstellungen(betrieb).modus === 'senden' || p.nachfassenAus ? ` · <button type="button" class="link-knopf" id="nachfass-umschalten">${p.nachfassenAus ? 'wieder einschalten' : 'für dieses Angebot ausschalten'}</button>` : ''}</p>` : ''}
             <div class="reihe">
               ${kunde?.email || kunde?.telefon ? `<a class="btn sekundaer" id="nachfass-kontakt" href="${esc(nachfassLink(p, kunde))}">${kunde.email ? '✉ Nachfragen' : '📞 Anrufen'}</a>` : ''}
               <button type="button" class="btn sekundaer" id="nachgefasst">✓ Nachgefasst</button>
@@ -2044,6 +2056,11 @@ async function renderProjekt(id) {
     route();
   });
   view.querySelector('#nachfass-kontakt')?.addEventListener('click', () => { speichereProjekt({ ...p, nachgefasstAm: heuteIso() }); });
+  view.querySelector('#nachfass-umschalten')?.addEventListener('click', async () => {
+    await speichereProjekt({ ...p, nachfassenAus: !p.nachfassenAus });
+    toast(p.nachfassenAus ? 'Automatisches Nachfassen wieder an' : 'Für dieses Angebot wird nicht automatisch nachgefasst', 'ok');
+    route({ scroll: window.scrollY });
+  });
   view.querySelector('#nachtrag-neu')?.addEventListener('click', () => nachtragNeuDialog(p));
   view.querySelector('#tagebuch')?.addEventListener('click', () => tagebuchSheet(p));
   view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
@@ -2787,7 +2804,7 @@ async function dokumentSheet(p, typ, beleg = null) {
     finally { btn.disabled = false; }
   });
   const alsVersendet = async () => {
-    if (!istRechnung && ['kalkuliert', 'entwurf', 'fragen'].includes(p.status)) await speichereProjekt({ ...p, status: 'versendet' });
+    if (!istRechnung && ['kalkuliert', 'entwurf', 'fragen'].includes(p.status)) await speichereProjekt({ ...p, status: 'versendet', angebot: { ...p.angebot, versendetAm: heuteIso() } });
   };
   s.querySelectorAll('[data-a]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -2978,6 +2995,7 @@ function bindeLinkBlock(s, holeP, kunde, detailgrad, texteVorbereiten) {
         const neu = await speichereProjekt({
           ...p,
           status: ['kalkuliert', 'entwurf', 'fragen'].includes(p.status) ? 'versendet' : p.status,
+          angebot: { ...p.angebot, versendetAm: p.angebot.versendetAm || heuteIso() },
           angebotLink: { token, status: 'offen', erstelltAm: new Date().toISOString(), ablaufAm: inhalt.ablaufAm, kennung: positionenKennung(p.ergebnis?.positionen || []) },
         });
         dokumentSheet(neu, 'angebot');
@@ -3932,11 +3950,87 @@ async function versandSheet() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Angebote automatisch nachfassen (Erinnerung per E-Mail über Gmail)
+// ---------------------------------------------------------------------------
+function faelligeNachfassungen(projekte, kundenById) {
+  if (nachfassEinstellungen(betrieb).modus !== 'senden' || !mail.verfuegbar) return [];
+  const heute = heuteIso();
+  return projekte.map((p) => ({ projekt: p, f: nachfassFaellig(p, { betrieb, kunde: kundenById[p.kundeId], heute }) })).filter((x) => x.f.ja);
+}
+
+/** Adresse des noch gültigen Angebotslinks (sonst leer). */
+function offenerAngebotsLink(p) {
+  const l = p.angebotLink;
+  if (!l || l.status !== 'offen' || !l.token) return '';
+  if (l.ablaufAm && String(l.ablaufAm) < new Date().toISOString()) return '';
+  return links.url(l.token);
+}
+
+/** Schickt eine Erinnerung und vermerkt sie am Projekt; null, wenn nicht (mehr) fällig. */
+async function sendeNachfassung(projektId) {
+  const p = await store.get('projekte', projektId);
+  const kunde = p?.kundeId ? await store.get('kunden', p.kundeId) : null;
+  const f = p ? nachfassFaellig(p, { betrieb, kunde, heute: heuteIso() }) : { ja: false };
+  if (!f.ja) return null;
+  const { betreff, text } = nachfassMail({ betrieb, kunde, projekt: p, link: offenerAngebotsLink(p), mitSignatur: signaturAktiv() });
+  await sendeMail({ an: f.an, betreff, text, antwortAn: betrieb.email || '' });
+  return speichereProjekt(mitNachfassung(p, { am: new Date().toISOString(), an: f.an, stufe: f.stufe }));
+}
+
+let nachfassenLaeuft = false;
+/** Beim Öffnen der Übersicht: fällige Erinnerungen senden (höchstens 10 je Durchgang). */
+async function automatischNachfassen({ melden = true } = {}) {
+  if (nachfassenLaeuft || !mail.bereit()) return 0;
+  nachfassenLaeuft = true;
+  const gesendet = [];
+  try {
+    const kunden = Object.fromEntries((await store.list('kunden')).map((k) => [k.id, k]));
+    const liste = faelligeNachfassungen(await store.list('projekte'), kunden).slice(0, 10);
+    for (const { projekt } of liste) {
+      try {
+        const neu = await sendeNachfassung(projekt.id);
+        if (neu) gesendet.push(neu.angebot.nummer);
+      } catch (err) {
+        if (melden) toast(`Nachfassen ${projekt.angebot.nummer}: ${err.message}`, 'fehler');
+        break;
+      }
+    }
+  } finally { nachfassenLaeuft = false; }
+  if (gesendet.length && melden) {
+    toast(`📨 ${gesendet.length === 1 ? `Angebot ${gesendet[0]}` : `${gesendet.length} Angebote`} automatisch nachgefasst`, 'ok');
+    if (!plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route();
+  }
+  return gesendet.length;
+}
+
+async function nachfassSheet() {
+  const kunden = Object.fromEntries((await store.list('kunden')).map((k) => [k.id, k]));
+  const liste = faelligeNachfassungen(await store.list('projekte'), kunden);
+  const s = sheet(`<h3>Angebote nachfassen</h3>
+    <p class="mute" style="margin-top:-8px">Für diese Angebote ist eine Erinnerung fällig. Gesendet wird über dein Google-Konto (Gmail) – dafür fehlt gerade die Verbindung.</p>
+    <div class="karte">${liste.map(({ projekt: p, f }) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(p.angebot.nummer)} · ${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc(kundenName(kunden[p.kundeId]))} · ${esc(f.an)} · ${f.stufe}. Erinnerung</span></span></div>`).join('') || '<p class="mute" style="padding:12px">Nichts fällig.</p>'}</div>
+    <button type="button" class="btn block" id="nf-senden" ${liste.length ? '' : 'disabled'} style="margin-top:12px">✉️ Mit Google verbinden und senden</button>
+    <a class="btn sekundaer block" href="#/automatik">Einstellungen ändern</a>`);
+  mail.vorbereiten().catch(() => {});
+  s.querySelector('#nf-senden').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await mail.verbinden();
+      const n = await automatischNachfassen({ melden: false });
+      schliesseSheet();
+      toast(n ? `${n} Erinnerung${n === 1 ? '' : 'en'} gesendet` : 'Nichts gesendet', n ? 'ok' : 'info');
+      route();
+    } catch (err) { btn.disabled = false; toast(err.message || 'Senden fehlgeschlagen', 'fehler'); }
+  });
+}
+
 function renderAutomatik() {
   const b = betrieb;
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Automatik: Versand & Buchhaltung</h1>
-    <p class="mute">Was nach dem Erstellen einer Rechnung von selbst passieren soll – auch bei Vertragsrechnungen, die automatisch entstehen.</p>
+    <p class="mute">Was nach dem Erstellen einer Rechnung von selbst passieren soll – auch bei Vertragsrechnungen, die automatisch entstehen – und wie unbeantwortete Angebote nachgefasst werden.</p>
     <form id="amf">
       <div class="label">E-Mail an den Kunden</div>
       <label class="feld"><span>Rechnungen automatisch senden</span><select name="autoMail">${Object.entries(AUTO_MAIL).map(([k, v]) => `<option value="${k}" ${(b.autoMail || 'aus') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
@@ -3944,6 +4038,15 @@ function renderAutomatik() {
       <label class="feld"><span>Betreff</span><input name="mailBetreff" value="${esc(b.mailBetreff || '')}" placeholder="{belegart} {nummer}: {projekt} – {firma}"></label>
       <label class="feld"><span>Text</span><textarea name="mailText" rows="9" placeholder="${esc(MAIL_TEXT_STANDARD)}">${esc(b.mailText || '')}</textarea></label>
       <p class="mute klein">Platzhalter: {anrede}, {belegart}, {nummer}, {betrag}, {faellig}, {projekt}, {absender}, {firma}. Leer = Standardtext. Gesendet wird über das Google-Konto des Betriebs (Gmail); Antworten gehen an ${esc(b.email || 'deine E-Mail-Adresse')}. Die Rechnung kommt als PDF mit Schlusstext und den voreingestellten Anhängen.</p>
+      <div class="label">Angebote nachfassen</div>
+      <label class="feld"><span>Wenn der Kunde nicht antwortet</span><select name="nachfassAuto">${Object.entries(NACHFASS_MODI).map(([k, v]) => `<option value="${k}" ${nachfassEinstellungen(b).modus === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <div class="reihe">
+        <label class="feld"><span>Erinnern nach (Tagen)</span><input name="nachfassTage" type="number" min="1" max="60" step="1" inputmode="numeric" value="${esc(nachfassEinstellungen(b).tage)}"></label>
+        <label class="feld"><span>Höchstens (Erinnerungen)</span><input name="nachfassMax" type="number" min="1" max="5" step="1" inputmode="numeric" value="${esc(nachfassEinstellungen(b).max)}"></label>
+      </div>
+      <label class="feld"><span>Betreff</span><input name="nachfassBetreff" value="${esc(b.nachfassBetreff || '')}" placeholder="Unser Angebot {nummer}: {projekt}"></label>
+      <label class="feld"><span>Text</span><textarea name="nachfassText" rows="9" placeholder="${esc(NACHFASS_TEXT_STANDARD)}">${esc(b.nachfassText || '')}</textarea></label>
+      <p class="mute klein">Platzhalter: {anrede}, {nummer}, {datum}, {gueltig}, {betrag}, {projekt}, {link} (Absatz mit dem Angebotslink, falls einer offen ist), {telefon}, {absender}, {firma}. Leer = Standardtext. Erinnert wird nur bei Angeboten mit Status „versendet“, solange sie gültig sind und der Kunde eine E-Mail-Adresse hat – gezählt ab dem Versand bzw. der letzten Erinnerung oder deinem „✓ Nachgefasst“. Gesendet wird, sobald die Übersicht geöffnet ist und Google verbunden ist; sonst steht es unter „Braucht dich“. Je Angebot abschaltbar.</p>
       <div class="label">E-Mail-Signatur</div>
       <label class="feld"><span>Signatur unter allen E-Mails</span><select name="mailSignatur">${Object.entries(SIGNATUR_QUELLEN).map(([k, v]) => `<option value="${k}" ${(b.mailSignatur || 'gmail') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <label class="feld" id="sig-eigen" ${(b.mailSignatur || 'gmail') === 'eigen' ? '' : 'hidden'}><span>Eigene Signatur</span><textarea name="mailSignaturText" rows="6" placeholder="${esc(signaturAusBetrieb(b)?.text || 'Name\nFirma\nTelefon')}">${esc(b.mailSignaturText || '')}</textarea></label>
@@ -3987,6 +4090,10 @@ function renderAutomatik() {
       mailSignatur: SIGNATUR_QUELLEN[d.mailSignatur] ? d.mailSignatur : 'gmail', mailSignaturText: d.mailSignaturText || '',
       autoMail: AUTO_MAIL[d.autoMail] ? d.autoMail : 'aus', autoMailZugferd: !!d.autoMailZugferd,
       mailBetreff: d.mailBetreff || '', mailText: d.mailText || '',
+      nachfassAuto: NACHFASS_MODI[d.nachfassAuto] ? d.nachfassAuto : 'aus',
+      nachfassTage: nachfassEinstellungen({ nachfassTage: d.nachfassTage }).tage,
+      nachfassMax: nachfassEinstellungen({ nachfassMax: d.nachfassMax }).max,
+      nachfassBetreff: d.nachfassBetreff || '', nachfassText: d.nachfassText || '',
       ...(lexware.verfuegbar ? { autoLexware: !!d.autoLexware } : {}),
     });
     toast('Gespeichert', 'ok');
