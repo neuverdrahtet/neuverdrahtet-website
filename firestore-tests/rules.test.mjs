@@ -1190,6 +1190,39 @@ await pruefe('R96: Angebot per Link: Kunde nimmt mit Auswahl der Bedarfs-/Altern
   await assertSucceeds(updateDoc(ref, { status: 'angenommen', antwort: antwort({ wahl: ['p3', 'p5'] }), antwortAm: serverTimestamp() }));
 });
 
+await pruefe('R97: Kassenbuch: Büro legt Buchungen an, ändern und löschen ist gesperrt', async () => {
+  const B = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'kasse', id);
+  const buchung = (id, d = {}) => ({ id, nr: 1, datum: '2026-12-21', art: 'einnahme', betrag: 119, steuersatz: 19, text: 'Bar kassiert', belegNr: 'Q-1', projektId: '', erfasstAm: '2026-12-21T10:00:00.000Z', erfasstVon: 'Büro', ...d });
+  const buero = bergerDb('buero-1');
+  await assertSucceeds(setDoc(B(buero, 'k1'), buchung('k1')));
+  await assertSucceeds(setDoc(B(buero, 'k2'), buchung('k2', { nr: 2, art: 'zaehlung', betrag: 119, zaehlung: { 100: 1 }, soll: 119, ist: 119, differenz: 0 })));
+  await assertSucceeds(setDoc(B(buero, 'k3'), buchung('k3', { nr: 3, art: 'differenz', betrag: -2.5 })));
+  await assertSucceeds(getDocs(collection(buero, 'bergerKi', 'gemeinsam', 'kasse')));
+  await assertFails(updateDoc(B(buero, 'k1'), { betrag: 1 }), 'ändern');
+  await assertFails(setDoc(B(buero, 'k1'), buchung('k1', { betrag: 1 })), 'überschreiben');
+  await assertFails(deleteDoc(B(buero, 'k1')), 'löschen');
+  await assertFails(setDoc(B(buero, 'k4'), buchung('k4', { art: 'sonstwas' })), 'unbekannte Art');
+  await assertFails(setDoc(B(buero, 'k5'), buchung('k5', { nr: 1.5 })), 'Nummer keine Ganzzahl');
+  await assertFails(setDoc(B(buero, 'k6'), buchung('k6', { text: '' })), 'ohne Text');
+  await assertFails(setDoc(B(buero, 'k7'), buchung('k7', { geheim: 1 })), 'Zusatzfeld');
+  await assertFails(setDoc(B(buero, 'k8'), buchung('k9')), 'falsche ID');
+  await assertFails(setDoc(B(bergerDb('mitarbeiter-2'), 'k10'), buchung('k10')), 'Mitarbeiter');
+  await assertFails(getDoc(B(bergerDb('kunde-1'), 'k1')), 'Kunde liest nicht');
+});
+
+await pruefe('R98: Subunternehmer: Büro verwaltet, Mitarbeiter und Kunden haben keinen Zugriff', async () => {
+  const S = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'subunternehmer', id);
+  const sub = { id: 's1', name: 'Fliesen Müller', freistellung: { nummer: 'FB-1', gueltigBis: '2027-06-30' }, nachweise: [] };
+  const buero = bergerDb('buero-1');
+  await assertSucceeds(setDoc(S(buero, 's1'), sub));
+  await assertSucceeds(updateDoc(S(buero, 's1'), { gewerk: 'Fliesen' }));
+  await assertSucceeds(getDocs(collection(buero, 'bergerKi', 'gemeinsam', 'subunternehmer')));
+  await assertFails(setDoc(S(buero, 's2'), { ...sub, id: 's9' }), 'falsche ID');
+  await assertFails(getDoc(S(bergerDb('mitarbeiter-2'), 's1')), 'Mitarbeiter liest nicht');
+  await assertFails(getDoc(S(bergerDb('kunde-1'), 's1')), 'Kunde liest nicht');
+  await assertSucceeds(deleteDoc(S(buero, 's1')));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

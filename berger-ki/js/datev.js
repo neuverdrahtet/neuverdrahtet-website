@@ -4,6 +4,7 @@
 // DATEV Rechnungswesen beim Import erwartet.
 
 import { alleRechnungsbelege } from './logik.js';
+import { KASSE_ARTEN } from './kassenbuch.js';
 
 export const KONTENRAHMEN = ['SKR03', 'SKR04'];
 
@@ -20,6 +21,10 @@ export const KONTEN = [
   ['fremd', 'Fremdleistungen (ohne Steuerautomatik)', '3100', '5900'],
   ['sonstiges', 'Sonstiger Betriebsbedarf (ohne Steuerautomatik)', '4980', '6850'],
   ['bau13b', 'Bauleistungen § 13b (19 % VSt und 19 % USt, Automatik)', '3120', '5920'],
+  ['kasse', 'Kasse', '1000', '1600'],
+  ['geldtransit', 'Geldtransit (Kasse ↔ Bank)', '1360', '1460'],
+  ['privatEinlage', 'Privateinlagen', '1890', '2180'],
+  ['privatEntnahme', 'Privatentnahmen', '1800', '2100'],
 ];
 
 /** BU-Schlüssel (Steuerschlüssel) für Vorsteuer auf Konten ohne Automatik. */
@@ -128,7 +133,7 @@ export function debitorNummern(kunden, kundenIds, start) {
  * Storno/Gutschrift im Haben. Eingang: Aufwand an Kreditor, Vorsteuer per
  * BU-Schlüssel, § 13b über das Automatikkonto.
  */
-export function datevBuchungen({ projekte = [], belege = [], kunden = [], betrieb = {}, von, bis, ausgang = true, eingang = true, debitorKonten = {} }) {
+export function datevBuchungen({ projekte = [], belege = [], kunden = [], betrieb = {}, von, bis, ausgang = true, eingang = true, debitorKonten = {}, kasse = [], mitKasse = false }) {
   const e = datevEinstellungen(betrieb);
   const k = e.konten;
   const kundeById = Object.fromEntries((kunden || []).map((x) => [x.id, x]));
@@ -167,15 +172,41 @@ export function datevBuchungen({ projekte = [], belege = [], kunden = [], betrie
       });
     }
   }
+  if (mitKasse) {
+    // Barkasse: Kasse an Erlöse bzw. Aufwand an Kasse; Storno mit umgekehrtem Kennzeichen
+    let anfang = false;
+    for (const e of kasse || []) {
+      if (!imZeitraum(e.datum) || !KASSE_ARTEN[e.art] || e.art === 'zaehlung') continue;
+      if (e.art === 'anfang') { anfang = true; continue; }
+      const betrag = rund(Math.abs(e.betrag));
+      if (!betrag) continue;
+      let rein = KASSE_ARTEN[e.art].richtung > 0;
+      let gegenkonto, bu = '';
+      if (e.art === 'einnahme') {
+        gegenkonto = Number(e.steuersatz) === 7 ? k.erloes7 : Number(e.steuersatz) === 19 ? k.erloes19 : k.erloesKlein;
+        if (!Number(e.steuersatz) && !betrieb.kleinunternehmer) hinweise.push(`Kasse Nr. ${e.nr}: Einnahme ohne USt – Erlöskonto bitte prüfen.`);
+      } else if (e.art === 'ausgabe') { gegenkonto = k.sonstiges; bu = BU_VORSTEUER[Number(e.steuersatz)] || ''; }
+      else if (e.art === 'einlage') gegenkonto = k.privatEinlage;
+      else if (e.art === 'entnahme') gegenkonto = k.privatEntnahme;
+      else if (e.art === 'vonBank' || e.art === 'zurBank') gegenkonto = k.geldtransit;
+      else { gegenkonto = k.sonstiges; rein = e.betrag > 0; hinweise.push(`Kasse Nr. ${e.nr}: Kassendifferenz – Konto ggf. anpassen.`); }
+      if (e.stornoVon) rein = !rein;
+      buchungen.push({
+        richtung: 'kasse', art: KASSE_ARTEN[e.art].name, betrag, sh: rein ? 'S' : 'H', konto: k.kasse, gegenkonto, bu,
+        datum: e.datum, belegfeld1: belegfeld(e.belegNr || `K${e.nr}`), belegfeld2: belegfeld(`K${e.nr}`), text: text60(e.text), faellig: '',
+      });
+    }
+    if (anfang) hinweise.push('Der Anfangsbestand der Kasse wird nicht exportiert (Eröffnungsbuchung macht das Steuerbüro).');
+  }
   buchungen.sort((a, b) => a.datum.localeCompare(b.datum) || a.belegfeld1.localeCompare(b.belegfeld1));
   return { buchungen, hinweise };
 }
 
 /** Summen für die Vorschau. */
 export function datevUebersicht(buchungen) {
-  const s = { ausgang: 0, eingang: 0, anzahlAusgang: 0, anzahlEingang: 0 };
+  const s = { ausgang: 0, eingang: 0, anzahlAusgang: 0, anzahlEingang: 0, kasse: 0, anzahlKasse: 0 };
   for (const b of buchungen) {
-    if (b.richtung === 'ausgang') { s.anzahlAusgang++; s.ausgang = rund(s.ausgang + (b.sh === 'S' ? b.betrag : -b.betrag)); }
+    if (b.richtung === 'kasse') { s.anzahlKasse++; s.kasse = rund(s.kasse + (b.sh === 'S' ? b.betrag : -b.betrag)); } else if (b.richtung === 'ausgang') { s.anzahlAusgang++; s.ausgang = rund(s.ausgang + (b.sh === 'S' ? b.betrag : -b.betrag)); }
     else { s.anzahlEingang++; s.eingang = rund(s.eingang + b.betrag); }
   }
   return s;

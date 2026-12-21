@@ -1,0 +1,184 @@
+// Kassenbuch für die Barkasse: fortlaufend nummerierte, unveränderbare
+// Buchungen (Korrektur nur per Storno-Buchung), Kassenbestand nie negativ,
+// Kassensturz mit Zählprotokoll (schließt die Tage davor ab), Monats-
+// übersicht und CSV. Reine Logik ohne DOM/Datenbank (tests/kassenbuch.test.mjs).
+//
+// Richtung: +1 = Geld kommt in die Kasse, -1 = Geld geht hinaus.
+
+export const KASSE_ARTEN = {
+  einnahme: { name: 'Einnahme', richtung: 1, steuer: true, icon: '➕' },
+  ausgabe: { name: 'Ausgabe', richtung: -1, steuer: true, icon: '➖' },
+  einlage: { name: 'Privateinlage', richtung: 1, steuer: false, icon: '👛' },
+  entnahme: { name: 'Privatentnahme', richtung: -1, steuer: false, icon: '👛' },
+  vonBank: { name: 'Abhebung von der Bank', richtung: 1, steuer: false, icon: '🏦' },
+  zurBank: { name: 'Einzahlung auf die Bank', richtung: -1, steuer: false, icon: '🏦' },
+  anfang: { name: 'Anfangsbestand', richtung: 1, steuer: false, icon: '🟢' },
+  differenz: { name: 'Kassendifferenz', richtung: 1, steuer: false, icon: '⚖️' },
+  zaehlung: { name: 'Kassensturz', richtung: 0, steuer: false, icon: '🧮' },
+};
+export const KASSE_STEUERSAETZE = [19, 7, 0];
+// Scheine und Münzen für das Zählprotokoll (in Euro)
+export const STUECKELUNG = [500, 200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01];
+
+const rund = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const isoOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+// "1.234,56" / "1234,56" / "1.234" / 12.5 → Zahl
+const zahl = (x) => {
+  if (typeof x === 'number') return x;
+  const t = String(x ?? '').trim().replace(/\s|€/g, '');
+  if (t.includes(',')) return Number(t.replace(/\./g, '').replace(',', '.'));
+  return Number(/^-?\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t);
+};
+const datumDe = (s) => String(s || '').split('-').reverse().join('.');
+const euro = (n) => `${rund(n).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')} €`;
+
+/** Wirkung einer Buchung auf den Bestand (Storno kehrt um, Zählung 0). */
+export function wirkung(e) {
+  const art = KASSE_ARTEN[e.art];
+  if (!art) return 0;
+  const r = e.art === 'differenz' ? (e.betrag < 0 ? -1 : 1) : art.richtung;
+  return rund(Math.abs(e.betrag) * r * (e.stornoVon ? -1 : 1));
+}
+
+const sortiert = (eintraege) => [...(eintraege || [])].filter((e) => e && KASSE_ARTEN[e.art])
+  .sort((a, b) => a.datum.localeCompare(b.datum) || (a.nr || 0) - (b.nr || 0));
+
+/** Buchungen in Reihenfolge (Datum, Nummer) mit laufendem Bestand. */
+export function kassenVerlauf(eintraege) {
+  let saldo = 0;
+  return sortiert(eintraege).map((e) => { saldo = rund(saldo + wirkung(e)); return { ...e, wirkung: wirkung(e), saldo }; });
+}
+
+export function kassenBestand(eintraege, bis = null) {
+  return rund(sortiert(eintraege).filter((e) => !bis || e.datum <= bis).reduce((s, e) => s + wirkung(e), 0));
+}
+
+/** Letzter Kassensturz: Tage vor diesem Datum sind abgeschlossen (am Tag selbst darf weiter gebucht werden). */
+export function abgeschlossenBis(eintraege) {
+  return sortiert(eintraege).filter((e) => e.art === 'zaehlung' && !e.stornoVon).map((e) => e.datum).pop() || '';
+}
+
+/** Tage, an denen der Bestand negativ wäre (darf in einer Barkasse nie vorkommen). */
+export function negativeTage(eintraege) {
+  const tage = new Map();
+  for (const z of kassenVerlauf(eintraege)) tage.set(z.datum, z.saldo);
+  return [...tage].filter(([, s]) => s < 0).map(([datum, saldo]) => ({ datum, saldo }));
+}
+
+/** IDs bereits stornierter Buchungen. */
+export function stornierteIds(eintraege) {
+  return new Set((eintraege || []).filter((e) => e.stornoVon).map((e) => e.stornoVon));
+}
+
+/**
+ * Prüft eine neue Buchung aus dem Formular und liefert den Datensatz.
+ * Regeln: Datum nicht in der Zukunft und nach dem letzten Kassensturz,
+ * Betrag > 0, Anfangsbestand nur als erste Buchung, Bestand nie negativ.
+ */
+export function kassenBuchung(d, { id, nr, eintraege = [], heute, jetzt = new Date().toISOString(), von = '', kleinunternehmer = false }) {
+  const art = KASSE_ARTEN[d.art];
+  if (!art || d.art === 'zaehlung') throw new Error('Bitte die Art der Buchung wählen.');
+  if (!isoOk(d.datum)) throw new Error('Bitte ein Datum angeben.');
+  if (d.datum > heute) throw new Error('Kassenbuchungen nicht im Voraus – das Datum liegt in der Zukunft.');
+  const bis = abgeschlossenBis(eintraege);
+  if (bis && d.datum < bis) throw new Error(`Die Kasse ist bis vor dem ${datumDe(bis)} abgeschlossen (Kassensturz). Bitte ein späteres Datum wählen.`);
+  const betrag = rund(zahl(d.betrag));
+  if (d.art === 'differenz' ? !betrag : !(betrag > 0)) throw new Error('Bitte einen Betrag größer 0 angeben.');
+  if (Math.abs(betrag) > 1e7) throw new Error('Der Betrag ist zu groß.');
+  const text = String(d.text || '').trim().slice(0, 200);
+  if (!text && d.art !== 'anfang') throw new Error('Bitte angeben, wofür (Buchungstext).');
+  if (d.art === 'anfang' && (eintraege || []).some((e) => !e.stornoVon && !stornierteIds(eintraege).has(e.id))) throw new Error('Den Anfangsbestand bitte als erste Buchung erfassen.');
+  let steuersatz = 0;
+  if (art.steuer) {
+    steuersatz = kleinunternehmer ? 0 : Number(d.steuersatz ?? 19);
+    if (!KASSE_STEUERSAETZE.includes(steuersatz)) throw new Error('Steuersatz bitte 19 %, 7 % oder 0 %.');
+  }
+  const e = {
+    id, nr, datum: d.datum, art: d.art, betrag, steuersatz, text: text || 'Anfangsbestand',
+    belegNr: String(d.belegNr || '').trim().slice(0, 40), projektId: String(d.projektId || ''), erfasstAm: jetzt, erfasstVon: String(von || '').slice(0, 80),
+  };
+  pruefeBestand([...eintraege, e]);
+  return e;
+}
+
+function pruefeBestand(eintraege) {
+  const neg = negativeTage(eintraege);
+  if (neg.length) throw new Error(`Der Kassenbestand wäre am ${datumDe(neg[0].datum)} negativ (${euro(neg[0].saldo)}). Eine Barkasse kann nicht unter 0 fallen – fehlt eine Einnahme oder Einlage?`);
+}
+
+/** Storno einer Buchung: neue Buchung mit Verweis, das Original bleibt erhalten. */
+export function stornoBuchung(original, { id, nr, eintraege = [], heute, jetzt = new Date().toISOString(), von = '', grund = '' }) {
+  if (!original || original.stornoVon) throw new Error('Diese Buchung kann nicht storniert werden.');
+  if (stornierteIds(eintraege).has(original.id)) throw new Error(`Buchung Nr. ${original.nr} ist schon storniert.`);
+  if (original.art === 'zaehlung') throw new Error('Einen Kassensturz bitte nicht stornieren – einfach neu zählen.');
+  const g = String(grund || '').trim();
+  if (!g) throw new Error('Bitte den Grund für das Storno angeben.');
+  const bis = abgeschlossenBis(eintraege);
+  const datum = heute;
+  if (bis && datum < bis) throw new Error('Die Kasse ist abgeschlossen.');
+  const e = {
+    id, nr, datum, art: original.art, betrag: original.betrag, steuersatz: original.steuersatz || 0,
+    text: `Storno Nr. ${original.nr}: ${g}`.slice(0, 200), belegNr: original.belegNr || '', projektId: original.projektId || '',
+    stornoVon: original.id, erfasstAm: jetzt, erfasstVon: String(von || '').slice(0, 80),
+  };
+  pruefeBestand([...eintraege, e]);
+  return e;
+}
+
+/** Summe eines Zählprotokolls { '50': 2, '0.5': 3 } in Euro. */
+export function zaehlSumme(stueck = {}) {
+  return rund(STUECKELUNG.reduce((s, w) => s + w * Math.max(0, Math.floor(Number(stueck[String(w)]) || 0)), 0));
+}
+
+/**
+ * Kassensturz: Ist (gezählt) gegen Soll (Buchbestand). Liefert die Zählung
+ * und – bei Abweichung – die Differenzbuchung (vor der Zählung gebucht).
+ */
+export function kassensturz({ stueck = {}, datum, heute, eintraege = [], ids, nr, jetzt = new Date().toISOString(), von = '' }) {
+  if (!isoOk(datum) || datum > heute) throw new Error('Bitte ein Datum bis heute angeben.');
+  const bis = abgeschlossenBis(eintraege);
+  if (bis && datum < bis) throw new Error(`Es gibt schon einen Kassensturz vom ${datumDe(bis)}.`);
+  if (sortiert(eintraege).some((e) => e.datum > datum)) throw new Error('Nach diesem Datum gibt es schon Buchungen – bitte mit dem heutigen Datum zählen.');
+  const ist = zaehlSumme(stueck);
+  const soll = kassenBestand(eintraege, datum);
+  const diff = rund(ist - soll);
+  const neu = [];
+  let n = nr;
+  if (diff) {
+    neu.push({ id: ids[0], nr: n++, datum, art: 'differenz', betrag: diff, steuersatz: 0, text: `Kassendifferenz lt. Zählung (${diff > 0 ? 'Überschuss' : 'Fehlbetrag'})`, belegNr: '', projektId: '', erfasstAm: jetzt, erfasstVon: String(von || '').slice(0, 80) });
+  }
+  const zaehlung = Object.fromEntries(STUECKELUNG.map((w) => [String(w), Math.max(0, Math.floor(Number(stueck[String(w)]) || 0))]).filter(([, c]) => c > 0));
+  neu.push({ id: ids[1], nr: n++, datum, art: 'zaehlung', betrag: ist, steuersatz: 0, text: `Kassensturz: gezählt ${euro(ist)}, Buchbestand ${euro(soll)}`, belegNr: '', projektId: '', zaehlung, soll, ist, differenz: diff, erfasstAm: jetzt, erfasstVon: String(von || '').slice(0, 80) });
+  return { buchungen: neu, ist, soll, differenz: diff };
+}
+
+/** Summen eines Zeitraums: Einnahmen/Ausgaben (brutto, je Steuersatz netto/USt), Bestand am Anfang/Ende. */
+export function kassenMonat(eintraege, von, bis) {
+  const liste = kassenVerlauf(eintraege).filter((e) => e.datum >= von && e.datum <= bis);
+  const s = { anfang: kassenBestand(eintraege.filter((e) => e.datum < von)), ende: kassenBestand(eintraege, bis), ein: 0, aus: 0, saetze: {} };
+  for (const e of liste) {
+    if (e.wirkung > 0) s.ein = rund(s.ein + e.wirkung); else s.aus = rund(s.aus - e.wirkung);
+    if (KASSE_ARTEN[e.art].steuer) {
+      const k = `${e.art}-${e.steuersatz}`;
+      const brutto = Math.abs(e.betrag) * (e.stornoVon ? -1 : 1); // Storno zieht ab
+      const netto = rund(brutto / (1 + (e.steuersatz || 0) / 100));
+      const x = s.saetze[k] || (s.saetze[k] = { art: e.art, steuersatz: e.steuersatz, brutto: 0, netto: 0, steuer: 0 });
+      x.brutto = rund(x.brutto + brutto); x.netto = rund(x.netto + netto); x.steuer = rund(x.brutto - x.netto);
+    }
+  }
+  return { ...s, liste };
+}
+
+const csvFeld = (v) => (/[;"\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+const zahlCsv = (n) => rund(n).toFixed(2).replace('.', ',');
+
+/** Kassenbuch als CSV (Semikolon, deutsche Zahlen). */
+export function kassenCsv(eintraege, { von = '0000-00-00', bis = '9999-99-99' } = {}) {
+  const kopf = ['Nr', 'Datum', 'Art', 'Buchungstext', 'Beleg', 'Einnahme', 'Ausgabe', 'Steuersatz', 'Bestand', 'Storno von Nr', 'Erfasst am', 'Erfasst von'];
+  const nrById = Object.fromEntries((eintraege || []).map((e) => [e.id, e.nr]));
+  const zeilen = kassenVerlauf(eintraege).filter((e) => e.datum >= von && e.datum <= bis).map((e) => [
+    e.nr, datumDe(e.datum), KASSE_ARTEN[e.art].name, e.text, e.belegNr || '', e.wirkung > 0 ? zahlCsv(e.wirkung) : '', e.wirkung < 0 ? zahlCsv(-e.wirkung) : '',
+    KASSE_ARTEN[e.art].steuer ? `${e.steuersatz} %` : '', zahlCsv(e.saldo), e.stornoVon ? nrById[e.stornoVon] ?? '' : '', String(e.erfasstAm || '').slice(0, 19).replace('T', ' '), e.erfasstVon || '',
+  ]);
+  return `\ufeff${[kopf, ...zeilen].map((z) => z.map(csvFeld).join(';')).join('\r\n')}\r\n`;
+}
