@@ -718,9 +718,9 @@ service cloud.firestore {
 
       match /{sammlung}/{id} {
         allow read, delete: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten'];
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten'];
         allow create, update: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten']
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten']
           && request.resource.data.id == id;
       }
 
@@ -808,6 +808,40 @@ service cloud.firestore {
         }
         allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
         allow create: if teamKonto() && fahrtOk(request.resource.data);
+      }
+
+      // Urlaub in der Mitarbeiter-App: Mitarbeiter lesen ihren Urlaubsstand
+      // (vom Büro geschrieben, ohne Lohn- und Personaldaten), stellen eigene
+      // Anträge und ziehen offene zurück. Genehmigen/Ablehnen nur das Büro
+      // (wie ki-kalkulator/firestore.rules).
+      match /urlaubskonten/{id} {
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
+      }
+      match /urlaubsantraege/{id} {
+        function antragOk(d) {
+          return d.keys().hasOnly(['id', 'mitarbeiterId', 'uid', 'name', 'von', 'bis', 'halb', 'tage', 'notiz', 'status', 'erstelltAm'])
+            && d.keys().hasAll(['id', 'mitarbeiterId', 'uid', 'von', 'bis', 'tage', 'status'])
+            && d.id == id
+            && d.uid == request.auth.uid
+            && d.mitarbeiterId == bkMitarbeiterId()
+            && d.status == 'offen'
+            && d.von is string && d.von.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && d.bis is string && d.bis.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && d.bis >= d.von
+            && d.get('halb', false) is bool
+            && d.tage is number && d.tage > 0 && d.tage <= 400
+            && d.get('notiz', '') is string && d.get('notiz', '').size() <= 300
+            && d.get('name', '') is string && d.get('name', '').size() <= 80
+            && d.get('erstelltAm', '') is string && d.get('erstelltAm', '').size() <= 40;
+        }
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
+        allow create: if teamKonto() && antragOk(request.resource.data);
+        allow update: if teamKonto()
+          && resource.data.mitarbeiterId == bkMitarbeiterId()
+          && resource.data.status == 'offen'
+          && request.resource.data.status == 'zurueckgezogen'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'geaendertAm'])
+          && request.resource.data.get('geaendertAm', '') is string;
       }
 
       // Team in Berger KI (config werkora.team = 'bergerKi'): Plantafel-Termine

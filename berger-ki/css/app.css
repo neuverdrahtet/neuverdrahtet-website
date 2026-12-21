@@ -581,7 +581,9 @@ a.chip { text-decoration: none; }
 
 @media (min-width: 1100px) {
   body.angemeldet .tabbar { overflow-y: auto; }
-  body.angemeldet .tabbar .tab-gruppe { display: block; padding: 14px 14px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+  body.angemeldet .tabbar .tab-gruppe { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 14px 14px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+  body.angemeldet .tabbar .tab-gruppe:hover { color: var(--text); }
+  body.angemeldet .tabbar a.zu:not(.aktiv) { display: none; }
   body.angemeldet .tabbar a { height: 40px; flex: none; }
   body.angemeldet .tabbar .tab-menue { margin-top: auto; }
 }
@@ -840,3 +842,13 @@ body.mk-offen { overflow: hidden; }
 .fv-zeile .check { margin: 0; }
 a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .fv-zeile input[inputmode] { border: 1px solid var(--linie); border-radius: 10px; padding: 8px 10px; font: inherit; background: var(--karte); color: var(--text); }
+
+/* Menügruppen ein- und ausklappen */
+.tab-gruppe, .menue-gruppe { font: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
+.menue-gruppe { width: calc(100% - 8px); padding: 6px 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); }
+.menue-gruppe:hover { color: var(--text); }
+.tab-gruppe:focus-visible, .menue-gruppe:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; border-radius: 6px; }
+.gruppe-pfeil { font-size: 14px; transition: transform .15s ease; }
+[aria-expanded="false"] > .gruppe-pfeil { transform: rotate(-90deg); }
+.menue-karte.zu { display: none; }
+.link-knopf { background: none; border: 0; padding: 0; font: inherit; color: var(--akzent); text-decoration: underline; cursor: pointer; }

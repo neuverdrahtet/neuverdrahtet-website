@@ -4,6 +4,7 @@ import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimm
 import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
 import { sprache, setzeSprache } from './sprache.js';
+import { entscheideAntrag, urlaubInAkte, urlaubSpiegel, spiegelGleich, uebertragVorschlag, mitUebertrag, zeitraumText, ANTRAG_STATUS } from './urlaub.js';
 import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
 import { ibanGueltig } from './girocode.js';
 import { ki, kiServerBasis } from './ki.js';
@@ -836,6 +837,28 @@ function postfachZaehler({ neu = false } = {}) {
     .catch(() => { pfZaehler.zeit = Date.now(); })
     .finally(() => { pfZaehler.laeuft = null; });
 }
+// Menügruppen ein- und ausklappen (Menü-Seite und PC-Seitenleiste, je Gerät gemerkt)
+const MENUE_ZU = 'kk-menue-zu';
+function zugeklappt() {
+  try { return new Set(JSON.parse(localStorage.getItem(MENUE_ZU) || '[]')); } catch { return new Set(); }
+}
+function klappeGruppe(titel) {
+  const zu = zugeklappt();
+  if (zu.has(titel)) zu.delete(titel); else zu.add(titel);
+  try { localStorage.setItem(MENUE_ZU, JSON.stringify([...zu])); } catch { /* privat */ }
+  zeigeGruppen();
+}
+/** Zustand auf alle Gruppen-Überschriften im Dokument übertragen. */
+function zeigeGruppen() {
+  const zu = zugeklappt();
+  document.querySelectorAll('[data-gruppe]').forEach((k) => k.setAttribute('aria-expanded', String(!zu.has(k.dataset.gruppe))));
+  document.querySelectorAll('[data-in-gruppe]').forEach((el) => el.classList.toggle('zu', zu.has(el.dataset.inGruppe)));
+}
+tabbar.addEventListener('click', (e) => {
+  const k = e.target.closest('[data-gruppe]');
+  if (k) { e.preventDefault(); klappeGruppe(k.dataset.gruppe); }
+});
+
 /** Tableiste (Handy: Übersicht, Kunden, ＋, Menü) bzw. Seitenleiste mit allen Bereichen (PC). */
 function baueNavigation() {
   const gruppen = menue();
@@ -846,8 +869,9 @@ function baueNavigation() {
     <a href="#/" data-tab="projekte"><span class="tab-icon">▦</span><span>Übersicht</span></a>
     <a href="#/kunden" data-tab="kunden"><span class="tab-icon">👤</span><span>Kunden</span></a>
     <a href="#/neu" data-tab="neu" class="tab-neu" aria-label="Neue Kalkulation"><span class="tab-plus">＋</span></a>
-    ${gruppen.map((g) => ({ ...g, eintraege: g.eintraege.filter((e) => e.route !== 'kunden') })).filter((g) => g.eintraege.length).map((g) => `<span class="tab-gruppe nur-breit">${esc(g.titel)}</span>${g.eintraege.map((e) => `<a href="#/${e.route}" data-tab="${e.route}" class="nur-breit"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span>${e.route === 'postfach' ? ZAEHLER : ''}</a>`).join('')}`).join('')}
+    ${gruppen.map((g) => ({ ...g, eintraege: g.eintraege.filter((e) => e.route !== 'kunden') })).filter((g) => g.eintraege.length).map((g) => `<button type="button" class="tab-gruppe nur-breit" data-gruppe="${esc(g.titel)}" aria-expanded="true">${esc(g.titel)}<span class="gruppe-pfeil" aria-hidden="true">▾</span></button>${g.eintraege.map((e) => `<a href="#/${e.route}" data-tab="${e.route}" data-in-gruppe="${esc(g.titel)}" class="nur-breit"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span>${e.route === 'postfach' ? ZAEHLER : ''}</a>`).join('')}`).join('')}
     <a href="#/profil" data-tab="profil" class="tab-menue"><span class="tab-icon">☰</span><span>Menü</span>${menue().some((g) => g.eintraege.some((e) => e.route === 'postfach')) ? '<span class="zaehler nur-schmal" data-pf-zaehler hidden></span>' : ''}</a>`;
+  zeigeGruppen();
 }
 
 function geheZu(hash) {
@@ -7100,8 +7124,8 @@ async function renderProfil() {
     <div class="label">KI-Kalkulationen</div>
     <div class="kontingent" id="kontingent" style="margin-bottom:22px"><span class="mute">Lade Kontingent …</span></div>
     ${menue().map((g) => `
-    <div class="label">${esc(g.titel)}</div>
-    <div class="karte menue-karte" style="margin-bottom:22px">
+    <button type="button" class="label menue-gruppe" data-gruppe="${esc(g.titel)}" aria-expanded="true">${esc(g.titel)}<span class="gruppe-pfeil" aria-hidden="true">▾</span></button>
+    <div class="karte menue-karte" data-in-gruppe="${esc(g.titel)}" style="margin-bottom:22px">
       ${g.eintraege.map((e) => `<a class="zeile" href="#/${e.route}"><span class="menue-icon" aria-hidden="true">${e.icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(e.titel)}</span><span class="zeile-sub">${esc(e.sub)}</span></span>${e.route === 'postfach' ? ZAEHLER : ''}<span class="pfeil">›</span></a>`).join('')}
     </div>`).join('')}
     ${gemeinsam() ? '<p class="hinweis-band" style="margin:0 0 18px">👥 Gemeinsamer Datenbestand: Alle Admin- und Büro-Konten sehen und bearbeiten dieselben Projekte, Kunden und Belege. Rechnungsnummern werden fortlaufend für alle vergeben.</p>' : ''}
@@ -7136,6 +7160,8 @@ async function renderProfil() {
     if (el) el.innerHTML = `<span class="mute">${esc(err.message)}</span>`;
   });
 
+  zeigeGruppen();
+  view.querySelectorAll('.menue-gruppe').forEach((k) => k.addEventListener('click', () => klappeGruppe(k.dataset.gruppe)));
   view.querySelector('#export').addEventListener('click', async () => {
     toast('Export wird erstellt …');
     const daten = { format: SICHERUNG_FORMAT, app: CONFIG.appName, quelle: werkoraTeam() ? 'werkora' : 'eigen', exportiertAm: new Date().toISOString(), betrieb: await store.getBetrieb() };
@@ -7365,8 +7391,11 @@ async function renderTeam() {
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Team</h1>
     ${reiterListe.length > 1 ? `<nav class="reiter" aria-label="Team-Bereiche">${reiterListe.map(([id, name]) => `<a href="#/team/${id}" class="${id === reiter ? 'aktiv' : ''}" ${id === reiter ? 'aria-current="page"' : ''}>${name}</a>`).join('')}</nav>` : ''}
+    <div id="urlaub-antraege"></div>
     <div id="team-inhalt"><p class="mute">Lade …</p></div>`;
   const el = view.querySelector('#team-inhalt');
+  zeigeUrlaubAntraege(view.querySelector('#urlaub-antraege')).catch(() => {});
+  urlaubAbgleich();
   try {
     if (reiter === 'zeiten') await teamZeiten(el, teile[2]);
     else if (reiter === 'lohn') await teamLohn(el, teile[2]);
@@ -7572,16 +7601,23 @@ async function renderMitarbeiter() {
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Mitarbeiter</h1>
     ${tafel.eigen ? '<p class="mute">Tippe auf einen Mitarbeiter für die Akte: Vertrag, persönliche Daten, Urlaub, Krankheit, Stunden je Monat und Dokumente. Jeder Mitarbeiter bekommt eine Zeile auf der Plantafel.</p>' : '<p class="hinweis-band">Berger KI ist mit Werkora verbunden: Name, Farbe und Login kommen aus Werkora. Vertrag, Personaldaten, Urlaub und Dokumente pflegst du hier in der Akte.</p>'}
+    <div id="urlaub-antraege"></div>
     ${alle.length ? `<div class="karte">${alle.map(zeile).join('')}</div>` : '<div class="leer"><div class="leer-icon">🧑‍🔧</div><p>Noch keine Mitarbeiter.</p></div>'}
+    ${alle.length ? `<button type="button" class="btn sekundaer block" id="ma-uebertrag" style="margin-top:14px">🌴 Resturlaub ${uebertragJahr()} ins Jahr ${uebertragJahr() + 1} übertragen</button>` : ''}
     ${tafel.eigen ? '<button type="button" class="btn block" id="ma-neu" style="margin-top:14px">＋ Mitarbeiter anlegen</button>' : ''}
     ${tafel.eigen && werkora.verfuegbar ? `<button type="button" class="btn sekundaer block" id="ma-werkora" style="margin-top:10px">⇄ Mitarbeiter, Termine und Zeiten aus Werkora übernehmen</button>
       <p class="mute klein">Einmalig beim Umstieg (mehrfach möglich, schon Übernommenes bleibt unverändert). Anmelden in der Mitarbeiter-App weiter mit dem Werkora-Konto: Wer die App nutzen soll, wird in Werkora angelegt und mit seinem Konto verknüpft und dann hier übernommen.</p>` : ''}`;
+  zeigeUrlaubAntraege(view.querySelector('#urlaub-antraege')).catch(() => {});
+  urlaubAbgleich();
+  view.querySelector('#ma-uebertrag')?.addEventListener('click', () => uebertragSheet(uebertragJahr()));
   if (!tafel.eigen) return;
   view.querySelector('#ma-werkora')?.addEventListener('click', werkoraTeamHolen);
   view.querySelector('#ma-neu').addEventListener('click', () => mitarbeiterSheet(null, alle, { danach: (neu) => geheZu(`#/mitarbeiter/${encodeURIComponent(neu.id)}`) }));
 }
 
 const euro0 = (n) => formatEuro(Number(n) || 0);
+// Jahr, dessen Resturlaub übertragen wird: bis Juni das Vorjahr, danach das laufende
+const uebertragJahr = () => { const h = heuteIso(); return Number(h.slice(0, 4)) - (h.slice(5, 7) <= '06' ? 1 : 0); };
 const tageText = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')} ${Math.abs(n) === 1 ? 'Tag' : 'Tage'}`;
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
@@ -7623,7 +7659,128 @@ async function speichereAkte(m, eigen, aenderung) {
   const basis = eigen || { id: m.id, name: m.name, farbe: m.farbe || '', nurAkte: !tafel.eigen, erstelltAm: new Date().toISOString() };
   const neu = { ...basis, ...aenderung, id: m.id, name: tafel.eigen ? (aenderung.name ?? basis.name) : m.name };
   await store.put('mitarbeiter', neu);
+  await spiegleUrlaub({ ...m, ...neu });
   return neu;
+}
+
+// ---------------------------------------------------------------------------
+// Urlaub: Anträge aus der Mitarbeiter-App, Urlaubsstand für die App, Übertrag
+// ---------------------------------------------------------------------------
+const tageZahl = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
+const antragZeitraum = (a) => `${zeitraumText(a, formatDatum)}${a.halb ? ' (halber Tag)' : ''}`;
+
+/** Urlaubsstand (ohne Lohn- und Personaldaten) für die Mitarbeiter-App schreiben. */
+async function spiegleUrlaub(m, vorhanden = undefined) {
+  if (!m?.id) return;
+  try {
+    const neu = urlaubSpiegel(m, { land: betrieb?.bundesland || 'NW' });
+    const alt = vorhanden !== undefined ? vorhanden : await store.get('urlaubskonten', m.id).catch(() => null);
+    if (!spiegelGleich(alt, neu)) await store.put('urlaubskonten', neu);
+  } catch (err) { console.warn('Urlaubsstand:', err?.message || err); }
+}
+
+/** Einmal je Sitzung: Urlaubsstand aller Mitarbeiter abgleichen (z. B. nach Änderungen vor diesem Stand). */
+let urlaubAbgleichGelaufen = false;
+async function urlaubAbgleich() {
+  if (urlaubAbgleichGelaufen || mitarbeiterModus) return;
+  urlaubAbgleichGelaufen = true;
+  try {
+    const [ma, staende] = await Promise.all([store.list('mitarbeiter'), store.list('urlaubskonten').catch(() => [])]);
+    const nachId = new Map(staende.map((x) => [x.id, x]));
+    for (const m of ma) await spiegleUrlaub(m, nachId.get(m.id) || null);
+    for (const x of staende) if (!ma.some((m) => m.id === x.id)) await store.remove('urlaubskonten', x.id).catch(() => {});
+  } catch (err) { urlaubAbgleichGelaufen = false; console.warn('Urlaubsabgleich:', err?.message || err); }
+}
+
+/** Offene Urlaubsanträge (optional nur eines Mitarbeiters) als Karte; mit verlauf auch die letzten entschiedenen. */
+async function zeigeUrlaubAntraege(box, { mitarbeiterId = '', verlauf = false } = {}) {
+  if (!box) return;
+  const alle = (await store.list('urlaubsantraege').catch(() => [])).filter((a) => !a._geloescht && (!mitarbeiterId || a.mitarbeiterId === mitarbeiterId));
+  const offen = alle.filter((a) => a.status === 'offen').sort((a, b) => a.von.localeCompare(b.von));
+  const fertig = verlauf ? alle.filter((a) => a.status !== 'offen').sort((a, b) => b.von.localeCompare(a.von)).slice(0, 5) : [];
+  if (!box.isConnected) return;
+  const marke = { genehmigt: 'ok', abgelehnt: 'rot', zurueckgezogen: 'grau' };
+  box.innerHTML = offen.length || fertig.length ? `
+    <h2 class="h2">🌴 Urlaubsanträge ${offen.length ? `<small>${offen.length} offen</small>` : ''}</h2>
+    <div class="karte">${[...offen, ...fertig].map((a) => `<button type="button" class="zeile" data-antrag="${esc(a.id)}" ${a.status === 'offen' ? '' : 'disabled'}>
+      <span class="zeile-main"><span class="zeile-titel">${mitarbeiterId ? '' : `${esc(a.name || 'Mitarbeiter')}: `}${esc(antragZeitraum(a))}</span>
+      <span class="zeile-sub">${esc([`${tageZahl(a.tage)} ${a.tage === 1 ? 'Arbeitstag' : 'Arbeitstage'}`, a.notiz, a.antwort ? `Antwort: ${a.antwort}` : ''].filter(Boolean).join(' · '))}</span></span>
+      ${a.status === 'offen' ? '<span class="btn klein">Entscheiden</span>' : `<span class="marke ${marke[a.status] || 'grau'}">${esc(ANTRAG_STATUS[a.status] || a.status)}</span>`}</button>`).join('')}</div>` : '';
+  box.querySelectorAll('[data-antrag]').forEach((b) => b.addEventListener('click', () => antragSheet(alle.find((a) => a.id === b.dataset.antrag))));
+}
+
+async function antragSheet(a) {
+  if (!a || a.status !== 'offen') return;
+  const { m, eigen } = await ladeMitarbeiter(a.mitarbeiterId);
+  const jahr = Number(a.von.slice(0, 4));
+  const land = betrieb.bundesland || 'NW';
+  const vorher = m ? urlaubskonto(m, jahr, { heute: heuteIso(), land }) : null;
+  const ueberschneidung = m ? (m.abwesenheiten || []).filter((x) => x.von <= a.bis && a.von <= x.bis && x.id !== a.id) : [];
+  const s = sheet(`<h3>🌴 Urlaubsantrag · ${esc(a.name || m?.name || '')}</h3>
+    <p><b>${esc(antragZeitraum(a))}</b> · ${esc(tageZahl(a.tage))} ${a.tage === 1 ? 'Arbeitstag' : 'Arbeitstage'}</p>
+    ${a.notiz ? `<p class="mute">„${esc(a.notiz)}“</p>` : ''}
+    ${vorher ? `<p class="mute klein">Resturlaub ${jahr}: ${esc(tageZahl(vorher.rest))} Tage, danach ${esc(tageZahl(vorher.rest - a.tage))} Tage${vorher.rest - a.tage < 0 ? ' – <b class="rot">mehr als vorhanden</b>' : ''}.</p>` : '<p class="fehler">Mitarbeiter nicht gefunden.</p>'}
+    ${ueberschneidung.length ? `<p class="hinweis-band">Schon eingetragen in diesem Zeitraum: ${esc(ueberschneidung.map((x) => `${ABWESENHEITEN.find(([k]) => k === x.art)?.[1] || x.art} ${formatDatum(x.von)}`).join(', '))}</p>` : ''}
+    <label class="feld"><span>Antwort an ${esc(a.name || 'den Mitarbeiter')} (optional)</span><input id="an-antwort" maxlength="300" placeholder="z. B. Geht klar / Bitte eine Woche später"></label>
+    <div class="reihe"><button type="button" class="btn" id="an-ja" ${m ? '' : 'disabled'}>✓ Genehmigen</button><button type="button" class="btn gefahr" id="an-nein">✕ Ablehnen</button></div>
+    <p class="mute klein">Genehmigter Urlaub steht danach in der Akte und auf der Plantafel. ${esc(a.name || 'Der Mitarbeiter')} bekommt eine Benachrichtigung, wenn sie in der App eingeschaltet ist.</p>`);
+  const entscheide = async (status) => {
+    try {
+      const antwort = s.querySelector('#an-antwort').value;
+      const neu = entscheideAntrag(a, status, { antwort, von: meinName() });
+      if (status === 'genehmigt') await speichereAkte(m, eigen, { abwesenheiten: urlaubInAkte(m.abwesenheiten || [], neu) });
+      await store.put('urlaubsantraege', neu);
+      pushMelde('einplanung', {
+        titel: status === 'genehmigt' ? '🌴 Urlaub genehmigt' : '🌴 Urlaub abgelehnt',
+        text: `${antragZeitraum(a)}${neu.antwort ? ` – ${neu.antwort}` : ''}`, url: '#/urlaub', mitarbeiterIds: [a.mitarbeiterId],
+      });
+      toast(status === 'genehmigt' ? 'Urlaub genehmigt und eingetragen' : 'Antrag abgelehnt', 'ok');
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  };
+  s.querySelector('#an-ja').addEventListener('click', () => entscheide('genehmigt'));
+  s.querySelector('#an-nein').addEventListener('click', () => entscheide('abgelehnt'));
+}
+
+/** Resturlaub eines Jahres für alle ins Folgejahr übertragen (Vorschlag, je Mitarbeiter änderbar). */
+async function uebertragSheet(jahr) {
+  const ma = (await store.list('mitarbeiter')).filter((m) => !m._geloescht);
+  const land = betrieb.bundesland || 'NW';
+  const vorschlag = uebertragVorschlag(ma, jahr, { land });
+  if (!vorschlag.length) { toast('Keine Mitarbeiter mit Urlaubsanspruch – bitte zuerst in der Akte unter „Vertrag“ eintragen.'); return; }
+  const s = sheet(`<h3>Resturlaub ${jahr} → ${jahr + 1}</h3>
+    <p class="mute klein">Vorschlag: Rest aus ${jahr} (nicht genommener und nicht geplanter Urlaub). Werte kannst du ändern, z. B. wenn ihr eine Obergrenze habt. Übertragener Urlaub verfällt nach dem Bundesurlaubsgesetz in der Regel am 31. März, wenn ihr rechtzeitig darauf hingewiesen habt – das prüft die App nicht.</p>
+    <form id="ueb"><div class="karte">${vorschlag.map((v) => `<label class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(v.name)}</span><span class="zeile-sub">Rest ${jahr}: ${esc(tageZahl(v.rest))} Tage${v.vorhanden !== null ? ` · bisher eingetragen: ${esc(tageZahl(v.vorhanden))}` : ''}</span></span>
+      <input name="${esc(v.id)}" inputmode="decimal" value="${esc(tageZahl(v.vorhanden ?? v.rest))}" style="width:5.5em;text-align:right" aria-label="Übertrag ${esc(v.name)}"></label>`).join('')}</div>
+      <button class="btn block" type="submit" style="margin-top:12px">Übertrag für ${jahr + 1} speichern</button></form>`);
+  s.querySelector('#ueb').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const fd = formularDaten(e.target);
+      const neu = vorschlag.map((v) => { const m = ma.find((x) => x.id === v.id); return [m, mitUebertrag(m, jahr + 1, fd[v.id])]; });
+      for (const [m, urlaubUebertrag] of neu) await speichereAkte(m, m, { urlaubUebertrag });
+      toast(`Resturlaub nach ${jahr + 1} übertragen`, 'ok');
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/** Übertrag eines Mitarbeiters für ein Jahr einzeln ändern (Akte). */
+function uebertragEinzeln(m, eigen, jahr) {
+  const s = sheet(`<h3>Übertrag aus ${jahr - 1} · ${esc(m.name)}</h3>
+    <form id="ue1"><label class="feld"><span>Tage (halbe Tage erlaubt)</span><input name="tage" inputmode="decimal" value="${esc(tageZahl(Number(m.urlaubUebertrag?.[String(jahr)]) || 0))}"></label>
+    <button class="btn block" type="submit">Speichern</button></form>`);
+  s.querySelector('#ue1').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await speichereAkte(m, eigen, { urlaubUebertrag: mitUebertrag(m, jahr, formularDaten(e.target).tage) });
+      toast('Gespeichert', 'ok');
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
 }
 
 async function renderMitarbeiterAkte(id) {
@@ -7656,7 +7813,7 @@ async function renderMitarbeiterAkte(id) {
     <div class="kacheln ma-kacheln">
       <div class="kachel"><b>${esc(stundenText(jetzt.ist))}</b><span class="kachel-sub">${esc(MONATE[Number(jetzt.monat.slice(5, 7)) - 1])}${jetzt.mitSoll ? ` · Soll ${esc(stundenText(jetzt.soll))}` : ''}</span></div>
       <div class="kachel"><b class="${konto.saldo < 0 ? 'rot' : ''}">${esc(stundenText(konto.saldo, { vorzeichen: true }))}</b><span class="kachel-sub">Zeitkonto (${konto.wochen} freigegebene Wochen)</span></div>
-      <div class="kachel"><b class="${urlaub.rest < 0 ? 'rot' : ''}">${esc(tageText(urlaub.rest))}</b><span class="kachel-sub">Resturlaub ${jahr} (von ${esc(tageText(urlaub.anspruch))})</span></div>
+      <div class="kachel"><b class="${urlaub.rest < 0 ? 'rot' : ''}">${esc(tageText(urlaub.rest))}</b><span class="kachel-sub">Resturlaub ${jahr} (von ${esc(tageText(urlaub.anspruch + urlaub.uebertrag))}${urlaub.uebertrag ? `, davon ${esc(tageText(urlaub.uebertrag))} aus ${jahr - 1}` : ''})</span></div>
     </div>
 
     <h2 class="h2">Stunden je Monat</h2>
@@ -7666,8 +7823,9 @@ async function renderMitarbeiterAkte(id) {
     </table></div>
     <p class="mute klein">Soll bis heute aus Wochenstunden und Arbeitstagen; Urlaub und Krankheit zählen als erfüllt, Feiertage (${esc(BUNDESLAENDER.find(([k]) => k === land)?.[1] || land)}) sind abgezogen. Ist aus der Zeiterfassung${tafel.eigen ? '' : ' (Werkora)'}. <a href="#/team/zeiten">Zeiten ansehen</a></p>
 
+    <div id="urlaub-antraege"></div>
     <h2 class="h2">Urlaub & Abwesenheit <small>${abw.length || ''}</small></h2>
-    <p class="mute klein" style="margin-top:-6px">${jahr}: genommen ${esc(tageText(urlaub.genommen))}, geplant ${esc(tageText(urlaub.geplant))}, Rest ${esc(tageText(urlaub.rest))}</p>
+    <p class="mute klein" style="margin-top:-6px">${jahr}: Anspruch ${esc(tageText(urlaub.anspruch))}, Übertrag aus ${jahr - 1} ${esc(tageText(urlaub.uebertrag))} <button type="button" class="link-knopf" id="ueb-einzeln">ändern</button>, genommen ${esc(tageText(urlaub.genommen))}, geplant ${esc(tageText(urlaub.geplant))}, Rest ${esc(tageText(urlaub.rest))}</p>
     ${abw.length ? `<div class="karte">${abw.slice(0, 30).map((a) => `<button type="button" class="zeile" data-abw="${esc(a.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(art(ABWESENHEITEN, a.art))}${a.halb ? ' (halber Tag)' : ''}</span><span class="zeile-sub">${esc(a.von === a.bis ? formatDatum(a.von) : `${formatDatum(a.von)} – ${formatDatum(a.bis)}`)}${a.notiz ? ` · ${esc(a.notiz)}` : ''}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
     <button type="button" class="btn sekundaer block" id="abw-neu" style="margin-top:10px">＋ Urlaub, Krankheit … eintragen</button>
 
@@ -7704,6 +7862,8 @@ async function renderMitarbeiterAkte(id) {
   view.querySelector('#ma-bearbeiten')?.addEventListener('click', () => mitarbeiterSheet(eigen || m, alle));
   view.querySelectorAll('[data-akte-teil]').forEach((b) => b.addEventListener('click', () => akteSheet(m, eigen, b.dataset.akteTeil)));
   view.querySelector('#abw-neu').addEventListener('click', () => abwesenheitSheet(m, eigen, null));
+  view.querySelector('#ueb-einzeln').addEventListener('click', () => uebertragEinzeln(m, eigen, jahr));
+  zeigeUrlaubAntraege(view.querySelector('#urlaub-antraege'), { mitarbeiterId: m.id, verlauf: true }).catch(() => {});
   view.querySelectorAll('[data-abw]').forEach((b) => b.addEventListener('click', () => abwesenheitSheet(m, eigen, (m.abwesenheiten || []).find((a) => a.id === b.dataset.abw))));
   bindeAkte(eintraege, { mitarbeiterId: m.id });
 }
@@ -7806,6 +7966,7 @@ function mitarbeiterSheet(m, alle, { danach = null } = {}) {
     try {
       const neu = mitarbeiterDatensatz(formularDaten(e.target), { id: uid(), alt: m || {} });
       await store.put('mitarbeiter', neu);
+      await spiegleUrlaub(neu);
       toast(m ? 'Gespeichert' : `${neu.name} angelegt`, 'ok');
       if (danach) { schliesseSheet(); danach(neu); } else route();
     } catch (err) { toast(err.message, 'fehler'); }

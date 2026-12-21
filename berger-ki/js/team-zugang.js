@@ -13,6 +13,7 @@ import { pushMelde, oeffnePushEinstellungen } from './push.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, CHAT_SAMMLUNG } from './chat.js';
 import { oeffneChat } from './chat-ansicht.js';
 import { FAHRT_ARTEN, FAHRT_ART_NAME, fahrt, fahrtenVon, naechsterKmStand, fahrtVorschlaege } from './fahrtenbuch.js';
+import { urlaubsantrag, zieheZurueck, kontoAusSpiegel, urlaubstageIm, zeitraumText } from './urlaub.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl } from './sprache.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
@@ -63,11 +64,12 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   const ctx = { view, nutzer, maId, name, eigen, abmelden, fotoQueue };
   if (teile[0] === 'b' && teile[1]) return renderBaustelle({ ...ctx, id: teile[1], chatAuf: teile[2] === 'chat' });
   if (eigen && teile[0] === 'zeiten') return renderZeiten({ ...ctx, wocheRoh: teile[1] });
+  if (eigen && teile[0] === 'urlaub') return renderUrlaub(ctx);
   if (teile[0] === 'fahrten') return renderFahrten(ctx);
   return renderListe(ctx);
 }
 
-const reiter = (aktiv) => `<nav class="reiter" aria-label="${esc(tx('Bereiche'))}"><a href="#/" class="${aktiv === 'liste' ? 'aktiv' : ''}">🏗 ${esc(tx('Baustellen'))}</a><a href="#/zeiten" class="${aktiv === 'zeiten' ? 'aktiv' : ''}">⏱ ${esc(tx('Meine Zeiten'))}</a></nav>`;
+const reiter = (aktiv) => `<nav class="reiter" aria-label="${esc(tx('Bereiche'))}"><a href="#/" class="${aktiv === 'liste' ? 'aktiv' : ''}">🏗 ${esc(tx('Baustellen'))}</a><a href="#/zeiten" class="${aktiv === 'zeiten' ? 'aktiv' : ''}">⏱ ${esc(tx('Meine Zeiten'))}</a><a href="#/urlaub" class="${aktiv === 'urlaub' ? 'aktiv' : ''}">🌴 ${esc(tx('Urlaub'))}</a></nav>`;
 
 // ---------------------------------------------------------------------------
 // Zeiterfassung (nur ohne Werkora; mit Werkora erfassen Mitarbeiter dort)
@@ -477,6 +479,104 @@ function fahrtenKarte(fahrzeuge) {
   if (!fahrzeuge.length) return '';
   return `<a class="karte zeile fahrten-karte" href="#/fahrten" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">🚗</span>
     <span class="zeile-main"><span class="zeile-titel">${esc(tx('Fahrtenbuch'))}</span><span class="zeile-sub">${esc(fahrzeuge.map((f) => f.name).join(', '))} · ${esc(tx('Fahrt eintragen'))}</span></span><span class="pfeil">›</span></a>`;
+}
+
+// ---------------------------------------------------------------------------
+// Urlaub: Resturlaub sehen, beantragen, offene Anträge zurückziehen
+// ---------------------------------------------------------------------------
+const tageTxt = (n) => tx(Math.abs(n) === 1 ? '{n} Tag' : '{n} Tage', { n: zahl(Math.round(n * 10) / 10) });
+const ANTRAG_MARKE = { offen: ['grau', 'Offen'], genehmigt: ['ok', 'Genehmigt'], abgelehnt: ['rot', 'Abgelehnt'], zurueckgezogen: ['grau', 'Zurückgezogen'] };
+const zeitraum = (a) => `${zeitraumText(a, formatDatum)}${a.halb ? ` (${tx('halber Tag')})` : ''}`;
+
+async function renderUrlaub({ view, nutzer, maId, name, eigen, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('urlaub')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const jahr = Number(heute.slice(0, 4));
+  const [staende, antraege] = await Promise.all([
+    store.abfrage('urlaubskonten', 'mitarbeiterId', '==', maId).catch(() => []),
+    store.abfrage('urlaubsantraege', 'mitarbeiterId', '==', maId).then((l) => l.filter((a) => !a._geloescht)).catch(() => []),
+  ]);
+  const stand = staende[0] || null;
+  const neu = () => renderUrlaub({ view, nutzer, maId, name, eigen, abmelden });
+  // nächstes Jahr zeigen, sobald es dafür etwas gibt (oder ab Oktober)
+  const jahre = [jahr];
+  const naechstes = String(jahr + 1);
+  if (heute.slice(5, 7) >= '10' || stand?.uebertrag?.[naechstes] !== undefined || [...antraege, ...(stand?.urlaub || [])].some((a) => a.bis >= `${naechstes}-01-01` && a.status !== 'zurueckgezogen' && a.status !== 'abgelehnt')) jahre.push(jahr + 1);
+  const karte = (j) => {
+    const k = kontoAusSpiegel(stand, j, { heute, antraege });
+    const teile = [
+      [tx('Anspruch'), k.anspruch], [tx('Übertrag aus {jahr}', { jahr: j - 1 }), k.uebertrag], [tx('genommen'), k.genommen],
+      [tx('geplant'), k.geplant], [tx('beantragt'), k.beantragt],
+    ].filter(([, n], i) => i === 0 || n);
+    return `<div class="kachel"><b class="${k.frei < 0 ? 'rot' : ''}">${esc(tageTxt(k.frei))}</b><span class="kachel-sub">${esc(tx('noch frei {jahr}', { jahr: j }))}</span>
+      <span class="kachel-sub">${teile.map(([l, n]) => `${esc(l)}: ${esc(zahl(n))}`).join(' · ')}</span></div>`;
+  };
+  const liste = [...antraege].sort((a, b) => b.von.localeCompare(a.von)).slice(0, 30);
+  const ausAntrag = new Set(antraege.map((a) => a.id));
+  const vomBuero = (stand?.urlaub || []).filter((u) => u.bis >= heute && !ausAntrag.has(u.id));
+  view.innerHTML = `${kopfzeile(name)}${reiter('urlaub')}
+    <h1 class="h1">🌴 ${esc(tx('Mein Urlaub'))}</h1>
+    ${stand ? `<div class="kacheln">${jahre.map(karte).join('')}</div>` : `<p class="hinweis-band">${esc(tx('Das Büro hat deinen Urlaubsanspruch noch nicht eingetragen. Beantragen kannst du trotzdem.'))}</p>`}
+    <button type="button" class="btn block" id="urlaub-neu" style="margin-top:12px">＋ ${esc(tx('Urlaub beantragen'))}</button>
+    ${liste.length ? `<h2 class="h2">${esc(tx('Meine Anträge'))}</h2><div class="karte">${liste.map((a) => {
+      const [farbe, text] = ANTRAG_MARKE[a.status] || ANTRAG_MARKE.offen;
+      return `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(zeitraum(a))}</span>
+        <span class="zeile-sub">${esc([tageTxt(a.tage), a.notiz, a.antwort ? `${tx('Büro')}: ${a.antwort}` : ''].filter(Boolean).join(' · '))}${istAusstehend(a) ? ` · ${esc(tx('wird gesendet'))}` : ''}</span></span>
+        <span class="marke ${farbe}">${esc(tx(text))}</span>${a.status === 'offen' && !istAusstehend(a) ? `<button type="button" class="btn klein sekundaer" data-zurueck="${esc(a.id)}">${esc(tx('Zurückziehen'))}</button>` : ''}</div>`;
+    }).join('')}</div>` : ''}
+    ${vomBuero.length ? `<h2 class="h2">${esc(tx('Vom Büro eingetragen'))}</h2><div class="karte">${vomBuero.map((u) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(zeitraum(u))}</span></span><span class="marke ok">${esc(tx('Genehmigt'))}</span></div>`).join('')}</div>` : ''}
+    <p class="mute klein">${esc(tx('Gezählt werden nur Arbeitstage, Wochenenden und Feiertage nicht. Krankheit trägt weiter das Büro ein.'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelector('#urlaub-neu').addEventListener('click', () => urlaubFormular({ stand, antraege, maId, name, nutzer, fertig: neu }));
+  view.querySelectorAll('[data-zurueck]').forEach((b) => b.addEventListener('click', async () => {
+    const a = antraege.find((x) => x.id === b.dataset.zurueck);
+    if (!a || !(await bestaetigen(tx('Antrag für {zeitraum} zurückziehen?', { zeitraum: zeitraum(a) }), { ja: tx('Zurückziehen'), nein: tx('Abbrechen') }))) return;
+    try {
+      await store.put('urlaubsantraege', zieheZurueck(a));
+      toast(tx('Antrag zurückgezogen'), 'ok');
+    } catch (err) { toast(istNetzFehler(err) ? tx('Kein Netz – bitte gleich noch einmal.') : fehlerText(err), 'fehler'); }
+    neu();
+  }));
+}
+
+function urlaubFormular({ stand, antraege, maId, name, nutzer, fertig }) {
+  const heute = heuteIso();
+  const s = sheet(`<h3>🌴 ${esc(tx('Urlaub beantragen'))}</h3>
+    <form id="uf">
+      <div class="reihe">
+        <label class="feld"><span>${esc(tx('Von'))}</span><input name="von" type="date" min="${heute}" required></label>
+        <label class="feld"><span>${esc(tx('Bis'))}</span><input name="bis" type="date" min="${heute}"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="halb"> <span>${esc(tx('Halber Tag (nur bei einem Tag)'))}</span></label>
+      <label class="feld"><span>${esc(tx('Bemerkung (optional)'))}</span><input name="notiz" maxlength="300" placeholder="${esc(tx('z. B. Familienfeier'))}"></label>
+      <p class="mute" id="uf-tage" aria-live="polite"></p>
+      <button class="btn block" type="submit">${esc(tx('Antrag senden'))}</button>
+    </form>`);
+  const form = s.querySelector('#uf');
+  const zeige = () => {
+    const von = form.von.value;
+    const bis = form.bis.value || von;
+    if (form.bis.value && form.bis.value < von) form.bis.value = von;
+    const n = von ? urlaubstageIm({ von, bis: bis < von ? von : bis, halb: form.halb.checked && von === bis }, { tageProWoche: stand?.arbeitstage, land: stand?.land }) : 0;
+    s.querySelector('#uf-tage').textContent = von ? tx('= {tage} Arbeitstage', { tage: zahl(n) }) : '';
+  };
+  form.addEventListener('input', zeige);
+  form.von.addEventListener('change', () => { if (!form.bis.value || form.bis.value < form.von.value) form.bis.value = form.von.value; zeige(); });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const d = formularDaten(form);
+      const a = urlaubsantrag({ ...d, halb: form.halb.checked }, { id: uid(), mitarbeiterId: maId, uid: nutzer.uid, name, stand, bisher: antraege, heute });
+      const geschrieben = store.put('urlaubsantraege', a);
+      if (online()) await geschrieben;
+      else geschrieben.catch((err) => toast(fehlerText(err), 'fehler'));
+      pushMelde('meldung', { titel: '🌴 Urlaubsantrag', text: `${name}: ${zeitraumText(a, formatDatum)}${a.halb ? ' (halber Tag)' : ''} · ${String(a.tage).replace('.', ',')} ${a.tage === 1 ? 'Tag' : 'Tage'}`, url: `#/mitarbeiter/${encodeURIComponent(maId)}` });
+      schliesseSheet();
+      toast(`${tx('Urlaubsantrag gesendet')}${online() ? '' : ` (${tx('wird gesendet, sobald Netz da ist')})`}`, 'ok');
+      fertig();
+    } catch (err) { toast(istNetzFehler(err) ? tx('Kein Netz – bitte gleich noch einmal.') : fehlerText(err), 'fehler'); }
+  });
 }
 
 async function renderFahrten({ view, nutzer, maId, name, eigen, abmelden }) {
