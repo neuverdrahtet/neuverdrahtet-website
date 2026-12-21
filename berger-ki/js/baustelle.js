@@ -5,6 +5,7 @@
 // Meldungen ins Projekt. Reine Logik ohne DOM, in Node testbar.
 import { tagebuchEintrag, mitTagebuch, mangel, checklistePunkte, hakeCheckliste, akteEintrag, kundenName, anzeigeTitel } from './logik.js';
 import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
+import { regiebericht } from './regie.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
 export const MELDUNG_ARTEN = {
@@ -14,6 +15,7 @@ export const MELDUNG_ARTEN = {
   check: 'Checkliste',
   foto: 'Foto',
   notiz: 'Notiz',
+  regie: 'Regiebericht',
 };
 
 const text = (t, max = 2000) => String(t ?? '').trim().slice(0, max);
@@ -78,6 +80,10 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
   } else if (art === 'foto') {
     if (!daten.url) throw new Error('Foto fehlt.');
     d = { url: String(daten.url), pfad: String(daten.pfad || ''), name: text(daten.name, 120) || 'Foto', mime: text(daten.mime, 60), groesse: Number(daten.groesse) || 0, notiz: text(daten.notiz, 500) };
+  } else if (art === 'regie') {
+    const r = regiebericht(daten, { id, quelle: 'team', erstelltVon: name });
+    if (!r.unterschrift) throw new Error('Bitte den Kunden unterschreiben lassen.');
+    d = { datum: r.datum, arbeiten: r.arbeiten, lohn: r.lohn, material: r.material, unterschrift: r.unterschrift };
   } else {
     const t = text(daten.text);
     if (!t) throw new Error('Bitte einen Text eingeben.');
@@ -114,6 +120,11 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
           id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: m.daten.notiz ? `${m.daten.name} – ${m.daten.notiz}` : `${m.daten.name}${von}`,
           mime: m.daten.mime, groesse: m.daten.groesse, pfad: m.daten.pfad, url: m.daten.url, jetzt: m.am,
         }));
+      } else if (m.art === 'regie') {
+        if (!(p.regieberichte || []).some((r) => r.id === m.id)) {
+          const r = regiebericht(m.daten, { id: m.id, quelle: 'team', erstelltVon: m.name || '', jetzt: m.am });
+          p = { ...p, regieberichte: [...(p.regieberichte || []), r] };
+        }
       } else if (m.art === 'notiz') {
         akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
       } else continue;

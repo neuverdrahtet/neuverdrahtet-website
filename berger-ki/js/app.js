@@ -30,6 +30,8 @@ import {
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
+import { regiebericht, regieAbrechnen, regieAbrechnungZurueck, regieStatus, regieKurz, regieStunden, REGIE_STATUS_TEXT } from './regie.js';
+import { regieFormular, regieZusammenfassung } from './regie-ansicht.js';
 import { links, terminLinks, rechnungLinks, portale } from './links.js';
 import { markiereFoto } from './markieren.js';
 import { PORTAL_TAGE, portalInhalt, portalPdfs, pruefwert, dateiId } from './portal.js';
@@ -1878,6 +1880,7 @@ async function renderProjekt(id) {
     </div>
     ${terminAbschnitt(p)}
     ${teamAbschnitt(p)}
+    ${regieAbschnitt(p)}
     </div><div class="spalte-haupt">
 
     ${p.ergebnis ? `
@@ -1931,7 +1934,7 @@ async function renderProjekt(id) {
           </div>` : ''}
         ${abschlagAbschnitt(p)}
         ${nachtragAbschnitt(p)}
-        ${p.angebot || p.rechnung || p.werkora?.wartungId || p.vertragId ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
+        ${p.angebot || p.rechnung || p.werkora?.wartungId || p.vertragId || (p.regieberichte || []).some((r) => r.abgerechnet) ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
         ${p.rechnung && p.status !== 'bezahlt' && p.rechnung.faelligAm < heuteIso() ? `<button type="button" class="btn warn block" id="mahnen">⚠ Überfällig seit ${esc(formatDatum(p.rechnung.faelligAm))} – mahnen</button>` : ''}
         ${p.rechnung ? (p.status === 'bezahlt' ? einbehaltAnzeige(p) : `
           <button type="button" class="btn sekundaer block" id="bezahlt-dialog">✓ Als bezahlt markieren</button>`) : p.angebot ? `
@@ -2048,6 +2051,7 @@ async function renderProjekt(id) {
   }));
   view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
   bindeTeamAbschnitt(p);
+  bindeRegie(p, kunde);
   zeichneChatKnopf(p).catch((err) => console.warn('Chat:', err?.message));
   if (chatNachRoute === p.id) { chatNachRoute = null; setTimeout(() => oeffneBueroChat(p), 0); }
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
@@ -4094,6 +4098,128 @@ function pdfSheet({ titel, untertitel = '', kunde, erzeuge, mail, extra = '' }) 
   const zu = s.closest('.sheet-bg');
   zu.addEventListener('click', (e) => { if (e.target === zu) route(); });
   return s;
+}
+
+// ---------------------------------------------------------------------------
+// Regieberichte (Stundenlohnarbeiten mit Kundenunterschrift)
+// ---------------------------------------------------------------------------
+function regieAbschnitt(p) {
+  const liste = [...(p.regieberichte || [])].sort((a, b) => b.datum.localeCompare(a.datum));
+  if (!liste.length && p.rechnung) return '';
+  const offen = liste.filter((r) => r.unterschrift && !r.abgerechnet);
+  const marke = (r) => { const st = regieStatus(r); return `<span class="marke ${st === 'abgerechnet' ? 'grau' : st === 'unterschrieben' ? 'ok' : ''}">${st === 'unterschrieben' ? '✍ ' : ''}${esc(REGIE_STATUS_TEXT[st])}</span>`; };
+  return `
+    <h2 class="h2">Regieberichte <small>${liste.length ? `${esc(formatMenge(liste.reduce((s, r) => s + regieStunden(r), 0)))} Std.` : 'Stundenlohnarbeiten'}</small></h2>
+    ${liste.length ? `<div class="karte">${liste.map((r) => `
+      <button type="button" class="zeile" data-regie="${esc(r.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(formatDatum(r.datum))} · ${esc(regieKurz(r))} ${marke(r)}</span>
+        <span class="zeile-sub">${esc(r.arbeiten.slice(0, 90))}${r.quelle === 'team' && r.erstelltVon ? ` · von ${esc(r.erstelltVon)}` : ''}</span></span>
+        <span class="pfeil">›</span>
+      </button>`).join('')}</div>` : '<p class="mute klein">Stunden und Material vor Ort festhalten und vom Kunden unterschreiben lassen – danach mit einem Tipp in die Rechnung übernehmen.</p>'}
+    ${p.rechnung ? '' : '<button type="button" class="btn sekundaer block" id="regie-neu">✍ Regiebericht (Stunden & Material)</button>'}
+    ${offen.length && !p.rechnung ? `<button type="button" class="btn block" id="regie-abrechnen" style="margin-top:8px">🧾 ${offen.length} unterschriebene${offen.length === 1 ? 'n Bericht' : ' Berichte'} abrechnen</button>` : ''}`;
+}
+
+function bindeRegie(p, kunde) {
+  view.querySelector('#regie-neu')?.addEventListener('click', () => regieBearbeiten(p, kunde));
+  view.querySelector('#regie-abrechnen')?.addEventListener('click', () => regieAbrechnenDialog(p));
+  view.querySelectorAll('[data-regie]').forEach((b) => b.addEventListener('click', () => regieSheet(p, kunde, (p.regieberichte || []).find((r) => r.id === b.dataset.regie))));
+}
+
+async function regieBearbeiten(p, kunde, alt = null) {
+  const [ma, preise] = await Promise.all([tafel.mitarbeiter().catch(() => []), store.list('preise').catch(() => [])]);
+  const namen = [...new Set([...(p.mitarbeiterIds || []).map((id) => ma.find((m) => m.id === id)?.name), ...ma.filter((m) => !m.ausgeschieden).map((m) => m.name), meinName()].filter(Boolean))];
+  const material = [...new Set([...preise.filter((x) => !x._geloescht).map((x) => x.bezeichnung), ...materialListe(p).map((m) => m.bezeichnung)].filter(Boolean))];
+  const daten = await regieFormular({
+    vorgabe: alt || {}, namen, material, ohneUnterschriftErlaubt: true,
+    kundeName: kunde ? [kunde.vorname, kunde.nachname].filter(Boolean).join(' ') || kunde.firma || '' : '', ort: kunde?.ort || betrieb.ort || '',
+  });
+  if (!daten) return;
+  try {
+    const aktuell = await store.get('projekte', p.id) || p;
+    const r = regiebericht(daten, { id: uid(), alt, erstelltVon: meinName() || betrieb.inhaber || '' });
+    await speichereProjekt({ ...aktuell, regieberichte: [...(aktuell.regieberichte || []).filter((x) => x.id !== r.id), r] });
+    schliesseSheet();
+    toast(r.unterschrift ? `Regiebericht unterschrieben von ${r.unterschrift.name}` : 'Regiebericht gespeichert – noch nicht unterschrieben', 'ok');
+    route({ scroll: window.scrollY });
+  } catch (err) { toast(err.message, 'fehler'); }
+}
+
+function regieSheet(p, kunde, r) {
+  if (!r) return;
+  const st = regieStatus(r);
+  const s = sheet(`
+    <h3>Regiebericht vom ${esc(formatDatum(r.datum))}</h3>
+    <p class="mute" style="margin-top:-8px">${esc(REGIE_STATUS_TEXT[st])}${r.unterschrift ? ` · ${esc(r.unterschrift.name)}, ${esc(formatDatum(r.unterschrift.datum))}` : ''}${r.erstelltVon ? ` · erfasst von ${esc(r.erstelltVon)}` : ''}${r.abgerechnet ? ` · übernommen am ${esc(formatDatum(r.abgerechnet.am))}` : ''}</p>
+    <p class="text" style="white-space:pre-line">${esc(r.arbeiten)}</p>
+    ${(r.lohn || []).length ? `<div class="label">Arbeitszeit · ${esc(formatMenge(regieStunden(r)))} Std.</div><div class="karte">${r.lohn.map((z) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(z.name)}</span></span><span>${esc(formatMenge(z.stunden))} Std.</span></div>`).join('')}</div>` : ''}
+    ${(r.material || []).length ? `<div class="label">Material</div><div class="karte">${r.material.map((z) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(z.text)}</span></span><span>${esc(formatMenge(z.menge))} ${esc(z.einheit)}</span></div>`).join('')}</div>` : ''}
+    ${r.unterschrift ? `<img class="regie-unterschrift" src="${esc(r.unterschrift.bild)}" alt="Unterschrift ${esc(r.unterschrift.name)}">` : ''}
+    <div class="stack" style="margin-top:14px">
+      <button type="button" class="btn block" data-r="pdf">📄 PDF für den Kunden</button>
+      ${!r.unterschrift ? '<button type="button" class="btn block" data-r="unterschreiben">✍ Jetzt unterschreiben lassen</button>' : ''}
+      ${!r.abgerechnet ? `<button type="button" class="btn sekundaer block" data-r="bearbeiten">✎ Bearbeiten${r.unterschrift ? ' (Unterschrift wird aufgehoben)' : ''}</button>` : ''}
+      ${r.abgerechnet && !p.rechnung ? '<button type="button" class="btn sekundaer block" data-r="zurueck">↩ Übernahme zurücknehmen</button>' : ''}
+      ${!r.abgerechnet ? '<button type="button" class="btn gefahr block" data-r="loeschen">Bericht löschen</button>' : ''}
+    </div>`);
+  const speichere = async (aendern, meldung) => {
+    const aktuell = await store.get('projekte', p.id) || p;
+    await speichereProjekt(aendern(aktuell));
+    schliesseSheet();
+    if (meldung) toast(meldung, 'ok');
+    route({ scroll: window.scrollY });
+  };
+  s.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', async () => {
+    const a = b.dataset.r;
+    try {
+      if (a === 'pdf') {
+        pdfSheet({
+          titel: 'Regiebericht', untertitel: `${formatDatum(r.datum)} · ${regieKurz(r)}`, kunde,
+          erzeuge: async () => (await import('./pdf.js')).regiePdf({ projekt: p, betrieb, kunde, bericht: r }),
+          mail: { betreff: `Regiebericht vom ${formatDatum(r.datum)} – ${anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei erhalten Sie den Regiebericht vom ${formatDatum(r.datum)} zu Ihrer Unterlage.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+        });
+      } else if (a === 'unterschreiben') {
+        const u = await unterschreibenLassen({ titel: 'Regiebericht unterschreiben', text: regieZusammenfassung(r), name: kunde ? [kunde.vorname, kunde.nachname].filter(Boolean).join(' ') || kunde.firma || '' : '', ort: kunde?.ort || '' });
+        if (!u) return;
+        await speichere((x) => ({ ...x, regieberichte: (x.regieberichte || []).map((y) => (y.id === r.id ? { ...y, unterschrift: u, geaendertAm: new Date().toISOString() } : y)) }), `Unterschrieben von ${u.name}`);
+      } else if (a === 'bearbeiten') {
+        if (r.unterschrift && !(await bestaetigen('Beim Bearbeiten wird die Unterschrift des Kunden aufgehoben. Danach bitte erneut unterschreiben lassen.', { ja: 'Bearbeiten', gefahr: false }))) return;
+        regieBearbeiten(p, kunde, { ...r, unterschrift: null });
+      } else if (a === 'zurueck') {
+        if (!(await bestaetigen('Die Positionen dieses Berichts (und gemeinsam übernommener Berichte) wieder aus der Kalkulation entfernen?', { ja: 'Zurücknehmen' }))) return;
+        await speichere((x) => regieAbrechnungZurueck(x, r.id), 'Übernahme zurückgenommen');
+      } else if (a === 'loeschen') {
+        if (!(await bestaetigen(`Regiebericht vom ${formatDatum(r.datum)} löschen?`, { ja: 'Löschen' }))) return;
+        await speichere((x) => ({ ...x, regieberichte: (x.regieberichte || []).filter((y) => y.id !== r.id) }), 'Regiebericht gelöscht');
+      }
+    } catch (err) { toast(err.message, 'fehler'); }
+  }));
+}
+
+function regieAbrechnenDialog(p) {
+  const offen = (p.regieberichte || []).filter((r) => r.unterschrift && !r.abgerechnet).sort((a, b) => a.datum.localeCompare(b.datum));
+  const s = sheet(`
+    <h3>Regieberichte abrechnen</h3>
+    <p class="mute" style="margin-top:-8px">Die Stunden und das Material kommen als Positionen in die Kalkulation – danach wie gewohnt die Rechnung erstellen. Materialpreise kommen aus „Eigene Preise“; fehlende bitte nachtragen.</p>
+    <form id="raf">
+      <div class="karte">${offen.map((r) => `<label class="zeile check-zeile"><input type="checkbox" name="r" value="${esc(r.id)}" checked><span class="zeile-main"><span class="zeile-titel">${esc(formatDatum(r.datum))} · ${esc(regieKurz(r))}</span><span class="zeile-sub">${esc(r.arbeiten.slice(0, 80))}</span></span></label>`).join('')}</div>
+      <label class="feld" style="margin-top:12px"><span>Stundensatz netto (€)</span><input name="satz" inputmode="decimal" value="${esc(String(betrieb.stundensatz || '').replace('.', ','))}" required></label>
+      <button class="btn block" type="submit">In die Kalkulation übernehmen</button>
+    </form>`);
+  s.querySelector('#raf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ids = [...e.target.querySelectorAll('input[name="r"]:checked')].map((c) => c.value);
+    const satz = Number(String(e.target.satz.value).replace(',', '.'));
+    if (!(satz >= 0)) { toast('Stundensatz bitte als Zahl.', 'fehler'); return; }
+    try {
+      const [aktuell, preise] = await Promise.all([store.get('projekte', p.id), store.list('preise').catch(() => [])]);
+      const { projekt, positionen, ohnePreis } = regieAbrechnen(aktuell || p, ids, { stundensatz: satz, preise, neueId: uid });
+      await speichereProjekt(projekt);
+      schliesseSheet();
+      toast(`${positionen.length} Position${positionen.length === 1 ? '' : 'en'} übernommen${ohnePreis ? ` – bei ${ohnePreis} fehlt noch der Preis` : ''}`, ohnePreis ? 'fehler' : 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
 }
 
 // ---------------------------------------------------------------------------

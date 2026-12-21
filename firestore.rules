@@ -742,7 +742,7 @@ service cloud.firestore {
           && request.resource.data.id == id
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.mitarbeiterId == bkMitarbeiterId()
-          && request.resource.data.art in ['tagebuch', 'mangel', 'mangelErledigt', 'check', 'foto', 'notiz']
+          && request.resource.data.art in ['tagebuch', 'mangel', 'mangelErledigt', 'check', 'foto', 'notiz', 'regie']
           && request.resource.data.daten is map
           && request.resource.data.name is string && request.resource.data.name.size() <= 80
           && request.resource.data.am is string && request.resource.data.am.size() <= 40

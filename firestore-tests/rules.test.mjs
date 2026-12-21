@@ -1167,6 +1167,16 @@ await pruefe('R94: Urlaub: Mitarbeiter liest eigenen Urlaubsstand, beantragt und
   await assertFails(getDoc(K(bergerDb('kunde-1'), 'ma-2')), 'Kunde liest Konto nicht');
 });
 
+await pruefe('R95: Regiebericht: Mitarbeiter meldet ihn mit Kundenunterschrift zur eigenen Baustelle', async () => {
+  const ma = bergerDb('mitarbeiter-2');
+  const regie = (id, extra = {}) => meld(id, { art: 'regie', daten: { datum: '2026-12-21', arbeiten: 'Steckdosen getauscht', lohn: [{ name: 'Max', stunden: 2.5 }], material: [{ text: 'Steckdose', menge: 3, einheit: 'Stk.' }], unterschrift: { bild: 'data:image/png;base64,AAAA', name: 'Erika Muster', ort: 'Essen', zeitpunkt: '2026-12-21T10:00:00.000Z', datum: '2026-12-21' } }, ...extra });
+  await assertSucceeds(setDoc(doc(ma, 'bergerKi', 'gemeinsam', 'meldungen', 'rg1'), regie('rg1')));
+  await assertFails(setDoc(doc(ma, 'bergerKi', 'gemeinsam', 'meldungen', 'rg2'), regie('rg2', { projektId: 'p9' })), 'fremde Baustelle');
+  await assertFails(setDoc(doc(ma, 'bergerKi', 'gemeinsam', 'meldungen', 'rg3'), regie('rg3', { mitarbeiterId: 'ma-3' })), 'fremder Name');
+  await assertFails(setDoc(doc(ma, 'bergerKi', 'gemeinsam', 'meldungen', 'rg4'), regie('rg4', { art: 'rechnung' })), 'unbekannte Art');
+  await assertFails(setDoc(doc(bergerDb('kunde-1'), 'bergerKi', 'gemeinsam', 'meldungen', 'rg5'), regie('rg5', { uid: 'kunde-1' })), 'Kunde');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

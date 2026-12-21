@@ -895,3 +895,12 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .tour-zahlen { margin-bottom: 18px; }
 .btn.tour-heute { flex-direction: column; gap: 0; line-height: 1.25; }
 .btn.tour-heute small { font-weight: 500; color: var(--mute); }
+
+/* Regiebericht */
+.regie-zeilen { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.regie-zeile { display: flex; gap: 6px; align-items: center; }
+.regie-zeile input { min-width: 0; flex: 1; min-height: 42px; border: 1px solid var(--linie, #ddd); border-radius: 10px; padding: 0 10px; font: inherit; background: #fff; }
+.regie-zeile input.regie-zahl { flex: 0 0 64px; padding: 0 8px; text-align: right; }
+.regie-zeile input.regie-einheit { flex: 0 0 70px; padding: 0 6px; }
+.regie-zeile .rund.klein-rund { flex: none; width: 32px; height: 32px; }
+.regie-unterschrift { display: block; max-width: 260px; width: 100%; margin: 12px 0 0; border-bottom: 1px solid #cbd5e1; }
