@@ -76,6 +76,8 @@ export const ki = {
   beleg: ({ datei }) => anfrage('/api/beleg', { method: 'POST', body: { datei } }),
   /** Angesagte Maße in Aufmaß-Zeilen umwandeln (zählt nicht zum Kontingent). */
   aufmass: ({ text, einheit, bezeichnung }) => anfrage('/api/aufmass', { method: 'POST', body: { text, einheit, bezeichnung } }),
+  /** Lieferanten-Preisliste auslesen: { datei } (Foto/PDF als data:-URL) oder { text } (Tabelle); zählt nicht zum Kontingent. */
+  preisliste: ({ datei, text }) => anfrage('/api/preisliste', { method: 'POST', body: datei ? { datei } : { text } }),
   fragen: ({ beschreibung, ort, bilder, gewerke }) => anfrage('/api/fragen', { method: 'POST', body: { beschreibung, ort, bilder, gewerke } }),
   kalkulation: ({ beschreibung, antworten, ort, bilder, betrieb, preise }) => anfrage('/api/kalkulation', {
     method: 'POST',
