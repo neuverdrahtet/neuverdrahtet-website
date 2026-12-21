@@ -34,6 +34,7 @@ import { unterschreibenLassen } from './unterschrift.js';
 import { regiebericht, regieAbrechnen, regieAbrechnungZurueck, regieStatus, regieKurz, regieStunden, REGIE_STATUS_TEXT } from './regie.js';
 import { regieFormular, regieZusammenfassung } from './regie-ansicht.js';
 import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
+import { ZAHLUNGSPLAN_VORLAGEN, zahlungsplan, planAusVorlage, ratenStand, naechsteRate, planAenderbar, planSumme } from './zahlungsplan.js';
 import { NACHFASS_MODI, NACHFASS_TEXT_STANDARD, nachfassEinstellungen, nachfassFaellig, nachfassMail, mitNachfassung, nachfassStand } from './nachfassen.js';
 import { links, terminLinks, rechnungLinks, portale } from './links.js';
 import { markiereFoto } from './markieren.js';
@@ -1948,6 +1949,7 @@ async function renderProjekt(id) {
               <button type="button" class="btn sekundaer" id="nachgefasst">✓ Nachgefasst</button>
             </div>
           </div>` : ''}
+        ${zahlungsplanAbschnitt(p)}
         ${abschlagAbschnitt(p)}
         ${nachtragAbschnitt(p)}
         ${p.angebot || p.rechnung || p.werkora?.wartungId || p.vertragId || (p.regieberichte || []).some((r) => r.abgerechnet) ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
@@ -2078,6 +2080,9 @@ async function renderProjekt(id) {
   view.querySelectorAll('[data-nachtrag]').forEach((b) => b.addEventListener('click', () => nachtragSheet(p, b.dataset.nachtrag)));
   view.querySelector('#mahnen')?.addEventListener('click', async () => mahnDialog(p, p.rechnung, await store.get('kunden', p.kundeId)));
   view.querySelector('#abnahme')?.addEventListener('click', () => (p.abnahme ? abnahmeSheet(p) : abnahmeDialog(p)));
+  view.querySelector('#plan-neu')?.addEventListener('click', () => zahlungsplanSheet(p));
+  view.querySelector('#plan-aendern')?.addEventListener('click', () => zahlungsplanSheet(p));
+  view.querySelector('#rate-abrechnen')?.addEventListener('click', (e) => rateAbrechnenDialog(p, e.currentTarget.dataset.rate));
   view.querySelector('#abschlag-neu')?.addEventListener('click', () => {
     if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => abschlagDialog(neu) }); return; }
     abschlagDialog(p);
@@ -3735,6 +3740,122 @@ async function nachtragSheet(p, id) {
 // ---------------------------------------------------------------------------
 // Abschlagsrechnungen
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Zahlungsplan: Raten im Angebot, je Rate eine Abschlagsrechnung
+// ---------------------------------------------------------------------------
+const RATE_MARKE = { offen: ['grau', 'offen'], abgerechnet: ['warn', 'abgerechnet'], bezahlt: ['ok', 'bezahlt'], schluss: ['warn', 'Schlussrechnung'] };
+
+function zahlungsplanAbschnitt(p) {
+  if (!p.ergebnis?.positionen?.length) return '';
+  const plan = p.zahlungsplan || [];
+  if (!plan.length) return p.rechnung ? '' : '<button type="button" class="btn sekundaer block" id="plan-neu">📅 Zahlungsplan festlegen</button>';
+  const stand = ratenStand(p, betrieb);
+  const naechste = naechsteRate(p, betrieb);
+  return `
+    <div class="label"><span>Zahlungsplan</span>${planAenderbar(p) ? '<button type="button" class="link-knopf" id="plan-aendern">ändern</button>' : ''}</div>
+    <div class="karte zahlungsplan">${stand.map((r, i) => `
+      <div class="zeile">
+        <span class="zeile-main"><span class="zeile-titel">${i + 1}. ${esc(formatMenge(r.prozent))} % ${esc(r.text)}</span>
+        <span class="zeile-sub">${r.schluss ? 'mit der Schlussrechnung (abzüglich der Abschläge)' : r.abschlag ? `Abschlag ${esc(r.abschlag.nummer)} vom ${esc(formatDatum(r.abschlag.datum))}` : 'als Abschlagsrechnung'}</span></span>
+        <span class="beleg-rechts"><span>${esc(formatEuro(r.betrag))}</span><span class="marke ${RATE_MARKE[r.status][0]}">${RATE_MARKE[r.status][1]}</span></span>
+      </div>`).join('')}
+    </div>
+    ${naechste ? `<button type="button" class="btn ${p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rate-abrechnen" data-rate="${esc(naechste.id)}">💶 ${stand.indexOf(stand.find((r) => r.id === naechste.id)) + 1}. Rate abrechnen (${esc(formatMenge(naechste.prozent))} % · ${esc(formatEuro(naechste.betrag))})</button>` : ''}`;
+}
+
+function zahlungsplanSheet(p) {
+  const zeile = (r = {}) => `<div class="plan-zeile">
+      <input name="prozent" type="number" min="0" max="100" step="any" inputmode="decimal" value="${esc(r.prozent ?? '')}" aria-label="Prozent" placeholder="%">
+      <span class="mute">%</span>
+      <input name="text" value="${esc(r.text || '')}" maxlength="120" aria-label="Fällig" placeholder="z. B. nach Rohinstallation">
+      <input type="hidden" name="id" value="${esc(r.id || '')}">
+      <button type="button" class="rund klein-rund" data-weg aria-label="Rate entfernen">✕</button>
+    </div>`;
+  const s = sheet(`
+    <h3>Zahlungsplan</h3>
+    <p class="mute" style="margin-top:-8px">Steht im Angebot und im Angebotslink. Jede Rate wird später mit einem Tipp als Abschlagsrechnung gestellt, die letzte ist der Rest mit der Schlussrechnung.</p>
+    <div class="chip-reihe" style="margin-bottom:10px">${ZAHLUNGSPLAN_VORLAGEN.map((v, i) => `<button type="button" class="chip" data-vorlage="${i}">${esc(v.name)}</button>`).join('')}</div>
+    <form id="zpf">
+      <div id="plan-zeilen">${(p.zahlungsplan?.length ? p.zahlungsplan : planAusVorlage(ZAHLUNGSPLAN_VORLAGEN[0], { neueId: uid })).map(zeile).join('')}</div>
+      <button type="button" class="btn sekundaer klein-btn" id="plan-plus" style="margin:6px 0 10px">＋ Rate</button>
+      <p class="zahl-status" id="plan-summe"></p>
+      <button class="btn block" type="submit">Speichern</button>
+      ${p.zahlungsplan?.length ? '<button type="button" class="btn sekundaer block" id="plan-weg">Zahlungsplan entfernen</button>' : ''}
+    </form>`);
+  const box = s.querySelector('#plan-zeilen');
+  const summe = planSumme(p, betrieb);
+  const lies = () => [...box.querySelectorAll('.plan-zeile')].map((z) => ({ id: z.querySelector('[name="id"]').value, prozent: z.querySelector('[name="prozent"]').value, text: z.querySelector('[name="text"]').value }));
+  const zeige = () => {
+    const gesamt = Math.round(lies().reduce((n, r) => n + (Number(String(r.prozent).replace(',', '.')) || 0), 0) * 100) / 100;
+    const el = s.querySelector('#plan-summe');
+    el.className = `zahl-status ${Math.abs(gesamt - 100) < 0.001 ? 'ok' : 'warn'}`;
+    el.innerHTML = `<span>Zusammen ${esc(formatMenge(gesamt))} %${Math.abs(gesamt - 100) < 0.001 ? '' : ' – es müssen 100 % sein'}</span><b>${esc(formatEuro((betrieb.kleinunternehmer ? summe.netto : summe.brutto) * gesamt / 100))}</b>`;
+    box.querySelectorAll('[data-weg]').forEach((b) => { b.onclick = () => { if (box.children.length > 2) { b.parentElement.remove(); zeige(); } else toast('Mindestens zwei Raten.'); }; });
+  };
+  box.addEventListener('input', zeige);
+  s.querySelector('#plan-plus').addEventListener('click', () => {
+    if (box.children.length >= 8) { toast('Höchstens 8 Raten.'); return; }
+    box.insertAdjacentHTML('beforeend', zeile());
+    zeige();
+    box.lastElementChild.querySelector('[name="prozent"]').focus();
+  });
+  s.querySelectorAll('[data-vorlage]').forEach((b) => b.addEventListener('click', () => {
+    box.innerHTML = planAusVorlage(ZAHLUNGSPLAN_VORLAGEN[Number(b.dataset.vorlage)], { neueId: uid }).map(zeile).join('');
+    zeige();
+  }));
+  zeige();
+  s.querySelector('#zpf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const plan = zahlungsplan(lies(), { neueId: uid });
+      const frisch = (await store.get('projekte', p.id)) || p;
+      if (!planAenderbar(frisch)) throw new Error('Es wurde schon eine Rate abgerechnet – der Plan lässt sich nicht mehr ändern.');
+      await speichereProjekt({ ...frisch, zahlungsplan: plan });
+      schliesseSheet();
+      toast('Zahlungsplan gespeichert – steht jetzt im Angebot', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#plan-weg')?.addEventListener('click', async () => {
+    const frisch = (await store.get('projekte', p.id)) || p;
+    if (!planAenderbar(frisch)) { toast('Es wurde schon eine Rate abgerechnet – der Plan bleibt.', 'fehler'); return; }
+    const { zahlungsplan: _weg, ...ohne } = frisch;
+    await speichereProjekt(ohne);
+    schliesseSheet();
+    toast('Zahlungsplan entfernt', 'ok');
+    route({ scroll: window.scrollY });
+  });
+}
+
+function rateAbrechnenDialog(p, rateId) {
+  if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
+  const stand = ratenStand(p, betrieb);
+  const i = stand.findIndex((r) => r.id === rateId);
+  const r = stand[i];
+  if (!r || r.schluss || r.status !== 'offen') return;
+  const s = sheet(`
+    <h3>${i + 1}. Rate abrechnen</h3>
+    <p class="mute" style="margin-top:-8px">${esc(formatMenge(r.prozent))} % ${esc(r.text)} – als ${aktiveAbschlaege(p).length + 1}. Abschlagsrechnung</p>
+    <form id="raf">
+      <p class="zahl-status"><span>${betrieb.kleinunternehmer ? 'Betrag' : `${esc(formatEuro(r.netto))} netto + ${esc(formatMenge(planSumme(p, betrieb).steuersatz))} %`}</span><b>${esc(formatEuro(r.betrag))}</b></p>
+      <label class="feld"><span>Text auf der Rechnung</span><input name="text" value="${esc(r.text)}" maxlength="200"></label>
+      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+      <button class="btn block" type="submit">Abschlagsrechnung erstellen</button>
+    </form>`);
+  s.querySelector('#raf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    try {
+      const { projekt: gespeichert, abschlag } = await mitNummer(p, (b, aktuell) => erstelleAbschlag(aktuell, b, {
+        prozent: r.prozent, text: d.text || r.text, zahlungszielTage: d.zahlungszielTage, rateId: r.id,
+      }));
+      toast(`Abschlagsrechnung ${abschlag.nummer} für die ${i + 1}. Rate erstellt`, 'ok');
+      const nachher = await automatikNachRechnung(gespeichert, gespeichert.abschlaege.at(-1));
+      dokumentSheet(nachher, 'abschlag', nachher.abschlaege.at(-1));
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
 function abschlagAbschnitt(p) {
   if (!p.angebot) return '';
   const liste = p.abschlaege || [];

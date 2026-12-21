@@ -8,6 +8,7 @@ import {
   steuerFuer, belegSteuer, steuerHinweis,
   VARIANTEN, variantenBetrag, variantenText, variantenPositionen, summenMitWahl,
 } from './logik.js';
+import { planZeilen } from './zahlungsplan.js';
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
 import { girocodeFuerBeleg, qrMatrix } from './girocode.js';
 import { zeitachse, kw } from './bauzeitenplan.js';
@@ -406,9 +407,11 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   zeichneZeilen(sumZeilen, { fettLetzte: !abzugZeilen.length });
   // Unterschriebenes Angebot mit gewählten Bedarfs-/Alternativpositionen: beauftragte Summe
   const mitVarianten = !istRechnung && !istNachtrag && variantenPositionen(positionen).length > 0;
+  let planBasis = s;
   if (mitVarianten && a.unterschrift && wahlAngebot.length) {
     try {
       const sw = summenMitWahl(positionen, wahlAngebot, steuer);
+      planBasis = sw;
       y += 2;
       zeichneZeilen([[steuer.kleinunternehmer || steuer.steuerart === '13b' ? 'Beauftragt (mit Wahl, netto)' : 'Beauftragt (mit Wahl)', formatEuro(steuer.kleinunternehmer || steuer.steuerart === '13b' ? sw.netto : sw.brutto)]]);
     } catch { /* widersprüchliche Wahl: nur Grundangebot zeigen */ }
@@ -423,6 +426,24 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   }
   if (epcGezeichnet && doc.getNumberOfPages() === epcSeite) y = Math.max(y, epcEnde - 2);
   y += 6;
+
+  // Zahlungsplan (nur im Angebot)
+  const plan = !istRechnung && !istNachtrag ? projekt.zahlungsplan || [] : [];
+  if (plan.length) {
+    const zeilen = planZeilen(plan, { ...planBasis, steuersatz: steuer.steuersatz, kleinunternehmer: steuer.kleinunternehmer || steuer.steuerart === '13b' });
+    if (y + 10 + zeilen.length * 5 > 262) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
+    doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...dunkel).text('Zahlungsplan', RAND, y);
+    y += 5;
+    doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(0);
+    zeilen.forEach((z) => {
+      const text = doc.splitTextToSize(z.zeile, BREITE - 40);
+      doc.text(text, RAND, y);
+      doc.text(formatEuro(z.betrag), 210 - RAND, y, { align: 'right' });
+      y += 4.6 * text.length;
+    });
+    doc.setFontSize(8).setTextColor(...grau).text(`Beträge ${steuer.kleinunternehmer ? '' : steuer.steuerart === '13b' ? 'netto ' : 'inkl. MwSt. '}bezogen auf die Angebotssumme; die Raten werden als Abschlagsrechnungen gestellt, die letzte mit der Schlussrechnung.`.replace('  ', ' '), RAND, y + 0.5, { maxWidth: BREITE });
+    y += 9;
+  }
 
   // Schlusstext
   doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(0);
