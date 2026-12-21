@@ -711,6 +711,77 @@ export async function abnahmePdf({ projekt, betrieb, kunde }) {
   return { blob: doc.output('blob'), dateiname: `Abnahmeprotokoll_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}_${ab.datum}.pdf` };
 }
 
+/** Regiebericht (Stundenlohnarbeiten): Arbeitszeit und Material ohne Preise, mit Unterschrift des Kunden. */
+export async function regiePdf({ projekt, betrieb, kunde, bericht: r }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = 50;
+  doc.setFontSize(16).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Regiebericht (Stundenlohnarbeiten)', RAND, y);
+  y += 9;
+  doc.setFontSize(9.5).setFont('helvetica', 'normal');
+  const info = [
+    ['Auftragnehmer', [betrieb.firmenname, betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')],
+    ['Auftraggeber', [kundenAnschrift(kunde)[0], kunde?.strasse, [kunde?.plz, kunde?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')],
+    ['Bauvorhaben', projekt.ergebnis?.betreff || anzeigeTitel(projekt)],
+    ...(projekt.ort ? [['Ausführungsort', projekt.ort]] : []),
+    ['Ausgeführt am', formatDatum(r.datum)],
+  ];
+  info.forEach(([k, v]) => {
+    const z = doc.splitTextToSize(String(v || ''), BREITE - 38);
+    doc.setTextColor(...grau).text(k, RAND, y);
+    doc.setTextColor(0).text(z, RAND + 38, y);
+    y += 5.2 * z.length;
+  });
+  y += 5;
+  const platz = (n) => { if (y + n > 262) { doc.addPage(); y = 30; } };
+  const ueberschrift = (t) => { platz(14); doc.setFontSize(10.5).setFont('helvetica', 'bold').setTextColor(...dunkel).text(t, RAND, y); y += 6; doc.setFont('helvetica', 'normal').setTextColor(0).setFontSize(9.5); };
+  ueberschrift('Ausgeführte Arbeiten');
+  const arb = doc.splitTextToSize(r.arbeiten || '', BREITE);
+  platz(arb.length * 4.8);
+  doc.text(arb, RAND, y);
+  y += arb.length * 4.8 + 5;
+  const tabelle = (kopf, spalten, zeilen, rechts = []) => {
+    platz(16);
+    doc.setFontSize(9).setFont('helvetica', 'bold').setTextColor(...grau);
+    kopf.forEach((t, i) => doc.text(t, rechts.includes(i) ? spalten[i] : spalten[i], y, rechts.includes(i) ? { align: 'right' } : undefined));
+    y += 2;
+    doc.setDrawColor(220).line(RAND, y, 210 - RAND, y);
+    y += 5;
+    doc.setFont('helvetica', 'normal').setTextColor(0).setFontSize(9.5);
+    zeilen.forEach((z) => {
+      const letzte = z.length - 1;
+      const lang = doc.splitTextToSize(String(z[letzte]), 210 - RAND - spalten[letzte]);
+      platz(lang.length * 4.6 + 2);
+      z.forEach((t, i) => {
+        if (i === letzte) doc.text(lang, spalten[i], y);
+        else doc.text(String(t), spalten[i], y, rechts.includes(i) ? { align: 'right' } : undefined);
+      });
+      y += lang.length * 4.6 + 2;
+    });
+    doc.line(RAND, y - 1, 210 - RAND, y - 1);
+    y += 5;
+  };
+  if ((r.lohn || []).length) {
+    ueberschrift('Arbeitszeit');
+    const summe = r.lohn.reduce((s, z) => s + (Number(z.stunden) || 0), 0);
+    tabelle(['Stunden', 'Mitarbeiter'], [RAND + 18, RAND + 26], [...r.lohn.map((z) => [formatMenge(z.stunden), z.name]), [formatMenge(Math.round(summe * 100) / 100), 'Summe']], [0]);
+  }
+  if ((r.material || []).length) {
+    ueberschrift('Verbautes Material');
+    tabelle(['Menge', 'Einheit', 'Bezeichnung'], [RAND + 18, RAND + 24, RAND + 46], r.material.map((z) => [formatMenge(z.menge), z.einheit, z.text]), [0]);
+  }
+  platz(10);
+  doc.setFontSize(9.5).text(doc.splitTextToSize('Der Auftraggeber bestätigt die oben aufgeführten Arbeitszeiten und das verbaute Material. Die Abrechnung erfolgt mit gesonderter Rechnung nach den vereinbarten Stundensätzen und Preisen.', BREITE), RAND, y);
+  y += 14;
+  platz(36);
+  zeichneUnterschrift(doc, null, RAND, y, { beschriftung: `Auftragnehmer${r.erstelltVon ? ` (${r.erstelltVon})` : ''}`, grau });
+  zeichneUnterschrift(doc, r.unterschrift, 210 - RAND - 70, y, { beschriftung: r.unterschrift ? 'Auftraggeber (digital unterschrieben)' : 'Auftraggeber (Name, Unterschrift)', grau });
+  fusszeile(doc, betrieb, RAND, grau);
+  seitenzahlen(doc, RAND, grau);
+  return { blob: doc.output('blob'), dateiname: `Regiebericht_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}_${r.datum}.pdf` };
+}
+
 /** Lieferschein: gelieferte Positionen mit Mengen, ohne Preise, mit Empfangsbestätigung. */
 export async function lieferscheinPdf({ projekt, betrieb, kunde, lieferschein: ls }) {
   const JsPDF = await jsPdf();

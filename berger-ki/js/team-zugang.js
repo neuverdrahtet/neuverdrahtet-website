@@ -15,6 +15,8 @@ import { oeffneChat } from './chat-ansicht.js';
 import { FAHRT_ARTEN, FAHRT_ART_NAME, fahrt, fahrtenVon, naechsterKmStand, fahrtVorschlaege } from './fahrtenbuch.js';
 import { urlaubsantrag, zieheZurueck, kontoAusSpiegel, urlaubstageIm, zeitraumText } from './urlaub.js';
 import { stoppsHeute, mapsLinks } from './tour.js';
+import { regieFormular } from './regie-ansicht.js';
+import { regieStunden } from './regie.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl } from './sprache.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
@@ -323,6 +325,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
         <button type="button" class="btn sekundaer" id="mangel">⚠ ${esc(tx('Mangel'))}</button>
         <button type="button" class="btn sekundaer" id="notiz">✎ ${esc(tx('Notiz'))}</button>
       </div>
+      <button type="button" class="btn sekundaer block" id="regie">✍ ${esc(tx('Regiebericht mit Unterschrift'))}</button>
       <button type="button" class="btn sekundaer block" id="chat">💬 ${esc(tx('Chat mit dem Büro'))}</button>
     </div>
 
@@ -409,6 +412,14 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   view.querySelector('#mangel').addEventListener('click', () => formular(tx('Mangel melden'), `
     <label class="feld"><span>${esc(tx('Was ist nicht in Ordnung?'))}</span><textarea name="text" rows="3" required></textarea></label>
     <label class="feld"><span>${esc(tx('Wo? (optional)'))}</span><input name="ort" placeholder="${esc(tx('z. B. Flur EG'))}"></label>`, 'mangel', (d) => d));
+  view.querySelector('#regie').addEventListener('click', async () => {
+    const daten = await regieFormular({
+      tx, namen: [name], material: (b.leistungen || []).map((l) => l.bezeichnung).filter(Boolean),
+      kundeName: b.kunde?.ansprechpartner || b.kunde?.name || '', ort: b.kunde?.ort || '',
+    });
+    if (!daten) return;
+    try { await melde('regie', daten, tx('Regiebericht ans Büro geschickt')); neu(); } catch (err) { toast(fehlerText(err), 'fehler'); }
+  });
   view.querySelector('#notiz').addEventListener('click', () => formular(tx('Notiz ans Büro'), `
     <label class="feld"><span>${esc(tx('Notiz'))}</span><textarea name="text" rows="4" required placeholder="${esc(tx('z. B. Material fehlt, Kunde wünscht zusätzlich …'))}"></textarea></label>`, 'notiz', (d) => d));
   view.querySelector('#foto').addEventListener('change', async (e) => {
@@ -465,6 +476,7 @@ function meldungKurz(m, b) {
   if (m.art === 'mangelErledigt') return (b.maengel || []).find((x) => x.id === d.mangelId)?.text || tx('Mangel');
   if (m.art === 'check') return `${(b.checkliste || []).find((c) => c.id === d.punktId)?.text || d.punktId}: ${d.an ? tx('erledigt') : tx('offen')}`;
   if (m.art === 'foto') return d.name;
+  if (m.art === 'regie') return `${formatDatum(d.datum)}: ${zahl(regieStunden(d))} ${tx('Std.')}${(d.material || []).length ? ` · ${tx('{n} Material', { n: d.material.length })}` : ''} ✍`;
   return '';
 }
 
