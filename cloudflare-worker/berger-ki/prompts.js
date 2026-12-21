@@ -195,3 +195,36 @@ export function normalisiereBeleg(r) {
   if (!beleg.lieferant && !beleg.brutto) throw new Error('Auf dem Beleg wurden weder Lieferant noch Betrag erkannt – bitte ein schärferes Foto versuchen.');
   return beleg;
 }
+
+// ---- Aufmaß per Sprache: angesagte Maße → Aufmaß-Zeilen ----
+export function aufmassSystem({ einheit, bezeichnung } = {}) {
+  const e = kurz(einheit, 20);
+  const b = kurz(bezeichnung, 200);
+  return `Du wandelst eine auf der Baustelle gesprochene Ansage (Spracherkennung, kann Fehler enthalten) in Aufmaß-Zeilen für einen deutschen Handwerksbetrieb um.${b ? ` Position: "${b}".` : ''}${e ? ` Einheit der Position: "${e}".` : ''}
+
+Regeln:
+- Jede Zeile: text (Bauteil/Raum, kurz, z. B. "Wand Küche links"), anzahl, laenge, breite, hoehe in Metern, abzug.
+- Zahlen in Metern mit Punkt als Dezimaltrenner. Gesprochene Maße umrechnen: "drei fünfzig" = 3.5, "zwei Meter vierzig" = 2.4, "85 Zentimeter" = 0.85, "1250 Millimeter" = 1.25.
+- Nicht gebrauchte Maße 0 (z. B. bei Länge in m nur laenge, bei Fläche laenge und breite bzw. laenge und hoehe bei Wänden, bei Stück nur anzahl). anzahl mindestens 1.
+- abzug true für Öffnungen und Aussparungen, die abgezogen werden sollen (Fenster, Türen bei Wandflächen, oder wenn "abziehen", "abzüglich", "minus" gesagt wird).
+- Nur übernehmen, was gesagt wurde. Nichts erfinden; unverständliche Teile weglassen und in hinweis kurz nennen.
+- Höchstens 40 Zeilen.`;
+}
+
+export function aufmassText({ text }) {
+  return `Ansage:\n${String(text || '').trim().slice(0, 4000)}`;
+}
+
+export function normalisiereAufmass(r) {
+  const mass = (v) => { const n = typeof v === 'number' ? v : Number(String(v ?? '').trim().replace(',', '.')); return n > 0 && n < 100000 ? Math.round(n * 1000) / 1000 : null; };
+  const zeilen = (Array.isArray(r?.zeilen) ? r.zeilen : []).slice(0, 40).map((z) => ({
+    text: kurz(z?.text, 120),
+    anzahl: mass(z?.anzahl) ?? 1,
+    laenge: mass(z?.laenge),
+    breite: mass(z?.breite),
+    hoehe: mass(z?.hoehe),
+    abzug: z?.abzug === true,
+  })).filter((z) => z.text || z.laenge || z.breite || z.hoehe || z.anzahl !== 1);
+  if (!zeilen.length) throw new Error('Die KI hat in der Ansage keine Maße erkannt – bitte noch einmal deutlicher ansagen.');
+  return { zeilen, hinweis: kurz(r?.hinweis, 300) };
+}

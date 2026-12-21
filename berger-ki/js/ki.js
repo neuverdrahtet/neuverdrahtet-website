@@ -74,6 +74,8 @@ export const ki = {
   antwort: ({ beschreibung, stichworte, gewerke, betrieb }) => anfrage('/api/antwort', { method: 'POST', body: { beschreibung, stichworte, gewerke, betrieb } }),
   /** Eingangsrechnung (Foto als JPEG/PNG/WebP oder PDF, jeweils als data:-URL) auslesen; zählt nicht zum Kontingent. */
   beleg: ({ datei }) => anfrage('/api/beleg', { method: 'POST', body: { datei } }),
+  /** Angesagte Maße in Aufmaß-Zeilen umwandeln (zählt nicht zum Kontingent). */
+  aufmass: ({ text, einheit, bezeichnung }) => anfrage('/api/aufmass', { method: 'POST', body: { text, einheit, bezeichnung } }),
   fragen: ({ beschreibung, ort, bilder, gewerke }) => anfrage('/api/fragen', { method: 'POST', body: { beschreibung, ort, bilder, gewerke } }),
   kalkulation: ({ beschreibung, antworten, ort, bilder, betrieb, preise }) => anfrage('/api/kalkulation', {
     method: 'POST',

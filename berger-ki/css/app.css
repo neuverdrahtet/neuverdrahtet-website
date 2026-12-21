@@ -852,3 +852,9 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 [aria-expanded="false"] > .gruppe-pfeil { transform: rotate(-90deg); }
 .menue-karte.zu { display: none; }
 .link-knopf { background: none; border: 0; padding: 0; font: inherit; color: var(--akzent); text-decoration: underline; cursor: pointer; }
+
+/* Aufmaß per Sprache */
+.ansage-box { background: var(--bg); border-radius: 14px; padding: 10px 12px; margin: 4px 0 14px; }
+.ansage-box textarea { min-height: 64px; }
+.ansage-box .reihe { gap: 8px; }
+#ansage-mic.aktiv { background: #dc2626; color: #fff; border-color: #dc2626; }
