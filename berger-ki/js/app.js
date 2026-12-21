@@ -8,6 +8,7 @@ import { entscheideAntrag, urlaubInAkte, urlaubSpiegel, spiegelGleich, uebertrag
 import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
 import { ibanGueltig } from './girocode.js';
 import { ki, kiServerBasis } from './ki.js';
+import { aufmassAusAnsage } from './aufmass-sprache.js';
 import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
   bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
@@ -6243,6 +6244,11 @@ function aufmassSheet(p, index) {
   const s = sheet(`
     <h3>Aufmaß</h3>
     <p class="mute" style="margin-top:-8px">${esc(pos.bezeichnung)} · in ${esc(pos.einheit || 'Einheit')}. Leere Maße werden ignoriert, Komma oder Punkt sind egal.</p>
+    <div class="ansage-box">
+      <label class="feld"><span>🎙️ Maße ansagen oder eintippen</span><textarea id="ansage" rows="2" placeholder="z. B. Wand Küche 3,50 mal 2,60, Fenster 1,20 mal 1,40 abziehen"></textarea></label>
+      <div class="reihe"><button type="button" class="btn sekundaer" id="ansage-mic" hidden>🎙️ Ansagen</button><button type="button" class="btn" id="ansage-ok">Auswerten</button></div>
+      <p class="mute klein">Mehrere Bauteile mit Komma, „dann“ oder neuer Zeile trennen. Fenster und Türen mit „abziehen“ ansagen. Was die App nicht sicher versteht, wertet die KI aus. Bitte die Zeilen danach prüfen.</p>
+    </div>
     <div id="zeilen">${(pos.aufmass?.length ? pos.aufmass : [{}]).map(zeileHtml).join('')}</div>
     <button type="button" class="btn sekundaer block" id="plus">＋ Zeile</button>
     <div class="aufmass-summe"><span>Menge</span><b id="summe"></b></div>
@@ -6280,6 +6286,7 @@ function aufmassSheet(p, index) {
     el.querySelector('[data-weg]').addEventListener('click', () => { el.remove(); rechne(); });
   };
   host.querySelectorAll('.aufmass-zeile').forEach(binde);
+  aufmassAnsage(s, pos, { host, zeileHtml, binde, rechne, lies, leer });
   s.querySelector('#plus').addEventListener('click', () => {
     host.insertAdjacentHTML('beforeend', zeileHtml());
     const neu = host.lastElementChild;
@@ -6298,6 +6305,68 @@ function aufmassSheet(p, index) {
     schliesseSheet();
   });
   rechne();
+}
+
+/** Aufmaß per Sprache: Diktat/Eingabe → Zeilen (erst selbst erkennen, Unklares per KI). */
+function aufmassAnsage(s, pos, { host, zeileHtml, binde, rechne, lies, leer }) {
+  const feld = s.querySelector('#ansage');
+  const mic = s.querySelector('#ansage-mic');
+  const ok = s.querySelector('#ansage-ok');
+  plattform.diktat().then((d) => {
+    if (!d || !mic.isConnected) return;
+    mic.hidden = false;
+    let aktiv = false;
+    let basis = '';
+    mic.addEventListener('click', () => {
+      if (aktiv) { d.stoppe(); return; }
+      basis = feld.value.replace(/\s+$/, '');
+      aktiv = true;
+      mic.classList.add('aktiv');
+      mic.textContent = '■ Stopp';
+      d.starte({
+        zwischen: (z) => { feld.value = `${basis}${z ? `${basis ? '\n' : ''}${z}` : ''}`; },
+        fertig: (f) => { basis = `${basis ? `${basis}\n` : ''}${f}`; feld.value = basis; },
+        ende: (fehler) => {
+          aktiv = false;
+          mic.classList.remove('aktiv');
+          mic.textContent = '🎙️ Ansagen';
+          feld.value = basis;
+          if (fehler) toast(`Diktat: ${fehler}`, 'fehler');
+        },
+      });
+    });
+  }).catch(() => {});
+  ok.addEventListener('click', async () => {
+    const text = feld.value.trim();
+    if (!text) { toast('Bitte zuerst Maße ansagen oder eintippen.'); feld.focus(); return; }
+    let { zeilen, unklar } = aufmassAusAnsage(text);
+    let hinweis = '';
+    if (unklar.length || !zeilen.length) {
+      if (navigator.onLine === false) hinweis = 'Ohne Netz kann die KI nicht helfen.';
+      else {
+        ok.disabled = true;
+        ok.textContent = '✨ KI wertet aus …';
+        try {
+          const r = await ki.aufmass({ text, einheit: pos.einheit || '', bezeichnung: pos.bezeichnung || '' });
+          zeilen = r.zeilen;
+          unklar = [];
+          hinweis = r.hinweis || '';
+        } catch (err) { hinweis = err.message; }
+        finally { ok.disabled = false; ok.textContent = 'Auswerten'; }
+      }
+    }
+    if (!s.isConnected) return;
+    if (!zeilen.length) { toast(hinweis || 'In der Ansage wurden keine Maße erkannt.', 'fehler'); return; }
+    const roh = lies();
+    [...host.querySelectorAll('.aufmass-zeile')].forEach((el, i) => { if (leer(roh[i])) el.remove(); });
+    for (const z of zeilen) {
+      host.insertAdjacentHTML('beforeend', zeileHtml(z));
+      binde(host.lastElementChild);
+    }
+    rechne();
+    feld.value = unklar.join('\n');
+    toast(`${zeilen.length} ${zeilen.length === 1 ? 'Zeile' : 'Zeilen'} übernommen – bitte prüfen${unklar.length ? `. Nicht verstanden: ${unklar.join(' · ')}` : ''}${hinweis ? ` (${hinweis})` : ''}`, unklar.length ? 'fehler' : 'ok');
+  });
 }
 
 // ---------------------------------------------------------------------------

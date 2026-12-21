@@ -6,6 +6,7 @@
 //   POST /api/kalkulation  -> Positionsliste Arbeit/Material/Sonstiges (zählt 1)
 //   POST /api/bericht      -> kurzer Arbeitsbericht für die Rechnung (zählt nicht)
 //   POST /api/beleg        -> Eingangsrechnung aus Foto/PDF auslesen (zählt nicht)
+//   POST /api/aufmass      -> angesagte Maße in Aufmaß-Zeilen umwandeln (zählt nicht)
 //   POST /api/abo/checkout -> { url } Stripe-Checkout für das Pro-Abo
 //   POST /api/abo/portal   -> { url } Stripe-Kundenportal (Abo kündigen, Zahlungsart)
 //   POST /api/stripe/webhook (ohne Login, Stripe-Signatur) -> setzt pro:<uid> im KV
@@ -33,6 +34,7 @@ import {
   berichtSystem, berichtText, normalisiereBericht,
   antwortSystem, antwortText, normalisiereAntwort,
   belegSystem, normalisiereBeleg,
+  aufmassSystem, aufmassText, normalisiereAufmass,
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
@@ -371,6 +373,26 @@ const ANTWORT_SCHEMA = {
   additionalProperties: false,
 };
 
+const AUFMASS_SCHEMA = {
+  type: 'object',
+  properties: {
+    zeilen: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          text: { type: 'string' }, anzahl: { type: 'number' }, laenge: { type: 'number' }, breite: { type: 'number' }, hoehe: { type: 'number' }, abzug: { type: 'boolean' },
+        },
+        required: ['text', 'anzahl', 'laenge', 'breite', 'hoehe', 'abzug'],
+        additionalProperties: false,
+      },
+    },
+    hinweis: { type: 'string' },
+  },
+  required: ['zeilen', 'hinweis'],
+  additionalProperties: false,
+};
+
 const BELEG_SCHEMA = {
   type: 'object',
   properties: {
@@ -424,6 +446,21 @@ export async function erzeugeBeleg({ apiKey, model, datei, fetchFn }) {
     },
   });
   return normalisiereBeleg(jsonAusAntwort(data));
+}
+
+export async function erzeugeAufmass({ apiKey, model, text, einheit, bezeichnung, fetchFn }) {
+  const data = await anthropic({
+    apiKey,
+    fetchFn,
+    body: {
+      model,
+      max_tokens: 4000,
+      system: aufmassSystem({ einheit, bezeichnung }),
+      messages: [{ role: 'user', content: [{ type: 'text', text: aufmassText({ text }) }] }],
+      output_config: { format: { type: 'json_schema', schema: AUFMASS_SCHEMA } },
+    },
+  });
+  return normalisiereAufmass(jsonAusAntwort(data));
 }
 
 export async function erzeugeAntwort({ apiKey, model, beschreibung, stichworte, gewerke, betrieb, fetchFn }) {
@@ -682,7 +719,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       try { body = JSON.parse((await request.text()).slice(0, 4096) || '{}'); } catch { body = {}; }
       return json(200, await (pfad === '/api/abo/checkout' ? aboCheckout : aboPortal)(env, nutzer, body, fetchFn), headers);
     }
-    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg'].includes(pfad)) {
+    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg', '/api/aufmass'].includes(pfad)) {
       return json(404, { error: 'Nicht gefunden.' }, headers);
     }
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BODY_BYTES) return json(413, { error: 'Anfrage zu groß (Fotos verkleinern).' }, headers);
@@ -694,6 +731,16 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
       await pruefeFragenLimit(env, nutzer.uid);
       return json(200, await erzeugeBeleg({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, datei: body.datei, fetchFn }), headers);
+    }
+    if (pfad === '/api/aufmass') {
+      const ansage = typeof body.text === 'string' ? body.text.trim().slice(0, 4000) : '';
+      if (ansage.length < 3) return json(400, { error: 'Bitte die Maße ansagen.' }, headers);
+      if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
+      await pruefeFragenLimit(env, nutzer.uid);
+      return json(200, await erzeugeAufmass({
+        apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, text: ansage,
+        einheit: typeof body.einheit === 'string' ? body.einheit : '', bezeichnung: typeof body.bezeichnung === 'string' ? body.bezeichnung : '', fetchFn,
+      }), headers);
     }
     const beschreibung = typeof body.beschreibung === 'string' ? body.beschreibung.trim().slice(0, 8000) : '';
     if (beschreibung.length < 5) return json(400, { error: 'Bitte den Auftrag beschreiben.' }, headers);
