@@ -6,6 +6,7 @@ import { esc, toast, sheet, bildAlsBlob, oeffneDatei, bestaetigen } from './ui.j
 import { markiereFoto } from './markieren.js';
 import { online } from './offline.js';
 import { pushMelde } from './push.js';
+import { t as tx } from './sprache.js';
 import { chatNachricht, chatVerlauf, chatPush, chatTag, chatUhrzeit, setzeGelesen, CHAT_MAX, CHAT_SAMMLUNG } from './chat.js';
 
 let offenesProjekt = null;
@@ -21,13 +22,13 @@ export const chatOffenFuer = () => offenesProjekt;
  */
 export async function oeffneChat({ projektId, titel, ich, team, laden, beobachte = null, kannLoeschen = false, nachSenden = null, nachSchliessen = null }) {
   const s = sheet(`
-    <h3 style="margin-bottom:4px">💬 ${esc(titel || 'Chat')}</h3>
-    <p class="mute klein" id="chat-hinweis" style="margin:0 0 8px">${ich.rolle === 'buero' ? 'Chat mit den Mitarbeitern dieser Baustelle' : 'Chat mit dem Büro'}</p>
-    <div class="chat-liste" id="chat-liste" aria-live="polite"><p class="mute">Lade …</p></div>
+    <h3 style="margin-bottom:4px">💬 ${esc(titel || tx('Chat'))}</h3>
+    <p class="mute klein" id="chat-hinweis" style="margin:0 0 8px">${esc(ich.rolle === 'buero' ? 'Chat mit den Mitarbeitern dieser Baustelle' : tx('Chat mit dem Büro'))}</p>
+    <div class="chat-liste" id="chat-liste" aria-live="polite"><p class="mute">${esc(tx('Lade …'))}</p></div>
     <form class="chat-eingabe" id="chat-form">
-      <label class="btn sekundaer chat-foto" title="Foto anhängen" aria-label="Foto anhängen">📷<input type="file" accept="image/*" id="chat-foto" hidden></label>
-      <textarea name="text" rows="1" maxlength="${CHAT_MAX}" placeholder="Nachricht …" aria-label="Nachricht"></textarea>
-      <button class="btn" type="submit" aria-label="Senden">➤</button>
+      <label class="btn sekundaer chat-foto" title="${esc(tx('Foto anhängen'))}" aria-label="${esc(tx('Foto anhängen'))}">📷<input type="file" accept="image/*" id="chat-foto" hidden></label>
+      <textarea name="text" rows="1" maxlength="${CHAT_MAX}" placeholder="${esc(tx('Nachricht …'))}" aria-label="${esc(tx('Nachricht'))}"></textarea>
+      <button class="btn" type="submit" aria-label="${esc(tx('Senden'))}">➤</button>
     </form>`);
   s.classList.add('chat-sheet');
   offenesProjekt = projektId;
@@ -43,19 +44,19 @@ export async function oeffneChat({ projektId, titel, ich, team, laden, beobachte
     const verlauf = chatVerlauf(nachrichten, projektId);
     const unten = liste.scrollHeight - liste.scrollTop - liste.clientHeight < 80;
     if (!verlauf.length) {
-      liste.innerHTML = `<p class="mute chat-leer">Noch keine Nachrichten. ${ich.rolle === 'buero' ? 'Schreib dem Team auf der Baustelle.' : 'Schreib dem Büro, z. B. wenn Material fehlt.'}</p>`;
+      liste.innerHTML = `<p class="mute chat-leer">${esc(tx('Noch keine Nachrichten.'))} ${esc(ich.rolle === 'buero' ? 'Schreib dem Team auf der Baustelle.' : tx('Schreib dem Büro, z. B. wenn Material fehlt.'))}</p>`;
     } else {
       let tag = '';
       liste.innerHTML = verlauf.map((n) => {
-        const t = chatTag(n.am);
+        const t = tx(chatTag(n.am));
         const kopf = t !== tag ? `<div class="chat-tag">${esc(t)}</div>` : '';
         tag = t;
         const eigen = n.uid === ich.uid;
         return `${kopf}<div class="chat-msg ${eigen ? 'eigen' : ''} ${n.rolle === 'buero' ? 'buero' : ''}" data-id="${esc(n.id)}">
-          ${eigen ? '' : `<div class="chat-name">${esc(n.name)}${n.rolle === 'buero' ? ' · Büro' : ''}</div>`}
-          ${n.foto?.url ? `<button type="button" class="chat-bild" data-bild="${esc(n.id)}" aria-label="Foto öffnen"><img src="${esc(n.foto.url)}" alt="Foto" loading="lazy"></button>` : ''}
+          ${eigen ? '' : `<div class="chat-name">${esc(n.name)}${n.rolle === 'buero' ? ` · ${esc(tx('Büro'))}` : ''}</div>`}
+          ${n.foto?.url ? `<button type="button" class="chat-bild" data-bild="${esc(n.id)}" aria-label="${esc(tx('Foto öffnen'))}"><img src="${esc(n.foto.url)}" alt="${esc(tx('Foto'))}" loading="lazy"></button>` : ''}
           ${n.text ? `<div class="chat-text">${esc(n.text)}</div>` : ''}
-          <div class="chat-zeit">${esc(chatUhrzeit(n.am))}${n._ausstehend ? ' · 📴 wird gesendet' : ''}${kannLoeschen ? ` <button type="button" class="chat-weg" data-weg="${esc(n.id)}" aria-label="Nachricht löschen" title="Löschen">🗑</button>` : ''}</div>
+          <div class="chat-zeit">${esc(chatUhrzeit(n.am))}${n._ausstehend ? ` · 📴 ${esc(tx('wird gesendet'))}` : ''}${kannLoeschen ? ` <button type="button" class="chat-weg" data-weg="${esc(n.id)}" aria-label="Nachricht löschen" title="Löschen">🗑</button>` : ''}</div>
         </div>`;
       }).join('');
     }
@@ -78,7 +79,7 @@ export async function oeffneChat({ projektId, titel, ich, team, laden, beobachte
       }
       zeichne();
     } catch (err) {
-      if (!nachrichten.length) liste.innerHTML = `<p class="mute">${esc(err.message || 'Chat konnte nicht geladen werden.')}</p>`;
+      if (!nachrichten.length) liste.innerHTML = `<p class="mute">${esc(tx(err.message || 'Chat konnte nicht geladen werden.'))}</p>`;
     }
   };
 
@@ -119,7 +120,7 @@ export async function oeffneChat({ projektId, titel, ich, team, laden, beobachte
     } catch (err) {
       nachrichten = nachrichten.filter((x) => !(x._ausstehend && x.text === text));
       zeichne();
-      toast(err.message || 'Nachricht nicht gesendet', 'fehler');
+      toast(tx(err.message || 'Nachricht nicht gesendet'), 'fehler');
     } finally { sendet = false; }
   });
 
@@ -127,19 +128,19 @@ export async function oeffneChat({ projektId, titel, ich, team, laden, beobachte
     const datei = e.target.files?.[0];
     e.target.value = '';
     if (!datei || sendet) return;
-    if (!online() && !dateien.inline) { toast('Fotos lassen sich nur mit Netz senden.', 'fehler'); return; }
+    if (!online() && !dateien.inline) { toast(tx('Fotos lassen sich nur mit Netz senden.'), 'fehler'); return; }
     const groesse = dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.82 };
-    const markiert = await markiereFoto(datei, { titel: 'Foto markieren (optional)', ohne: 'Ohne Markierung', fertig: 'Weiter', ...groesse }).catch(() => 'ohne');
+    const markiert = await markiereFoto(datei, { titel: tx('Foto markieren (optional)'), ohne: tx('Ohne Markierung'), fertig: tx('Weiter'), ...groesse }).catch(() => 'ohne');
     if (!markiert) return;
     sendet = true;
     try {
       const blob = await bildAlsBlob(markiert === 'ohne' ? datei : markiert.blob, groesse);
-      toast('Foto wird hochgeladen …');
+      toast(tx('Foto wird hochgeladen …'));
       const name = `Chat ${new Date().toISOString().slice(0, 16).replace('T', ' ')}.jpg`;
       const { pfad, url } = await dateien.hochladen(uid(), name, blob, 'image/jpeg');
       await senden({ text: feld.value.trim(), foto: { url, pfad, name } });
       feld.value = '';
-    } catch (err) { toast(err.message || 'Foto nicht gesendet', 'fehler'); } finally { sendet = false; }
+    } catch (err) { toast(tx(err.message || 'Foto nicht gesendet'), 'fehler'); } finally { sendet = false; }
   });
 
   liste.addEventListener('click', async (e) => {
