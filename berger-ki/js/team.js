@@ -512,7 +512,7 @@ export const tageIn = (a, von, bis, tageProWoche, frei = null) => {
   return a.halb && n ? 0.5 : n;
 };
 
-/** Urlaubskonto eines Jahres: Anspruch (anteilig bei Ein-/Austritt), genommen, geplant, Rest. */
+/** Urlaubskonto eines Jahres: Anspruch (anteilig bei Ein-/Austritt), Übertrag aus dem Vorjahr, genommen, geplant, Rest. */
 export function urlaubskonto(m, jahr, { heute = isoTag(), land = '' } = {}) {
   const anspruchJahr = Number(m.urlaubstage) || 0;
   const start = `${jahr}-01-01`;
@@ -533,7 +533,9 @@ export function urlaubskonto(m, jahr, { heute = isoTag(), land = '' } = {}) {
   const urlaub = (m.abwesenheiten || []).filter((a) => a.art === 'urlaub' && a.bis >= start && a.von <= ende);
   const genommen = urlaub.filter((a) => a.von <= heute).reduce((s, a) => s + tageIn(a, start, a.bis < heute ? a.bis : heute, tpw, frei), 0);
   const gesamt = urlaub.reduce((s, a) => s + tageIn(a, start, ende, tpw, frei), 0);
-  return { anspruch, genommen, geplant: gesamt - genommen, rest: anspruch - gesamt };
+  // Resturlaub aus dem Vorjahr (vom Büro übertragen, siehe urlaub.js)
+  const uebertrag = Number(m.urlaubUebertrag?.[String(jahr)]) || 0;
+  return { anspruch, uebertrag, genommen, geplant: gesamt - genommen, rest: anspruch + uebertrag - gesamt };
 }
 
 /**

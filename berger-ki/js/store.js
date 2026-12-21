@@ -11,10 +11,10 @@ import { schreibeMitFrist, leseMitFrist, online, mitFrist, AUSSTEHEND, OHNE_NETZ
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
 // Angaben; die Dateien selbst liegen im Datei-Speicher, siehe dateien).
-export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'belege', 'anfragen', 'inventar', 'fahrten'];
+export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'belege', 'anfragen', 'inventar', 'fahrten', 'urlaubsantraege'];
 // Mitarbeiter-Zugang (siehe baustelle.js): Baustellenblätter ohne Preise und
 // Meldungen von der Baustelle. Werden nicht exportiert oder übernommen.
-export const TEAM_SAMMLUNGEN = ['baustellen', 'meldungen', 'chat'];
+export const TEAM_SAMMLUNGEN = ['baustellen', 'meldungen', 'chat', 'urlaubskonten'];
 
 let impl = null;
 // Gemeinsamer Datenbestand: alle berechtigten Konten arbeiten in

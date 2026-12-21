@@ -1129,6 +1129,44 @@ await pruefe('R93: Fahrtenbuch: Fahrer sieht sein Fahrzeug, trägt eigene Fahrte
   await assertFails(getDocs(collection(bergerDb('kunde-1'), 'bergerKi', 'gemeinsam', 'fahrten')), 'Kunde liest nicht');
 });
 
+await pruefe('R94: Urlaub: Mitarbeiter liest eigenen Urlaubsstand, beantragt und zieht offene Anträge zurück; Entscheidung nur Büro', async () => {
+  const { query, where } = await import('firebase/firestore');
+  const K = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'urlaubskonten', id);
+  const A = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'urlaubsantraege', id);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(K(ctx.firestore(), 'ma-2'), { id: 'ma-2', mitarbeiterId: 'ma-2', urlaubstage: 30, urlaub: [] });
+    await setDoc(K(ctx.firestore(), 'ma-3'), { id: 'ma-3', mitarbeiterId: 'ma-3', urlaubstage: 28, urlaub: [] });
+    await setDoc(A(ctx.firestore(), 'fremd'), { id: 'fremd', mitarbeiterId: 'ma-3', status: 'offen' });
+    await setDoc(A(ctx.firestore(), 'gen'), { id: 'gen', mitarbeiterId: 'ma-2', status: 'genehmigt' });
+  });
+  const antrag = (id, d = {}) => ({
+    id, mitarbeiterId: 'ma-2', uid: 'mitarbeiter-2', name: 'Max', von: '2027-01-11', bis: '2027-01-15', halb: false, tage: 5,
+    notiz: 'Familienfeier', status: 'offen', erstelltAm: '2026-12-21T10:00:00.000Z', ...d,
+  });
+  const ma = bergerDb('mitarbeiter-2');
+  await assertSucceeds(getDoc(K(ma, 'ma-2')));
+  await assertFails(getDoc(K(ma, 'ma-3')), 'fremdes Konto');
+  await assertFails(setDoc(K(ma, 'ma-2'), { id: 'ma-2', mitarbeiterId: 'ma-2', urlaubstage: 99 }), 'Konto schreiben');
+  await assertSucceeds(setDoc(A(ma, 'a1'), antrag('a1')));
+  await assertFails(setDoc(A(ma, 'a2'), antrag('a2', { status: 'genehmigt' })), 'selbst genehmigt');
+  await assertFails(setDoc(A(ma, 'a3'), antrag('a3', { mitarbeiterId: 'ma-3' })), 'als Kollege');
+  await assertFails(setDoc(A(ma, 'a4'), antrag('a4', { bis: '2027-01-01' })), 'bis vor von');
+  await assertFails(setDoc(A(ma, 'a5'), antrag('a5', { antwort: 'ok' })), 'Zusatzfeld');
+  await assertFails(setDoc(A(ma, 'a6'), antrag('a6', { tage: 0 })), 'keine Tage');
+  await assertSucceeds(getDocs(query(collection(ma, 'bergerKi', 'gemeinsam', 'urlaubsantraege'), where('mitarbeiterId', '==', 'ma-2'))));
+  await assertFails(getDocs(collection(ma, 'bergerKi', 'gemeinsam', 'urlaubsantraege')), 'alles auflisten');
+  await assertFails(getDoc(A(ma, 'fremd')), 'fremder Antrag');
+  await assertFails(updateDoc(A(ma, 'a1'), { status: 'genehmigt' }), 'selbst genehmigen');
+  await assertFails(updateDoc(A(ma, 'a1'), { status: 'zurueckgezogen', tage: 1 }), 'beim Zurückziehen ändern');
+  await assertFails(updateDoc(A(ma, 'gen'), { status: 'zurueckgezogen' }), 'genehmigten zurückziehen');
+  await assertSucceeds(updateDoc(A(ma, 'a1'), { status: 'zurueckgezogen', geaendertAm: '2026-12-21T11:00:00.000Z' }));
+  await assertFails(deleteDoc(A(ma, 'a1')), 'nicht löschen');
+  await assertSucceeds(updateDoc(A(bergerDb('buero-1'), 'fremd'), { status: 'genehmigt', antwort: 'Viel Spaß' }));
+  await assertSucceeds(setDoc(K(bergerDb('buero-1'), 'ma-2'), { id: 'ma-2', mitarbeiterId: 'ma-2', urlaubstage: 30, urlaub: [] }));
+  await assertFails(getDocs(collection(bergerDb('kunde-1'), 'bergerKi', 'gemeinsam', 'urlaubsantraege')), 'Kunde liest nicht');
+  await assertFails(getDoc(K(bergerDb('kunde-1'), 'ma-2')), 'Kunde liest Konto nicht');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);
