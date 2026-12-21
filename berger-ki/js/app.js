@@ -55,6 +55,8 @@ import {
   SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
   schlusstextFuerBeleg, schlusstextIdFuerBeleg, rechtstexte, anhangVorschlag, anhangSeiten,
 } from './texte.js';
+import { tourStopps, optimiereReihenfolge, zeitplan, mapsLinks, adresseVon, minuten as tourMinuten } from './tour.js';
+import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
 import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, verschiebeKiTermin, tageZwischen, ohneMitarbeiter } from './plantafel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
 import { mail } from './mail.js';
@@ -322,6 +324,7 @@ function route({ scroll = 0 } = {}) {
     kalender: [renderKalender, ''],
     inventar: [renderInventar, ''],
     fahrtenbuch: [renderFahrtenbuch, ''],
+    tour: [renderTour, ''],
     ids: [renderIdsRueckweg, ''],
   };
   let render;
@@ -790,6 +793,7 @@ function menue() {
     ] },
     { titel: 'Team & Zeiten', eintraege: [
       { route: 'team', icon: '👷', titel: 'Team', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge einplanen, Zeiten freigeben' },
+      { route: 'tour', icon: '🧭', titel: 'Tourenplanung', sub: 'Tagesroute je Mitarbeiter: beste Reihenfolge, Fahrzeiten, Navigation' },
       { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
     ] },
     { titel: 'Material & Fahrzeuge', eintraege: [
@@ -7937,6 +7941,182 @@ function plantafelTerminSheet(e, { ma }) {
       route();
     } catch (err) { toast(err.message, 'fehler'); }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Tourenplanung: Termine eines Tages je Mitarbeiter als Route
+// ---------------------------------------------------------------------------
+const TOUR_EINST = 'kk-tour';
+const tourZustand = { tag: null, zeile: null, reihenfolge: null, neueZeiten: false, lauf: 0 };
+function tourEinst() {
+  try { return { start: '', beginn: '07:30', rueckkehr: true, ...JSON.parse(localStorage.getItem(TOUR_EINST) || '{}') }; } catch { return { start: '', beginn: '07:30', rueckkehr: true }; }
+}
+function tourEinstSetzen(u) { try { localStorage.setItem(TOUR_EINST, JSON.stringify({ ...tourEinst(), ...u })); } catch { /* privat */ } }
+const fahrtText = (f) => (f ? `${String(f.km).replace('.', ',')} km · ca. ${f.minuten} Min.` : 'Fahrt unbekannt');
+
+async function renderTour() {
+  const e = tourEinst();
+  const tag = tourZustand.tag || heuteIso();
+  const betriebAdresse = adresseVon(betrieb);
+  const startAdresse = e.start || betriebAdresse;
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Tourenplanung</h1><p class="mute">Lade …</p>`;
+  const [kiP, kk, termine, ma] = await Promise.all([
+    store.list('projekte'), store.list('kunden'), tafel.termine().catch(() => []), tafel.mitarbeiter().catch(() => []),
+  ]);
+  const aktive = ma.filter((m) => !m.ausgeschieden && !m._geloescht).sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
+  const eintraege = plantafelEintraege({ termine, kiProjekte: kiP, kiKunden: kk });
+  if (tourZustand.zeile == null) {
+    // Vorauswahl: erster Mitarbeiter, der an dem Tag Termine hat
+    const mitTermin = aktive.find((m) => tourStopps({ eintraege, tag, zeile: m.id, projekte: kiP, kunden: kk }).length);
+    tourZustand.zeile = (mitTermin || aktive[0])?.id ?? '';
+  }
+  const zeile = tourZustand.zeile;
+  const stopps = tourStopps({ eintraege, tag, zeile, projekte: kiP, kunden: kk });
+  // Koordinaten: zuerst nur die gemerkten, fehlende werden unten nachgeladen
+  const start = startAdresse ? geoGemerkt(startAdresse) || null : null;
+  for (const s of stopps) s.geo = s.adresse ? geoGemerkt(s.adresse) || null : null;
+  const fehlend = [startAdresse, ...stopps.map((s) => s.adresse)].filter((a) => a && geoGemerkt(a) === undefined);
+  const nichtGefunden = stopps.filter((s) => s.adresse && geoGemerkt(s.adresse) === null);
+
+  const ids = tourZustand.reihenfolge;
+  const reihe = ids && ids.length === stopps.length && stopps.every((s) => ids.includes(s.id))
+    ? ids.map((id) => stopps.find((s) => s.id === id)) : stopps;
+  if (reihe === stopps) { tourZustand.reihenfolge = null; tourZustand.neueZeiten = false; }
+  const z = zeitplan({ start, stopps: reihe, beginn: e.beginn, rueckkehr: e.rueckkehr, neueZeiten: tourZustand.neueZeiten });
+  const links = mapsLinks(startAdresse, reihe.map((s) => s.adresse).filter(Boolean), { rueckkehr: e.rueckkehr });
+  const wtag = new Date(`${tag}T12:00:00`).toLocaleDateString('de-DE', { weekday: 'long' });
+  const name = zeile === '' ? 'alle' : zeile === OHNE ? 'ohne Zuteilung' : aktive.find((m) => m.id === zeile)?.name || '';
+
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Tourenplanung</h1>
+    <div class="tour-kopf">
+      <div class="jahr-wahl"><button type="button" class="rund" data-tt="-1" aria-label="Vortag">‹</button>
+        <label class="tour-tag"><b>${esc(wtag)}, ${esc(formatDatum(tag))}</b><input type="date" id="tour-datum" value="${esc(tag)}" aria-label="Tag wählen"></label>
+        <button type="button" class="rund" data-tt="1" aria-label="Nächster Tag">›</button></div>
+      <select id="tour-ma" aria-label="Mitarbeiter">
+        ${aktive.map((m) => `<option value="${esc(m.id)}" ${m.id === zeile ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+        <option value="${OHNE}" ${zeile === OHNE ? 'selected' : ''}>Ohne Zuteilung</option>
+        <option value="" ${zeile === '' ? 'selected' : ''}>Alle Termine</option>
+      </select>
+    </div>
+    <details class="karte tour-einst" ${startAdresse ? '' : 'open'}>
+      <summary>Start ${esc(startAdresse || '– bitte eintragen')} · ab ${esc(e.beginn)} Uhr${e.rueckkehr ? ' · mit Rückfahrt' : ''}</summary>
+      <form id="tour-form">
+        <label class="feld"><span>Startadresse</span><input name="start" value="${esc(e.start)}" placeholder="${esc(betriebAdresse || 'Straße Nr., PLZ Ort')}"></label>
+        <p class="mute klein" style="margin-top:-6px">Leer = Firmenadresse aus den Firmendaten.</p>
+        <div class="reihe">
+          <label class="feld"><span>Losfahren um</span><input name="beginn" type="time" value="${esc(e.beginn)}" required></label>
+          <label class="check" style="align-self:end;margin-bottom:12px"><input type="checkbox" name="rueckkehr" ${e.rueckkehr ? 'checked' : ''}> Rückfahrt zum Start</label>
+        </div>
+        <button class="btn sekundaer block" type="submit">Übernehmen</button>
+      </form>
+    </details>
+    ${fehlend.length ? `<p class="hinweis-band" id="tour-laden">📍 Suche ${fehlend.length} Adresse${fehlend.length === 1 ? '' : 'n'} auf der Karte …</p>` : ''}
+    ${!reihe.length ? `<div class="leer"><div class="leer-icon">🧭</div><p>Keine Termine am ${esc(formatDatum(tag))}${zeile === '' ? '' : ` für ${esc(name)}`}.</p><a class="btn sekundaer" href="#/">Zur Plantafel</a></div>` : `
+    <div class="kennzahlen tour-zahlen">
+      <div><span class="zahl">${reihe.length}</span><span>Stopp${reihe.length === 1 ? '' : 's'}</span></div>
+      <div><span class="zahl">${z.unvollstaendig && !z.km ? '–' : `${String(z.km).replace('.', ',')} km`}</span><span>Fahrstrecke${z.unvollstaendig ? ' (Teil)' : ''}</span></div>
+      <div><span class="zahl ${z.knapp ? 'warn' : ''}">${z.unvollstaendig && !z.fahrMinuten ? '–' : z.fahrMinuten >= 60 ? `${Math.floor(z.fahrMinuten / 60)} Std. ${z.fahrMinuten % 60} Min.` : `${z.fahrMinuten} Min.`}</span><span>Fahrzeit (geschätzt)</span></div>
+    </div>
+    ${z.knapp ? `<p class="hinweis-band warn">⚠ ${z.knapp === 1 ? 'Ein Termin ist' : `${z.knapp} Termine sind`} mit der Fahrt dazwischen nicht zu schaffen. „Zeiten neu planen“ schlägt passende Uhrzeiten vor.</p>` : ''}
+    ${tourZustand.neueZeiten ? '<p class="hinweis-band">Vorschlag – noch nicht gespeichert. Mit „Zeiten übernehmen“ werden die Termine geändert und die Mitarbeiter per Push informiert.</p>' : ''}
+    <ol class="karte tour-liste">
+      <li class="tour-punkt start"><span class="tour-nr">⌂</span><span class="zeile-main"><span class="zeile-titel">Start ${esc(e.beginn)} Uhr</span><span class="zeile-sub">${esc(startAdresse || 'keine Startadresse')}</span></span></li>
+      ${z.plan.map((p, i) => `
+        <li class="tour-fahrt">🚐 ${esc(fahrtText(p.fahrt))}</li>
+        <li class="tour-punkt ${p.knapp ? 'knapp' : ''}" data-stopp="${esc(p.id)}">
+          <span class="tour-nr">${i + 1}</span>
+          <span class="zeile-main">
+            <span class="zeile-titel">${esc(p.ankunft)}–${esc(p.ende)} ${esc(p.titel)}${p.geaendert ? ` <span class="marke">${p.von ? `vorher ${esc(p.von)}` : 'neu'}</span>` : ''}${p.knapp ? ' <span class="marke warn">zu knapp</span>' : ''}${p.mehrtaegig ? ' <span class="marke grau">mehrtägig</span>' : ''}</span>
+            <span class="zeile-sub">${esc([p.kunde, p.adresse || 'ohne Adresse'].filter(Boolean).join(' · '))}${p.adresse && !p.geo && geoGemerkt(p.adresse) === null ? ' · <b>nicht auf der Karte gefunden</b>' : ''}</span>
+          </span>
+          <span class="tour-knoepfe">
+            <button type="button" class="rund klein-rund" data-hoch="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Früher">↑</button>
+            <button type="button" class="rund klein-rund" data-runter="${i}" ${i === z.plan.length - 1 ? 'disabled' : ''} aria-label="Später">↓</button>
+          </span>
+        </li>`).join('')}
+      ${z.zurueck ? `<li class="tour-fahrt">🚐 ${esc(fahrtText(z.zurueck.fahrt))}</li><li class="tour-punkt start"><span class="tour-nr">⌂</span><span class="zeile-main"><span class="zeile-titel">Zurück ca. ${esc(z.zurueck.ankunft)} Uhr</span><span class="zeile-sub">${esc(startAdresse)}</span></span></li>` : ''}
+    </ol>
+    ${nichtGefunden.length ? `<p class="mute klein">Nicht gefunden: ${nichtGefunden.map((s) => esc(s.adresse)).join('; ')} – Adresse im Projekt bzw. Termin prüfen. <button type="button" class="tour-link" id="tour-neu-suchen">Erneut suchen</button></p>` : ''}
+    <div class="stack" style="margin-top:14px">
+      <button type="button" class="btn sekundaer block" id="tour-opt" ${reihe.filter((s) => s.geo).length < 2 || !start ? 'disabled' : ''}>✨ Kürzeste Reihenfolge</button>
+      <button type="button" class="btn sekundaer block" id="tour-zeiten">🕑 Zeiten neu planen (ab ${esc(e.beginn)} Uhr)</button>
+      ${tourZustand.neueZeiten ? '<button type="button" class="btn block" id="tour-speichern">✓ Zeiten übernehmen</button><button type="button" class="btn sekundaer block" id="tour-verwerfen">Vorschlag verwerfen</button>' : ''}
+      ${links.map((l, i) => `<a class="btn ${tourZustand.neueZeiten ? 'sekundaer' : ''} block" href="${esc(l)}" target="_blank" rel="noopener">🧭 In Google Maps öffnen${links.length > 1 ? ` (Teil ${i + 1} von ${links.length})` : ''}</a>`).join('')}
+    </div>`}
+    <p class="mute klein" style="margin-top:14px">Fahrzeiten sind Schätzungen aus der Entfernung (ohne Verkehr). Die genaue Route und Staus zeigt Google Maps. Adressen werden über OpenStreetMap gesucht und auf diesem Gerät gemerkt.</p>`;
+
+  const neu = (u = {}) => { Object.assign(tourZustand, u); route({ scroll: window.scrollY }); };
+  view.querySelectorAll('[data-tt]').forEach((b) => b.addEventListener('click', () => neu({ tag: plusTageIso(tag, Number(b.dataset.tt)), reihenfolge: null })));
+  view.querySelector('#tour-datum').addEventListener('change', (ev) => { if (/^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)) neu({ tag: ev.target.value, reihenfolge: null }); });
+  view.querySelector('#tour-ma').addEventListener('change', (ev) => neu({ zeile: ev.target.value, reihenfolge: null }));
+  view.querySelector('#tour-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    if (tourMinuten(f.beginn.value) == null) { toast('Uhrzeit bitte als HH:MM.', 'fehler'); return; }
+    tourEinstSetzen({ start: f.start.value.trim(), beginn: f.beginn.value, rueckkehr: f.rueckkehr.checked });
+    neu();
+  });
+  const tausche = (i, j) => { const r = reihe.map((s) => s.id); [r[i], r[j]] = [r[j], r[i]]; neu({ reihenfolge: r }); };
+  view.querySelectorAll('[data-hoch]').forEach((b) => b.addEventListener('click', () => tausche(Number(b.dataset.hoch), Number(b.dataset.hoch) - 1)));
+  view.querySelectorAll('[data-runter]').forEach((b) => b.addEventListener('click', () => tausche(Number(b.dataset.runter), Number(b.dataset.runter) + 1)));
+  view.querySelector('#tour-opt')?.addEventListener('click', () => {
+    const r = optimiereReihenfolge(start, reihe, { rueckkehr: e.rueckkehr }).map((s) => s.id);
+    const gleich = r.every((id, i) => id === reihe[i].id);
+    toast(gleich ? 'Die Reihenfolge ist schon die kürzeste.' : 'Reihenfolge geändert – jetzt „Zeiten neu planen“ oder so übernehmen.', 'ok');
+    neu({ reihenfolge: r });
+  });
+  view.querySelector('#tour-zeiten')?.addEventListener('click', () => neu({ reihenfolge: reihe.map((s) => s.id), neueZeiten: true }));
+  view.querySelector('#tour-verwerfen')?.addEventListener('click', () => neu({ reihenfolge: null, neueZeiten: false }));
+  view.querySelector('#tour-speichern')?.addEventListener('click', async (ev) => {
+    ev.currentTarget.disabled = true;
+    try {
+      const n = await tourZeitenSpeichern(tag, z.plan.filter((p) => p.geaendert && !p.mehrtaegig));
+      toast(n ? `${n} Termin${n === 1 ? '' : 'e'} geändert` : 'Keine Änderung nötig', 'ok');
+      neu({ reihenfolge: null, neueZeiten: false });
+    } catch (err) { ev.target.disabled = false; toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#tour-neu-suchen')?.addEventListener('click', () => { nichtGefunden.forEach((s) => geoVergiss(s.adresse)); neu(); });
+
+  // Fehlende Adressen nacheinander suchen (höchstens 1 pro Sekunde), dann neu zeichnen
+  if (fehlend.length) {
+    const pfad = plattform.pfad();
+    const lauf = ++tourZustand.lauf;
+    let fehler = '';
+    for (const a of fehlend) {
+      if (lauf !== tourZustand.lauf || plattform.pfad() !== pfad) return;
+      try { await geocode(a); } catch (err) { fehler = err.message; break; }
+    }
+    if (lauf !== tourZustand.lauf || plattform.pfad() !== pfad) return;
+    if (fehler) { const box = view.querySelector('#tour-laden'); if (box) { box.textContent = `📍 ${fehler} Fahrzeiten fehlen deshalb; Google Maps funktioniert trotzdem.`; box.classList.add('warn'); } return; }
+    route({ scroll: window.scrollY });
+  }
+}
+
+/** Neue Uhrzeiten aus der Tour in die Termine schreiben (Projekttermine und Plantafel). */
+async function tourZeitenSpeichern(tag, geaendert) {
+  let n = 0;
+  const projekte = new Map();
+  const holeP = async (id) => { if (!projekte.has(id)) projekte.set(id, await store.get('projekte', id)); return projekte.get(id); };
+  for (const p of geaendert) {
+    if (p.quelle === 'ki') {
+      const pr = await holeP(p.kiProjektId);
+      if (!pr) continue;
+      pr.termine = (pr.termine || []).map((t) => (t.id === p.terminId ? { ...t, von: p.ankunft, bis: p.ende } : t));
+    } else {
+      const aktuell = (await tafel.lies(p.id).catch(() => null)) || p.roh;
+      if (!aktuell) continue;
+      await tafel.schreibe({ ...aktuell, start: `${tag}T${p.ankunft}`, aktualisiertAm: new Date().toISOString() });
+      for (const pr of (await store.list('projekte')).filter((x) => (x.termine || []).some((t) => t.tafelTerminId === p.id))) {
+        const ziel = await holeP(pr.id);
+        ziel.termine = (ziel.termine || []).map((t) => (t.tafelTerminId === p.id ? { ...t, von: p.ankunft, bis: p.ende } : t));
+      }
+    }
+    meldeEinplanung(p.mitarbeiterIds, { datum: tag, von: p.ankunft, titel: p.titel, ort: p.adresse });
+    n++;
+  }
+  for (const pr of projekte.values()) if (pr) await speichereProjekt(pr);
+  return n;
 }
 
 // ---------------------------------------------------------------------------

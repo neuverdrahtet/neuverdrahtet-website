@@ -871,3 +871,27 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .tf-qr-box { display: flex; justify-content: center; margin: 6px 0 8px; }
 .tf-qr { width: 200px; height: 200px; border-radius: 10px; }
 .tf-schritte { padding-left: 20px; margin: 0 0 8px; line-height: 1.45; }
+
+/* Tourenplanung */
+.tour-kopf { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.tour-kopf select { min-height: 40px; border-radius: 10px; border: 1px solid var(--linie, #ddd); padding: 0 10px; font: inherit; background: #fff; max-width: 100%; }
+.tour-tag { position: relative; cursor: pointer; text-align: center; }
+.tour-tag input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.tour-einst { padding: 10px 14px; margin-bottom: 14px; }
+.tour-einst summary { cursor: pointer; font-size: 14px; color: var(--mute); }
+.tour-einst form { margin-top: 10px; }
+.hinweis-band.warn { background: #fff1e6; border-color: #f5c9a3; color: #8a3b0a; }
+.tour-liste { list-style: none; margin: 0; padding: 4px 0; }
+.tour-punkt { display: flex; align-items: center; gap: 12px; padding: 8px 14px; }
+.tour-punkt.knapp { background: #fff1e6; }
+.tour-punkt .zeile-main { flex: 1; min-width: 0; }
+.tour-nr { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--akzent); color: #fff; font-weight: 700; font-size: 14px; }
+.tour-punkt.start .tour-nr { background: #64748b; }
+.tour-fahrt { padding: 2px 14px 2px 54px; font-size: 13px; color: var(--mute); border-left: 2px dashed #cbd5e1; margin-left: 27px; }
+.tour-knoepfe { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.tour-knoepfe .rund.klein-rund { width: 30px; height: 30px; }
+.tour-link { background: none; border: 0; padding: 0; color: var(--akzent); font: inherit; text-decoration: underline; cursor: pointer; }
+.marke.warn { background: #ffedd5; color: #9a3412; }
+.tour-zahlen { margin-bottom: 18px; }
+.btn.tour-heute { flex-direction: column; gap: 0; line-height: 1.25; }
+.btn.tour-heute small { font-weight: 500; color: var(--mute); }

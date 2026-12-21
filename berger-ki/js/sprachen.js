@@ -128,6 +128,8 @@ const ZEILEN = [
   ['Meine Baustellen', 'My sites', 'Moje budowy', 'Șantierele mele', 'Şantiyelerim', 'Мои объекты', 'Мої об’єкти', 'Moja gradilišta'],
   ['Meine Termine', 'My appointments', 'Moje terminy', 'Programările mele', 'Randevularım', 'Мои встречи', 'Мої зустрічі', 'Moji termini'],
   ['nächste 2 Wochen', 'next 2 weeks', 'następne 2 tygodnie', 'următoarele 2 săptămâni', 'sonraki 2 hafta', 'ближайшие 2 недели', 'наступні 2 тижні', 'sljedeća 2 tjedna'],
+  ['Heutige Route in Google Maps', 'Today’s route in Google Maps', 'Dzisiejsza trasa w Mapach Google', 'Traseul de azi în Google Maps', 'Bugünkü rota Google Haritalar’da', 'Маршрут на сегодня в Google Картах', 'Маршрут на сьогодні в Google Картах', 'Današnja ruta u Google kartama'],
+  ['{n} Stopps', '{n} stops', 'przystanki: {n}', 'opriri: {n}', '{n} durak', 'остановок: {n}', 'зупинок: {n}', 'zaustavljanja: {n}'],
   ['Keine Termine in den nächsten zwei Wochen.', 'No appointments in the next two weeks.', 'Brak terminów w ciągu najbliższych dwóch tygodni.', 'Nicio programare în următoarele două săptămâni.', 'Önümüzdeki iki haftada randevu yok.', 'В ближайшие две недели встреч нет.', 'Найближчі два тижні зустрічей немає.', 'Nema termina u sljedeća dva tjedna.'],
   ['{n} neu', '{n} new', '{n} nowe', '{n} noi', '{n} yeni', 'новых: {n}', 'нових: {n}', '{n} novo'],
   ['Dir ist gerade keine Baustelle zugeteilt.', 'You are not assigned to any site right now.', 'Nie masz teraz przypisanej żadnej budowy.', 'Momentan nu ești repartizat la niciun șantier.', 'Şu anda sana atanmış bir şantiye yok.', 'Сейчас за тобой не закреплён ни один объект.', 'Зараз за тобою не закріплено жодного об’єкта.', 'Trenutno ti nije dodijeljeno nijedno gradilište.'],

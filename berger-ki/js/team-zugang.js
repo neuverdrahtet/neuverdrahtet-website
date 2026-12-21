@@ -14,6 +14,7 @@ import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, CHAT_SAMMLUNG }
 import { oeffneChat } from './chat-ansicht.js';
 import { FAHRT_ARTEN, FAHRT_ART_NAME, fahrt, fahrtenVon, naechsterKmStand, fahrtVorschlaege } from './fahrtenbuch.js';
 import { urlaubsantrag, zieheZurueck, kontoAusSpiegel, urlaubstageIm, zeitraumText } from './urlaub.js';
+import { stoppsHeute, mapsLinks } from './tour.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl } from './sprache.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
@@ -262,8 +263,11 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
     .filter((t) => { const { datum } = terminZeit(t); const ende = t.ende || datum; return ende >= heute && datum <= bis; })
     .sort((a, b) => String(a.start).localeCompare(String(b.start))).slice(0, 10);
   const bTitel = Object.fromEntries(baustellen.map((b) => [b.id, b.titel]));
+  const stopps = stoppsHeute({ termine, baustellen, heute });
+  const tourLinks = mapsLinks('', stopps.map((s) => s.adresse));
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}
     ${eigen ? stempelKarte(laufend, baustellen) : ''}
+    ${tourLinks.map((l, i) => `<a class="btn sekundaer block tour-heute" href="${esc(l)}" target="_blank" rel="noopener" style="margin-bottom:10px">🧭 ${esc(tx('Heutige Route in Google Maps'))} ${stopps.length > 1 || tourLinks.length > 1 ? `<small>(${[stopps.length > 1 ? esc(tx('{n} Stopps', { n: stopps.length })) : '', tourLinks.length > 1 ? `${i + 1}/${tourLinks.length}` : ''].filter(Boolean).join(' · ')})</small>` : ''}</a>`).join('')}
     ${fahrtenKarte(fahrzeuge)}
     ${eigen ? `<h2 class="h2">${esc(tx('Meine Termine'))} <small>${esc(tx('nächste 2 Wochen'))}</small></h2>
       ${kommend.length ? `<div class="karte">${kommend.map((t) => {
