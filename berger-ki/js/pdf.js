@@ -10,6 +10,7 @@ import {
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
 import { girocodeFuerBeleg, qrMatrix } from './girocode.js';
 import { zeitachse, kw } from './bauzeitenplan.js';
+import { zeitpunkt } from './fahrtenbuch.js';
 
 function ladeSkript(src) {
   return new Promise((resolve, reject) => {
@@ -1443,4 +1444,68 @@ export async function bauzeitenplanPdf({ projekt, betrieb, kunde, berechnet, fre
   const seiten = doc.getNumberOfPages();
   for (let i = 1; i <= seiten; i++) { doc.setPage(i); doc.setFontSize(7).setTextColor(...grau).text(`Seite ${i} von ${seiten}`, B - RAND, H - 4, { align: 'right' }); }
   return { blob: doc.output('blob'), dateiname: `Bauzeitenplan_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
+}
+
+/** Fahrtenbuch eines Fahrzeugs für ein Jahr (A4 quer), mit stornierten Fahrten und Änderungen. */
+export async function fahrtenbuchPdf({ betrieb, fahrzeug, jahr, fahrten, summe, hinweise = [], projektName = () => '', heute = heuteIso() }) {
+  const JsPDF = await jsPdf();
+  const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
+  doc.setFont('helvetica', 'normal');
+  const B = 297; const H = 210; const RAND = 12;
+  const dunkel = [22, 33, 62]; const grau = [107, 114, 128];
+  const ART = { geschaeftlich: 'G', privat: 'P', arbeitsweg: 'W' };
+  const km = (n) => (n === '' || n == null ? '' : Number(n).toLocaleString('de-DE'));
+  const kopf = () => {
+    doc.setFontSize(15).setFont('helvetica', 'bold').setTextColor(...dunkel).text(`Fahrtenbuch ${jahr}`, RAND, 15);
+    doc.setFontSize(9).setFont('helvetica', 'normal').setTextColor(40);
+    doc.text([`Fahrzeug: ${fahrzeug.name}${fahrzeug.modell ? ` (${fahrzeug.modell})` : ''}`, [betrieb.firmenname, [betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' · ')], RAND, 21);
+    doc.setFontSize(8).setTextColor(...grau).text(`Stand: ${formatDatum(heute)}`, B - RAND, 15, { align: 'right' });
+  };
+  kopf();
+  const gueltig = fahrten.filter((f) => !f.storniert);
+  const zeilen = fahrten.map((f) => {
+    const aenderung = (f.aenderungen || []).map((a) => `${zeitpunkt(a.am, { uhr: true })}${a.von ? ` ${a.von}` : ''}: ${Object.entries(a.vorher).map(([k, v]) => `${k === 'kmStart' ? 'km Beginn' : k === 'kmEnde' ? 'km Ende' : k} vorher ${k === 'projektId' ? (projektName(v) || v || '–') : (v === '' ? '–' : v)}`).join(', ')}${a.grund ? ` (${a.grund})` : ''}`).join('\n');
+    const zeile = [
+      formatDatum(f.datum), [f.abfahrt, f.ankunft].filter(Boolean).join('–'), km(f.kmStart), km(f.kmEnde), km(f.km), ART[f.art] || '',
+      f.art === 'geschaeftlich' ? [f.start ? `von ${f.start}` : '', f.ziel, f.umweg ? `Umweg: ${f.umweg}` : ''].filter(Boolean).join('\n') : (f.art === 'privat' ? 'Privatfahrt' : 'Wohnung – Betrieb'),
+      f.art === 'geschaeftlich' ? [f.zweck, f.projektId && projektName(f.projektId) && !String(f.zweck).includes(projektName(f.projektId)) ? `Projekt: ${projektName(f.projektId)}` : ''].filter(Boolean).join('\n') : '',
+      f.partner || '', f.fahrerName || '',
+      [f.storniert ? `STORNIERT ${zeitpunkt(f.stornoAm)}: ${f.stornoGrund}` : '', `erfasst ${zeitpunkt(f.erstelltAm)}${f.quelle === 'mitarbeiter' ? ' (Fahrer)' : ''}`, aenderung].filter(Boolean).join('\n'),
+    ];
+    return f.storniert ? zeile.map((c) => ({ content: c, styles: { textColor: [150, 150, 150], fontStyle: 'italic' } })) : zeile;
+  });
+  doc.autoTable({
+    startY: 30,
+    margin: { left: RAND, right: RAND, top: 28, bottom: 16 },
+    head: [['Datum', 'Uhrzeit', 'km Beginn', 'km Ende', 'km', 'Art', 'Reiseziel / Route', 'Zweck', 'Geschäftspartner', 'Fahrer', 'Erfassung / Änderungen']],
+    body: zeilen.length ? zeilen : [[{ content: 'Keine Fahrten in diesem Jahr.', colSpan: 11 }]],
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 7.5, cellPadding: 1.3, valign: 'top', overflow: 'linebreak', lineColor: [229, 231, 235] },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 17 }, 1: { cellWidth: 17 }, 2: { cellWidth: 16, halign: 'right' }, 3: { cellWidth: 16, halign: 'right' }, 4: { cellWidth: 11, halign: 'right' }, 5: { cellWidth: 8, halign: 'center' }, 6: { cellWidth: 50 }, 7: { cellWidth: 44 }, 8: { cellWidth: 32 }, 9: { cellWidth: 22 }, 10: { cellWidth: 'auto' } },
+    didDrawPage: (d) => { if (d.pageNumber > 1) kopf(); },
+  });
+  let y = doc.lastAutoTable.finalY + 8;
+  if (y > H - 45) { doc.addPage(); kopf(); y = 32; }
+  doc.setFontSize(10).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Zusammenfassung', RAND, y);
+  doc.setFontSize(8.5).setFont('helvetica', 'normal').setTextColor(40);
+  const proz = (n) => (summe.gesamt ? `${String(Math.round((n / summe.gesamt) * 1000) / 10).replace('.', ',')} %` : '');
+  doc.text([
+    `Gefahren: ${km(summe.gesamt)} km in ${gueltig.length} Fahrten${gueltig.length ? ` (km-Stand ${km(summe.kmVon)} bis ${km(summe.kmBis)})` : ''}`,
+    `Geschäftlich (G): ${km(summe.geschaeftlich)} km · ${proz(summe.geschaeftlich)}`,
+    `Privat (P): ${km(summe.privat)} km · ${proz(summe.privat)}`,
+    `Wohnung – Betrieb (W): ${km(summe.arbeitsweg)} km · ${proz(summe.arbeitsweg)}`,
+  ], RAND, y + 6);
+  const schwer = hinweise.filter((h) => ['luecke', 'ueberschneidung', 'zukunft'].includes(h.art));
+  doc.text([
+    schwer.length ? `Prüfung: ${schwer.length} offene Punkte (Lücken oder Überschneidungen im km-Stand)` : 'Prüfung: km-Stände lückenlos fortlaufend',
+    'Stornierte Fahrten sind grau dargestellt und zählen nicht mit.',
+    'Spätere Änderungen sind mit Datum, Person und vorherigem Wert vermerkt.',
+  ], B / 2, y + 6);
+  const seiten = doc.getNumberOfPages();
+  for (let i = 1; i <= seiten; i++) {
+    doc.setPage(i);
+    doc.setFontSize(7).setTextColor(...grau).text(`${fahrzeug.name} · ${jahr} · Seite ${i} von ${seiten}`, B - RAND, H - 7, { align: 'right' });
+  }
+  return { blob: doc.output('blob'), dateiname: `Fahrtenbuch_${dateiTeil(fahrzeug.name)}_${jahr}.pdf` };
 }

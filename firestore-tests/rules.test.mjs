@@ -1091,6 +1091,44 @@ await pruefe('R92: Chat Baustelle <-> Büro: Team liest und schreibt nur zugetei
   await assertSucceeds(deleteDoc(C(bergerDb('admin-1'), 'c2')));
 });
 
+await pruefe('R93: Fahrtenbuch: Fahrer sieht sein Fahrzeug, trägt eigene Fahrten ein; Änderungen nur Büro', async () => {
+  const { query, where } = await import('firebase/firestore');
+  const F = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'fahrten', id);
+  const I = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'inventar', id);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(I(ctx.firestore(), 'fz1'), { id: 'fz1', art: 'fahrzeug', name: 'E-NV 1', fahrerId: 'ma-2', km: 1000 });
+    await setDoc(I(ctx.firestore(), 'fz2'), { id: 'fz2', art: 'fahrzeug', name: 'E-NV 2', fahrerId: 'ma-3' });
+    await setDoc(I(ctx.firestore(), 'l1'), { id: 'l1', art: 'lager', name: 'Kabel', ek: 1 });
+    await setDoc(F(ctx.firestore(), 'fremd'), { id: 'fremd', fahrzeugId: 'fz2', mitarbeiterId: 'ma-3', datum: '2026-12-01', kmStart: 1, kmEnde: 2, km: 1 });
+  });
+  const fahrt = (id, d = {}) => ({
+    id, fahrzeugId: 'fz1', fahrzeugName: 'E-NV 1', datum: '2026-12-19', abfahrt: '07:30', ankunft: '', kmStart: 1000, kmEnde: 1042, km: 42, art: 'geschaeftlich',
+    start: 'Betrieb', ziel: 'Essen', zweck: 'Montage', partner: 'Müller', umweg: '', projektId: 'p1', fahrerId: 'ma-2', fahrerName: 'Max',
+    quelle: 'mitarbeiter', uid: 'mitarbeiter-2', erstelltAm: '2026-12-19T18:00:00.000Z', mitarbeiterId: 'ma-2', ...d,
+  });
+  const ma = bergerDb('mitarbeiter-2');
+  await assertSucceeds(getDocs(query(collection(ma, 'bergerKi', 'gemeinsam', 'inventar'), where('fahrerId', '==', 'ma-2'))));
+  await assertFails(getDoc(I(ma, 'fz2')), 'fremdes Fahrzeug');
+  await assertFails(getDoc(I(ma, 'l1')), 'Lager');
+  await assertFails(getDocs(collection(ma, 'bergerKi', 'gemeinsam', 'inventar')), 'Inventar auflisten');
+  await assertSucceeds(setDoc(F(ma, 'f1'), fahrt('f1')));
+  await assertFails(setDoc(F(ma, 'f2'), fahrt('f2', { fahrzeugId: 'fz2' })), 'fremdes Fahrzeug');
+  await assertFails(setDoc(F(ma, 'f3'), fahrt('f3', { mitarbeiterId: 'ma-3' })), 'als Kollege');
+  await assertFails(setDoc(F(ma, 'f4'), fahrt('f4', { uid: 'buero-1' })), 'fremde uid');
+  await assertFails(setDoc(F(ma, 'f5'), fahrt('f5', { km: 5 })), 'km falsch');
+  await assertFails(setDoc(F(ma, 'f6'), fahrt('f6', { storniert: true })), 'Zusatzfeld');
+  await assertFails(setDoc(F(ma, 'f7'), fahrt('f8')), 'id passt nicht');
+  await assertFails(setDoc(F(bergerDb('kunde-1'), 'f9'), fahrt('f9', { uid: 'kunde-1' })), 'Kunde');
+  await assertSucceeds(getDocs(query(collection(ma, 'bergerKi', 'gemeinsam', 'fahrten'), where('mitarbeiterId', '==', 'ma-2'))));
+  await assertFails(getDocs(collection(ma, 'bergerKi', 'gemeinsam', 'fahrten')), 'alles auflisten');
+  await assertFails(getDoc(F(ma, 'fremd')), 'fremde Fahrt');
+  await assertFails(updateDoc(F(ma, 'f1'), { ziel: 'anders' }), 'nicht ändern');
+  await assertFails(deleteDoc(F(ma, 'f1')), 'nicht löschen');
+  await assertSucceeds(updateDoc(F(bergerDb('buero-1'), 'f1'), { storniert: true, stornoGrund: 'doppelt' }));
+  await assertSucceeds(getDocs(collection(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'fahrten')));
+  await assertFails(getDocs(collection(bergerDb('kunde-1'), 'bergerKi', 'gemeinsam', 'fahrten')), 'Kunde liest nicht');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

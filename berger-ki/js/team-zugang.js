@@ -12,6 +12,7 @@ import { online, istAusstehend, istNetzFehler } from './offline.js';
 import { pushMelde, oeffnePushEinstellungen } from './push.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, CHAT_SAMMLUNG } from './chat.js';
 import { oeffneChat } from './chat-ansicht.js';
+import { FAHRT_ARTEN, FAHRT_ART_NAME, fahrt, fahrtenVon, naechsterKmStand, fahrtVorschlaege } from './fahrtenbuch.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
   wochenStart, plusTageIso, kalenderwoche, freigabeId, zeitkonto,
@@ -42,6 +43,7 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   const ctx = { view, nutzer, maId, name, eigen, abmelden, fotoQueue };
   if (teile[0] === 'b' && teile[1]) return renderBaustelle({ ...ctx, id: teile[1], chatAuf: teile[2] === 'chat' });
   if (eigen && teile[0] === 'zeiten') return renderZeiten({ ...ctx, wocheRoh: teile[1] });
+  if (teile[0] === 'fahrten') return renderFahrten(ctx);
   return renderListe(ctx);
 }
 
@@ -222,11 +224,12 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}<h1 class="h1">Meine Baustellen</h1><p class="mute">Lade …</p>`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
   const heute = heuteIso();
-  const [baustellen, zeitDaten, termine, chats] = await Promise.all([
+  const [baustellen, zeitDaten, termine, chats, fahrzeuge] = await Promise.all([
     store.abfrage('baustellen', 'mitarbeiterIds', 'array-contains', maId),
     eigen ? meineZeiten(maId) : null,
     eigen ? store.abfrage('termine', 'mitarbeiterIds', 'array-contains', maId).catch(() => []) : [],
     meineChats(maId),
+    meineFahrzeuge(maId),
   ]);
   const chatNeu = Object.fromEntries(ungelesenJeProjekt(chats, gelesenAlle(), nutzer.uid).map((e) => [e.projektId, e.anzahl]));
   const liste = baustellen
@@ -240,6 +243,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   const bTitel = Object.fromEntries(baustellen.map((b) => [b.id, b.titel]));
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}
     ${eigen ? stempelKarte(laufend, baustellen) : ''}
+    ${fahrtenKarte(fahrzeuge)}
     ${eigen ? `<h2 class="h2">Meine Termine <small>nächste 2 Wochen</small></h2>
       ${kommend.length ? `<div class="karte">${kommend.map((t) => {
         const { datum, uhr } = terminZeit(t);
@@ -437,4 +441,120 @@ function meldungKurz(m, b) {
   if (m.art === 'check') return `${(b.checkliste || []).find((c) => c.id === d.punktId)?.text || d.punktId}: ${d.an ? 'erledigt' : 'offen'}`;
   if (m.art === 'foto') return d.name;
   return '';
+}
+
+// ---------------------------------------------------------------------------
+// Fahrtenbuch: Fahrer tragen ihre Fahrten selbst ein (nur neu anlegen;
+// Korrekturen und Storno macht das Büro mit Protokoll).
+// ---------------------------------------------------------------------------
+const meineFahrzeuge = (maId) => store.abfrage('inventar', 'fahrerId', '==', maId)
+  .then((l) => l.filter((x) => x.art === 'fahrzeug' && !x._geloescht && !x.ausgemustert).sort((a, b) => a.name.localeCompare(b.name, 'de')))
+  .catch(() => []);
+
+// Eigene letzte Fahrt oder Stand am Fahrzeug (das Büro zieht ihn aus allen Fahrten nach)
+const kmStandFuer = (meine, fz) => Math.max(Number(naechsterKmStand(meine, fz)) || 0, Number(fz.km) || 0) || '';
+
+function fahrtenKarte(fahrzeuge) {
+  if (!fahrzeuge.length) return '';
+  return `<a class="karte zeile fahrten-karte" href="#/fahrten" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">🚗</span>
+    <span class="zeile-main"><span class="zeile-titel">Fahrtenbuch</span><span class="zeile-sub">${esc(fahrzeuge.map((f) => f.name).join(', '))} · Fahrt eintragen</span></span><span class="pfeil">›</span></a>`;
+}
+
+async function renderFahrten({ view, nutzer, maId, name, eigen, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}<p class="mute">Lade …</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const [fahrzeuge, meine, baustellen, zeitDaten, termine] = await Promise.all([
+    meineFahrzeuge(maId),
+    store.abfrage('fahrten', 'mitarbeiterId', '==', maId).then((l) => l.filter((f) => !f._geloescht)).catch(() => []),
+    baustellenFuer(maId),
+    eigen ? meineZeiten(maId) : null,
+    eigen ? store.abfrage('termine', 'mitarbeiterIds', 'array-contains', maId).catch(() => []) : [],
+  ]);
+  const neu = () => renderFahrten({ view, nutzer, maId, name, eigen, abmelden });
+  // Baustellen als „Projekte“ für die Vorschläge (Kunde steht im Blatt)
+  const projekte = baustellen.map((b) => ({ id: b.id, titel: b.titel, ort: b.ort, kundeId: b.kunde ? `b:${b.id}` : '', termine: b.termine || [] }));
+  const kunden = baustellen.filter((b) => b.kunde).map((b) => ({ id: `b:${b.id}`, firma: b.kunde.name }));
+  const termineTafel = termine.map((t) => ({ ...t, datum: String(t.start || t.datum || '').slice(0, 10), uhrzeit: String(t.start || '').slice(11, 16) || t.uhrzeit || '' }));
+  const vorschlaege = (fz) => fahrtVorschlaege({ datum: heute, projekte, kunden, zeiten: zeitDaten?.zeiten || [], termine: termineTafel, fahrten: meine, fahrerId: maId, fahrzeugId: fz.id });
+  const liste = [...meine].sort((a, b) => `${b.datum}${b.abfahrt}${b.kmStart}`.localeCompare(`${a.datum}${a.abfahrt}${a.kmStart}`)).slice(0, 40);
+  view.innerHTML = `${kopfzeile(name)}
+    <a href="#/" class="mute klein">‹ Zurück</a>
+    <h1 class="h1">Fahrtenbuch</h1>
+    ${fahrzeuge.length ? fahrzeuge.map((fz) => {
+      const vs = vorschlaege(fz);
+      return `<div class="karte" style="padding:14px;margin-bottom:12px">
+        <b>🚐 ${esc(fz.name)}</b>${fz.modell ? ` <span class="mute">${esc(fz.modell)}</span>` : ''}<br>
+        <span class="mute klein">Stand ${esc(Number(kmStandFuer(meine, fz) || 0).toLocaleString('de-DE'))} km</span>
+        ${vs.length ? `<div class="chips-wrap" style="margin-top:10px">${vs.map((v, i) => `<button type="button" class="chip" data-vorschlag="${esc(fz.id)}:${i}">📍 ${esc(v.uhrzeit ? `${v.uhrzeit} ` : '')}${esc(v.ziel || v.zweck)}</button>`).join('')}</div>` : ''}
+        <button type="button" class="btn block" data-fahrt-neu="${esc(fz.id)}" style="margin-top:10px">＋ Fahrt eintragen</button></div>`;
+    }).join('') : '<div class="leer"><div class="leer-icon">🚗</div><p>Dir ist kein Fahrzeug zugeteilt. Das Büro trägt dich unter „Fahrzeuge“ als Fahrer ein.</p></div>'}
+    ${liste.length ? `<h2 class="h2">Meine Fahrten</h2><div class="karte">${liste.map((f) => `<div class="zeile ${f.storniert ? 'storniert' : ''}"><span class="zeile-main">
+      <span class="zeile-titel">${esc(formatDatum(f.datum))}${f.abfahrt ? ` ${esc(f.abfahrt)}` : ''} · ${esc(f.art === 'geschaeftlich' ? f.ziel : FAHRT_ART_NAME[f.art])}${istAusstehend(f) ? ' <span class="marke grau">wird gesendet</span>' : ''}</span>
+      <span class="zeile-sub">${esc([f.fahrzeugName, f.art === 'geschaeftlich' ? f.zweck : '', `${f.kmStart.toLocaleString('de-DE')} → ${f.kmEnde.toLocaleString('de-DE')}`].filter(Boolean).join(' · '))}</span></span>
+      <span class="betrag">${esc(f.km.toLocaleString('de-DE'))} km</span>${f.storniert ? '<span class="marke grau">storniert</span>' : ''}</div>`).join('')}</div>
+      <p class="mute klein">Vertippt? Korrekturen macht das Büro – das Fahrtenbuch muss Änderungen nachvollziehbar halten.</p>` : ''}`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const oeffne = (fz, vorlage = {}) => fahrtFormular({ fz, meine, baustellen, maId, name, nutzer, vorlage, fertig: neu });
+  view.querySelectorAll('[data-fahrt-neu]').forEach((b) => b.addEventListener('click', () => oeffne(fahrzeuge.find((x) => x.id === b.dataset.fahrtNeu))));
+  view.querySelectorAll('[data-vorschlag]').forEach((b) => b.addEventListener('click', () => {
+    const [fid, i] = b.dataset.vorschlag.split(':');
+    const fz = fahrzeuge.find((x) => x.id === fid);
+    const v = vorschlaege(fz)[Number(i)];
+    if (fz && v) oeffne(fz, { ziel: v.ziel, zweck: v.zweck, partner: v.partner, projektId: v.projektId, abfahrt: v.uhrzeit });
+  }));
+}
+
+function fahrtFormular({ fz, meine, baustellen, maId, name, nutzer, vorlage = {}, fertig }) {
+  const heute = heuteIso();
+  const letzte = fahrtenVon(meine, fz.id).pop();
+  const start = letzte && letzte.datum === heute ? letzte.ziel : '';
+  const s = sheet(`
+    <h3>Fahrt eintragen <small class="mute">${esc(fz.name)}</small></h3>
+    <form id="tff">
+      <div class="segment" role="radiogroup" aria-label="Art der Fahrt">${FAHRT_ARTEN.map(([k, l, i]) => `<label><input type="radio" name="art" value="${k}" ${k === 'geschaeftlich' ? 'checked' : ''}><span>${i} ${esc(l)}</span></label>`).join('')}</div>
+      <div class="reihe">
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(heute)}" max="${esc(heute)}" required></label>
+        <label class="feld"><span>Abfahrt</span><input name="abfahrt" type="time" value="${esc(vorlage.abfahrt || '')}"></label>
+        <label class="feld"><span>Ankunft</span><input name="ankunft" type="time"></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>km-Stand Beginn</span><input name="kmStart" inputmode="numeric" value="${esc(kmStandFuer(meine, fz))}" required></label>
+        <label class="feld"><span>km-Stand Ende</span><input name="kmEnde" inputmode="numeric"></label>
+        <label class="feld"><span>oder gefahren</span><input name="strecke" inputmode="numeric" placeholder="km"></label>
+      </div>
+      <div data-nur="geschaeftlich">
+        ${baustellen.length ? `<label class="feld"><span>Baustelle (optional)</span><select name="projektId"><option value="">–</option>${baustellen.map((b) => `<option value="${esc(b.id)}" ${b.id === vorlage.projektId ? 'selected' : ''}>${esc(b.titel)}</option>`).join('')}</select></label>` : ''}
+        <label class="feld"><span>Start</span><input name="start" value="${esc(start)}" placeholder="z. B. Betrieb"></label>
+        <label class="feld"><span>Ziel (Ort, Adresse)</span><input name="ziel" value="${esc(vorlage.ziel || '')}"></label>
+        <label class="feld"><span>Zweck</span><input name="zweck" value="${esc(vorlage.zweck || '')}" placeholder="z. B. Montage, Material holen"></label>
+        <label class="feld"><span>Geschäftspartner</span><input name="partner" value="${esc(vorlage.partner || '')}" placeholder="Kunde, Großhandel …"></label>
+      </div>
+      <button class="btn block" type="submit">Fahrt speichern</button>
+    </form>`);
+  const form = s.querySelector('#tff');
+  const zeigeArt = () => { form.querySelector('[data-nur]').hidden = form.querySelector('[name="art"]:checked').value !== 'geschaeftlich'; };
+  form.querySelectorAll('[name="art"]').forEach((r) => r.addEventListener('change', zeigeArt));
+  form.projektId?.addEventListener('change', () => {
+    const b = baustellen.find((x) => x.id === form.projektId.value);
+    if (!b) return;
+    if (!form.ziel.value) form.ziel.value = b.ort || '';
+    if (!form.partner.value && b.kunde) form.partner.value = b.kunde.name;
+    if (!form.zweck.value) form.zweck.value = `Baustelle: ${b.titel}`;
+  });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const e = formularDaten(form);
+      if (e.datum > heute) throw new Error('Fahrten in der Zukunft können nicht eingetragen werden.');
+      if (e.art !== 'geschaeftlich') Object.assign(e, { projektId: '', zweck: '', partner: '', start: '', ziel: '' });
+      const f = fahrt({ ...e, fahrzeugId: fz.id, fahrzeugName: fz.name, fahrerId: maId, fahrerName: name, umweg: '' }, { id: uid(), uid: nutzer.uid, quelle: 'mitarbeiter', mitarbeiterId: maId });
+      const geschrieben = store.put('fahrten', f);
+      if (online()) await geschrieben;
+      else geschrieben.catch((err) => toast(`Fahrt nicht gespeichert: ${err.message}`, 'fehler'));
+      schliesseSheet();
+      toast(`Fahrt gespeichert · ${f.km.toLocaleString('de-DE')} km${online() ? '' : ' (wird gesendet, sobald Netz da ist)'}`, 'ok');
+      fertig();
+    } catch (err) { toast(istNetzFehler(err) ? 'Kein Netz – bitte gleich noch einmal.' : err.message, 'fehler'); }
+  });
 }
