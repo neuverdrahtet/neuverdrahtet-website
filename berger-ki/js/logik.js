@@ -799,7 +799,7 @@ export function aktiveAbschlaege(projekt) {
  * Stellt eine Abschlagsrechnung (Nummer aus dem Rechnungskreis). Betrag
  * netto entweder als Prozent der Auftragssumme oder fest.
  */
-export function erstelleAbschlag(projekt, betrieb, { prozent, betrag, text = '', zahlungszielTage } = {}, jetzt = new Date()) {
+export function erstelleAbschlag(projekt, betrieb, { prozent, betrag, text = '', zahlungszielTage, rateId = '' } = {}, jetzt = new Date()) {
   if (projekt.rechnung) throw new Error('Es gibt schon eine Schlussrechnung – Abschläge sind nicht mehr möglich.');
   const auftrag = summen(auftragsPositionen(projekt), betrieb).netto;
   let netto = Number(String(betrag ?? '').replace(',', '.'));
@@ -807,6 +807,9 @@ export function erstelleAbschlag(projekt, betrieb, { prozent, betrag, text = '',
   if (!(netto > 0)) {
     if (!(pz > 0) || pz > 100) throw new Error('Bitte einen Prozentsatz (1–100) oder einen Betrag eingeben.');
     if (!(auftrag > 0)) throw new Error('Ohne Auftragssumme lässt sich kein prozentualer Abschlag berechnen.');
+  }
+  if (rateId && aktiveAbschlaege(projekt).some((a) => a.rateId === rateId)) throw new Error('Für diese Rate gibt es schon eine Abschlagsrechnung.');
+  if (!(netto > 0)) {
     netto = auftrag * pz / 100;
   }
   netto = rundeCent(netto);
@@ -835,6 +838,7 @@ export function erstelleAbschlag(projekt, betrieb, { prozent, betrag, text = '',
     ...steuerFuer(betrieb, projekt),
     bezahlt: false,
     mahnungen: [],
+    ...(rateId ? { rateId } : {}),
   };
   return { projekt: { ...projekt, abschlaege: [...(projekt.abschlaege || []), abschlag] }, betriebUpdate, abschlag };
 }
@@ -1237,6 +1241,7 @@ export function linkInhalt(projekt, betrieb, kunde, { detailgrad = 'einzelpreise
       ort: projekt.ort || '',
       ergebnis: { betreff: projekt.ergebnis?.betreff || '', positionen },
       angebot: nimm(projekt.angebot, ['nummer', 'datum', 'gueltigBis']),
+      ...((projekt.zahlungsplan || []).length ? { zahlungsplan: projekt.zahlungsplan.map((r) => ({ text: String(r.text || ''), prozent: Number(r.prozent) || 0 })) } : {}),
     },
   };
 }
@@ -1443,7 +1448,9 @@ export function lexwareAngebot(p, betrieb, contactId) {
     taxConditions: { taxType: LEXWARE_STEUERART[st.kleinunternehmer ? 'klein' : st.steuerart] || 'net' },
     title: 'Angebot',
     introduction: kuerze([p.ergebnis?.betreff, p.ergebnis?.einleitung].filter(Boolean).join('\n\n'), 2000),
-    remark: kuerze([`Unsere Angebotsnummer: ${p.angebot.nummer}`, schlusstextFuerBeleg(betrieb, 'angebot', p.angebot)].filter(Boolean).join('\n\n'), 2000),
+    remark: kuerze([`Unsere Angebotsnummer: ${p.angebot.nummer}`,
+      (p.zahlungsplan || []).length ? `Zahlungsplan:\n${p.zahlungsplan.map((r, i) => `${i + 1}. ${formatMenge(r.prozent)} % ${r.text}`).join('\n')}` : '',
+      schlusstextFuerBeleg(betrieb, 'angebot', p.angebot)].filter(Boolean).join('\n\n'), 2000),
   };
   if (betrieb.kleinunternehmer) q.taxConditions.taxTypeNote = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.';
   else if (steuerHinweis(st.steuerart)) q.taxConditions.taxTypeNote = steuerHinweis(st.steuerart);

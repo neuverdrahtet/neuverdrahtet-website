@@ -10,6 +10,7 @@ import {
   VARIANTEN, variantenBetrag, variantenText, summenMitWahl,
 } from './logik.js';
 import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
+import { planZeilen } from './zahlungsplan.js';
 import { anhangSeiten } from './texte.js';
 
 const view = document.getElementById('view');
@@ -55,15 +56,18 @@ async function zeige() {
   const offen = link.status === 'offen' && !fristAbgelaufen;
   const wahlTeil = offen ? wahlHtml(pos, []) : '';
   const gewaehlt = link.status === 'angenommen' && Array.isArray(link.antwort?.wahl) ? link.antwort.wahl : [];
+  const plan = Array.isArray(p.zahlungsplan) ? p.zahlungsplan.filter((r) => r && Number(r.prozent) > 0) : [];
   const summenHtml = (wahl) => {
     let sw = sum;
     try { sw = summenMitWahl(pos, wahl, b); } catch { /* je Position nur eine Alternative */ }
-    return b.kleinunternehmer
+    const planHtml = plan.length ? `<div class="kunde-plan"><div class="summe trenn"><span><b>Zahlungsplan</b></span><span></span></div>
+      ${planZeilen(plan, { ...sw, steuersatz: b.steuersatz ?? 19, kleinunternehmer: !!b.kleinunternehmer }).map((z) => `<div class="summe"><span>${esc(z.zeile)}</span><span>${esc(formatEuro(z.betrag))}</span></div>`).join('')}</div>` : '';
+    return (b.kleinunternehmer
       ? `<div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sw.netto))}</span></div>
          <p class="mute klein">Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>`
       : `<div class="summe"><span>Netto</span><span>${esc(formatEuro(sw.netto))}</span></div>
          <div class="summe"><span>MwSt. ${esc(formatMenge(b.steuersatz ?? 19))} %</span><span>${esc(formatEuro(sw.steuer))}</span></div>
-         <div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sw.brutto))}</span></div>`;
+         <div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sw.brutto))}</span></div>`) + planHtml;
   };
   const positionenHtml = detailgrad === 'abschnitte'
     ? gruppiereNachArt(pos).filter((g) => g.positionen.length).map((g) => `
