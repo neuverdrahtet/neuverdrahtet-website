@@ -40,6 +40,7 @@ import { KONTEN, KONTENRAHMEN, datevEinstellungen, datevPruefen, zeitraum, datev
 import { IDS_VERSIONEN, idsEinstellungen, idsBereit, idsFormular, idsHookUrl, warenkorbXml, leseWarenkorb, positionenAusWarenkorb, einkaufAusWarenkorb, lagerZuordnung, positionenFuerShop, textAusBase64url } from './ids.js';
 import { gaebText, leseGaeb, gaebProjektInfo, gaebX84, gaebPruefen, gaebDateiname, phaseName, gaebKuerzen } from './gaeb.js';
 import { INVENTAR_ARTEN, LAGER_EINHEITEN, inventarAusEingabe, lagerBuchung, entnahmeAlsEinkauf, werkzeugUmsetzen, pruefungErledigt, inventarFaellig, inventarUebersicht, inventarSuche, lagerCsv } from './inventar.js';
+import { FAHRT_ARTEN, FAHRT_ART_NAME, FELD_NAME, zeitpunkt, HINWEIS_SCHWER, fahrt, aendereFahrt, storniereFahrt, fahrtenVon, naechsterKmStand, pruefeFahrten, fahrtenSummen, fahrtenJahre, fahrtVorschlaege, fahrtenCsv, kmZahl } from './fahrtenbuch.js';
 import { ANFRAGE_QUELLEN, offeneAnfragen, kundeZuAnfrage, kundeAusAnfrage, anfrageTermin, beschreibungAusAnfrage } from './anfragen.js';
 import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
 import { plattform } from './plattform.js';
@@ -312,6 +313,7 @@ function route({ scroll = 0 } = {}) {
     datev: [renderDatev, ''],
     kalender: [renderKalender, ''],
     inventar: [renderInventar, ''],
+    fahrtenbuch: [renderFahrtenbuch, ''],
     ids: [renderIdsRueckweg, ''],
   };
   let render;
@@ -770,6 +772,7 @@ function menue() {
       { route: 'eingang', icon: '🧾', titel: 'Eingangsrechnungen', sub: 'Lieferantenrechnungen per Foto oder PDF mit KI erfassen, Projekten zuordnen' },
       { route: 'bank', icon: '🏦', titel: 'Zahlungsabgleich', sub: 'Kontoauszug laden, Zahlungen Rechnungen zuordnen und als bezahlt buchen' },
       { route: 'inventar', icon: '📦', titel: 'Lager, Werkzeug & Fahrzeuge', kurz: 'Lager & Fahrzeuge', sub: 'Bestand, Entnahmen fürs Projekt, wer hat welches Gerät, Prüfungen, HU' },
+      { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
       { route: 'datev', icon: '📤', titel: 'DATEV-Export', sub: 'Ausgangs- und Eingangsrechnungen als Buchungsstapel fürs Steuerbüro' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
@@ -9527,6 +9530,277 @@ function vertragSheet(v, kunden, { kundeId = '', vorgabe = {} } = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// Fahrtenbuch je Fahrzeug
+// ---------------------------------------------------------------------------
+let fbJahr = '';
+const kmText = (n) => (n === '' || n == null ? '–' : `${Number(n).toLocaleString('de-DE')} km`);
+const WT_SO = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const wtDatum = (d) => `${WT_SO[new Date(`${d}T12:00:00`).getDay()]} ${formatDatum(d)}`;
+
+async function fahrtenbuchDaten() {
+  const [inventar, fahrten] = await Promise.all([store.list('inventar').catch(() => []), store.list('fahrten').catch(() => [])]);
+  const fahrzeuge = inventar.filter((x) => x.art === 'fahrzeug' && !x._geloescht).sort((a, b) => (a.ausgemustert - b.ausgemustert) || a.name.localeCompare(b.name, 'de'));
+  return { fahrzeuge, fahrten: fahrten.filter((f) => !f._geloescht) };
+}
+
+/** Kilometerstand am Fahrzeug nachziehen (für Inspektion nach km). */
+async function fahrzeugKmNachziehen(fz, fahrten) {
+  const stand = naechsterKmStand(fahrten, fz);
+  if (stand !== '' && stand > (Number(fz.km) || 0)) {
+    const aktuell = (await store.get('inventar', fz.id)) || fz;
+    if (stand > (Number(aktuell.km) || 0)) await store.put('inventar', { ...aktuell, km: stand });
+  }
+}
+
+async function renderFahrtenbuch() {
+  const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
+  const heute = heuteIso();
+  const { fahrzeuge, fahrten } = await fahrtenbuchDaten();
+  const aktive = fahrzeuge.filter((x) => !x.ausgemustert);
+  const gewaehlt = decodeURIComponent(teile[1] || '');
+  const fz = fahrzeuge.find((x) => x.id === gewaehlt) || aktive[0] || fahrzeuge[0];
+  if (!fz) {
+    view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Fahrtenbuch</h1>
+      <div class="leer"><div class="leer-icon">🚗</div><p>Noch kein Fahrzeug. Lege es unter „Lager, Werkzeug & Fahrzeuge“ an – mit Kennzeichen, Fahrer und Kilometerstand. Danach führst du hier das Fahrtenbuch.</p>
+      <button type="button" class="btn" id="fb-fz">🚐 Fahrzeug anlegen</button></div>`;
+    view.querySelector('#fb-fz').addEventListener('click', () => { inventarTab = 'fahrzeug'; geheZu('#/inventar'); setTimeout(() => inventarSheet(null, 'fahrzeug'), 50); });
+    return;
+  }
+  fahrzeugKmNachziehen(fz, fahrten).catch(() => {});
+  const jahre = fahrtenJahre(fahrten, fz.id, heute);
+  if (!jahre.includes(fbJahr)) fbJahr = jahre[0];
+  const von = `${fbJahr}-01-01`; const bis = `${fbJahr}-12-31`;
+  const summe = fahrtenSummen(fahrten, fz.id, { von, bis });
+  const hinweise = pruefeFahrten(fahrten, fz.id, { heute }).filter((h) => h.fahrt.datum >= von && h.fahrt.datum <= bis);
+  const schwer = hinweise.filter((h) => HINWEIS_SCHWER[h.art]);
+  const liste = fahrtenVon(fahrten, fz.id, { mitStorno: true }).filter((f) => f.datum >= von && f.datum <= bis).reverse();
+  const projekte = await store.list('projekte').catch(() => []);
+  const pName = (id) => { const p = projekte.find((x) => x.id === id); return p ? anzeigeTitel(p) : ''; };
+  const hinweisVon = new Map();
+  for (const h of hinweise) hinweisVon.set(h.fahrt.id, [...(hinweisVon.get(h.fahrt.id) || []), h]);
+  const monate = [];
+  for (const f of liste) {
+    const m = f.datum.slice(0, 7);
+    if (!monate.length || monate[monate.length - 1].m !== m) monate.push({ m, fahrten: [] });
+    monate[monate.length - 1].fahrten.push(f);
+  }
+  const MONAT = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const projektSummen = Object.entries(summe.projekte).map(([id, s]) => ({ id, name: pName(id) || '(gelöschtes Projekt)', ...s })).sort((a, b) => b.km - a.km);
+  const neuVomTeam = liste.filter((f) => f.quelle === 'mitarbeiter' && !f.uebernommenAm && !f.storniert);
+  view.innerHTML = `${kopf({ zurueck: '#/profil', rechts: `<button type="button" class="rund primaer" id="fb-neu" aria-label="Neue Fahrt" title="Neue Fahrt">＋</button>` })}
+    <h1 class="h1">Fahrtenbuch</h1>
+    <p class="mute">Jede Fahrt mit Kilometerstand, Ziel, Zweck und Geschäftspartner – lückenlos und zeitnah. Änderungen werden protokolliert, Fahrten werden storniert statt gelöscht.</p>
+    ${fahrzeuge.length > 1 ? `<div class="chips" style="margin-bottom:10px">${fahrzeuge.map((x) => `<a class="chip ${x.id === fz.id ? 'aktiv' : ''}" href="#/fahrtenbuch/${encodeURIComponent(x.id)}">🚐 ${esc(x.name)}${x.ausgemustert ? ' (ausgemustert)' : ''}</a>`).join('')}</div>` : ''}
+    <div class="reihe" style="align-items:flex-end;margin-bottom:6px">
+      <div style="flex:2"><b>${esc(fz.name)}</b>${fz.modell ? ` <span class="mute">· ${esc(fz.modell)}</span>` : ''}<br><span class="mute klein">${esc([fz.fahrerName ? `Fahrer: ${fz.fahrerName}` : 'kein fester Fahrer', `Stand ${kmText(naechsterKmStand(fahrten, fz))}`].join(' · '))}</span></div>
+      <label class="feld" style="flex:1;margin:0"><span>Jahr</span><select id="fb-jahr">${jahre.map((j) => `<option ${j === fbJahr ? 'selected' : ''}>${j}</option>`).join('')}</select></label>
+    </div>
+    <div class="kacheln">
+      <div class="kachel"><span class="kachel-titel">Gefahren ${esc(fbJahr)}</span><b>${esc(kmText(summe.gesamt))}</b><span class="kachel-sub">${summe.anzahl} Fahrten${summe.anzahl ? ` · ${esc(Number(summe.kmVon).toLocaleString('de-DE'))}–${esc(Number(summe.kmBis).toLocaleString('de-DE'))}` : ''}</span></div>
+      <div class="kachel"><span class="kachel-titel">Geschäftlich</span><b>${esc(kmText(summe.geschaeftlich))}</b><span class="kachel-sub">${String(summe.anteilGeschaeftlich).replace('.', ',')} %</span></div>
+      <div class="kachel"><span class="kachel-titel">Privat · Wohnung–Betrieb</span><b>${esc(kmText(summe.privat))}</b><span class="kachel-sub">${esc(kmText(summe.arbeitsweg))} Arbeitsweg</span></div>
+      <div class="kachel ${schwer.length ? 'warn' : ''}"><span class="kachel-titel">Prüfung</span><b>${schwer.length ? `${schwer.length} Fehler` : hinweise.length ? `${hinweise.length} Hinweise` : 'lückenlos'}</b><span class="kachel-sub">${schwer.length ? 'Lücken, Überschneidungen' : 'km-Stände passen'}</span></div>
+    </div>
+    ${hinweise.length ? `<div class="label"><span>Prüfung</span><span>${hinweise.length}</span></div><div class="karte" style="margin-bottom:14px">${hinweise.slice(0, 12).map((h) => `
+      <button type="button" class="zeile" data-fahrt="${esc(h.fahrt.id)}"><span class="aufgabe-icon" aria-hidden="true">${HINWEIS_SCHWER[h.art] ? '⚠️' : 'ℹ️'}</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(wtDatum(h.fahrt.datum))}${h.fahrt.ziel ? ` · ${esc(h.fahrt.ziel)}` : ''}</span><span class="zeile-sub">${esc(h.text)}</span></span>
+        ${HINWEIS_SCHWER[h.art] ? '<span class="marke rot">prüfen</span>' : ''}</button>`).join('')}${hinweise.length > 12 ? `<p class="mute klein" style="padding:8px 12px">… und ${hinweise.length - 12} weitere</p>` : ''}</div>` : ''}
+    ${neuVomTeam.length ? `<p class="hinweis-band uebernahme">👷 ${neuVomTeam.length} ${neuVomTeam.length === 1 ? 'Fahrt' : 'Fahrten'} vom Team eingetragen – bitte ansehen und bestätigen. <button type="button" class="btn klein sekundaer" id="fb-bestaetigen">Alle bestätigen</button></p>` : ''}
+    <div class="chips" style="margin:6px 0 12px">
+      ${fz.ausgemustert ? '' : '<button type="button" class="chip" id="fb-vorschlag">📋 Aus Terminen & Zeiten</button>'}
+      <button type="button" class="chip" id="fb-pdf" ${liste.length ? '' : 'disabled'}>📄 PDF ${esc(fbJahr)}</button>
+      <button type="button" class="chip" id="fb-csv" ${liste.length ? '' : 'disabled'}>⬇ CSV</button>
+      <a class="chip" href="#/inventar">🚐 Fahrzeugdaten</a>
+    </div>
+    ${monate.length ? monate.map(({ m, fahrten: fs }) => `<div class="label"><span>${MONAT[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</span><span>${esc(kmText(fs.filter((f) => !f.storniert).reduce((n, f) => n + f.km, 0)))}</span></div>
+      <div class="karte" style="margin-bottom:12px">${fs.map((f) => {
+        const hs = hinweisVon.get(f.id) || [];
+        return `<button type="button" class="zeile fahrt-zeile ${f.storniert ? 'storniert' : ''}" data-fahrt="${esc(f.id)}"><span class="aufgabe-icon" aria-hidden="true">${FAHRT_ARTEN.find(([k]) => k === f.art)?.[2] || '🚗'}</span>
+          <span class="zeile-main"><span class="zeile-titel">${esc(wtDatum(f.datum))}${f.abfahrt ? ` <span class="mute">${esc(f.abfahrt)}${f.ankunft ? `–${esc(f.ankunft)}` : ''}</span>` : ''} · ${esc(f.art === 'geschaeftlich' ? f.ziel : FAHRT_ART_NAME[f.art])}</span>
+          <span class="zeile-sub">${esc([f.art === 'geschaeftlich' ? f.zweck : f.ziel, f.partner, `${f.kmStart.toLocaleString('de-DE')} → ${f.kmEnde.toLocaleString('de-DE')}`, f.fahrerName].filter(Boolean).join(' · '))}</span></span>
+          <span class="betrag">${esc(f.km.toLocaleString('de-DE'))} km</span>
+          ${f.storniert ? '<span class="marke grau">storniert</span>' : hs.some((h) => HINWEIS_SCHWER[h.art]) ? '<span class="marke rot">prüfen</span>' : f.quelle === 'mitarbeiter' && !f.uebernommenAm ? '<span class="marke grau">vom Team</span>' : (f.aenderungen || []).length ? '<span class="marke grau">geändert</span>' : ''}</button>`;
+      }).join('')}</div>`).join('')
+      : `<div class="leer"><div class="leer-icon">🚗</div><p>Noch keine Fahrten ${esc(fbJahr)}. Trag die erste Fahrt mit ＋ ein oder übernimm sie aus Terminen und Zeiten.</p></div>`}
+    ${projektSummen.length ? `<details style="margin-top:8px"><summary class="label" style="cursor:pointer"><span>Kilometer je Projekt</span><span>${projektSummen.length}</span></summary><div class="karte">${projektSummen.map((p) => `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(p.name)}</span><span class="zeile-sub">${p.fahrten} ${p.fahrten === 1 ? 'Fahrt' : 'Fahrten'}</span></span><span class="betrag">${esc(kmText(p.km))}</span></a>`).join('')}</div></details>` : ''}`;
+  view.querySelector('#fb-jahr').addEventListener('change', (e) => { fbJahr = e.target.value; route(); });
+  view.querySelector('#fb-neu').addEventListener('click', () => (fz.ausgemustert ? toast('Das Fahrzeug ist ausgemustert.', 'fehler') : fahrtSheet(null, { fz, fahrten })));
+  view.querySelectorAll('[data-fahrt]').forEach((b) => b.addEventListener('click', () => {
+    const f = fahrten.find((x) => x.id === b.dataset.fahrt);
+    if (f) fahrtSheet(f, { fz, fahrten });
+  }));
+  view.querySelector('#fb-vorschlag')?.addEventListener('click', () => fahrtVorschlagSheet({ fz, fahrten }));
+  view.querySelector('#fb-bestaetigen')?.addEventListener('click', async () => {
+    const jetzt = new Date().toISOString();
+    await Promise.all(neuVomTeam.map((f) => store.put('fahrten', { ...f, uebernommenAm: jetzt, uebernommenVon: meinName() })));
+    toast('Bestätigt', 'ok');
+    route({ scroll: window.scrollY });
+  });
+  view.querySelector('#fb-csv').addEventListener('click', async () => {
+    try {
+      await plattform.speichere(new Blob([fahrtenCsv(fahrten, fz.id, { von, bis, projektName: pName })], { type: 'text/csv;charset=utf-8' }), `Fahrtenbuch_${fz.name.replace(/[^\w-]+/g, '_')}_${fbJahr}.csv`);
+    } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#fb-pdf').addEventListener('click', () => pdfSheet({
+    titel: 'Fahrtenbuch', untertitel: `${fz.name} · ${fbJahr}`,
+    erzeuge: async () => (await import('./pdf.js')).fahrtenbuchPdf({ betrieb, fahrzeug: fz, jahr: fbJahr, fahrten: fahrtenVon(fahrten, fz.id, { mitStorno: true }).filter((f) => f.datum >= von && f.datum <= bis), summe, hinweise, projektName: pName }),
+  }));
+}
+
+/** Neue Fahrt oder bestehende ansehen/ändern/stornieren. */
+async function fahrtSheet(f, { fz, fahrten, vorlage = {} }) {
+  const neu = !f;
+  const d = f || { datum: heuteIso(), art: 'geschaeftlich', kmStart: naechsterKmStand(fahrten, fz), fahrerId: fz.fahrerId || '', fahrerName: fz.fahrerName || '', start: '', ...vorlage };
+  if (neu && !d.start) {
+    const letzte = fahrtenVon(fahrten, fz.id).pop();
+    d.start = letzte && letzte.datum === d.datum ? letzte.ziel : [betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ') || 'Betrieb';
+  }
+  const [auswahl, ma] = await Promise.all([projektAuswahl(d.projektId || ''), tafel.mitarbeiter().catch(() => [])]);
+  const gesperrt = !!f?.storniert;
+  const dis = gesperrt ? 'disabled' : '';
+  const s = sheet(`
+    <h3>${neu ? 'Neue Fahrt' : gesperrt ? 'Stornierte Fahrt' : 'Fahrt'} <small class="mute">${esc(fz.name)}</small></h3>
+    ${f?.quelle === 'mitarbeiter' ? `<p class="mute klein" style="margin-top:-8px">👷 Eingetragen von ${esc(f.fahrerName || 'Mitarbeiter')} am ${esc(zeitpunkt(f.erstelltAm, { uhr: true }))}${f.uebernommenAm ? ' · bestätigt' : ''}</p>` : f ? `<p class="mute klein" style="margin-top:-8px">Erfasst am ${esc(zeitpunkt(f.erstelltAm, { uhr: true }))}</p>` : ''}
+    ${gesperrt ? `<p class="hinweis-band">Storniert am ${esc(zeitpunkt(f.stornoAm, { uhr: true }))}${f.stornoVon ? ` von ${esc(f.stornoVon)}` : ''}: ${esc(f.stornoGrund)}</p>` : ''}
+    <form id="fbf">
+      <div class="segment" role="radiogroup" aria-label="Art der Fahrt">${FAHRT_ARTEN.map(([k, l, i]) => `<label><input type="radio" name="art" value="${k}" ${d.art === k ? 'checked' : ''} ${dis}><span>${i} ${esc(l)}</span></label>`).join('')}</div>
+      <div class="reihe">
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(d.datum)}" required ${dis}></label>
+        <label class="feld"><span>Abfahrt</span><input name="abfahrt" type="time" value="${esc(d.abfahrt || '')}" ${dis}></label>
+        <label class="feld"><span>Ankunft</span><input name="ankunft" type="time" value="${esc(d.ankunft || '')}" ${dis}></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>km-Stand Beginn</span><input name="kmStart" inputmode="numeric" value="${esc(d.kmStart ?? '')}" required ${dis}></label>
+        <label class="feld"><span>km-Stand Ende</span><input name="kmEnde" inputmode="numeric" value="${esc(d.kmEnde ?? '')}" ${dis}></label>
+        <label class="feld"><span>oder gefahren</span><input name="strecke" inputmode="numeric" placeholder="km" value="${esc(neu && d.strecke ? d.strecke : '')}" ${dis}></label>
+      </div>
+      <div data-nur="geschaeftlich">
+        <label class="feld"><span>Projekt (optional)</span><select name="projektId" ${dis}>${auswahl.html}</select></label>
+        <label class="feld"><span>Start</span><input name="start" value="${esc(d.start || '')}" placeholder="z. B. Betrieb, Musterstr. 1, Essen" ${dis}></label>
+        <label class="feld"><span>Ziel (Ort, Adresse)</span><input name="ziel" value="${esc(d.ziel || '')}" placeholder="z. B. Ruhrallee 1, 45138 Essen" ${dis}></label>
+        <label class="feld"><span>Zweck</span><input name="zweck" value="${esc(d.zweck || '')}" placeholder="z. B. Wallbox montieren, Material holen" ${dis}></label>
+        <label class="feld"><span>Geschäftspartner</span><input name="partner" value="${esc(d.partner || '')}" placeholder="Kunde, Lieferant, Behörde" ${dis}></label>
+        <label class="feld"><span>Umweg / Route (nur wenn nicht direkt)</span><input name="umweg" value="${esc(d.umweg || '')}" ${dis}></label>
+      </div>
+      <label class="feld"><span>Fahrer</span><select name="fahrerId" ${dis}><option value="">–</option>${ma.filter((m) => !m.ausgeschieden || m.id === d.fahrerId).map((m) => `<option value="${esc(m.id)}" ${m.id === d.fahrerId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}${d.fahrerId && !ma.some((m) => m.id === d.fahrerId) ? `<option value="${esc(d.fahrerId)}" selected>${esc(d.fahrerName || 'Fahrer')}</option>` : ''}</select></label>
+      ${!neu && !gesperrt ? '<label class="feld"><span>Grund der Änderung (wird protokolliert)</span><input name="grund" placeholder="z. B. Tippfehler km-Stand"></label>' : ''}
+      ${gesperrt ? '' : `<button class="btn block" type="submit">${neu ? 'Fahrt speichern' : 'Änderung speichern'}</button>`}
+      ${!neu && !gesperrt ? `<button type="button" class="btn gefahr block" id="fb-storno" style="margin-top:10px">Fahrt stornieren</button>
+      <div id="fb-sb" hidden style="margin-top:10px"><label class="feld"><span>Grund fürs Stornieren (wird protokolliert)</span><input name="stornoGrund" placeholder="z. B. doppelt erfasst"></label>
+        <button type="button" class="btn gefahr block" id="fb-storno-ok">Jetzt stornieren</button></div>` : ''}
+      ${!neu && f.quelle === 'mitarbeiter' && !f.uebernommenAm && !gesperrt ? '<button type="button" class="btn sekundaer block" id="fb-ok" style="margin-top:10px">✓ Fahrt bestätigen</button>' : ''}
+    </form>
+    ${(f?.aenderungen || []).length ? `<div class="label" style="margin-top:14px"><span>Änderungsprotokoll</span><span>${f.aenderungen.length}</span></div><div class="karte">${f.aenderungen.map((a) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(zeitpunkt(a.am, { uhr: true }))} Uhr${a.von ? ` · ${esc(a.von)}` : ''}</span>
+      <span class="zeile-sub">${esc(Object.entries(a.vorher).map(([k, v]) => `${FELD_NAME[k] || k} vorher: ${k === 'art' ? FAHRT_ART_NAME[v] || v : k === 'projektId' ? (v ? (auswahl.projekte.find((p) => p.id === v) ? anzeigeTitel(auswahl.projekte.find((p) => p.id === v)) : v) : '–') : v === '' ? '–' : v}`).join(' · '))}${a.grund ? ` — ${esc(a.grund)}` : ''}</span></span></div>`).join('')}</div>` : ''}`);
+  const form = s.querySelector('#fbf');
+  const zeigeArt = () => { const art = form.querySelector('[name="art"]:checked')?.value; form.querySelector('[data-nur]').hidden = art !== 'geschaeftlich'; };
+  form.querySelectorAll('[name="art"]').forEach((r) => r.addEventListener('change', zeigeArt));
+  zeigeArt();
+  form.projektId.addEventListener('change', () => {
+    const p = auswahl.projekte.find((x) => x.id === form.projektId.value);
+    if (!p) return;
+    const k = auswahl.kunden.find((x) => x.id === p.kundeId);
+    if (!form.ziel.value) form.ziel.value = p.ort || [k?.strasse, [k?.plz, k?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    if (!form.partner.value && k) form.partner.value = kundenName(k);
+    if (!form.zweck.value) form.zweck.value = `Baustelle: ${anzeigeTitel(p)}`;
+  });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const e = formularDaten(form);
+      const sel = form.fahrerId;
+      e.fahrerName = sel.value ? sel.options[sel.selectedIndex].text : '';
+      if (e.art !== 'geschaeftlich') Object.assign(e, { projektId: '', zweck: '', partner: '', umweg: '' });
+      let gespeichert;
+      if (neu) {
+        gespeichert = fahrt({ ...e, fahrzeugId: fz.id, fahrzeugName: fz.name }, { id: uid(), uid: nutzer?.uid || '' });
+      } else {
+        const r = aendereFahrt(f, e, { von: meinName(), grund: e.grund });
+        if (!r.geaendert) { schliesseSheet(); return; }
+        gespeichert = r.fahrt;
+      }
+      await store.put('fahrten', gespeichert);
+      await fahrzeugKmNachziehen(fz, [...fahrten.filter((x) => x.id !== gespeichert.id), gespeichert]).catch(() => {});
+      schliesseSheet();
+      toast(neu ? `Fahrt gespeichert · ${gespeichert.km.toLocaleString('de-DE')} km` : 'Änderung gespeichert und protokolliert', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#fb-storno')?.addEventListener('click', () => {
+    s.querySelector('#fb-storno').hidden = true;
+    s.querySelector('#fb-sb').hidden = false;
+    form.stornoGrund.focus();
+  });
+  s.querySelector('#fb-storno-ok')?.addEventListener('click', async () => {
+    try {
+      await store.put('fahrten', storniereFahrt(f, { grund: form.stornoGrund.value, von: meinName() }));
+      schliesseSheet();
+      toast('Fahrt storniert', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#fb-ok')?.addEventListener('click', async () => {
+    await store.put('fahrten', { ...f, uebernommenAm: new Date().toISOString(), uebernommenVon: meinName() });
+    schliesseSheet();
+    route({ scroll: window.scrollY });
+  });
+}
+
+/** Geschäftliche Fahrten eines Tages aus Projektterminen, Plantafel und Zeiten übernehmen. */
+async function fahrtVorschlagSheet({ fz, fahrten, datum = heuteIso() }) {
+  const [projekte, kunden, zeiten, termine] = await Promise.all([
+    store.list('projekte'), store.list('kunden'),
+    tafel.eigen ? store.list('zeiten').catch(() => []) : Promise.resolve([]),
+    tafel.termine().catch(() => []),
+  ]);
+  const vorschlaege = fahrtVorschlaege({ datum, projekte, kunden, zeiten, termine, fahrten, fahrerId: fz.fahrerId || '', fahrzeugId: fz.id });
+  const betriebOrt = [betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ') || 'Betrieb';
+  const s = sheet(`
+    <h3>Fahrten aus Terminen & Zeiten</h3>
+    <p class="mute klein" style="margin-top:-8px">${esc(fz.name)}${fz.fahrerName ? ` · Fahrer ${esc(fz.fahrerName)}` : ''}. Termine des Tages und gestempelte Baustellen, die noch keine Fahrt haben. Gefahrene km eintragen – die km-Stände rechnet die App fortlaufend.</p>
+    <form id="fvf">
+      <div class="reihe"><label class="feld"><span>Tag</span><input name="datum" type="date" value="${esc(datum)}"></label>
+        <label class="feld"><span>km-Stand bei Abfahrt</span><input name="kmStart" inputmode="numeric" value="${esc(naechsterKmStand(fahrten, fz))}" required></label></div>
+      ${vorschlaege.length ? `<div class="karte">${vorschlaege.map((v, i) => `<div class="zeile fv-zeile"><label class="check" style="flex:1"><input type="checkbox" name="v${i}" checked>
+        <span><b>${esc(v.uhrzeit ? `${v.uhrzeit} · ` : '')}${esc(v.ziel || '(ohne Adresse)')}</b><br><span class="mute klein">${esc([v.zweck, v.partner].filter(Boolean).join(' · '))}</span></span></label>
+        <input name="km${i}" inputmode="numeric" placeholder="km" aria-label="gefahrene km" style="width:72px"></div>`).join('')}
+        <div class="zeile fv-zeile"><label class="check" style="flex:1"><input type="checkbox" name="zurueck" checked><span><b>Rückfahrt zum Betrieb</b><br><span class="mute klein">${esc(betriebOrt)}</span></span></label><input name="kmZurueck" inputmode="numeric" placeholder="km" aria-label="gefahrene km zurück" style="width:72px"></div></div>
+        <button class="btn block" type="submit" style="margin-top:12px">Fahrten übernehmen</button>`
+      : '<p class="mute">Für diesen Tag gibt es keine Termine oder gestempelten Baustellen ohne Fahrt.</p>'}
+    </form>`);
+  const form = s.querySelector('#fvf');
+  form.datum.addEventListener('change', () => { schliesseSheet(); fahrtVorschlagSheet({ fz, fahrten, datum: form.datum.value || heuteIso() }); });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      let km = kmZahl(form.kmStart.value);
+      if (!Number.isFinite(km)) throw new Error('Bitte den km-Stand bei Abfahrt angeben.');
+      let start = betriebOrt;
+      const neue = [];
+      vorschlaege.forEach((v, i) => {
+        if (!form[`v${i}`].checked) return;
+        const strecke = kmZahl(form[`km${i}`].value);
+        if (!Number.isFinite(strecke) || strecke <= 0) throw new Error(`Bitte die gefahrenen km für „${v.ziel || v.zweck}“ angeben.`);
+        neue.push(fahrt({ fahrzeugId: fz.id, fahrzeugName: fz.name, datum, abfahrt: v.uhrzeit, art: 'geschaeftlich', kmStart: km, strecke, start, ziel: v.ziel || v.zweck, zweck: v.zweck, partner: v.partner, projektId: v.projektId, fahrerId: fz.fahrerId || '', fahrerName: fz.fahrerName || '' }, { id: uid(), uid: nutzer?.uid || '' }));
+        km += strecke;
+        start = v.ziel || start;
+      });
+      if (form.zurueck?.checked && neue.length) {
+        const strecke = kmZahl(form.kmZurueck.value);
+        if (!Number.isFinite(strecke) || strecke <= 0) throw new Error('Bitte die km für die Rückfahrt angeben (oder Haken entfernen).');
+        neue.push(fahrt({ fahrzeugId: fz.id, fahrzeugName: fz.name, datum, art: 'geschaeftlich', kmStart: km, strecke, start, ziel: betriebOrt, zweck: 'Rückfahrt zum Betrieb', partner: betrieb.firmenname || '', fahrerId: fz.fahrerId || '', fahrerName: fz.fahrerName || '' }, { id: uid(), uid: nutzer?.uid || '' }));
+      }
+      if (!neue.length) throw new Error('Bitte mindestens eine Fahrt auswählen.');
+      for (const n of neue) await store.put('fahrten', n);
+      await fahrzeugKmNachziehen(fz, [...fahrten, ...neue]).catch(() => {});
+      schliesseSheet();
+      toast(`${neue.length} ${neue.length === 1 ? 'Fahrt' : 'Fahrten'} übernommen`, 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Lager, Werkzeug & Fahrzeuge
 // ---------------------------------------------------------------------------
 let inventarTab = 'lager';
@@ -9704,7 +9978,8 @@ function inventarDetail(x) {
   } else {
     infos = [info('Modell', x.modell), info('Fahrer', x.fahrerName), info('Kilometerstand', x.km === '' || x.km == null ? '' : `${Number(x.km).toLocaleString('de-DE')} km`),
       info('Nächste HU', x.hu ? `${formatDatum(x.hu)}${x.hu < heute ? ' (überfällig)' : ''}` : ''), info('Nächste Inspektion', [x.inspektion ? formatDatum(x.inspektion) : '', x.inspektionKm ? `bei ${Number(x.inspektionKm).toLocaleString('de-DE')} km` : ''].filter(Boolean).join(' oder ')), info('Versicherung', x.versicherung)].join('');
-    aktionen = `<button type="button" class="btn block" data-akt="km">🔢 Kilometerstand eintragen</button>
+    aktionen = `<a class="btn block" href="#/fahrtenbuch/${encodeURIComponent(x.id)}" data-fahrtenbuch>🚗 Fahrtenbuch</a>
+      <button type="button" class="btn sekundaer block" data-akt="km" style="margin-top:8px">🔢 Kilometerstand eintragen</button>
       <div class="reihe" style="margin-top:8px"><button type="button" class="btn sekundaer block" data-akt="hu" style="margin:0">✅ HU erledigt</button><button type="button" class="btn sekundaer block" data-akt="inspektion" style="margin:0">✅ Inspektion erledigt</button></div>`;
   }
   const s = sheet(`
@@ -9714,6 +9989,7 @@ function inventarDetail(x) {
     ${x.ausgemustert ? '' : `<div style="margin-top:12px">${aktionen}</div>`}
     <button type="button" class="btn sekundaer block" id="inv-bearb" style="margin-top:8px">✎ Stammdaten bearbeiten</button>
     ${verlaufHtml(x)}`);
+  s.querySelector('[data-fahrtenbuch]')?.addEventListener('click', () => schliesseSheet());
   s.querySelector('#inv-bearb').addEventListener('click', () => { schliesseSheet(); inventarSheet(x); });
   s.querySelectorAll('[data-akt]').forEach((b) => b.addEventListener('click', async () => {
     const akt = b.dataset.akt;

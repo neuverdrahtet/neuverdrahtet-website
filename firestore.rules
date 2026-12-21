@@ -718,9 +718,9 @@ service cloud.firestore {
 
       match /{sammlung}/{id} {
         allow read, delete: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat'];
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten'];
         allow create, update: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat']
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten']
           && request.resource.data.id == id;
       }
 
@@ -775,6 +775,39 @@ service cloud.firestore {
         }
         allow get, list: if teamKonto() && bkMitarbeiterId() in resource.data.mitarbeiterIds;
         allow create: if teamKonto() && chatOk(request.resource.data);
+      }
+
+      // Fahrtenbuch: Fahrer sehen ihr Fahrzeug (fahrerId) und ihre eigenen
+      // Fahrten und legen neue an; ändern und stornieren nur das Büro
+      // (wie ki-kalkulator/firestore.rules).
+      match /inventar/{id} {
+        allow get, list: if teamKonto() && resource.data.fahrerId == bkMitarbeiterId();
+      }
+      match /fahrten/{id} {
+        function fahrtOk(d) {
+          return d.keys().hasOnly(['id', 'fahrzeugId', 'fahrzeugName', 'datum', 'abfahrt', 'ankunft', 'kmStart', 'kmEnde', 'km', 'art', 'start', 'ziel', 'zweck', 'partner', 'umweg', 'projektId', 'fahrerId', 'fahrerName', 'quelle', 'uid', 'erstelltAm', 'mitarbeiterId'])
+            && d.keys().hasAll(['id', 'fahrzeugId', 'datum', 'kmStart', 'kmEnde', 'km', 'art', 'quelle', 'uid', 'mitarbeiterId'])
+            && d.id == id
+            && d.uid == request.auth.uid
+            && d.quelle == 'mitarbeiter'
+            && d.mitarbeiterId == bkMitarbeiterId()
+            && d.get('fahrerId', '') == bkMitarbeiterId()
+            && d.datum is string && d.datum.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && d.art in ['geschaeftlich', 'privat', 'arbeitsweg']
+            && d.kmStart is int && d.kmEnde is int && d.km is int
+            && d.kmStart >= 0 && d.kmEnde > d.kmStart && d.km == d.kmEnde - d.kmStart && d.km <= 2000
+            && d.get('ziel', '') is string && d.get('ziel', '').size() <= 200
+            && d.get('zweck', '') is string && d.get('zweck', '').size() <= 300
+            && d.get('partner', '') is string && d.get('partner', '').size() <= 200
+            && d.get('start', '') is string && d.get('start', '').size() <= 200
+            && d.get('umweg', '') is string && d.get('umweg', '').size() <= 300
+            && d.get('fahrerName', '') is string && d.get('fahrerName', '').size() <= 80
+            && d.get('fahrzeugName', '') is string && d.get('fahrzeugName', '').size() <= 120
+            && d.get('projektId', '') is string && d.get('projektId', '').size() <= 64
+            && get(/databases/$(database)/documents/bergerKi/gemeinsam/inventar/$(d.fahrzeugId)).data.fahrerId == bkMitarbeiterId();
+        }
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
+        allow create: if teamKonto() && fahrtOk(request.resource.data);
       }
 
       // Team in Berger KI (config werkora.team = 'bergerKi'): Plantafel-Termine
