@@ -3,6 +3,8 @@
 // damit sie sich später wieder bearbeiten lassen. Oben die reinen Funktionen
 // (in Node testbar), unten der Editor (Vollbild, Finger oder Maus).
 
+import { t as tx } from './sprache.js';
+
 export const FARBEN = [['#e11d48', 'Rot'], ['#facc15', 'Gelb'], ['#16a34a', 'Grün'], ['#2563eb', 'Blau'], ['#ffffff', 'Weiß'], ['#111827', 'Schwarz']];
 export const WERKZEUGE = [['pfeil', '➚', 'Pfeil'], ['kreis', '◯', 'Kreis'], ['rechteck', '▭', 'Rechteck'], ['stift', '✎', 'Stift'], ['text', 'T', 'Text'], ['nummer', '①', 'Nummer']];
 const ARTEN = new Set(WERKZEUGE.map(([a]) => a));
@@ -100,7 +102,7 @@ async function ladeBild(quelle) {
   let blob = quelle;
   if (typeof quelle === 'string') {
     let r;
-    try { r = await fetch(quelle); } catch { throw new Error('Das Foto lässt sich hier nicht laden (keine Verbindung oder vom Speicher nicht freigegeben).'); }
+    try { r = await fetch(quelle); } catch { throw new Error(tx('Das Foto lässt sich hier nicht laden (keine Verbindung oder vom Speicher nicht freigegeben).')); }
     if (!r.ok) throw new Error(`Das Foto lässt sich nicht laden (${r.status}).`);
     blob = await r.blob();
   }
@@ -121,7 +123,7 @@ async function ladeBild(quelle) {
  * (z. B. direkt nach der Aufnahme) - dann liefert der Knopf 'ohne'.
  * Ergebnis: { blob, markierung } | 'ohne' | null (abgebrochen).
  */
-export async function markiereFoto(quelle, { titel = 'Foto markieren', markierung = null, ohne = '', fertig = 'Fertig', maxSeite = 2400, qualitaet = 0.85 } = {}) {
+export async function markiereFoto(quelle, { titel = tx('Foto markieren'), markierung = null, ohne = '', fertig = tx('Fertig'), maxSeite = 2400, qualitaet = 0.85 } = {}) {
   const img = await ladeBild(quelle);
   const faktor = Math.min(1, maxSeite / Math.max(img.naturalWidth, img.naturalHeight));
   const breite = Math.round(img.naturalWidth * faktor);
@@ -141,16 +143,16 @@ export async function markiereFoto(quelle, { titel = 'Foto markieren', markierun
   el.setAttribute('aria-label', titel);
   el.innerHTML = `
     <div class="mk-kopf">
-      <button type="button" class="btn sekundaer klein" data-mk="abbrechen">Abbrechen</button>
+      <button type="button" class="btn sekundaer klein" data-mk="abbrechen">${escHtml(tx('Abbrechen'))}</button>
       <b>${escHtml(titel)}</b>
       <button type="button" class="btn klein" data-mk="fertig">${escHtml(fertig)}</button>
     </div>
     <div class="mk-flaeche"><canvas width="${breite}" height="${hoehe}"></canvas></div>
     <div class="mk-leiste">
-      <div class="mk-reihe">${WERKZEUGE.map(([a, z, n]) => `<button type="button" class="mk-wz${a === werkzeug ? ' aktiv' : ''}" data-wz="${a}" aria-label="${n}" title="${n}">${z}</button>`).join('')}</div>
-      <div class="mk-reihe">${FARBEN.map(([f, n], i) => `<button type="button" class="mk-farbe${i ? '' : ' aktiv'}" data-farbe="${f}" style="background:${f}" aria-label="${n}" title="${n}"></button>`).join('')}
-        <button type="button" class="mk-wz" data-mk="zurueck" aria-label="Rückgängig" title="Rückgängig">↶</button>
-        <button type="button" class="mk-wz" data-mk="leeren" aria-label="Alles entfernen" title="Alles entfernen">🗑</button></div>
+      <div class="mk-reihe">${WERKZEUGE.map(([a, z, n]) => `<button type="button" class="mk-wz${a === werkzeug ? ' aktiv' : ''}" data-wz="${a}" aria-label="${escHtml(tx(n))}" title="${escHtml(tx(n))}">${z}</button>`).join('')}</div>
+      <div class="mk-reihe">${FARBEN.map(([f, n], i) => `<button type="button" class="mk-farbe${i ? '' : ' aktiv'}" data-farbe="${f}" style="background:${f}" aria-label="${escHtml(tx(n))}" title="${escHtml(tx(n))}"></button>`).join('')}
+        <button type="button" class="mk-wz" data-mk="zurueck" aria-label="${escHtml(tx('Rückgängig'))}" title="${escHtml(tx('Rückgängig'))}">↶</button>
+        <button type="button" class="mk-wz" data-mk="leeren" aria-label="${escHtml(tx('Alles entfernen'))}" title="${escHtml(tx('Alles entfernen'))}">🗑</button></div>
       ${ohne ? `<button type="button" class="btn sekundaer klein block" data-mk="ohne">${escHtml(ohne)}</button>` : ''}
     </div>`;
   document.body.appendChild(el);
@@ -174,7 +176,7 @@ export async function markiereFoto(quelle, { titel = 'Foto markieren', markierun
   const textEingabe = (x, y) => new Promise((ok) => {
     const box = document.createElement('form');
     box.className = 'mk-text';
-    box.innerHTML = '<input name="t" maxlength="120" placeholder="Text, z. B. Leitung defekt" autocomplete="off"><button class="btn klein" type="submit">OK</button><button class="btn sekundaer klein" type="button">✕</button>';
+    box.innerHTML = `<input name="t" maxlength="120" placeholder="${escHtml(tx('Text, z. B. Leitung defekt'))}" autocomplete="off"><button class="btn klein" type="submit">OK</button><button class="btn sekundaer klein" type="button">✕</button>`;
     el.appendChild(box);
     const input = box.querySelector('input');
     input.focus();

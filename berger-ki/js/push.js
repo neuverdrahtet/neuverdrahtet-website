@@ -6,6 +6,7 @@
 import { DEMO_MODUS } from './config.js';
 import { ki, kiServerBasis } from './ki.js';
 import { esc, toast, sheet, schliesseSheet } from './ui.js';
+import { t as tx } from './sprache.js';
 
 const TEXTE = {
   meldung: ['Meldungen von der Baustelle', 'Mitarbeiter melden Material, Mängel, Fotos'],
@@ -20,13 +21,13 @@ const istInstalliert = () => matchMedia('(display-mode: standalone)').matches ||
 
 /** Leer, wenn Push hier geht - sonst der Grund in Klartext. */
 export function pushHinweis() {
-  if (DEMO_MODUS) return 'Im Demo-Modus gibt es keine Benachrichtigungen.';
-  if (!window.isSecureContext || !('serviceWorker' in navigator)) return 'Benachrichtigungen gehen nur über https.';
+  if (DEMO_MODUS) return tx('Im Demo-Modus gibt es keine Benachrichtigungen.');
+  if (!window.isSecureContext || !('serviceWorker' in navigator)) return tx('Benachrichtigungen gehen nur über https.');
   if (!('PushManager' in window) || !('Notification' in window)) {
-    if (istIos() && !istInstalliert()) return 'Auf dem iPhone/iPad: erst im Teilen-Menü „Zum Home-Bildschirm“ wählen und die App von dort öffnen (ab iOS 16.4).';
-    return 'Dieser Browser kann keine Benachrichtigungen empfangen.';
+    if (istIos() && !istInstalliert()) return tx('Auf dem iPhone/iPad: erst im Teilen-Menü „Zum Home-Bildschirm“ wählen und die App von dort öffnen (ab iOS 16.4).');
+    return tx('Dieser Browser kann keine Benachrichtigungen empfangen.');
   }
-  if (Notification.permission === 'denied') return 'Benachrichtigungen sind für diese Seite blockiert. Bitte in den Browser- bzw. Handy-Einstellungen erlauben.';
+  if (Notification.permission === 'denied') return tx('Benachrichtigungen sind für diese Seite blockiert. Bitte in den Browser- bzw. Handy-Einstellungen erlauben.');
   return '';
 }
 
@@ -50,7 +51,7 @@ export async function pushStatus() {
 
 /** Einschalten bzw. Ereignisse ändern. */
 export async function pushEinschalten(ereignisse) {
-  if ((await Notification.requestPermission()) !== 'granted') throw new Error('Benachrichtigungen wurden nicht erlaubt.');
+  if ((await Notification.requestPermission()) !== 'granted') throw new Error(tx('Benachrichtigungen wurden nicht erlaubt.'));
   const { publicKey } = await ki.push.schluessel();
   const reg = await registrierung();
   let sub = await reg.pushManager.getSubscription();
@@ -98,44 +99,44 @@ export function pushEmpfang() {
 export async function oeffnePushEinstellungen() {
   const hinweis = pushHinweis();
   if (hinweis) {
-    sheet(`<h3>Benachrichtigungen</h3><p>${esc(hinweis)}</p><button type="button" class="btn sekundaer" data-zu>Schließen</button>`).querySelector('[data-zu]').addEventListener('click', schliesseSheet);
+    sheet(`<h3>${esc(tx('Benachrichtigungen'))}</h3><p>${esc(hinweis)}</p><button type="button" class="btn sekundaer" data-zu>${esc(tx('Schließen'))}</button>`).querySelector('[data-zu]').addEventListener('click', schliesseSheet);
     return;
   }
-  const s = sheet('<h3>Benachrichtigungen</h3><p class="mute">Lade …</p>');
+  const s = sheet(`<h3>${esc(tx('Benachrichtigungen'))}</h3><p class="mute">${esc(tx('Lade …'))}</p>`);
   let st;
   try { st = await pushStatus(); } catch (err) {
-    s.innerHTML = `<div class="sheet-griff"></div><h3>Benachrichtigungen</h3><p>${esc(err.message)}</p>`;
+    s.innerHTML = `<div class="sheet-griff"></div><h3>${esc(tx('Benachrichtigungen'))}</h3><p>${esc(tx(err.message))}</p>`;
     return;
   }
   s.innerHTML = `<div class="sheet-griff"></div>
-    <h3>Benachrichtigungen aufs Handy</h3>
-    <p class="mute klein">Gilt für dieses Gerät (${esc(geraet())}). Auf jedem Handy/PC einzeln einschalten.</p>
+    <h3>${esc(tx('Benachrichtigungen aufs Handy'))}</h3>
+    <p class="mute klein">${esc(tx('Gilt für dieses Gerät ({geraet}). Auf jedem Handy/PC einzeln einschalten.', { geraet: geraet() }))}</p>
     <form id="push-form">
-      ${st.moeglich.map((e) => `<label class="check"><input type="checkbox" name="e" value="${esc(e)}" ${st.ereignisse.includes(e) ? 'checked' : ''}> <span>${esc(TEXTE[e]?.[0] || e)}<br><small class="mute">${esc(TEXTE[e]?.[1] || '')}</small></span></label>`).join('')}
+      ${st.moeglich.map((e) => `<label class="check"><input type="checkbox" name="e" value="${esc(e)}" ${st.ereignisse.includes(e) ? 'checked' : ''}> <span>${esc(tx(TEXTE[e]?.[0] || e))}<br><small class="mute">${esc(TEXTE[e]?.[1] ? tx(TEXTE[e][1]) : '')}</small></span></label>`).join('')}
       <div class="aktionen" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-        <button type="submit" class="btn">${st.aktiv ? 'Speichern' : 'Einschalten'}</button>
-        ${st.aktiv ? '<button type="button" class="btn sekundaer" id="push-test">Test senden</button><button type="button" class="btn sekundaer" id="push-aus">Ausschalten</button>' : ''}
+        <button type="submit" class="btn">${esc(st.aktiv ? tx('Speichern') : tx('Einschalten'))}</button>
+        ${st.aktiv ? `<button type="button" class="btn sekundaer" id="push-test">${esc(tx('Test senden'))}</button><button type="button" class="btn sekundaer" id="push-aus">${esc(tx('Ausschalten'))}</button>` : ''}
       </div>
     </form>
-    ${istIos() ? '<p class="mute klein" style="margin-top:12px">iPhone/iPad: funktioniert nur aus der App auf dem Home-Bildschirm.</p>' : ''}`;
+    ${istIos() ? `<p class="mute klein" style="margin-top:12px">${esc(tx('iPhone/iPad: funktioniert nur aus der App auf dem Home-Bildschirm.'))}</p>` : ''}`;
   s.querySelector('#push-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const wahl = [...s.querySelectorAll('input[name=e]:checked')].map((x) => x.value);
     try {
-      if (!wahl.length) { await pushAusschalten(); toast('Benachrichtigungen aus.', 'ok'); }
-      else { await pushEinschalten(wahl); toast(st.aktiv ? 'Gespeichert.' : 'Benachrichtigungen an.', 'ok'); }
+      if (!wahl.length) { await pushAusschalten(); toast(tx('Benachrichtigungen aus.'), 'ok'); }
+      else { await pushEinschalten(wahl); toast(st.aktiv ? tx('Gespeichert.') : tx('Benachrichtigungen an.'), 'ok'); }
       schliesseSheet();
-    } catch (err) { toast(err.message, 'fehler'); }
+    } catch (err) { toast(tx(err.message), 'fehler'); }
   });
   s.querySelector('#push-test')?.addEventListener('click', async () => {
     try {
-      const r = await ki.push.senden({ art: 'test', titel: '🔔 Test', text: 'So kommen Benachrichtigungen an.', url: '#/' });
-      toast(r.gesendet ? 'Test gesendet – kommt gleich an.' : 'Kein Gerät erreicht. Bitte aus- und wieder einschalten.', r.gesendet ? 'ok' : 'fehler');
-    } catch (err) { toast(err.message, 'fehler'); }
+      const r = await ki.push.senden({ art: 'test', titel: '🔔 Test', text: tx('So kommen Benachrichtigungen an.'), url: '#/' });
+      toast(r.gesendet ? tx('Test gesendet – kommt gleich an.') : tx('Kein Gerät erreicht. Bitte aus- und wieder einschalten.'), r.gesendet ? 'ok' : 'fehler');
+    } catch (err) { toast(tx(err.message), 'fehler'); }
   });
   s.querySelector('#push-aus')?.addEventListener('click', async () => {
     await pushAusschalten();
-    toast('Benachrichtigungen aus.', 'ok');
+    toast(tx('Benachrichtigungen aus.'), 'ok');
     schliesseSheet();
   });
 }

@@ -3,6 +3,7 @@ import { CONFIG, DEMO_MODUS } from './config.js';
 import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN } from './store.js';
 import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
+import { sprache, setzeSprache } from './sprache.js';
 import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
 import { ibanGueltig } from './girocode.js';
 import { ki, kiServerBasis } from './ki.js';
@@ -282,6 +283,8 @@ function route({ scroll = 0 } = {}) {
       fotoQueue, abmelden: async () => { if (!(await abmeldenSicher())) return; nutzer = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); },
     })).catch((err) => { console.error(err); view.innerHTML = `<div class="leer"><p>${esc(err.message || String(err))}</p></div>`; });
   }
+  // Büro arbeitet immer auf Deutsch (Mitarbeiter-Sprache gilt nur dort)
+  if (sprache() !== 'de') setzeSprache('de');
   if (!betrieb.eingerichtet && teile[0] !== 'einrichten') {
     plattform.ersetze('#/einrichten');
     return;
