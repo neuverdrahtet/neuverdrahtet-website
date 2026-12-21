@@ -27,11 +27,13 @@ import {
   nachkalkulation, projektErgebnisse, positionsEk, einkaufEintrag, EINKAUF_ARTEN,
   einbehalt, EINBEHALT_ARTEN, startUebersicht, BOARD_SPALTEN, boardSpalte, statusFuerSpalte, suche,
   zaehlerAus, zaehlerZusammen, aenderungskonflikt, STEUERARTEN, steuerFuer, NUMMERN_FORMATE, naechsteAngebotsnummer, naechsteRechnungsnummer, naechsteKundennummer,
+  VARIANTEN, variantenBetrag, variantenPositionen, variantenText, variantenWahlUebernehmen,
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
 import { regiebericht, regieAbrechnen, regieAbrechnungZurueck, regieStatus, regieKurz, regieStunden, REGIE_STATUS_TEXT } from './regie.js';
 import { regieFormular, regieZusammenfassung } from './regie-ansicht.js';
+import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
 import { links, terminLinks, rechnungLinks, portale } from './links.js';
 import { markiereFoto } from './markieren.js';
 import { PORTAL_TAGE, portalInhalt, portalPdfs, pruefwert, dateiId } from './portal.js';
@@ -1891,8 +1893,9 @@ async function renderProjekt(id) {
         <h2 class="h2">${esc(g.kurz)} <small>${g.id === 'arbeit' ? `${esc(formatMenge(g.stunden))} Std. · ` : ''}${esc(formatEuro(g.netto))}</small></h2>
         <div class="karte">
           ${g.positionen.map(({ pos: ps, index }) => `
-            <button type="button" class="pos" data-i="${index}">
-              <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${esc(formatEuro(positionsBetrag(ps)))} <span class="pos-stift" aria-hidden="true">✎</span></span></span>
+            <button type="button" class="pos ${VARIANTEN[ps.variante] ? 'pos-variante' : ''}" data-i="${index}">
+              <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${VARIANTEN[ps.variante] ? `(${esc(formatEuro(variantenBetrag(ps)))})` : esc(formatEuro(positionsBetrag(ps)))} <span class="pos-stift" aria-hidden="true">✎</span></span></span>
+              ${VARIANTEN[ps.variante] ? `<span class="pos-variante-text">${esc(variantenText(pos, ps))}</span>` : ''}
               <span class="pos-sub">${ps.aufmass?.length ? '📏 ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${ps.katalogAuto ? '🏬 ' : ''}${esc(ps.quelle)}` : ''}</span>
               ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
               ${ps.annahme ? `<span class="pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${esc(ps.annahme)}</span>` : ''}
@@ -1904,6 +1907,7 @@ async function renderProjekt(id) {
       ${materialListe(p).length ? `<button type="button" class="btn sekundaer block" id="material" style="margin-top:10px">🛒 Materialliste${Object.values(p.materialAbgehakt || {}).filter(Boolean).length ? ` · ${Object.values(p.materialAbgehakt).filter(Boolean).length}/${materialListe(p).length} besorgt` : ''}</button>` : ''}
       <div class="summen">
         ${gruppen.map((g) => `<div class="summe"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></div>`).join('')}
+        ${variantenPositionen(pos).length ? `<div class="summe mute"><span>${variantenPositionen(pos).length} Bedarfs-/Alternativposition${variantenPositionen(pos).length === 1 ? '' : 'en'} (nicht enthalten, netto)</span><span>${esc(formatEuro(variantenPositionen(pos).reduce((n, x) => n + variantenBetrag(x), 0)))}</span></div>` : ''}
         ${betrieb.kleinunternehmer ? '' : `
           <div class="summe trenn"><span>Netto</span><span>${esc(formatEuro(sum.netto))}</span></div>
           <div class="summe"><span>${steuerArt === '13b' ? 'USt. schuldet Leistungsempfänger (§ 13b)' : `MwSt. ${esc(formatMenge(sum.steuersatz))} %`}</span><span>${esc(formatEuro(sum.steuer))}</span></div>`}
@@ -2067,7 +2071,13 @@ async function renderProjekt(id) {
     rechnungDialog(p);
   });
   view.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', async () => {
-    await speichereProjekt({ ...p, status: b.dataset.status });
+    let neu = { ...p, status: b.dataset.status };
+    if (b.dataset.status === 'angenommen' && variantenPositionen(p.ergebnis?.positionen).length) {
+      const wahl = await variantenWahl(p, { titel: 'Auftrag erhalten', knopf: '✓ Auftrag übernehmen' });
+      if (!wahl) return;
+      neu = variantenWahlUebernehmen({ ...neu, angebot: { ...p.angebot, positionen: p.angebot.positionen || JSON.parse(JSON.stringify(p.ergebnis.positionen)) } }, wahl);
+    }
+    await speichereProjekt(neu);
     toast(b.dataset.status === 'angenommen' ? 'Glückwunsch zum Auftrag!' : b.dataset.status === 'bezahlt' ? 'Als bezahlt markiert' : 'Gespeichert', 'ok');
     route();
   }));
@@ -3023,19 +3033,55 @@ function personName(k) {
 }
 
 
+/**
+ * Bedarfs-/Alternativpositionen wählen lassen; Promise mit den gewählten IDs
+ * ([] ohne Auswahl), null bei Abbruch.
+ */
+function variantenWahl(p, { titel, knopf, wahl = p.angebot?.wahl || [] }) {
+  const positionen = p.ergebnis?.positionen || [];
+  if (!variantenPositionen(positionen).length) return Promise.resolve([]);
+  return new Promise((fertig) => {
+    let ergebnis = null;
+    const s = sheet(`
+      <h3>${esc(titel)}</h3>
+      <p class="mute" style="margin-top:-8px">Welche Bedarfs- und Alternativpositionen sind beauftragt? Nicht gewählte werden aus der Kalkulation genommen und nicht berechnet.</p>
+      <form id="vw">${wahlHtml(positionen, wahl)}
+        <button class="btn block" type="submit" style="margin-top:12px">${esc(knopf)}</button>
+      </form>`);
+    s.querySelector('#vw').addEventListener('submit', (e) => {
+      e.preventDefault();
+      ergebnis = wahlAusFormular(e.target);
+      schliesseSheet();
+    });
+    // Sheet geschlossen (Auswahl oder Abbruch): auf das Verschwinden achten
+    const beob = new MutationObserver(() => {
+      if (document.body.contains(s)) return;
+      beob.disconnect();
+      fertig(ergebnis);
+    });
+    beob.observe(document.body, { childList: true, subtree: true });
+  });
+}
+
 async function auftragUnterschreiben(p, { danach } = {}) {
   if (!p.angebot) return;
   const kunde = await store.get('kunden', p.kundeId);
+  const spaet = ['berechnet', 'bezahlt'].includes(p.status);
+  const wahl = spaet ? [] : await variantenWahl(p, { titel: 'Auftrag erteilen', knopf: 'Weiter zur Unterschrift' });
+  if (!wahl) return;
+  const angeboten = JSON.parse(JSON.stringify(p.ergebnis?.positionen || []));
+  const mitAngebot = { ...p, angebot: { ...p.angebot, positionen: angeboten } };
   const u = await unterschreibenLassen({
     titel: 'Auftrag erteilen',
-    text: auftragsText(p, betrieb),
+    text: auftragsText(mitAngebot, betrieb, wahl),
     name: personName(kunde), ort: p.ort || kunde?.ort || '',
   });
   if (!u) return;
+  const gewaehlt = spaet ? mitAngebot : variantenWahlUebernehmen(mitAngebot, wahl);
   const neu = await speichereProjekt({
-    ...p,
-    angebot: { ...p.angebot, unterschrift: u, positionen: JSON.parse(JSON.stringify(p.ergebnis?.positionen || [])) },
-    status: ['berechnet', 'bezahlt'].includes(p.status) ? p.status : 'angenommen',
+    ...gewaehlt,
+    angebot: { ...gewaehlt.angebot, unterschrift: u, positionen: angeboten },
+    status: spaet ? p.status : 'angenommen',
   });
   toast('Auftrag unterschrieben – Glückwunsch!', 'ok');
   if (danach) danach(neu); else route();
@@ -6055,6 +6101,16 @@ function bearbeitePosition(p, index, vorbelegt = null) {
         <label class="feld" id="ek-feld" ${pos.art === 'arbeit' ? 'hidden' : ''}><span>EK je Einheit (€)</span><input name="ek" type="number" step="any" min="0" inputmode="decimal" value="${esc(Number(pos.ek) > 0 ? pos.ek : '')}" placeholder="${esc(pos.art === 'material' && Number(pos.einzelpreis) > 0 ? formatMenge(positionsEk({ ...pos, ek: 0 }, betrieb).ek) : '')}"></label>
       </div>
       <p class="mute klein" id="ek-info" ${pos.art === 'arbeit' ? 'hidden' : ''} style="margin-top:-6px">EK nur für deine Nachkalkulation, erscheint nicht im Angebot.</p>
+      ${p.gaeb && pos.gaeb ? '' : `<label class="feld"><span>Im Angebot</span><select name="variante">
+        <option value="">Normale Position (in der Summe)</option>
+        <option value="bedarf" ${pos.variante === 'bedarf' ? 'selected' : ''}>Bedarfsposition (nicht in der Summe)</option>
+        <option value="alternativ" ${pos.variante === 'alternativ' ? 'selected' : ''}>Alternative zu einer Position</option>
+      </select></label>
+      <label class="feld" id="alt-feld" ${pos.variante === 'alternativ' ? '' : 'hidden'}><span>Alternative zu</span><select name="alternativZu">
+        <option value="">– keine bestimmte Position –</option>
+        ${(p.ergebnis.positionen || []).filter((x) => x.id && x.id !== pos.id && !VARIANTEN[x.variante] && !x.ohneGb).map((x) => `<option value="${esc(x.id)}" ${x.id === pos.alternativZu ? 'selected' : ''}>${esc(x.bezeichnung || 'Position')} (${esc(formatEuro(positionsBetrag(x)))})</option>`).join('')}
+      </select></label>
+      <p class="mute klein" id="variante-info" ${pos.variante ? '' : 'hidden'} style="margin-top:-6px">Steht mit Preis im Angebot, zählt aber nicht zur Summe. Der Kunde kann sie beim Annehmen per Link ankreuzen.</p>`}
       <div class="stack">
         <button class="btn block" type="submit">Speichern</button>
         ${vorhanden ? `<button type="button" class="btn sekundaer block" id="aufmass">📏 Aufmaß${pos.aufmass?.length ? ` · ${pos.aufmass.length} Zeile${pos.aufmass.length === 1 ? '' : 'n'}` : ' – Menge aus Maßen berechnen'}</button>` : ''}
@@ -6070,16 +6126,25 @@ function bearbeitePosition(p, index, vorbelegt = null) {
       if (!vorhanden) s.querySelector('[name="einzelpreis"]').value = betrieb.stundensatz;
     }
   });
+  s.querySelector('[name="variante"]')?.addEventListener('change', (e) => {
+    s.querySelector('#alt-feld').hidden = e.target.value !== 'alternativ';
+    s.querySelector('#variante-info').hidden = !e.target.value;
+  });
   s.querySelector('#f').addEventListener('submit', async (e) => {
     e.preventDefault();
     const d = formularDaten(e.target);
-    const { katalogAuto, ...bisher } = pos; // bearbeitet = geprüft
-    const { ek: ekEingabe, ...rest } = d;
+    const { katalogAuto, variante: vAlt, alternativZu: _az, ...bisher } = pos; // bearbeitet = geprüft
+    const { ek: ekEingabe, variante: vEingabe = vAlt || '', alternativZu: azEingabe = '', ...rest } = d;
     const { ek: ekAlt, ...ohneEk } = bisher;
     const ek = rest.art === 'arbeit' ? 0 : Number(ekEingabe) || 0;
-    const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), id: pos.id || uid(), menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
-    const positionen = p.ergebnis.positionen.slice();
+    const variante = VARIANTEN[vEingabe] ? vEingabe : '';
+    const alternativZu = variante === 'alternativ' ? azEingabe : '';
+    const id = pos.id || uid();
+    const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), ...(variante ? { variante } : {}), ...(alternativZu ? { alternativZu } : {}), id, menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
+    let positionen = p.ergebnis.positionen.slice();
     if (vorhanden) positionen[index] = neu; else positionen.push(neu);
+    // Wird eine Position selbst zur Variante, verlieren Alternativen zu ihr den Bezug
+    if (variante) positionen = positionen.map((x) => (x.alternativZu === id ? (({ alternativZu: _, ...r }) => r)(x) : x));
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
     route();
   });
@@ -6104,7 +6169,10 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     });
   });
   s.querySelector('#del')?.addEventListener('click', async () => {
-    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: p.ergebnis.positionen.filter((_, i) => i !== index) } });
+    const weg = p.ergebnis.positionen[index]?.id;
+    const positionen = p.ergebnis.positionen.filter((_, i) => i !== index)
+      .map((x) => (weg && x.alternativZu === weg ? (({ alternativZu: _, ...r }) => r)(x) : x));
+    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
     route();
   });
 }

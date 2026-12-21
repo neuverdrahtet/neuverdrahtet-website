@@ -888,7 +888,8 @@ service cloud.firestore {
     match /bergerKiLinks/{token} {
       function linkAntwortOk(d) {
         return d.antwort is map
-          && d.antwort.keys().hasOnly(['bild', 'name', 'ort', 'zeitpunkt', 'datum', 'grund'])
+          && d.antwort.keys().hasOnly(['bild', 'name', 'ort', 'zeitpunkt', 'datum', 'grund', 'wahl'])
+          && (!('wahl' in d.antwort) || (d.antwort.wahl is list && d.antwort.wahl.size() <= 100 && d.status == 'angenommen'))
           && d.antwort.get('name', '') is string && d.antwort.get('name', '').size() <= 100
           && d.antwort.get('ort', '') is string && d.antwort.get('ort', '').size() <= 100
           && d.antwort.get('zeitpunkt', '') is string && d.antwort.get('zeitpunkt', '').size() <= 40

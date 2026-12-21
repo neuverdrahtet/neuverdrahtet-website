@@ -200,8 +200,75 @@ export function rundeCent(x) {
 }
 
 export function positionsBetrag(pos) {
-  if (pos.ohneGb) return 0; // Bedarfs-/Alternativposition (GAEB): nur Einheitspreis
+  if (pos.ohneGb || VARIANTEN[pos.variante]) return 0; // Bedarfs-/Alternativposition: nicht in der Summe
   return rundeCent((Number(pos.menge) || 0) * (Number(pos.einzelpreis) || 0));
+}
+
+// ---------------------------------------------------------------------------
+// Bedarfs- und Alternativpositionen: stehen mit Preis im Angebot, zählen aber
+// nicht zur Angebotssumme. Der Kunde (oder das Büro bei der Auftragsannahme)
+// wählt, welche davon beauftragt werden.
+// ---------------------------------------------------------------------------
+export const VARIANTEN = { bedarf: 'Bedarfsposition', alternativ: 'Alternativposition' };
+
+/** Betrag einer Bedarfs-/Alternativposition, falls sie gewählt wird. */
+export function variantenBetrag(pos) {
+  return rundeCent((Number(pos.menge) || 0) * (Number(pos.einzelpreis) || 0));
+}
+
+/** Eigene Bedarfs-/Alternativpositionen (nicht die aus einem GAEB-LV). */
+export function variantenPositionen(positionen = []) {
+  return (positionen || []).filter((pos) => VARIANTEN[pos.variante]);
+}
+
+/** Bezugsposition einer Alternative (nur eine normale Position zählt). */
+export function alternativBezug(positionen, pos) {
+  if (pos?.variante !== 'alternativ' || !pos.alternativZu) return null;
+  return (positionen || []).find((x) => x.id === pos.alternativZu && !VARIANTEN[x.variante] && !x.ohneGb) || null;
+}
+
+/**
+ * Positionen nach der Wahl des Kunden: gewählte Bedarfspositionen werden
+ * normale Positionen, eine gewählte Alternative ersetzt ihre Bezugsposition
+ * (an deren Stelle), nicht gewählte fallen weg. GAEB-Positionen bleiben.
+ */
+export function mitVariantenWahl(positionen, wahl = []) {
+  const liste = positionen || [];
+  const gewaehlt = new Set((wahl || []).filter((id) => liste.some((x) => x.id === id && VARIANTEN[x.variante])));
+  const ersetzt = new Map();
+  for (const pos of liste) {
+    if (!gewaehlt.has(pos.id)) continue;
+    const bezug = alternativBezug(liste, pos);
+    if (!bezug) continue;
+    if (ersetzt.has(bezug.id)) throw new Error(`Bitte zu „${bezug.bezeichnung}“ nur eine Alternative wählen.`);
+    ersetzt.set(bezug.id, pos);
+  }
+  const normal = (pos) => {
+    const { variante, alternativZu, ...rest } = pos;
+    return rest;
+  };
+  const neu = [];
+  for (const pos of liste) {
+    if (ersetzt.has(pos.id)) { neu.push(normal(ersetzt.get(pos.id))); continue; }
+    if (!VARIANTEN[pos.variante]) { neu.push(pos); continue; }
+    if (gewaehlt.has(pos.id) && !alternativBezug(liste, pos)) neu.push(normal(pos));
+  }
+  return neu;
+}
+
+/** Summen eines Angebots, wenn der Kunde diese Positionen wählt. */
+export function summenMitWahl(positionen, wahl, steuer) {
+  return summen(mitVariantenWahl(positionen, wahl), steuer);
+}
+
+/** Kurztext für eine Bedarfs-/Alternativposition ("Alternative zu …"). */
+export function variantenText(positionen, pos, { nummer = null } = {}) {
+  if (pos.variante === 'bedarf') return 'Bedarfsposition – nur bei Bedarf, nicht in der Summe';
+  if (pos.variante !== 'alternativ') return '';
+  const bezug = alternativBezug(positionen, pos);
+  if (!bezug) return 'Alternativposition – nicht in der Summe';
+  const nr = nummer ? nummer(bezug) : '';
+  return `Alternative zu ${nr ? `Pos. ${nr} ` : ''}„${bezug.bezeichnung}“ – nicht in der Summe`;
 }
 
 /** Summen eines Angebots. Kleinunternehmer (§ 19 UStG): keine MwSt. */
@@ -324,7 +391,8 @@ export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, z
   const zeiten = projekt.zeiten || [];
   const uebernehmen = (stundenUebernehmen === true || stundenUebernehmen === 'on') && zeitStunden(zeiten) > 0;
   // Beauftragte Nachträge werden mit abgerechnet
-  const positionen = [...(uebernehmen ? stundenAusZeiterfassung(projekt.ergebnis?.positionen || [], zeiten, betrieb) : projekt.ergebnis?.positionen || []), ...nachtragsPositionen(projekt)];
+  const positionen = [...(uebernehmen ? stundenAusZeiterfassung(projekt.ergebnis?.positionen || [], zeiten, betrieb) : projekt.ergebnis?.positionen || []), ...nachtragsPositionen(projekt)]
+    .filter((pos) => !VARIANTEN[pos.variante]);
   if (!positionen.length) throw new Error('Ohne Positionen kann keine Rechnung erstellt werden.');
   if (projekt.rechnung) throw new Error('Dieses Projekt hat schon eine Rechnung.');
   const abschlaege = aktiveAbschlaege(projekt).map((a) => ({ nummer: a.nummer, datum: a.datum, ...belegBetraege(a) }));
@@ -929,7 +997,7 @@ export function projektAusVorlage(vorlage, { id, kundeId = '', ort = '', jetzt =
 export function materialListe(projekt) {
   return (projekt.ergebnis?.positionen || [])
     .map((pos, index) => ({ pos, index }))
-    .filter(({ pos }) => artVon(pos) === 'material')
+    .filter(({ pos }) => artVon(pos) === 'material' && !VARIANTEN[pos.variante])
     .map(({ pos, index }) => ({ schluessel: pos.id || `i${index}`, menge: Number(pos.menge) || 0, einheit: pos.einheit || '', bezeichnung: pos.bezeichnung || '', beschreibung: pos.beschreibung || '' }));
 }
 
@@ -1139,7 +1207,7 @@ const LINK_BETRIEB = ['firmenname', 'inhaber', 'strasse', 'plz', 'ort', 'telefon
   'iban', 'bic', 'bank', 'kontoinhaber', 'kleinunternehmer', 'steuersatz', 'logoDataUrl', 'logoPosition', 'logoGroesse',
   'angebotSchlusstext', 'widerrufText', 'agbText'];
 const LINK_KUNDE = ['firma', 'anrede', 'vorname', 'nachname', 'strasse', 'plz', 'ort', 'kundennummer'];
-const LINK_POSITION = ['id', 'art', 'gewerk', 'bezeichnung', 'beschreibung', 'einheit', 'menge', 'einzelpreis', 'aufmass'];
+const LINK_POSITION = ['id', 'art', 'gewerk', 'bezeichnung', 'beschreibung', 'einheit', 'menge', 'einzelpreis', 'aufmass', 'variante', 'alternativZu'];
 
 const nimm = (obj, felder) => Object.fromEntries(felder.filter((f) => obj?.[f] !== undefined && obj?.[f] !== null && obj?.[f] !== '').map((f) => [f, obj[f]]));
 
@@ -1173,11 +1241,25 @@ export function linkInhalt(projekt, betrieb, kunde, { detailgrad = 'einzelpreise
   };
 }
 
-/** Text, den der Kunde mit seiner Unterschrift bestätigt. */
-export function auftragsText(projekt, betrieb) {
+/** Text, den der Kunde mit seiner Unterschrift bestätigt (wahl = gewählte Bedarfs-/Alternativpositionen). */
+export function auftragsText(projekt, betrieb, wahl = []) {
   const a = projekt.angebot;
-  const sum = summen(a.positionen || projekt.ergebnis?.positionen || [], steuerFuer(betrieb, projekt));
-  return `Hiermit erteile ich den Auftrag gemäß Angebot ${a.nummer} vom ${formatDatum(a.datum)} über ${formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto)}${betrieb.kleinunternehmer ? '' : ' (brutto)'}.`;
+  const positionen = a.positionen || projekt.ergebnis?.positionen || [];
+  const sum = summenMitWahl(positionen, wahl, steuerFuer(betrieb, projekt));
+  const gewaehlt = variantenPositionen(positionen).filter((pos) => (wahl || []).includes(pos.id));
+  const zusatz = gewaehlt.length ? ` einschließlich ${gewaehlt.length === 1 ? 'der gewählten Position' : `der ${gewaehlt.length} gewählten Positionen`} ${gewaehlt.map((pos) => `„${pos.bezeichnung}“`).join(', ')}` : '';
+  return `Hiermit erteile ich den Auftrag gemäß Angebot ${a.nummer} vom ${formatDatum(a.datum)}${zusatz} über ${formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto)}${betrieb.kleinunternehmer ? '' : ' (brutto)'}.`;
+}
+
+/** Auftrag mit Wahl übernehmen: Angebot merkt sich die Wahl, das Projekt rechnet mit den beauftragten Positionen. */
+export function variantenWahlUebernehmen(projekt, wahl = []) {
+  const ids = variantenPositionen(projekt.ergebnis?.positionen || []).map((pos) => pos.id).filter((id) => (wahl || []).includes(id));
+  if (!variantenPositionen(projekt.ergebnis?.positionen || []).length) return projekt;
+  return {
+    ...projekt,
+    ergebnis: { ...projekt.ergebnis, positionen: mitVariantenWahl(projekt.ergebnis.positionen, ids) },
+    ...(projekt.angebot ? { angebot: { ...projekt.angebot, positionen: projekt.angebot.positionen || projekt.ergebnis.positionen, wahl: ids } } : {}),
+  };
 }
 
 /** Übernimmt die Antwort des Kunden aus dem Link ins Projekt; null, wenn nichts zu tun ist. */
@@ -1191,16 +1273,26 @@ export function linkAntwortUebernehmen(projekt, link) {
   }
   if (projekt.angebot?.unterschrift) return { ...projekt, angebotLink };
   const u = link.antwort || {};
-  return {
+  const angeboten = link.projekt?.ergebnis?.positionen || projekt.ergebnis?.positionen || [];
+  const wahl = Array.isArray(u.wahl) ? u.wahl.filter((id) => typeof id === 'string') : [];
+  const neu = {
     ...projekt,
     status: spaet ? projekt.status : 'angenommen',
     angebot: {
       ...projekt.angebot,
       unterschrift: { bild: u.bild, name: u.name, ort: u.ort || '', zeitpunkt: u.zeitpunkt, datum: u.datum, online: true },
-      positionen: link.projekt?.ergebnis?.positionen || projekt.ergebnis?.positionen || [],
+      positionen: angeboten,
     },
     angebotLink,
   };
+  if (spaet || !variantenPositionen(angeboten).length) return neu;
+  try {
+    const ergebnis = variantenWahlUebernehmen(neu, wahl);
+    return { ...ergebnis, angebot: { ...ergebnis.angebot, positionen: angeboten } };
+  } catch {
+    // Ungültige Wahl (z. B. zwei Alternativen zu einer Position): das Büro entscheidet
+    return { ...neu, angebot: { ...neu.angebot, wahl } };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1264,6 +1356,7 @@ export function werkoraAngebot(p, betrieb, { id, kundeId, alt = {}, jetzt = new 
   for (const g of gruppiereNachArt(p.ergebnis?.positionen || [])) {
     positionen.push({ id: `${id}-g${positionen.length}`, typ: 'ueberschrift', bezeichnung: g.titel });
     for (const { pos } of g.positionen) {
+      if (VARIANTEN[pos.variante]) continue; // Werkora kennt keine Bedarfs-/Alternativpositionen
       positionen.push({
         id: `${id}-${pos.id || positionen.length}`, bezeichnung: pos.bezeichnung || '', beschreibung: pos.beschreibung || '',
         einheit: pos.einheit || '', menge: Number(pos.menge) || 0, einzelpreis: Number(pos.einzelpreis) || 0, steuersatz: satz,
@@ -1324,16 +1417,23 @@ export function lexwareAngebot(p, betrieb, contactId) {
   if (!p.angebot) throw new Error('Bitte zuerst das Angebot erstellen.');
   const st = steuerFuer(betrieb, p);
   const satz = st.steuersatz;
-  const lineItems = (p.ergebnis?.positionen || []).filter((pos) => Number(pos.menge) > 0).map((pos) => ({
+  const alle = (p.ergebnis?.positionen || []).filter((pos) => Number(pos.menge) > 0);
+  const item = (pos) => ({
     type: 'custom',
     name: kuerze(pos.bezeichnung || 'Position', 255),
     ...(pos.beschreibung ? { description: kuerze(pos.beschreibung, 2000) } : {}),
     quantity: Math.round(Number(pos.menge) * 10000) / 10000,
     unitName: kuerze(pos.einheit || 'Stk.', 20),
     unitPrice: { currency: 'EUR', netAmount: Math.round(Number(pos.einzelpreis) * 10000) / 10000, taxRatePercentage: satz },
-  }));
+  });
+  // Alternativen hängen als Unterposition an ihrer Bezugsposition, Bedarfspositionen sind "optional"
+  const unter = (pos) => alle.filter((x) => alternativBezug(alle, x)?.id === pos.id).map((x) => ({ ...item(x), alternative: true }));
+  const lineItems = alle.filter((pos) => !alternativBezug(alle, pos)).map((pos) => {
+    const subItems = VARIANTEN[pos.variante] ? [] : unter(pos);
+    return { ...item(pos), ...(VARIANTEN[pos.variante] ? { optional: true } : {}), ...(subItems.length ? { subItems } : {}) };
+  });
   if (!lineItems.length) throw new Error('Das Angebot hat keine Positionen.');
-  if (lineItems.length > 300) throw new Error('Lexware erlaubt höchstens 300 Positionen.');
+  if (lineItems.reduce((n, x) => n + 1 + (x.subItems?.length || 0), 0) > 300) throw new Error('Lexware erlaubt höchstens 300 Positionen.');
   const q = {
     voucherDate: lexZeit(p.angebot.datum),
     expirationDate: lexZeit(p.angebot.gueltigBis || p.angebot.datum),

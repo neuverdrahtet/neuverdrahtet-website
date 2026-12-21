@@ -1177,6 +1177,19 @@ await pruefe('R95: Regiebericht: Mitarbeiter meldet ihn mit Kundenunterschrift z
   await assertFails(setDoc(doc(bergerDb('kunde-1'), 'bergerKi', 'gemeinsam', 'meldungen', 'rg5'), regie('rg5', { uid: 'kunde-1' })), 'Kunde');
 });
 
+await pruefe('R96: Angebot per Link: Kunde nimmt mit Auswahl der Bedarfs-/Alternativpositionen an', async () => {
+  const tok = 'W'.repeat(32);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'bergerKiLinks', tok), { token: tok, uid: 'admin-1', status: 'offen', ablaufAm: Timestamp.fromMillis(Date.now() + 86400000) });
+  });
+  const ref = doc(testEnv.unauthenticatedContext().firestore(), 'bergerKiLinks', tok);
+  const antwort = (d = {}) => ({ name: 'Erika', bild: 'data:image/png;base64,iVBORw0KGgo=', zeitpunkt: '2026-12-15T09:00:00.000Z', datum: '2026-12-15', ...d });
+  await assertFails(updateDoc(ref, { status: 'angenommen', antwort: antwort({ wahl: 'p1' }), antwortAm: serverTimestamp() }), 'Wahl keine Liste');
+  await assertFails(updateDoc(ref, { status: 'angenommen', antwort: antwort({ wahl: Array.from({ length: 101 }, (_, i) => `p${i}`) }), antwortAm: serverTimestamp() }), 'zu viele');
+  await assertFails(updateDoc(ref, { status: 'abgelehnt', antwort: { grund: 'x', wahl: [] }, antwortAm: serverTimestamp() }), 'Ablehnen mit Wahl');
+  await assertSucceeds(updateDoc(ref, { status: 'angenommen', antwort: antwort({ wahl: ['p3', 'p5'] }), antwortAm: serverTimestamp() }));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);
