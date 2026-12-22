@@ -617,6 +617,7 @@ service cloud.firestore {
     //   bergerKiTermine/{token}        Terminvorschläge per Link (siehe unten)
     //   bergerKiRechnungen/{token}     Rechnung online bezahlen per Link (siehe unten)
     //   bergerKiPortale/{token}        Kundenportal je Kunde (siehe unten)
+    //   bergerKiUmfragen/{token}       Kundenzufriedenheit per Link (siehe unten)
     //   bergerKi/gemeinsam             gemeinsamer Bestand aller Admin-/Büro-
     //                                  Konten (CONFIG.gemeinsamerBestand); der
     //                                  eigene Bestand bergerKi/{uid} bleibt als
@@ -1102,6 +1103,41 @@ service cloud.firestore {
         && request.resource.data.status in ['gebucht', 'abgelehnt']
         && request.resource.data.antwortAm == request.time
         && terminAntwortOk(request.resource.data);
+    }
+
+    // Kundenzufriedenheit per Link: Wer den nicht erratbaren Schlüssel (>= 32
+    // Zeichen) kennt, darf die Umfrage bis zum Ablauf lesen und genau einmal
+    // beantworten (4 Kriterien mit 1–5 Sternen, Freitext). Auflisten ist nie
+    // erlaubt. Betrieb: anlegen (max. 61 Tage gültig), lesen, löschen.
+    match /bergerKiUmfragen/{token} {
+      function sterneOk(a, k) {
+        return a.get(k, 0) is int && a.get(k, 0) >= 1 && a.get(k, 0) <= 5;
+      }
+      function umfrageAntwortOk(d) {
+        return d.antwort is map
+          && d.antwort.keys().hasOnly(['puenktlich', 'sauber', 'qualitaet', 'preis', 'text', 'name', 'empfehlen'])
+          && sterneOk(d.antwort, 'puenktlich') && sterneOk(d.antwort, 'sauber')
+          && sterneOk(d.antwort, 'qualitaet') && sterneOk(d.antwort, 'preis')
+          && d.antwort.get('text', '') is string && d.antwort.get('text', '').size() <= 2000
+          && d.antwort.get('name', '') is string && d.antwort.get('name', '').size() <= 100
+          && d.antwort.get('empfehlen', true) is bool;
+      }
+      allow get: if bkBuero() || resource.data.ablaufAm > request.time;
+      allow list: if false;
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero()
+        && token.size() >= 32
+        && request.resource.data.token == token
+        && request.resource.data.status == 'offen'
+        && request.resource.data.ablaufAm is timestamp
+        && request.resource.data.ablaufAm < request.time + duration.value(61, 'd')
+        && !('antwort' in request.resource.data);
+      allow delete: if isSignedIn() && bkBuero();
+      allow update: if resource.data.status == 'offen'
+        && resource.data.ablaufAm > request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'antwort', 'antwortAm'])
+        && request.resource.data.status == 'beantwortet'
+        && request.resource.data.antwortAm == request.time
+        && umfrageAntwortOk(request.resource.data);
     }
 
     match /{collectionId}/{docId} {

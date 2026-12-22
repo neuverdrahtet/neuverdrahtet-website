@@ -1292,6 +1292,32 @@ await pruefe('R101: Zeiten: Mitarbeiter stempelt mit Standort, nur bekannte Stan
   await assertFails(setDoc(ref('z3'), z('z3', { ort: { lat: 51, lng: 7 } })), 'unbekanntes Feld');
 });
 
+await pruefe('R103: Kundenzufriedenheit per Link: Büro legt an, Kunde antwortet genau einmal mit 1–5 Sternen', async () => {
+  const tok = 'Z'.repeat(32);
+  const inhalt = (uid, tage = 60) => ({ token: tok, uid, status: 'offen', art: 'umfrage', betrieb: { firmenname: 'Test' }, kunde: { name: 'Erika' }, projekt: { titel: 'Wallbox' }, googleLink: '', ablaufAm: Timestamp.fromMillis(Date.now() + tage * 86400000) });
+  const kunde = testEnv.unauthenticatedContext().firestore();
+  const sterne = (d = {}) => ({ puenktlich: 5, sauber: 4, qualitaet: 5, preis: 3, text: 'Alles gut', name: 'Erika', ...d });
+  await assertFails(setDoc(doc(kunde, 'bergerKiUmfragen', tok), inhalt('admin-1')), 'ohne Login');
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-1'), 'bergerKiUmfragen', tok), inhalt('mitarbeiter-1')), 'Mitarbeiter');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiUmfragen', tok), inhalt('admin-1', 70)), 'max. 61 Tage');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiUmfragen', tok), { ...inhalt('admin-1'), antwort: sterne() }), 'nicht vorausgefüllt');
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKiUmfragen', tok), inhalt('buero-1')));
+  await assertSucceeds(getDoc(doc(kunde, 'bergerKiUmfragen', tok)));
+  await assertFails(getDocs(collection(kunde, 'bergerKiUmfragen')), 'kein Auflisten');
+  const ref = doc(kunde, 'bergerKiUmfragen', tok);
+  await assertFails(updateDoc(ref, { status: 'beantwortet', antwort: sterne({ preis: 6 }), antwortAm: serverTimestamp() }), 'max. 5 Sterne');
+  await assertFails(updateDoc(ref, { status: 'beantwortet', antwort: sterne({ sauber: 0 }), antwortAm: serverTimestamp() }), 'mind. 1 Stern');
+  await assertFails(updateDoc(ref, { status: 'beantwortet', antwort: { puenktlich: 5, sauber: 5, qualitaet: 5 }, antwortAm: serverTimestamp() }), 'alle Kriterien');
+  await assertFails(updateDoc(ref, { status: 'beantwortet', antwort: sterne({ extra: 1 }), antwortAm: serverTimestamp() }), 'unbekanntes Feld');
+  await assertFails(updateDoc(ref, { status: 'beantwortet', antwort: sterne({ text: 'x'.repeat(2001) }), antwortAm: serverTimestamp() }), 'Text zu lang');
+  await assertFails(updateDoc(ref, { status: 'beantwortet', antwort: sterne(), antwortAm: serverTimestamp(), googleLink: 'https://boese.invalid' }), 'Link nicht änderbar');
+  await assertSucceeds(updateDoc(ref, { status: 'beantwortet', antwort: sterne({ empfehlen: true }), antwortAm: serverTimestamp() }));
+  await assertFails(updateDoc(ref, { status: 'beantwortet', antwort: sterne({ preis: 5 }), antwortAm: serverTimestamp() }), 'nur einmal');
+  await assertFails(deleteDoc(ref), 'Kunde löscht nicht');
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKiUmfragen', tok)));
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKiUmfragen', tok)));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

@@ -37,6 +37,7 @@ import {
   belegSystem, normalisiereBeleg,
   aufmassSystem, aufmassText, normalisiereAufmass,
   preislisteSystem, normalisierePreisliste,
+  uebersetzungSystem, uebersetzungText, normalisiereUebersetzung, UEBERSETZEN_MAX,
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
@@ -375,6 +376,13 @@ const ANTWORT_SCHEMA = {
   additionalProperties: false,
 };
 
+const UEBERSETZUNG_SCHEMA = {
+  type: 'object',
+  properties: { texte: { type: 'array', items: { type: 'string' } } },
+  required: ['texte'],
+  additionalProperties: false,
+};
+
 const AUFMASS_SCHEMA = {
   type: 'object',
   properties: {
@@ -509,6 +517,21 @@ export async function erzeugeAufmass({ apiKey, model, text, einheit, bezeichnung
     },
   });
   return normalisiereAufmass(jsonAusAntwort(data));
+}
+
+export async function erzeugeUebersetzung({ apiKey, model, texte, fetchFn }) {
+  const data = await anthropic({
+    apiKey,
+    fetchFn,
+    body: {
+      model,
+      max_tokens: 16000,
+      system: uebersetzungSystem(),
+      messages: [{ role: 'user', content: [{ type: 'text', text: uebersetzungText({ texte }) }] }],
+      output_config: { format: { type: 'json_schema', schema: UEBERSETZUNG_SCHEMA } },
+    },
+  });
+  return normalisiereUebersetzung(jsonAusAntwort(data), texte.length);
 }
 
 export async function erzeugeAntwort({ apiKey, model, beschreibung, stichworte, gewerke, betrieb, fetchFn }) {
@@ -767,7 +790,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       try { body = JSON.parse((await request.text()).slice(0, 4096) || '{}'); } catch { body = {}; }
       return json(200, await (pfad === '/api/abo/checkout' ? aboCheckout : aboPortal)(env, nutzer, body, fetchFn), headers);
     }
-    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg', '/api/aufmass', '/api/preisliste'].includes(pfad)) {
+    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg', '/api/aufmass', '/api/preisliste', '/api/uebersetzen'].includes(pfad)) {
       return json(404, { error: 'Nicht gefunden.' }, headers);
     }
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BODY_BYTES) return json(413, { error: 'Anfrage zu groß (Fotos verkleinern).' }, headers);
@@ -787,6 +810,14 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
         apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL,
         datei: typeof body.datei === 'string' ? body.datei : '', text: body.text, fetchFn,
       }), headers);
+    }
+    if (pfad === '/api/uebersetzen') {
+      const texte = Array.isArray(body.texte) ? body.texte.slice(0, UEBERSETZEN_MAX + 1).map((t) => (typeof t === 'string' ? t.slice(0, 1500) : '')) : [];
+      if (!texte.length || !texte.some((t) => t.trim())) return json(400, { error: 'Nichts zu übersetzen.' }, headers);
+      if (texte.length > UEBERSETZEN_MAX) return json(400, { error: `Höchstens ${UEBERSETZEN_MAX} Texte auf einmal.` }, headers);
+      if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
+      await pruefeFragenLimit(env, nutzer.uid);
+      return json(200, await erzeugeUebersetzung({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, texte, fetchFn }), headers);
     }
     if (pfad === '/api/aufmass') {
       const ansage = typeof body.text === 'string' ? body.text.trim().slice(0, 4000) : '';

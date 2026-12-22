@@ -109,6 +109,9 @@ export const terminLinks = linkSpeicher({ SAMMLUNG: CONFIG.terminSammlung || 'te
 /** Rechnung online ansehen und bezahlen (rechnungLinks/{token}); "bezahlt" setzt nur der KI-Server. */
 export const rechnungLinks = linkSpeicher({ SAMMLUNG: CONFIG.rechnungSammlung || 'rechnungLinks', DEMO_KEY: 'kk-demo-rechnungslinks', seite: 'rechnung.html', art: 'rechnung' });
 
+/** Kundenzufriedenheit per Link (umfrage.html#token), siehe firestore.rules. */
+export const umfrageLinks = linkSpeicher({ SAMMLUNG: CONFIG.umfrageSammlung || 'umfrageLinks', DEMO_KEY: 'kk-demo-umfragen', seite: 'umfrage.html', art: 'umfrage' });
+
 /**
  * Kundenportal (<portalSammlung>/{token}): Stand für den Kunden, PDFs unter
  * dateien/{id}, Nachrichten des Kunden unter nachrichten/{id}. Den Stand

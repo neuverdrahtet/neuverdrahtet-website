@@ -147,11 +147,29 @@ const mitVerlauf = (x, eintrag) => ({ ...x, verlauf: [eintrag, ...(x.verlauf || 
  * Lagerbuchung: zugang (+), entnahme (−, nicht unter 0) oder inventur (Bestand
  * auf Zählung setzen). Liefert { artikel, buchung }.
  */
-export function lagerBuchung(artikel, { art, menge, datum, projektId = '', projektName = '', notiz = '', wer = '', id = '' }) {
+export function lagerBuchung(artikel, { art, menge, datum, projektId = '', projektName = '', notiz = '', wer = '', id = '', ort = 'lager', ortName = '' }) {
   if (artikel.art !== 'lager') throw new Error('Nur Lagerartikel haben einen Bestand.');
   if (!iso(datum)) throw new Error('Bitte ein Datum angeben.');
   const m = zahl(menge);
   if (!Number.isFinite(m) || m < 0 || (art !== 'inventur' && m === 0)) throw new Error('Bitte eine Menge angeben.');
+  // Buchung im Fahrzeug: Bestand des Fahrzeugs statt des Hauptlagers
+  if (ort && ort !== 'lager') {
+    const fb = { ...(artikel.fahrzeugBestand || {}) };
+    const altF = Number(fb[ort]) || 0;
+    let neuF;
+    if (art === 'zugang') neuF = altF + m;
+    else if (art === 'entnahme') {
+      if (m > altF + 1e-9) throw new Error(`Nur ${String(rund(altF)).replace('.', ',')} ${artikel.einheit} im Fahrzeug.`);
+      neuF = altF - m;
+    } else if (art === 'inventur') neuF = m;
+    else throw new Error('Unbekannte Buchung.');
+    fb[ort] = rund(neuF);
+    const buchung = {
+      id: String(id || ''), datum, art, menge: rund(art === 'inventur' ? m - altF : m), bestand: rund(neuF), ort, ortName: text(ortName, 80),
+      ...(projektId ? { projektId, projektName: text(projektName, 120) } : {}), notiz: text(notiz, 200), wer: text(wer, 80),
+    };
+    return { artikel: mitVerlauf({ ...artikel, fahrzeugBestand: fb }, buchung), buchung };
+  }
   const alt = Number(artikel.bestand) || 0;
   let bestand;
   if (art === 'zugang') bestand = alt + m;
@@ -165,6 +183,63 @@ export function lagerBuchung(artikel, { art, menge, datum, projektId = '', proje
     ...(projektId ? { projektId, projektName: text(projektName, 120) } : {}), notiz: text(notiz, 200), wer: text(wer, 80),
   };
   return { artikel: mitVerlauf({ ...artikel, bestand: rund(bestand) }, buchung), buchung };
+}
+
+/** Bestand je Ort: Hauptlager, je Fahrzeug, gesamt. */
+export function bestandOrte(artikel) {
+  const fahrzeuge = Object.fromEntries(Object.entries(artikel.fahrzeugBestand || {}).filter(([, n]) => Number(n) > 0).map(([k, n]) => [k, rund(n)]));
+  const lager = rund(Number(artikel.bestand) || 0);
+  return { lager, fahrzeuge, gesamt: rund(lager + Object.values(fahrzeuge).reduce((s, n) => s + n, 0)) };
+}
+
+/**
+ * Umbuchen zwischen Hauptlager und Fahrzeugen (von/nach: 'lager' oder
+ * Fahrzeug-ID). Gesamtbestand bleibt gleich.
+ */
+export function umbuchen(artikel, { von, nach, menge, datum, wer = '', vonName = '', nachName = '', id = '' }) {
+  if (artikel.art !== 'lager') throw new Error('Nur Lagerartikel lassen sich umbuchen.');
+  if (!iso(datum)) throw new Error('Bitte ein Datum angeben.');
+  if (!von || !nach || von === nach) throw new Error('Bitte zwei verschiedene Orte wählen.');
+  const m = zahl(menge);
+  if (!Number.isFinite(m) || m <= 0) throw new Error('Bitte eine Menge angeben.');
+  const fb = { ...(artikel.fahrzeugBestand || {}) };
+  let bestand = Number(artikel.bestand) || 0;
+  const hat = von === 'lager' ? bestand : Number(fb[von]) || 0;
+  if (m > hat + 1e-9) throw new Error(`Nur ${String(rund(hat)).replace('.', ',')} ${artikel.einheit} ${von === 'lager' ? 'im Lager' : `in ${vonName || 'diesem Fahrzeug'}`}.`);
+  if (von === 'lager') bestand -= m; else fb[von] = rund(hat - m);
+  if (nach === 'lager') bestand += m; else fb[nach] = rund((Number(fb[nach]) || 0) + m);
+  const buchung = { id: String(id || ''), datum, art: 'umbuchung', menge: rund(m), von, nach, vonName: text(vonName, 80), nachName: text(nachName, 80), wer: text(wer, 80), notiz: '' };
+  return { artikel: mitVerlauf({ ...artikel, bestand: rund(bestand), fahrzeugBestand: fb }, buchung), buchung };
+}
+
+/** Sollbestand eines Artikels im Fahrzeug setzen ('' = kein Soll). */
+export function fahrzeugSollSetzen(artikel, fahrzeugId, soll) {
+  const fs = { ...(artikel.fahrzeugSoll || {}) };
+  const n = soll === '' || soll == null ? '' : zahl(soll);
+  if (n === '' || n === 0) delete fs[fahrzeugId];
+  else if (!Number.isFinite(n) || n < 0) throw new Error('Sollbestand bitte als Zahl angeben.');
+  else fs[fahrzeugId] = rund(n);
+  return { ...artikel, fahrzeugSoll: fs };
+}
+
+/** Was im Fahrzeug fehlt (Ist unter Soll), mit Bestand im Hauptlager. */
+export function auffuellListe(inventar, fahrzeugId) {
+  return (inventar || []).filter((x) => x.art === 'lager' && !x._geloescht && !x.ausgemustert && Number(x.fahrzeugSoll?.[fahrzeugId]) > 0)
+    .map((x) => {
+      const soll = Number(x.fahrzeugSoll[fahrzeugId]);
+      const ist = Number(x.fahrzeugBestand?.[fahrzeugId]) || 0;
+      return { artikel: x, soll, ist, fehlt: rund(Math.max(0, soll - ist)), imLager: rund(Number(x.bestand) || 0) };
+    })
+    .filter((z) => z.fehlt > 0)
+    .sort((a, b) => a.artikel.name.localeCompare(b.artikel.name, 'de'));
+}
+
+/** Material im Fahrzeug (Ist und Soll) – für den Fahrzeug-Datensatz, den der Fahrer lesen darf. */
+export function fahrzeugMaterial(inventar, fahrzeugId) {
+  return (inventar || []).filter((x) => x.art === 'lager' && !x._geloescht && !x.ausgemustert
+    && (Number(x.fahrzeugBestand?.[fahrzeugId]) > 0 || Number(x.fahrzeugSoll?.[fahrzeugId]) > 0))
+    .map((x) => ({ id: x.id, name: text(x.name, 120), einheit: x.einheit || 'Stk.', menge: rund(Number(x.fahrzeugBestand?.[fahrzeugId]) || 0), soll: Number(x.fahrzeugSoll?.[fahrzeugId]) || 0 }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'de')).slice(0, 300);
 }
 
 /** Kosten einer Entnahme als Einkauf fürs Projekt (Nachkalkulation). */
@@ -217,7 +292,7 @@ export function inventarFaellig(inventar, heute, { tageVorher = HINWEIS_TAGE } =
   };
   for (const x of inventar || []) {
     if (x._geloescht || x.ausgemustert) continue;
-    if (x.art === 'lager' && x.mindestbestand !== '' && x.mindestbestand != null && Number(x.bestand) <= Number(x.mindestbestand)) {
+    if (x.art === 'lager' && x.mindestbestand !== '' && x.mindestbestand != null && bestandOrte(x).gesamt <= Number(x.mindestbestand)) {
       out.push({ eintrag: x, art: 'nachbestellen', datum: heute, tage: 0, ueberfaellig: false, titel: `${x.name} nachbestellen` });
     }
     if (x.art === 'werkzeug') termin(x, 'pruefung', x.naechstePruefung, `Prüfung ${x.name}`);
@@ -225,6 +300,8 @@ export function inventarFaellig(inventar, heute, { tageVorher = HINWEIS_TAGE } =
       termin(x, 'hu', x.hu, `HU ${x.name}`);
       termin(x, 'inspektion', x.inspektion, `Inspektion ${x.name}`);
       termin(x, 'uvv', x.uvv, `UVV-Prüfung ${x.name}`);
+      const fehlt = auffuellListe(inventar, x.id);
+      if (fehlt.length) out.push({ eintrag: x, art: 'auffuellen', datum: heute, tage: 0, ueberfaellig: false, titel: `${x.name}: ${fehlt.length} Artikel auffüllen` });
       termin(x, 'reifen', x.reifen, `Reifenwechsel ${x.name}`);
       // Leasingende und Versicherung früher melden: Rückgabe bzw. Kündigung vorbereiten
       if (iso(x.leasingEnde) && tage(heute, x.leasingEnde) <= 90) out.push({ eintrag: x, art: 'leasing', datum: x.leasingEnde, tage: tage(heute, x.leasingEnde), ueberfaellig: tage(heute, x.leasingEnde) < 0, titel: `Leasingende ${x.name}` });
@@ -243,7 +320,7 @@ export function inventarUebersicht(inventar) {
   const lager = aktiv.filter((x) => x.art === 'lager');
   return {
     lager: lager.length,
-    lagerwert: cent(lager.reduce((n, x) => n + (Number(x.bestand) || 0) * (Number(x.ek) || 0), 0)),
+    lagerwert: cent(lager.reduce((n, x) => n + bestandOrte(x).gesamt * (Number(x.ek) || 0), 0)),
     werkzeug: aktiv.filter((x) => x.art === 'werkzeug').length,
     ausgegeben: aktiv.filter((x) => x.art === 'werkzeug' && x.standort?.typ && x.standort.typ !== 'lager').length,
     fahrzeuge: aktiv.filter((x) => x.art === 'fahrzeug').length,

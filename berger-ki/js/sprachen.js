@@ -253,6 +253,8 @@ const ZEILEN = [
   // Fahrtenbuch
   ['Fahrtenbuch', 'Vehicle logbook', 'Książka przejazdów', 'Foaie de parcurs', 'Sürüş defteri', 'Путевой журнал', 'Журнал поїздок', 'Putna knjiga'],
   ['Fahrt eintragen', 'Log a trip', 'Wpisz przejazd', 'Înregistrează o cursă', 'Sürüş kaydet', 'Записать поездку', 'Записати поїздку', 'Upiši vožnju'],
+  ['Material im Fahrzeug', 'Materials in the van', 'Materiał w pojeździe', 'Material în vehicul', 'Araçtaki malzeme', 'Материал в машине', 'Матеріал в авто', 'Materijal u vozilu'],
+  ['auffüllen', 'restock', 'uzupełnić', 'de completat', 'tamamla', 'пополнить', 'поповнити', 'nadopuniti'],
   ['Zurück', 'Back', 'Wstecz', 'Înapoi', 'Geri', 'Назад', 'Назад', 'Natrag'],
   ['Stand {km} km', 'Reading {km} km', 'Stan {km} km', 'Kilometraj {km} km', 'Gösterge {km} km', 'Пробег {km} км', 'Пробіг {km} км', 'Stanje {km} km'],
   ['Dir ist kein Fahrzeug zugeteilt. Das Büro trägt dich unter „Fahrzeuge“ als Fahrer ein.',
