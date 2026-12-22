@@ -11,6 +11,7 @@ import {
 import { planZeilen } from './zahlungsplan.js';
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
 import { girocodeFuerBeleg, qrMatrix } from './girocode.js';
+import { perLastschrift, vorabInfo } from './sepa.js';
 import { zeitachse, kw } from './bauzeitenplan.js';
 import { zeitpunkt } from './fahrtenbuch.js';
 import { briefpapierEinstellung, mitBriefpapier } from './briefpapier.js';
@@ -443,7 +444,9 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     if (unter) { doc.setFontSize(8).setTextColor(...grau).text(unter, 110, y - 2.2); y += 2.5; }
   });
   // QR-Code zum Bezahlen (GiroCode) links neben den Summen, wenn Platz ist
-  const epc = istRechnung && !istStorno && bb?.zahlbetrag > 0
+  // Kunde mit Lastschriftmandat: Einzug statt Überweisung (kein QR-Code)
+  const lastschrift = istRechnung && !istStorno && !istGutschrift && bb?.zahlbetrag > 0 && perLastschrift(kunde, betrieb, String(re.datum || new Date().toISOString().slice(0, 10)));
+  const epc = istRechnung && !istStorno && !lastschrift && bb?.zahlbetrag > 0
     ? girocodeFuerBeleg({ betrieb, betrag: bb.zahlbetrag, nummer: re.nummer, kundennummer: kunde?.kundennummer }) : null;
   let epcGezeichnet = false;
   let epcEnde = 0;
@@ -506,7 +509,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     schluss.push('Ein bereits gezahlter Betrag wird Ihnen erstattet bzw. mit offenen Forderungen verrechnet. Diese Stornorechnung hebt die genannte Rechnung vollständig auf.');
   } else if (istRechnung) {
     const betrag = formatEuro(bb.zahlbetrag);
-    schluss.push(Number(re.zahlungszielTage) === 0
+    if (lastschrift) schluss.push(vorabInfo({ betrag: bb.zahlbetrag, faelligAm: re.faelligAm || re.datum, mandat: kunde.sepa, betrieb }));
+    else schluss.push(Number(re.zahlungszielTage) === 0
       ? `Bitte überweisen Sie den Betrag von ${betrag} sofort ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`
       : `Bitte überweisen Sie den Betrag von ${betrag} bis zum ${formatDatum(re.faelligAm)} ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`);
     // § 14 Abs. 4 Nr. 9 UStG: Hinweis auf die Aufbewahrungspflicht bei Privatkunden

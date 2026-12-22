@@ -1088,3 +1088,40 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .bsi-zeile + .bsi-zeile { border-top: 1px solid var(--linie); }
 .bsi-zeile[hidden] { display: none; }
 .bsi-anzahl { width: 100%; padding: 8px; border: 1px solid var(--linie); border-radius: 10px; font: inherit; text-align: right; }
+
+/* Arbeitszeitgesetz-Hinweise */
+.arbzg-liste { list-style: none; margin: 8px 0 4px; padding: 0; font-size: .86rem; }
+.arbzg-liste li { padding: 5px 8px; border-radius: 6px; margin-bottom: 4px; line-height: 1.35; }
+.arbzg-liste li.verstoss { background: rgba(220, 53, 69, .13); }
+.arbzg-liste li.hinweis { background: rgba(46, 134, 222, .12); }
+
+/* Stundensatz-Rechner */
+.vs-gruppe { padding: 12px 14px; }
+.vs-feld .vs-eingabe { display: flex; align-items: center; gap: 6px; }
+.vs-feld .vs-eingabe input { flex: 1; min-width: 0; }
+.vs-feld .vs-eingabe small { color: var(--mute, #6b7280); white-space: nowrap; }
+.vs-ergebnis { padding: 14px; }
+.vs-satz { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+.vs-satz b { font-size: 2rem; line-height: 1.1; }
+.vs-balken { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 6px 0; }
+.vs-legende { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .8rem; margin-bottom: 10px; }
+.vs-legende i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.vs-l { background: #2e86de; } .vs-g { background: #8e44ad; } .vs-w { background: #e67e22; } .vs-p { background: #27ae60; }
+.vs-tabelle { width: 100%; border-collapse: collapse; font-size: .9rem; margin-bottom: 10px; }
+.vs-tabelle td { padding: 5px 0; border-bottom: 1px solid rgba(127, 127, 127, .18); }
+.vs-tabelle td:last-child { text-align: right; white-space: nowrap; }
+.vs-vergleich { padding: 8px 10px; border-radius: 8px; font-size: .9rem; }
+.vs-vergleich.ok { background: rgba(39, 174, 96, .13); }
+.vs-vergleich.warn { background: rgba(230, 126, 34, .15); }
+.vs-vergleich.rot { background: rgba(220, 53, 69, .13); }
+.vs-gruppe .reihe { align-items: start; }
+.vs-gruppe .reihe .vs-feld > span:first-child { min-height: 2.5em; display: flex; align-items: flex-end; }
+
+/* Fahrzeugkosten */
+.fz-summe { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.fz-summe b { font-size: 1.4rem; }
+.fz-arten { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: .84rem; }
+
+/* SEPA-Lastschrift */
+.ls-zeile { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.ls-zeile input { width: 20px; height: 20px; flex: none; }

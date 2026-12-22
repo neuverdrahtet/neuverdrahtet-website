@@ -61,7 +61,8 @@ export function urlaubInAkte(abwesenheiten = [], a) {
 
 /**
  * Was die Mitarbeiter-App über den eigenen Urlaub lesen darf: Anspruch,
- * Übertrag, Arbeitstage, Ein-/Austritt und die Urlaubszeiträume (ohne Krankheit).
+ * Übertrag, Arbeitstage, Ein-/Austritt, die Urlaubszeiträume (ohne Krankheit)
+ * und die Buchungen im Zeitkonto.
  */
 export function urlaubSpiegel(m, { land = '', heute = isoTag(), jetzt = new Date().toISOString() } = {}) {
   const ab = `${Number(heute.slice(0, 4)) - 1}-01-01`;
@@ -73,7 +74,10 @@ export function urlaubSpiegel(m, { land = '', heute = isoTag(), jetzt = new Date
     id: m.id, mitarbeiterId: m.id, name: String(m.name || '').slice(0, 80),
     urlaubstage: Number(m.urlaubstage) || 0, arbeitstage: Number(m.arbeitstage) || 5,
     eintrittsdatum: m.eintrittsdatum || '', austrittsdatum: m.austrittsdatum || '', land: land || '',
-    uebertrag, urlaub, aktualisiertAm: jetzt,
+    uebertrag, urlaub,
+    // Zeitkonto-Buchungen (ohne Notiz), damit die Mitarbeiter-App den vollen Saldo zeigt
+    zeitBuchungen: (m.zeitBuchungen || []).slice(-200).map((b) => ({ datum: b.datum, art: b.art, minuten: Number(b.minuten) || 0 })),
+    aktualisiertAm: jetzt,
   };
 }
 
