@@ -13,12 +13,12 @@ import { aufmassAusAnsage } from './aufmass-sprache.js';
 import { xlsxText, textFuerKi, inEigenePreise, inKatalog } from './preisliste.js';
 import {
   STATUS, BEREICHE, POSITIONS_ARTEN, STANDARD_BETRIEB, MAX_BILDER, betriebVollstaendig, neuesProjekt, anzeigeTitel,
-  bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, artVon,
+  bildPasstNoch, mitFragen, beantworte, alleFragenBeantwortet, mitErgebnis, summen, gruppiereNachArt, gruppiere, hatGliederung, abschnittVon, artVon,
   erstelleAngebot, MAX_BILD_ZEICHEN, formatEuro, formatMenge, formatDatum, relativesDatum, kundenName, positionsBetrag,
   LOGO_MIN, LOGO_MAX, logoHoehe, erstelleRechnung, heuteIso, storniereRechnung, gutschriftBezuege, gutschriftSumme, erstelleGutschrift, erstelleLieferschein,
   dauerMinuten, zeitStunden, zeiteintrag, starteTimer, stoppeTimer,
   akteEintrag, akteFuerProjekt, akteFuerKunde, akteFuerMitarbeiter, kundenUebersicht,
-  belegBetraege, aktiveAbschlaege, erstelleAbschlag, storniereAbschlag, offenePosten, MAHNSTUFEN, erstelleMahnung,
+  belegBetraege, aktiveAbschlaege, erstelleAbschlag, storniereAbschlag, offenePosten, MAHNSTUFEN, erstelleMahnung, zahlungBuchen, teilzahlungsSumme,
   vorschlagMahngebuehr, verzugszinssatz, unterschrift, zeitenKennung, zeitBestaetigungGueltig,
   vorlageAusProjekt, projektAusVorlage, linkInhalt, linkAntwortUebernehmen, positionenKennung, auftragsText, aufmassZeile, aufmassWert, aufmassMenge, aufmassFormel, mitAufmass, aufmassPositionen, materialListe, materialText, termin, naechsteTermine, kalenderIcs, auswertung,
   neuerNachtrag, aendereNachtrag, entscheideNachtrag, beauftragteNachtraege, auftragsPositionen, NACHTRAG_STATUS,
@@ -51,6 +51,7 @@ import { leseKontoauszug, zuordnen, abgleichUebersicht, leseCamtSaldo } from './
 import { KONTAKT_ARTEN, VERLAUF_FILTER, kontaktEintrag, istKontakt, kundenVerlauf, verlaufGefiltert, verlaufNachMonat } from './kontaktverlauf.js';
 import { WIEDERHOLUNG, schnellDatum, aufgabeAusEingabe, aufgabeErledigen, aufgabeWiederOeffnen, aufgabeFrist, aufgabenGruppen, aufgabenZaehler, fristText } from './aufgaben.js';
 import { RE_FILTER, ausgangsrechnungen, rechnungenCsv } from './rechnungsliste.js';
+import { gliederungVorschlag, gliederungAnwenden, titelListe, titelUmbenennen, titelVerschieben, gliederungAufheben, titelText } from './gliederung.js';
 import { KD_PRIO, KD_STATUS, kdEinstellungen, kundendienstAuftrag, istKundendienst, kdStatus, kdUebersicht, mitKdZusatz } from './kundendienst.js';
 import { BESTELL_STATUS, bestellPosition, neueBestellung, naechsteBestellNummer, positionenAusMaterial, nachbestellVorschlag, bestellStatus, bestellSumme, alsBestellt, stornieren as bestellungStornieren, restAbschliessen, wareneingang, bestellUebersicht, bestellMail, offeneMenge } from './bestellungen.js';
 import { ANLAGEN_TYPEN, EREIGNIS_ARTEN, anlageAusEingabe, anlageName, ereignisEintragen, ereignisEntfernen, anlageVerlauf, anlageFaellig, garantieStatus, anlagenUebersicht, mitAnlage, ohneAnlage } from './anlagen.js';
@@ -354,6 +355,7 @@ function route({ scroll = 0 } = {}) {
     protokollvorlagen: [renderProtokollvorlagen, ''],
     postfach: [renderPostfach, ''],
     import: [renderImport, ''],
+    csvimport: [renderCsvImport, ''],
     benutzer: [renderBenutzer, ''],
     eingang: [renderEingang, ''],
     rechnungen: [renderAusgangsrechnungen, ''],
@@ -886,6 +888,7 @@ function menue() {
       eigeneKonten() && rolle?.role === 'admin' && { route: 'benutzer', icon: '🔑', titel: 'Benutzer & Rollen', kurz: 'Benutzer', sub: 'Wer Berger KI nutzen darf, Einladungen, Verbindungen' },
       { route: 'kalender', icon: '🗓', titel: 'Google Kalender', sub: 'Projekttermine automatisch in deinen Google-Kalender' },
       { route: 'felder', icon: '🧩', titel: 'Eigene Datenfelder', kurz: 'Datenfelder', sub: 'Zusätzliche Angaben bei Projekten und Kunden' },
+      { route: 'csvimport', icon: '📥', titel: 'CSV-Import', sub: 'Kunden und Artikel/Leistungen aus Excel oder anderer Software übernehmen, mit Dublettenprüfung' },
       (werkora.verfuegbar || lexware.verfuegbar) && { route: 'import', icon: '⇄', titel: 'Daten übernehmen', sub: 'Kunden, Artikel, Angebote und Rechnungen aus Werkora oder Lexware' },
     ] },
   ].map((g) => ({ ...g, eintraege: g.eintraege.filter(Boolean) }));
@@ -2067,7 +2070,7 @@ async function renderProjekt(id) {
   const kunde = kunden.find((k) => k.id === p.kundeId);
   const kiFotos = (p.bilder || []).map((url) => ({ url }));
   const pos = p.ergebnis?.positionen || [];
-  const gruppen = gruppiereNachArt(pos);
+  const gruppen = gruppiere(pos);
   const steuerP = steuerFuer(betrieb, p);
   const steuerArt = steuerP.steuerart;
   const steuerFest = !!(p.rechnung && !p.rechnung.storno) || (p.abschlaege || []).some((a) => !a.storno);
@@ -2113,7 +2116,7 @@ async function renderProjekt(id) {
       ${pos.length ? '<p class="hinweis-bearbeiten">✎ Tippe auf eine Position, um Bezeichnung, Menge, Einheit oder Preis zu ändern oder sie zu löschen.</p>' : ''}
       ${p.gaeb ? gaebKarte(p) : ''}
       ${p.gaeb ? gaebPositionenHtml(pos) : gruppen.map((g) => `
-        <h2 class="h2">${esc(g.kurz)} <small>${g.id === 'arbeit' ? `${esc(formatMenge(g.stunden))} Std. · ` : ''}${esc(formatEuro(g.netto))}</small></h2>
+        <h2 class="h2">${g.gliederung ? '📑 ' : ''}${esc(g.kurz)} <small>${g.id === 'arbeit' ? `${esc(formatMenge(g.stunden))} Std. · ` : ''}${esc(formatEuro(g.netto))}</small></h2>
         <div class="karte">
           ${g.positionen.map(({ pos: ps, index }) => `
             <button type="button" class="pos ${VARIANTEN[ps.variante] ? 'pos-variante' : ''}" data-i="${index}">
@@ -2125,6 +2128,7 @@ async function renderProjekt(id) {
             </button>`).join('')}
         </div>`).join('') || '<p class="mute">Keine Positionen.</p>'}
       <div class="reihe" style="margin-top:14px"><button type="button" class="btn sekundaer" id="pos-neu">＋ Position</button><button type="button" class="btn sekundaer" id="baustein-neu">🧱 Baustein einfügen</button></div>
+      ${!p.gaeb && pos.length > 1 ? `<button type="button" class="btn sekundaer block" id="gliederung" style="margin-top:10px">📑 ${hatGliederung(pos) ? `Gliederung bearbeiten · ${titelListe(pos).length} Titel` : 'Gliederung mit Titeln und Zwischensummen'}</button>` : ''}
       ${aufmassPositionen(p).length ? '<button type="button" class="btn sekundaer block" id="aufmass-pdf" style="margin-top:10px">📏 Aufmaßblatt (PDF)</button>' : ''}
       ${materialListe(p).length ? '<button type="button" class="btn sekundaer block" id="abgleich" style="margin-top:10px">🏬 Materialpreise mit Großhandel abgleichen</button>' : ''}
       ${materialListe(p).length ? `<button type="button" class="btn sekundaer block" id="material" style="margin-top:10px">🛒 Materialliste${Object.values(p.materialAbgehakt || {}).filter(Boolean).length ? ` · ${Object.values(p.materialAbgehakt).filter(Boolean).length}/${materialListe(p).length} besorgt` : ''}</button>` : ''}
@@ -2236,6 +2240,7 @@ async function renderProjekt(id) {
   view.querySelectorAll('.pos').forEach((el) => el.addEventListener('click', () => bearbeitePosition(p, Number(el.dataset.i))));
   view.querySelector('#pos-neu')?.addEventListener('click', () => bearbeitePosition(p, -1));
   view.querySelector('#baustein-neu')?.addEventListener('click', () => bausteinEinfuegenSheet(p));
+  view.querySelector('#gliederung')?.addEventListener('click', () => gliederungSheet(p));
   view.querySelector('#gaeb-x84')?.addEventListener('click', () => gaebExport(p));
   view.querySelector('#steuerart')?.addEventListener('change', async (e) => {
     try {
@@ -3151,15 +3156,16 @@ async function dokumentSheet(p, typ, beleg = null) {
     <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(dok.datum))}, ${istStorno ? `zu ${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} ${esc(dok.bezug?.nummer)}` : istRechnung ? (aktuelleRechnung ? `fällig am ${esc(formatDatum(dok.faelligAm))}` : 'storniert') : `gültig bis ${esc(formatDatum(dok.gueltigBis))}`} · an ${esc(kundenName(kunde))}</p>
     ${istRechnung && !istStorno && aktuelleRechnung ? `
       <div class="zahl-status ${bezahlt ? 'ok' : ueberfaelligTage ? 'warn' : ''}">
-        <span>${bezahlt ? '✓ Bezahlt' : ueberfaelligTage ? `⚠ Überfällig seit ${ueberfaelligTage} Tag${ueberfaelligTage === 1 ? '' : 'en'}` : 'Offen'}</span>
-        <b>${esc(formatEuro(belegBetraege(dok).zahlbetrag - gutschriftSumme(p, dok.nummer)))}</b>
+        <span>${bezahlt ? '✓ Bezahlt' : ueberfaelligTage ? `⚠ Überfällig seit ${ueberfaelligTage} Tag${ueberfaelligTage === 1 ? '' : 'en'}` : teilzahlungsSumme(dok) > 0 ? 'Teilbezahlt – offen' : 'Offen'}</span>
+        <b>${esc(formatEuro(belegBetraege(dok).zahlbetrag - gutschriftSumme(p, dok.nummer) - (bezahlt ? 0 : teilzahlungsSumme(dok))))}</b>
       </div>
+      ${zahlungenListe(dok)}
       ${gutschriftSumme(p, dok.nummer) > 0 ? `<p class="mute klein" style="margin-top:-6px">Rechnung ${esc(formatEuro(belegBetraege(dok).zahlbetrag))} abzüglich Gutschriften ${esc(formatEuro(gutschriftSumme(p, dok.nummer)))}</p>` : ''}
       ${offen ? `<div class="reihe" style="margin-bottom:12px">
-        <button type="button" class="btn sekundaer" id="bezahlt">✓ Bezahlt</button>
+        <button type="button" class="btn sekundaer" id="bezahlt">💶 Zahlung erfassen</button>
         <button type="button" class="btn ${ueberfaelligTage ? 'warn' : 'sekundaer'}" id="mahnen" ${ueberfaelligTage ? '' : 'disabled title="Erst nach Fälligkeit"'}>⚠ Mahnen</button>
       </div>${zahlLinkBlock(dok)}` : ''}
-      ${bezahlt && dok.zahlung?.quelle === 'online' ? `<p class="mute klein" style="margin-top:-6px">💳 ${esc(dok.zahlung.name)} am ${esc(formatDatum(dok.zahlung.datum))}</p>` : ''}
+      ${bezahlt && dok.zahlung?.quelle === 'online' && !(dok.teilzahlungen || []).length ? `<p class="mute klein" style="margin-top:-6px">💳 ${esc(dok.zahlung.name)} am ${esc(formatDatum(dok.zahlung.datum))}</p>` : ''}
       ${(dok.mahnungen || []).length ? `<div class="karte" style="margin-bottom:12px">${dok.mahnungen.map((m, i) => `
         <button type="button" class="zeile" data-mahnung="${i}"><span class="zeile-main"><span class="zeile-titel">${esc(m.titel)} vom ${esc(formatDatum(m.datum))}</span><span class="zeile-sub">${esc(formatEuro(m.gesamt))} · Frist ${esc(formatDatum(m.frist))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}` : ''}
     ${!istRechnung ? (dok.unterschrift
@@ -3230,14 +3236,9 @@ async function dokumentSheet(p, typ, beleg = null) {
     return t;
   };
   if (!istRechnung) bindeLinkBlock(s, () => p, kunde, () => s.querySelector('input[name="detail"]:checked').value, texteVorbereiten);
-  s.querySelector('#bezahlt')?.addEventListener('click', async () => {
-    if (!istAbschlag) { bezahltDialog(p, { danach: (neu) => dokumentSheet(neu, typ, neu.rechnung) }); return; }
-    const neu = istAbschlag
-      ? await speichereProjekt(mitBeleg(p, dok, (b) => ({ ...b, bezahlt: true, bezahltAm: heuteIso() })))
-      : await speichereProjekt({ ...p, status: 'bezahlt', rechnung: { ...p.rechnung, bezahltAm: heuteIso() } });
-    toast('Als bezahlt markiert', 'ok');
-    dokumentSheet(neu, typ, istAbschlag ? neu.abschlaege[abschlagIndex] : neu.rechnung);
-  });
+  s.querySelector('#bezahlt')?.addEventListener('click', () => zahlungDialog(p, dok, {
+    danach: (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok),
+  }));
   s.querySelector('#mahnen')?.addEventListener('click', () => mahnDialog(p, dok, kunde));
   bindeZahlLinkBlock(s, () => p, () => dok, kunde, (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok));
   s.querySelectorAll('[data-mahnung]').forEach((b) => b.addEventListener('click', () => mahnungSheet(p, dok, dok.mahnungen[Number(b.dataset.mahnung)], kunde)));
@@ -3961,7 +3962,7 @@ async function wiedervorlagenAbschnitt(box, { kundeId = '', projektId = '' }) {
 // ---------------------------------------------------------------------------
 // Ausgangsrechnungen (Logik in rechnungsliste.js)
 // ---------------------------------------------------------------------------
-const RE_STAND_MARKE = { offen: ['warn', 'offen'], ueberfaellig: ['rot', 'überfällig'], bezahlt: ['ok', 'bezahlt'], storniert: ['grau', 'storniert'], gutschrift: ['grau', 'Gutschrift'], storno: ['grau', 'Storno'] };
+const RE_STAND_MARKE = { offen: ['warn', 'offen'], teilbezahlt: ['warn', 'teilbezahlt'], ueberfaellig: ['rot', 'überfällig'], bezahlt: ['ok', 'bezahlt'], storniert: ['grau', 'storniert'], gutschrift: ['grau', 'Gutschrift'], storno: ['grau', 'Storno'] };
 const RE_ART = { rechnung: 'Rechnung', abschlag: 'Abschlag', gutschrift: 'Gutschrift', storno: 'Storno' };
 
 async function renderAusgangsrechnungen() {
@@ -6009,6 +6010,89 @@ function einbehaltAnzeige(p) {
     <button type="button" class="btn sekundaer block" id="einbehalt-erhalten">✓ Einbehalt erhalten</button>`;
 }
 
+/** Zahlungseingänge eines Belegs (nur bei Teilzahlungen oder ausgebuchter Differenz). */
+function zahlungenListe(dok) {
+  const liste = dok.teilzahlungen || [];
+  if (!liste.length && !dok.differenz) return '';
+  return `<div class="karte" style="margin:-4px 0 12px;padding:8px 14px">
+    ${liste.map((z) => `<div class="summe"><span>${esc(formatDatum(z.datum))} · ${esc(z.name || 'Zahlung')}</span><span>${esc(formatEuro(z.betrag))}</span></div>`).join('')}
+    ${dok.differenz ? `<div class="summe mute"><span>${esc(formatDatum(dok.differenz.datum))} · ausgebucht: ${esc(dok.differenz.grund)}</span><span>${esc(formatEuro(dok.differenz.betrag))}</span></div>` : ''}
+  </div>`;
+}
+
+/**
+ * Zahlung auf Rechnung/Abschlag buchen (Teil- oder Vollzahlung). Liefert
+ * { projekt, voll, rest, ueberzahlt } oder null, wenn nichts (mehr) offen ist.
+ */
+async function bucheEingang(projektId, nummer, zahlung, { ausbuchen = null, extra = {} } = {}) {
+  const p = await store.get('projekte', projektId);
+  const b = p && belegAus(p, nummer);
+  if (!b || b.storno) return null;
+  const istRechnung = p.rechnung?.nummer === nummer;
+  if (istRechnung ? p.status === 'bezahlt' : b.bezahlt) return null;
+  const posten = offenePosten([p]).find((o) => o.beleg.nummer === nummer);
+  if (!posten) return null;
+  const r = zahlungBuchen(b, posten.betrag, zahlung, { ausbuchen });
+  let neu = mitBeleg(p, b, () => ({ ...r.beleg, ...extra }));
+  if (istRechnung && r.voll) neu = { ...neu, status: 'bezahlt' };
+  return { ...r, projekt: await speichereProjekt(neu) };
+}
+
+/** Zahlungseingang erfassen: voller Betrag, Teilzahlung oder mit ausgebuchter Differenz. */
+function zahlungDialog(p, dok, { danach } = {}) {
+  const posten = offenePosten([p]).find((o) => o.beleg.nummer === dok.nummer);
+  if (!posten) { toast('Für diesen Beleg ist nichts mehr offen.'); return; }
+  const offen = posten.betrag;
+  const istRechnung = p.rechnung?.nummer === dok.nummer;
+  const s = sheet(`
+    <h3>Zahlung erfassen</h3>
+    <p class="mute" style="margin-top:-8px">${esc(dok.nummer)} · offen ${esc(formatEuro(offen))}${posten.gezahlt ? ` (bisher gezahlt ${esc(formatEuro(posten.gezahlt))})` : ''}</p>
+    <form id="zef">
+      <div class="reihe">
+        <label class="feld"><span>Betrag (€)</span><input name="betrag" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(offen.toFixed(2))}" required></label>
+        <label class="feld"><span>Eingegangen am</span><input name="datum" type="date" value="${esc(heuteIso())}" required></label>
+      </div>
+      <div id="ze-rest" hidden>
+        <p class="zahl-status" id="ze-info"></p>
+        <div class="segment" role="radiogroup" aria-label="Rest">
+          <label><input type="radio" name="rest" value="offen" checked><span>Rest bleibt offen</span></label>
+          <label><input type="radio" name="rest" value="ausbuchen"><span>Rest ausbuchen</span></label>
+        </div>
+        <label class="feld" id="ze-grund" hidden><span>Grund</span><input name="grund" list="ze-gruende" placeholder="z. B. Skonto, Rundung, Kulanz" maxlength="120"></label>
+        <datalist id="ze-gruende"><option value="Skonto"><option value="Rundungsdifferenz"><option value="Kulanz"><option value="Bankgebühren des Kunden"></datalist>
+        <p class="mute klein" id="ze-hinweis" hidden>Ausgebuchte Beträge mindern den Umsatz – Skonto und Kulanz ggf. mit dem Steuerbüro abstimmen (Umsatzsteuer-Korrektur).</p>
+      </div>
+      <button class="btn block" type="submit">Zahlung speichern</button>
+      ${istRechnung && !posten.gezahlt && !posten.gutschrift ? '<button type="button" class="btn sekundaer block" id="ze-einbehalt" style="margin-top:8px">Bezahlt mit Einbehalt (Sicherheit/Gewährleistung) …</button>' : ''}
+    </form>`);
+  const form = s.querySelector('#zef');
+  const aktualisiere = () => {
+    const b = Number(String(form.betrag.value).replace(',', '.')) || 0;
+    const rest = Math.round((offen - b) * 100) / 100;
+    s.querySelector('#ze-rest').hidden = !(rest > 0.004 && b > 0);
+    s.querySelector('#ze-info').innerHTML = `<span>Danach noch offen</span><b>${esc(formatEuro(Math.max(0, rest)))}</b>`;
+    const aus = form.querySelector('input[name="rest"]:checked').value === 'ausbuchen';
+    s.querySelector('#ze-grund').hidden = !aus;
+    s.querySelector('#ze-hinweis').hidden = !aus;
+  };
+  form.addEventListener('input', aktualisiere);
+  form.addEventListener('change', aktualisiere);
+  aktualisiere();
+  s.querySelector('#ze-einbehalt')?.addEventListener('click', () => { schliesseSheet(); bezahltDialog(p, { danach }); });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(form);
+    try {
+      const aus = d.rest === 'ausbuchen' ? { grund: d.grund } : null;
+      const r = await bucheEingang(p.id, dok.nummer, { datum: d.datum, betrag: d.betrag, name: 'Zahlungseingang', quelle: 'manuell' }, { ausbuchen: aus });
+      if (!r) throw new Error('Für diesen Beleg ist nichts mehr offen.');
+      schliesseSheet();
+      toast(r.voll ? (r.ueberzahlt ? `Bezahlt – ${formatEuro(r.ueberzahlt)} zu viel gezahlt, bitte erstatten oder verrechnen` : 'Als bezahlt gebucht') : `Teilzahlung gebucht – noch offen ${formatEuro(r.rest)}`, r.ueberzahlt ? 'fehler' : 'ok');
+      if (danach) danach(r.projekt); else route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
 function bezahltDialog(p, { danach } = {}) {
   const zahl = belegBetraege(p.rechnung).zahlbetrag;
   const s = sheet(`
@@ -6317,7 +6401,7 @@ function abschlagAbschnitt(p) {
       <div class="label">Abschlagsrechnungen</div>
       <div class="karte">${liste.map((a, i) => {
         const b = belegBetraege(a);
-        const marke = a.storno ? ['grau', 'storniert'] : a.bezahlt ? ['ok', 'bezahlt'] : a.faelligAm < heute ? ['rot', 'überfällig'] : ['warn', 'offen'];
+        const marke = a.storno ? ['grau', 'storniert'] : a.bezahlt ? ['ok', 'bezahlt'] : a.faelligAm < heute ? ['rot', 'überfällig'] : (a.teilzahlungen || []).length ? ['warn', 'teilbezahlt'] : ['warn', 'offen'];
         return `
           <button type="button" class="zeile" data-abschlag="${i}">
             <span class="zeile-main"><span class="zeile-titel">${a.lfd}. Abschlag ${esc(a.nummer)}</span><span class="zeile-sub">vom ${esc(formatDatum(a.datum))}${a.storno ? ` · Storno ${esc(a.storno.nummer)}` : ` · fällig ${esc(formatDatum(a.faelligAm))}`}${(a.mahnungen || []).length ? ` · ${esc(a.mahnungen.at(-1).titel)}` : ''}</span></span>
@@ -6847,7 +6931,7 @@ const belegAus = (p, nummer) => (p.rechnung?.nummer === nummer ? p.rechnung : (p
 function mahnDialog(p, dok, kunde) {
   const bisher = dok.mahnungen || [];
   const naechste = Math.min(3, (bisher.at(-1)?.stufe || 0) + 1);
-  const offen = Math.round((belegBetraege(dok).zahlbetrag - gutschriftSumme(p, dok.nummer)) * 100) / 100;
+  const offen = Math.round((belegBetraege(dok).zahlbetrag - gutschriftSumme(p, dok.nummer) - teilzahlungsSumme(dok)) * 100) / 100;
   const satz = verzugszinssatz(betrieb, kunde);
   const s = sheet(`
     <h3>Mahnen: ${esc(dok.nummer)}</h3>
@@ -8969,6 +9053,93 @@ function projektMenue(p) {
   });
 }
 
+/** Gliederung: Titel anlegen, Positionen zuordnen, Reihenfolge, Vorschlag nach Räumen. */
+function gliederungSheet(p, entwurf = null) {
+  let liste = entwurf || (p.ergebnis?.positionen || []);
+  let leer = []; // neue Titel, denen noch keine Position zugeordnet ist
+  const gesperrt = !!p.angebot?.unterschrift;
+  const zeichne = () => {
+    const belegt = titelListe(liste);
+    leer = leer.filter((t) => !belegt.includes(t));
+    const titel = [...belegt, ...leer];
+    const gruppen = gruppiere(liste);
+    s.querySelector('#gl-inhalt').innerHTML = `
+      ${titel.length ? `<div class="karte">${titel.map((t, i) => {
+        const g = gruppen.find((x) => x.titel === t);
+        if (!g) return `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(t)}</span><span class="zeile-sub">noch leer – unten Positionen zuordnen</span></span></div>`;
+        return `<div class="zeile" style="gap:6px">
+          <span class="zeile-main"><span class="zeile-titel">${i + 1}. ${esc(t)}</span><span class="zeile-sub">${g.positionen.length} Position${g.positionen.length === 1 ? '' : 'en'} · ${esc(formatEuro(g.netto))}</span></span>
+          <button type="button" class="rund" data-gl-hoch="${esc(t)}" aria-label="Nach oben" ${i ? '' : 'disabled'}>↑</button>
+          <button type="button" class="rund" data-gl-runter="${esc(t)}" aria-label="Nach unten" ${i < belegt.length - 1 ? '' : 'disabled'}>↓</button>
+          <button type="button" class="rund" data-gl-name="${esc(t)}" aria-label="Umbenennen">✎</button>
+        </div>`;
+      }).join('')}</div>` : '<p class="mute">Noch keine Titel. Lege einen Titel an (z. B. Küche, Bad, Zählerschrank) oder lass dir einen Vorschlag nach Räumen machen.</p>'}
+      <div class="label" style="margin-top:14px"><span>Positionen zuordnen</span><span>${liste.length}</span></div>
+      <div class="karte">${liste.map((ps, i) => `<div class="zeile" style="flex-wrap:wrap;gap:4px 10px">
+        <span class="zeile-main" style="min-width:0;flex:1"><span class="zeile-titel">${esc(ps.bezeichnung || 'Position')}</span><span class="zeile-sub">${esc(formatEuro(positionsBetrag(ps)))}</span></span>
+        <select data-gl-pos="${i}" aria-label="Titel für ${esc(ps.bezeichnung || 'Position')}" style="flex-basis:100%">
+          <option value="">– ohne Titel (Weitere Leistungen) –</option>
+          ${titel.map((t) => `<option value="${esc(t)}" ${abschnittVon(ps) === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+        </select></div>`).join('')}</div>`;
+    s.querySelectorAll('[data-gl-pos]').forEach((sel) => sel.addEventListener('change', () => {
+      const i = Number(sel.dataset.glPos);
+      const zuordnung = liste.map(abschnittVon);
+      zuordnung[i] = sel.value;
+      liste = gliederungAnwenden(liste, zuordnung, titelListe(liste).concat(sel.value ? [sel.value] : []));
+      zeichne();
+    }));
+    s.querySelectorAll('[data-gl-hoch]').forEach((b) => b.addEventListener('click', () => { liste = titelVerschieben(liste, b.dataset.glHoch, -1); zeichne(); }));
+    s.querySelectorAll('[data-gl-runter]').forEach((b) => b.addEventListener('click', () => { liste = titelVerschieben(liste, b.dataset.glRunter, 1); zeichne(); }));
+    s.querySelectorAll('[data-gl-name]').forEach((b) => b.addEventListener('click', () => {
+      const alt = b.dataset.glName;
+      const zeile = b.closest('.zeile');
+      zeile.innerHTML = `<form class="reihe" style="flex:1;margin:0" data-gl-form><input name="titel" value="${esc(alt)}" maxlength="80" aria-label="Neuer Name" style="flex:1;min-width:0"><button class="btn sekundaer" type="submit">OK</button></form>`;
+      const f = zeile.querySelector('form');
+      f.titel.focus();
+      f.addEventListener('submit', (ev) => { ev.preventDefault(); liste = titelUmbenennen(liste, alt, f.titel.value); zeichne(); });
+    }));
+  };
+  const s = sheet(`
+    <h3>Gliederung</h3>
+    <p class="mute" style="margin-top:-8px">Titel mit Zwischensummen für Angebot, Kundenlink, PDF, Rechnung und Lexware. Ohne Titel wird wie bisher nach Arbeit, Material und Sonstigem gegliedert.</p>
+    ${gesperrt ? '<p class="zahl-status warn"><span>Das Angebot ist schon unterschrieben – das unterschriebene PDF bleibt unverändert. Die Gliederung gilt für Rechnung und neue Ausdrucke.</span></p>' : ''}
+    <button type="button" class="btn sekundaer block" id="gl-vorschlag" style="margin-bottom:10px">✨ Vorschlag nach Räumen</button>
+    <form class="reihe" id="gl-neu" style="margin-bottom:12px">
+      <input name="titel" maxlength="80" placeholder="Neuer Titel, z. B. Küche" aria-label="Neuer Titel" style="flex:1;min-width:0">
+      <button type="submit" class="btn sekundaer">＋ Titel</button>
+    </form>
+    <p class="mute klein" style="margin-top:-6px">Leerer Name beim Umbenennen (✎) löst den Titel auf.</p>
+    <div id="gl-inhalt"></div>
+    <button type="button" class="btn block" id="gl-speichern" style="margin-top:14px">Gliederung speichern</button>
+    <button type="button" class="btn sekundaer block" id="gl-weg" style="margin-top:8px">Gliederung entfernen</button>`);
+  zeichne();
+  s.querySelector('#gl-vorschlag').addEventListener('click', () => {
+    const v = gliederungVorschlag(liste);
+    if (!v) { toast('Kein Vorschlag möglich – in den Positionen sind keine unterschiedlichen Räume oder Gewerke erkennbar. Lege die Titel bitte selbst an.'); return; }
+    liste = gliederungAnwenden(liste, v.zuordnung, v.titel);
+    toast(`Vorschlag: ${v.titel.length} Titel – bitte prüfen und speichern`, 'ok');
+    zeichne();
+  });
+  s.querySelector('#gl-neu').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const t = titelText(ev.target.titel.value);
+    if (!t) { toast('Bitte einen Namen für den Titel eingeben.'); return; }
+    ev.target.titel.value = '';
+    if (titelListe(liste).includes(t) || leer.includes(t)) { toast('Diesen Titel gibt es schon.'); return; }
+    leer.push(t);
+    toast(`Titel „${t}“ angelegt – jetzt unten Positionen zuordnen`, 'ok');
+    zeichne();
+  });
+  const speichere = async (positionen, text) => {
+    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
+    schliesseSheet();
+    toast(text, 'ok');
+    route();
+  };
+  s.querySelector('#gl-speichern').addEventListener('click', () => speichere(liste, 'Gliederung gespeichert'));
+  s.querySelector('#gl-weg').addEventListener('click', () => speichere(gliederungAufheben(liste), 'Gliederung entfernt'));
+}
+
 function bearbeitePosition(p, index, vorbelegt = null) {
   const vorhanden = index >= 0 ? p.ergebnis.positionen[index] : null;
   const basis = vorhanden ? { ...vorhanden, art: artVon(vorhanden) } : { art: 'material', gewerk: '', bezeichnung: '', beschreibung: '', einheit: 'Stk.', menge: 1, einzelpreis: 0, quelle: 'Manuell', annahme: '' };
@@ -8979,6 +9150,8 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     <button type="button" class="btn sekundaer block" id="aus-katalog" style="margin-bottom:12px">🔎 Artikel aus dem Großhandelskatalog</button>
     <form id="f">
       <label class="feld"><span>Bereich</span><select name="art">${POSITIONS_ARTEN.map((a) => `<option value="${a.id}" ${a.id === pos.art ? 'selected' : ''}>${esc(a.kurz)}</option>`).join('')}</select></label>
+      ${hatGliederung(p.ergebnis.positionen) ? `<label class="feld"><span>Titel (Gliederung)</span><input name="abschnitt" list="pos-titel" maxlength="80" value="${esc(vorhanden ? abschnittVon(pos) : abschnittVon(p.ergebnis.positionen.at(-1)))}" placeholder="ohne Titel: Weitere Leistungen"></label>
+      <datalist id="pos-titel">${titelListe(p.ergebnis.positionen).map((t) => `<option value="${esc(t)}">`).join('')}</datalist>` : ''}
       <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" value="${esc(pos.bezeichnung)}" required></label>
       <label class="feld"><span>Beschreibung</span><textarea name="beschreibung" rows="2">${esc(pos.beschreibung)}</textarea></label>
       <div class="reihe">
@@ -9030,10 +9203,13 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     const alternativZu = variante === 'alternativ' ? azEingabe : '';
     const id = pos.id || uid();
     const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), ...(variante ? { variante } : {}), ...(alternativZu ? { alternativZu } : {}), id, menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
+    if ('abschnitt' in d) { if (titelText(d.abschnitt)) neu.abschnitt = titelText(d.abschnitt); else delete neu.abschnitt; }
     let positionen = p.ergebnis.positionen.slice();
     if (vorhanden) positionen[index] = neu; else positionen.push(neu);
     // Wird eine Position selbst zur Variante, verlieren Alternativen zu ihr den Bezug
     if (variante) positionen = positionen.map((x) => (x.alternativZu === id ? (({ alternativZu: _, ...r }) => r)(x) : x));
+    // Gliederung: Titelreihenfolge bleibt, die Position wandert zu ihrem Titel
+    if (hatGliederung(positionen)) positionen = gliederungAnwenden(positionen, positionen.map(abschnittVon), [...titelListe(p.ergebnis.positionen), abschnittVon(neu)]);
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
     route();
   });
@@ -14085,6 +14261,120 @@ function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei =
 }
 
 // ---------------------------------------------------------------------------
+// CSV-Import: Kunden und Artikel/Leistungen (Logik in csvimport.js)
+// ---------------------------------------------------------------------------
+const csvStand = { art: 'kunden', datei: '', tabelle: null, zuordnung: {}, modus: 'ueberspringen' };
+
+async function renderCsvImport() {
+  const st = csvStand;
+  const m = await import('./csvimport.js');
+  const art = m.CSV_ARTEN[st.art];
+  const vorhandene = st.tabelle ? (st.art === 'kunden' ? await store.list('kunden') : await store.list('preise')).filter((x) => !x._geloescht) : [];
+  const vorschau = st.tabelle ? (st.art === 'kunden' ? m.kundenVorschau(st.tabelle.zeilen, st.zuordnung, vorhandene) : m.artikelVorschau(st.tabelle.zeilen, st.zuordnung, vorhandene)) : [];
+  const neu = vorschau.filter((v) => !v.fehler && !v.dublette);
+  const dubl = vorschau.filter((v) => v.dublette);
+  const fehl = vorschau.filter((v) => v.fehler);
+  const modi = st.art === 'kunden' ? { ueberspringen: 'Dubletten überspringen', ergaenzen: 'Leere Felder ergänzen' } : { ueberspringen: 'Dubletten überspringen', ergaenzen: 'Preise aktualisieren' };
+  const anzeige = (v) => (st.art === 'kunden'
+    ? [v.kunde.kundennummer, v.kunde.firma, [v.kunde.vorname, v.kunde.nachname].filter(Boolean).join(' '), [v.kunde.plz, v.kunde.ort].filter(Boolean).join(' '), v.kunde.email].filter(Boolean).join(' · ')
+    : [v.artikel.artikelnummer, v.artikel.bezeichnung, v.artikel.preis >= 0 ? `${formatEuro(v.artikel.preis)}/${v.artikel.einheit}` : '', v.artikel.art === 'arbeit' ? 'Leistung' : 'Material'].filter(Boolean).join(' · '));
+  const marke = (v) => (v.fehler ? `<span class="marke rot">${esc(v.fehler)}</span>`
+    : v.dublette ? `<span class="marke warn">Dublette</span> <span class="mute klein">${esc(v.grund)}${v.dublette !== 'datei' ? ` – vorhanden: ${esc(st.art === 'kunden' ? kundenName(v.dublette) : v.dublette.bezeichnung)}` : ''}</span>`
+      : `<span class="marke ok">neu</span>${v.nummerBelegt ? ' <span class="mute klein">Kundennummer schon vergeben – bekommt eine neue, die alte steht in der Akte</span>' : ''}`);
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">CSV-Import</h1>
+    <p class="mute">Kunden oder Artikel/Leistungen aus einer Tabelle übernehmen, z. B. aus Excel („Speichern unter → CSV“), dem Mailprogramm oder einer anderen Handwerkersoftware. Die Spalten werden automatisch erkannt – über den Spaltennamen und, wenn der nichts hergibt, über den Inhalt (E-Mail, PLZ, Telefon, Preis). Vor dem Übernehmen siehst du eine Vorschau mit Dublettenprüfung.</p>
+    <div class="segment" role="radiogroup" aria-label="Was importieren">
+      ${Object.entries(m.CSV_ARTEN).map(([id, a]) => `<label><input type="radio" name="csv-art" value="${id}" ${id === st.art ? 'checked' : ''}><span>${esc(a.titel)}</span></label>`).join('')}
+    </div>
+    <label class="btn block" style="margin:12px 0 8px">📄 CSV-Datei wählen<input type="file" id="csv-datei" hidden accept=".csv,.txt,text/csv,text/plain"></label>
+    <button type="button" class="btn sekundaer block" id="csv-vorlage">⬇ Vorlage herunterladen</button>
+    ${st.tabelle ? `
+      <p class="mute klein" style="margin-top:12px">${esc(st.datei)} · ${st.tabelle.zeilen.length} Zeile${st.tabelle.zeilen.length === 1 ? '' : 'n'}</p>
+      <div class="label"><span>Spalten zuordnen</span><span>${Object.keys(st.zuordnung).length} erkannt</span></div>
+      <div class="karte" style="padding:8px 14px">
+        ${art.felder.map(([feld, titel]) => `<label class="feld" style="margin:6px 0"><span>${esc(titel)}</span><select data-csv-feld="${feld}">
+          <option value="">– nicht übernehmen –</option>
+          ${st.tabelle.kopf.map((k, i) => `<option value="${i}" ${st.zuordnung[feld] === i ? 'selected' : ''}>${esc(k || `Spalte ${i + 1}`)}${st.tabelle.zeilen[0]?.[i] ? ` (z. B. ${esc(String(st.tabelle.zeilen[0][i]).slice(0, 30))})` : ''}</option>`).join('')}
+        </select></label>`).join('')}
+      </div>
+      <div class="kacheln" style="margin-top:14px">
+        <div class="kachel"><span class="kachel-titel">Neu</span><b>${neu.length}</b></div>
+        <div class="kachel ${dubl.length ? 'warn' : ''}"><span class="kachel-titel">Dubletten</span><b>${dubl.length}</b></div>
+        <div class="kachel ${fehl.length ? 'warn' : ''}"><span class="kachel-titel">Fehlerhaft</span><b>${fehl.length}</b></div>
+      </div>
+      ${dubl.some((v) => v.dublette !== 'datei') ? `<div class="segment" role="radiogroup" aria-label="Dubletten" style="margin-top:10px">${Object.entries(modi).map(([id, t]) => `<label><input type="radio" name="csv-modus" value="${id}" ${id === st.modus ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>` : ''}
+      <div class="label" style="margin-top:14px"><span>Vorschau</span><span>${vorschau.length > 100 ? 'erste 100' : vorschau.length}</span></div>
+      <div class="karte">${vorschau.slice(0, 100).map((v) => `<div class="zeile" style="flex-wrap:wrap;gap:2px 8px"><span class="zeile-main" style="min-width:0;flex:1"><span class="zeile-titel">${esc(anzeige(v) || '–')}</span><span class="zeile-sub">Zeile ${v.zeile} · ${marke(v)}</span></span></div>`).join('')}</div>
+      <button type="button" class="btn block" id="csv-los" style="margin-top:14px" ${neu.length || (st.modus === 'ergaenzen' && dubl.some((v) => v.dublette !== 'datei')) ? '' : 'disabled'}>✓ ${neu.length} ${st.art === 'kunden' ? `Kunde${neu.length === 1 ? '' : 'n'}` : `Artikel/Leistung${neu.length === 1 ? '' : 'en'}`} übernehmen${st.modus === 'ergaenzen' && dubl.some((v) => v.dublette !== 'datei') ? ` und ${dubl.filter((v) => v.dublette !== 'datei').length} Dubletten ${st.art === 'kunden' ? 'ergänzen' : 'aktualisieren'}` : ''}</button>`
+    : '<div class="leer" style="margin-top:14px"><div class="leer-icon">📥</div><p>Noch keine Datei gewählt. Erste Zeile = Spaltennamen; Trennzeichen Semikolon, Komma oder Tab.</p></div>'}`;
+  view.querySelectorAll('input[name="csv-art"]').forEach((r) => r.addEventListener('change', () => {
+    st.art = r.value;
+    st.zuordnung = st.tabelle ? m.spaltenZuordnen(st.tabelle.kopf, st.tabelle.zeilen, st.art) : {};
+    route();
+  }));
+  view.querySelectorAll('input[name="csv-modus"]').forEach((r) => r.addEventListener('change', () => { st.modus = r.value; route(); }));
+  view.querySelector('#csv-vorlage').addEventListener('click', async () => {
+    try { await plattform.speichere(new Blob(['\uFEFF' + m.csvVorlage(st.art)], { type: 'text/csv' }), `Vorlage_${st.art === 'kunden' ? 'Kunden' : 'Artikel'}.csv`); } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#csv-datei').addEventListener('change', async (ev) => {
+    const f = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!f) return;
+    try {
+      if (f.size > 5 * 1024 * 1024) throw new Error('Die Datei ist zu groß (max. 5 MB).');
+      const { dekodiere } = await import('./datanorm.js');
+      const tabelle = m.leseTabelle(dekodiere(new Uint8Array(await f.arrayBuffer())));
+      Object.assign(st, { datei: f.name, tabelle, zuordnung: m.spaltenZuordnen(tabelle.kopf, tabelle.zeilen, st.art), modus: 'ueberspringen' });
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelectorAll('[data-csv-feld]').forEach((sel) => sel.addEventListener('change', () => {
+    const feld = sel.dataset.csvFeld;
+    if (sel.value === '') delete st.zuordnung[feld];
+    else {
+      // Eine Spalte gehört zu genau einem Feld
+      for (const [f, i] of Object.entries(st.zuordnung)) if (i === Number(sel.value)) delete st.zuordnung[f];
+      st.zuordnung[feld] = Number(sel.value);
+    }
+    route();
+  }));
+  view.querySelector('#csv-los')?.addEventListener('click', async (ev) => {
+    ev.currentTarget.disabled = true;
+    const jetzt = new Date().toISOString();
+    let angelegt = 0;
+    let ergaenzt = 0;
+    try {
+      for (const v of neu) {
+        if (st.art === 'kunden') {
+          const { kundennummer, ...rest } = v.kunde;
+          const k = { ...rest, id: uid(), erstelltAm: jetzt, quelle: 'csv', ...(kundennummer && !v.nummerBelegt ? { kundennummer } : {}), ...(kundennummer && v.nummerBelegt ? { altKundennummer: kundennummer } : {}) };
+          await speichereKunde(k);
+        } else await store.put('preise', { ...v.artikel, id: uid(), quelle: 'csv' });
+        angelegt++;
+      }
+      if (st.modus === 'ergaenzen') {
+        for (const v of dubl.filter((x) => x.dublette !== 'datei')) {
+          if (st.art === 'kunden') {
+            const e = m.kundeErgaenzen(v.dublette, v.kunde);
+            if (e) { await store.put('kunden', e); ergaenzt++; }
+          } else if (v.artikel.preis >= 0 && v.artikel.preis !== v.dublette.preis) {
+            await store.put('preise', { ...v.dublette, preis: v.artikel.preis, ...(v.artikel.ek > 0 ? { ek: v.artikel.ek } : {}) });
+            ergaenzt++;
+          }
+        }
+      }
+      toast(`${angelegt} übernommen${ergaenzt ? `, ${ergaenzt} ${st.art === 'kunden' ? 'ergänzt' : 'aktualisiert'}` : ''}`, 'ok');
+      Object.assign(csvStand, { datei: '', tabelle: null, zuordnung: {} });
+      geheZu(st.art === 'kunden' ? '#/kunden' : '#/preise');
+    } catch (err) {
+      toast(`${angelegt} übernommen, dann Fehler: ${err.message}`, 'fehler');
+      route();
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Zahlungsabgleich: Kontoauszug (CAMT/CSV) einlesen, Zahlungen offenen
 // Rechnungen, Abschlägen und Eingangsrechnungen zuordnen, als bezahlt buchen
 // ---------------------------------------------------------------------------
@@ -14223,14 +14513,11 @@ async function bucheZahlung(posten, umsatz) {
   }
   const p = await store.get('projekte', posten.projektId);
   if (!p) throw new Error('Projekt nicht gefunden');
-  if (posten.art === 'rechnung') {
-    if (p.rechnung?.nummer !== posten.nummer || p.status === 'bezahlt') return false;
-    await speichereProjekt({ ...p, status: 'bezahlt', rechnung: { ...p.rechnung, bezahltAm: umsatz.datum, zahlung } });
-    return true;
-  }
-  const a = (p.abschlaege || []).find((x) => x.nummer === posten.nummer);
-  if (!a || a.bezahlt || a.storno) return false;
-  await speichereProjekt(mitBeleg(p, a, (x) => ({ ...x, bezahlt: true, bezahltAm: umsatz.datum, zahlung })));
+  // Weniger als offen: Teilzahlung, der Rest bleibt offen
+  const r = await bucheEingang(p.id, posten.nummer, zahlung);
+  if (!r) return false;
+  if (!r.voll) toast(`${posten.nummer}: Teilzahlung ${formatEuro(zahlung.betrag)} – noch offen ${formatEuro(r.rest)}`);
+  if (r.ueberzahlt) toast(`${posten.nummer}: ${formatEuro(r.ueberzahlt)} zu viel gezahlt – bitte erstatten oder verrechnen`, 'fehler');
   return true;
 }
 
@@ -14410,9 +14697,8 @@ async function bucheOnlineZahlung(projektId, nummer, token, z) {
     return false;
   }
   const zahlung = { datum: z.datum, betrag: z.betrag, name: z.name, zweck: z.zweck, umsatzId: z.umsatzId, quelle: 'online' };
-  if (istRechnung) await speichereProjekt({ ...p, status: 'bezahlt', rechnung: { ...p.rechnung, bezahltAm: z.datum, zahlung, zahlLink } });
-  else await speichereProjekt(mitBeleg(p, b, (x) => ({ ...x, bezahlt: true, bezahltAm: z.datum, zahlung, zahlLink })));
-  return true;
+  const r = await bucheEingang(p.id, nummer, zahlung, { extra: { zahlLink } });
+  return !!r;
 }
 
 const zahlLinkGeprueft = new Map();

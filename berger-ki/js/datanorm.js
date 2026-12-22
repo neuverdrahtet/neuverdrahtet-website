@@ -180,7 +180,7 @@ export function leseDatanorm(texte) {
 // ---------------------------------------------------------------------------
 // CSV (Export aus dem Webshop des Großhändlers oder Excel)
 // ---------------------------------------------------------------------------
-function csvZeilen(t) {
+export function csvZeilen(t) {
   const erste = t.split(/\r?\n/, 1)[0];
   const trenner = [';', '\t', ','].sort((x, y) => erste.split(y).length - erste.split(x).length)[0];
   const zeilen = [];
