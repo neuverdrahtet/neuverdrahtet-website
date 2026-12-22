@@ -1061,6 +1061,72 @@ export async function maengelPdf({ projekt, betrieb, kunde, heute = new Date().t
   return { blob: await fertig(doc, betrieb), dateiname: `Maengelliste_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
 }
 
+/**
+ * Plan mit Pins: Seite 1 Legende (Kopf ohne Briefpapier, weil die Planseite quer
+ * liegen kann), danach der Plan formatfüllend mit nummerierten Pins.
+ * legende: aus planLegende(); bild: Data-URL (JPEG) des Plans.
+ */
+export async function planPdf({ projekt, plan, bild, legende, betrieb, kunde, heute = new Date().toISOString().slice(0, 10) }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, { ...betrieb, briefpapier: {} }, { RAND, BREITE, dunkel, grau });
+  const offen = legende.filter((l) => l.status.startsWith('offen')).length;
+  const y = baustellenKopf(doc, { titel: `Plan: ${plan.titel}`, projekt, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Stand', `${formatDatum(heute)} · ${legende.length} Markierungen${offen ? `, ${offen} offene Mängel` : ''}`]] });
+  const farbe = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const status = (st) => st.replace(/(\d{4}-\d{2}-\d{2})/, (d) => formatDatum(d));
+  doc.autoTable({
+    startY: y,
+    margin: { left: RAND, right: RAND, bottom: 24 },
+    head: [['Nr.', 'Art', 'Beschreibung', 'Status']],
+    body: legende.length ? legende.map((l) => [String(l.nr), l.art, l.text, status(l.status)]) : [['', '', 'Keine Markierungen', '']],
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.8, valign: 'top', overflow: 'linebreak', lineColor: [229, 231, 235] },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 12, halign: 'center', fontStyle: 'bold' }, 1: { cellWidth: 28 }, 2: { cellWidth: 'auto' }, 3: { cellWidth: 34 } },
+    didParseCell: (d) => {
+      if (d.section !== 'body') return;
+      const l = legende[d.row.index];
+      if (l && d.column.index === 0) { d.cell.styles.fillColor = farbe(l.farbe); d.cell.styles.textColor = 255; }
+      if (l && d.column.index === 3) d.cell.styles.textColor = l.status.startsWith('erledigt') ? [22, 101, 52] : l.status ? [153, 27, 27] : [0, 0, 0];
+    },
+  });
+  // Planseite: Ausrichtung nach Seitenverhältnis
+  const quer = plan.breite >= plan.hoehe;
+  doc.addPage('a4', quer ? 'l' : 'p');
+  const W = quer ? 297 : 210;
+  const H = quer ? 210 : 297;
+  const R = 8;
+  doc.setFontSize(9).setFont('helvetica', 'bold').setTextColor(...dunkel).text(`${plan.titel} – ${anzeigeTitel(projekt)}`, R, R + 2);
+  doc.setFont('helvetica', 'normal').setTextColor(...grau).text(`Stand ${formatDatum(heute)}`, W - R, R + 2, { align: 'right' });
+  const fw = W - 2 * R;
+  const fh = H - 2 * R - 10;
+  const f = Math.min(fw / plan.breite, fh / plan.hoehe);
+  const bw = plan.breite * f;
+  const bh = plan.hoehe * f;
+  const bx = R + (fw - bw) / 2;
+  const by = R + 6 + (fh - bh) / 2;
+  if (bild) doc.addImage(bild, 'JPEG', bx, by, bw, bh, undefined, 'FAST');
+  doc.setDrawColor(200).rect(bx, by, bw, bh);
+  for (const l of legende) {
+    const pin = plan.pins.find((p) => p.nr === l.nr);
+    if (!pin) continue;
+    const cx = bx + pin.x * bw;
+    const cy = by + pin.y * bh;
+    const r = l.nr > 99 ? 3.2 : 2.6;
+    doc.setFillColor(...(l.status.startsWith('erledigt') ? [120, 120, 120] : farbe(l.farbe))).setDrawColor(255).setLineWidth(0.5).circle(cx, cy, r, 'FD');
+    doc.setFontSize(l.nr > 99 ? 6 : 7).setFont('helvetica', 'bold').setTextColor(255).text(String(l.nr), cx, cy + 0.9, { align: 'center' });
+  }
+  doc.setLineWidth(0.2);
+  const seiten = doc.getNumberOfPages();
+  for (let i = 1; i <= seiten; i++) {
+    doc.setPage(i);
+    const pw = doc.internal.pageSize.getWidth();
+    const ph = doc.internal.pageSize.getHeight();
+    doc.setFontSize(8).setFont('helvetica', 'normal').setTextColor(...grau).text(`Seite ${i} von ${seiten}`, pw - (i === seiten ? 8 : RAND), ph - 3, { align: 'right' });
+  }
+  return { blob: doc.output('blob'), dateiname: `Plan_${dateiTeil(plan.titel).slice(0, 30)}_${dateiTeil(anzeigeTitel(projekt)).slice(0, 30)}.pdf` };
+}
+
 /** Stundenzettel (aus stundenzettel()) je Mitarbeiter mit Summen und Unterschriftsfeldern. */
 export async function stundenzettelPdf({ sz, betrieb }) {
   const JsPDF = await jsPdf();
