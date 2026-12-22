@@ -1223,6 +1223,19 @@ await pruefe('R98: Subunternehmer: Büro verwaltet, Mitarbeiter und Kunden haben
   await assertSucceeds(deleteDoc(S(buero, 's1')));
 });
 
+await pruefe('R99: Bestellungen: Büro verwaltet, Mitarbeiter und Kunden haben keinen Zugriff', async () => {
+  const B = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'bestellungen', id);
+  const b = { id: 'b1', nummer: 'B-2026-001', status: 'bestellt', lieferant: 'Großhandel A', positionen: [{ id: 'p1', bezeichnung: 'Kabel', menge: 100, geliefert: 0 }], lieferungen: [] };
+  const buero = bergerDb('buero-1');
+  await assertSucceeds(setDoc(B(buero, 'b1'), b));
+  await assertSucceeds(updateDoc(B(buero, 'b1'), { status: 'teil' }));
+  await assertSucceeds(getDocs(collection(buero, 'bergerKi', 'gemeinsam', 'bestellungen')));
+  await assertFails(setDoc(B(buero, 'b2'), { ...b, id: 'b9' }), 'falsche ID');
+  await assertFails(getDoc(B(bergerDb('mitarbeiter-2'), 'b1')), 'Mitarbeiter liest nicht');
+  await assertFails(getDoc(B(bergerDb('kunde-1'), 'b1')), 'Kunde liest nicht');
+  await assertSucceeds(deleteDoc(B(buero, 'b1')));
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

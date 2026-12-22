@@ -11,7 +11,7 @@ import { schreibeMitFrist, leseMitFrist, online, mitFrist, AUSSTEHEND, OHNE_NETZ
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
 // Angaben; die Dateien selbst liegen im Datei-Speicher, siehe dateien).
-export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'belege', 'anfragen', 'inventar', 'fahrten', 'urlaubsantraege', 'kasse', 'subunternehmer'];
+export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'belege', 'anfragen', 'inventar', 'fahrten', 'urlaubsantraege', 'kasse', 'subunternehmer', 'bestellungen'];
 // Kassenbuch: Buchungen werden nie geändert oder gelöscht (GoBD); die
 // Datenbankregeln erlauben nur das Anlegen.
 export const UNVERAENDERBAR = ['kasse'];
