@@ -1036,3 +1036,23 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .ortung-einstellung { margin-top: 14px; }
 .ortung-einstellung details { margin-top: 6px; }
 .ortung-muster { background: var(--flaeche, rgba(0,0,0,.04)); border-radius: 8px; padding: 8px 10px; }
+
+/* Dokumentenablage */
+.dok-ordner { display: grid; gap: 8px; margin-top: 10px; }
+.dok-gruppe { padding: 0; }
+.dok-gruppe > summary { padding: 12px 14px; cursor: pointer; list-style: none; }
+.dok-gruppe > summary::-webkit-details-marker { display: none; }
+.dok-form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linie, rgba(0,0,0,.1)); }
+
+/* Scannen im Lager */
+.scan-bild { position: relative; border-radius: 12px; overflow: hidden; background: #000; aspect-ratio: 4 / 3; margin-bottom: 8px; }
+.scan-bild video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-rahmen { position: absolute; inset: 22% 12%; border: 3px solid rgba(255,255,255,.85); border-radius: 10px; box-shadow: 0 0 0 999px rgba(0,0,0,.25); pointer-events: none; }
+.scan-treffer { margin-top: 12px; padding: 12px 14px; }
+
+/* Netzanmeldung */
+.netz-karte { padding: 12px 14px; margin-bottom: 8px; }
+.netz-kopf { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.netz-schritt { align-items: flex-start; padding: 4px 0; }
+.netz-aus { margin: 2px 0; }
+.netz-blatt { width: 100%; font: 13px/1.5 ui-monospace, monospace; border-radius: 10px; padding: 10px; border: 1px solid var(--linie, #ddd); box-sizing: border-box; margin-bottom: 10px; }

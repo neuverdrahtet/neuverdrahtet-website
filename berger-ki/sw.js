@@ -9,7 +9,7 @@ const DATEIEN = [
   './js/anbindung.js', './js/anfragen.js', './js/app.js', './js/auth.js', './js/bank.js', './js/chat.js', './js/chat-ansicht.js', './js/bauzeitenplan.js', './js/baustelle.js', './js/fahrtenbuch.js', './js/sprache.js', './js/sprachen.js', './js/urlaub.js',
   './js/aufmass-sprache.js', './js/preisliste.js', './js/zweifaktor.js',
   './js/tour.js',
-  './js/geo.js', './js/regie.js', './js/regie-ansicht.js', './js/varianten-ansicht.js', './js/nachfassen.js', './js/zahlungsplan.js', './js/kassenbuch.js', './js/liquiditaet.js', './js/briefpapier.js', './js/kapazitaet.js', './js/subunternehmer.js', './js/serienmail.js', './js/plaene.js', './js/planbild.js', './js/anlagen.js', './js/bestellungen.js', './js/kundendienst.js', './js/aufgaben.js', './js/rechnungsliste.js', './js/kontaktverlauf.js', './js/ortung.js',
+  './js/geo.js', './js/regie.js', './js/regie-ansicht.js', './js/varianten-ansicht.js', './js/nachfassen.js', './js/zahlungsplan.js', './js/kassenbuch.js', './js/liquiditaet.js', './js/briefpapier.js', './js/kapazitaet.js', './js/subunternehmer.js', './js/serienmail.js', './js/plaene.js', './js/planbild.js', './js/anlagen.js', './js/bestellungen.js', './js/kundendienst.js', './js/aufgaben.js', './js/rechnungsliste.js', './js/kontaktverlauf.js', './js/ortung.js', './js/dokumente.js', './js/gewaehrleistung.js', './js/scan.js', './js/netzanmeldung.js',
   './js/bewertung.js',
   './js/config.js', './js/datanorm.js', './js/datev.js', './js/eingang.js', './js/erechnung.js', './js/gaeb.js', './js/geraete.js', './js/girocode.js',
   './js/gobd.js', './js/ids.js', './js/import.js', './js/inventar.js', './js/kalender.js', './js/ki.js', './js/kunde-angebot.js',
@@ -19,7 +19,7 @@ const DATEIEN = [
   './js/verbindungen.js', './js/versand.js', './js/vertraege.js', './js/zugferd.js',
   './vendor/firebase/firebase-app.js', './vendor/firebase/firebase-auth.js', './vendor/firebase/firebase-firestore.js', './vendor/firebase/firebase-storage.js',
   './vendor/fonts/LiberationSans-Bold.ttf', './vendor/fonts/LiberationSans-Regular.ttf',
-  './vendor/jspdf.plugin.autotable.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js', './vendor/qrcode-generator.mjs', './vendor/srgb.icc',
+  './vendor/jspdf.plugin.autotable.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js', './vendor/qrcode-generator.mjs', './vendor/jsQR.js', './vendor/srgb.icc',
 ];
 
 self.addEventListener('install', (e) => {

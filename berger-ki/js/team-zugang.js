@@ -5,7 +5,8 @@
 // eigenen Termine und die Zeiterfassung (Stempeluhr, Nachtragen).
 import { holeStandort, naechsteBaustelle, ORT_FEHLT_TEXT } from './ortung.js';
 import { store, dateien, uid } from './store.js';
-import { esc, toast, sheet, schliesseSheet, formularDaten, bildAlsBlob, bestaetigen } from './ui.js';
+import { esc, toast, sheet, schliesseSheet, formularDaten, bildAlsBlob, bestaetigen, oeffneDatei } from './ui.js';
+import { DOK_ORDNER, dokSymbol } from './dokumente.js';
 import { formatDatum, formatMenge, heuteIso, WETTER } from './logik.js';
 import { meldung, MELDUNG_ARTEN, meldungPush } from './baustelle.js';
 import { markiereFoto } from './markieren.js';
@@ -362,6 +363,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     <h2 class="h2">${esc(tx('Termine'))}</h2>
     ${termine.length ? `<div class="karte">${termine.map((t) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(terminText(t))}</span>${t.notiz ? `<span class="zeile-sub">${esc(t.notiz)}</span>` : ''}</span></div>`).join('')}</div>` : `<p class="mute">${esc(tx('Keine kommenden Termine.'))}</p>`}
 
+    ${(b.dokumente || []).length ? `<h2 class="h2">${esc(tx('Unterlagen'))} <small>${b.dokumente.length}</small></h2><div class="karte">${b.dokumente.map((d, i) => `<button type="button" class="zeile" data-unterlage="${i}"><span class="zeile-main"><span class="zeile-titel">${dokSymbol(d.mime)} ${esc(d.name)}</span><span class="zeile-sub">${esc(tx(DOK_ORDNER[d.ordner] || DOK_ORDNER.sonstiges))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
     ${(b.leistungen || []).length ? `<h2 class="h2">${esc(tx('Leistungen'))}</h2><div class="karte">${b.leistungen.map((l) => `<div class="pos"><span class="pos-kopf"><span>${esc(l.bezeichnung)}</span><span>${esc(formatMenge(l.menge))} ${esc(l.einheit)}</span></span>${l.beschreibung ? `<span class="pos-sub">${esc(l.beschreibung)}</span>` : ''}</div>`).join('')}</div>` : ''}
 
     <h2 class="h2">${esc(tx('Checkliste'))}</h2>
@@ -415,6 +417,10 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
       bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten, neu });
     }).catch(() => {});
   }
+  view.querySelectorAll('[data-unterlage]').forEach((el) => el.addEventListener('click', () => {
+    const d = (b.dokumente || [])[Number(el.dataset.unterlage)];
+    if (d?.url) oeffneDatei(d.url);
+  }));
   view.querySelectorAll('[data-check]').forEach((el) => el.addEventListener('change', async () => {
     try { await melde('check', { punktId: el.dataset.check, an: el.checked }, el.checked ? tx('Abgehakt') : tx('Haken entfernt')); } catch (err) { el.checked = !el.checked; toast(fehlerText(err), 'fehler'); }
   }));

@@ -77,6 +77,10 @@ import {
 import { tourStopps, optimiereReihenfolge, zeitplan, mapsLinks, adresseVon, minuten as tourMinuten } from './tour.js';
 import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
 import { ortPruefung, ortKurz, ORTUNG_RADIUS } from './ortung.js';
+import { GEWAEHR_ARTEN, REKL_STATUS, gewaehrStand, gewaehrText, gewaehrDaten, reklamation as reklamationAus, reklOffen, gewaehrAufgaben, gewaehrUebersicht } from './gewaehrleistung.js';
+import { NETZ_TYPEN, erkenneAnlagen, neueNetzanmeldung, netzanmeldungAendern, schrittSetzen, netzStand, netzAufgaben, netzUebersicht, netzDatenblatt } from './netzanmeldung.js';
+import { findeNachCode, istGtin, etiketten, starteScanner, kameraMoeglich } from './scan.js';
+import { DOK_ORDNER, DOK_ACCEPT, dokumentTyp, istBildTyp, dokSymbol, ordnerVorschlag, ordnerVon, nachOrdnern, dokumentAendern, teamDokumente } from './dokumente.js';
 import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, verschiebeKiTermin, tageZwischen, ohneMitarbeiter } from './plantafel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
 import { mail } from './mail.js';
@@ -341,6 +345,8 @@ function route({ scroll = 0 } = {}) {
     eingang: [renderEingang, ''],
     rechnungen: [renderAusgangsrechnungen, ''],
     aufgaben: [renderAufgaben, ''],
+    gewaehrleistung: [renderGewaehrleistung, ''],
+    netzanmeldungen: [renderNetzanmeldungen, ''],
     bank: [renderBank, ''],
     datev: [renderDatev, ''],
     kasse: [renderKasse, ''],
@@ -822,6 +828,8 @@ function menue() {
     ] },
     { titel: 'Aufträge & Baustelle', eintraege: [
       { route: 'kundendienst', icon: '🛠', titel: 'Kundendienst & Störungen', sub: 'Störung aufnehmen, Einsatz planen, Bericht mit Unterschrift, Rechnung vor Ort' },
+      { route: 'netzanmeldungen', icon: '⚡', titel: 'Netzanmeldungen', sub: 'Wallbox, PV, Speicher, Wärmepumpe: Netzbetreiber und Marktstammdatenregister' },
+      { route: 'gewaehrleistung', icon: '🛡', titel: 'Gewährleistung & Reklamationen', sub: 'Fristen ab Abnahme, Erinnerung vor dem Ende, Reklamationen bearbeiten' },
       { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'subunternehmer', icon: '🤝', titel: 'Subunternehmer', sub: 'Nachunternehmer mit Freistellungsbescheinigung, Nachweisen, Vergaben und Kosten' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
@@ -1141,6 +1149,7 @@ async function renderProjekte() {
   for (const f of faelligeGeraetepruefungen(projekte, { heute: heuteIso() })) {
     aufgaben.push({ art: 'geraete', projekt: f.projekt, titel: `Geräteprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.gp.bereich ? `${f.gp.bereich} · ` : ''}ab ${formatDatum(f.naechste)}` });
   }
+  if (!mitarbeiterModus) aufgaben.push(...gewaehrAufgaben(projekte, heuteIso(), betrieb), ...netzAufgaben(projekte, heuteIso()));
   for (const f of bewertungFaellig(projekte, { heute: heuteIso(), link: betrieb.bewertungLink })) {
     aufgaben.push({ art: 'bewertung', projekt: f.projekt, titel: 'Um Bewertung bitten', sub: `bezahlt ${f.tage ? `vor ${f.tage} Tag${f.tage === 1 ? '' : 'en'}` : 'heute'}` });
   }
@@ -1175,7 +1184,7 @@ async function renderProjekte() {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐' };
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', reklamation: '🛡', gewaehr: '🛡', netz: '⚡' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
   view.innerHTML = `
@@ -1595,6 +1604,7 @@ async function veroeffentlicheBaustelle(p) {
       const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
       const blatt = baustelleAusProjekt(p, kunde, betrieb);
       if (blatt.ortung && !blatt.geo) blatt.geo = await baustellenGeo(blatt.ort);
+      blatt.dokumente = teamDokumente(await store.list('akte').catch(() => []), p.id);
       await store.put('baustellen', blatt);
       if (!p.baustelleAktiv) { p = { ...p, baustelleAktiv: true }; await store.put('projekte', p); }
     } else if (p.baustelleAktiv) {
@@ -1971,7 +1981,7 @@ async function renderProjekt(id) {
     ${istKundendienst(p) ? kdAbschnitt(p, kunde) : `<h2 class="h2">Beschreibung</h2>
     <p class="text gekuerzt" id="beschreibung">${esc(p.beschreibung)}</p>`}
 
-    ${akteAbschnitt(akteFuerProjekt(akte, id).filter((e) => !istKontakt(e)), { kiFotos })}
+    ${akteAbschnitt(akteFuerProjekt(akte, id).filter((e) => !istKontakt(e)), { kiFotos, ordner: true })}
     ${p.ort && !istKundendienst(p) ? `<h2 class="h2">Standort</h2><p class="text">📍 ${esc(p.ort)}</p>` : ''}
 
     <h2 class="h2">Kunde</h2>
@@ -1982,6 +1992,8 @@ async function renderProjekt(id) {
     ${terminAbschnitt(p)}
     ${teamAbschnitt(p)}
     ${istKundendienst(p) ? '' : regieAbschnitt(p)}
+    ${mitarbeiterModus ? '' : netzAbschnitt(p)}
+    ${mitarbeiterModus ? '' : gewaehrAbschnitt(p)}
     <div id="wv-box"></div>
     </div><div class="spalte-haupt">
 
@@ -2166,6 +2178,8 @@ async function renderProjekt(id) {
   bindeTeamAbschnitt(p);
   bindeRegie(p, kunde);
   wiedervorlagenAbschnitt(view.querySelector('#wv-box'), { kundeId: p.kundeId || '', projektId: p.id }).catch((err) => console.warn('Wiedervorlagen:', err.message));
+  bindeGewaehr(p);
+  bindeNetz(p);
   if (istKundendienst(p)) bindeKd(p, kunde);
   zeichneChatKnopf(p).catch((err) => console.warn('Chat:', err?.message));
   if (chatNachRoute === p.id) { chatNachRoute = null; setTimeout(() => oeffneBueroChat(p), 0); }
@@ -3536,6 +3550,277 @@ async function renderAusgangsrechnungen() {
   view.querySelectorAll('[data-rf]').forEach((b) => b.addEventListener('click', () => { st.stand = b.dataset.rf; zeichne(); }));
   view.querySelector('#re-suche').addEventListener('input', (e) => { st.suche = e.target.value; zeichne(); });
   view.querySelector('#re-jahr').addEventListener('change', (e) => { st.jahr = e.target.value; zeichne(); });
+  zeichne();
+}
+
+// ---------------------------------------------------------------------------
+// Gewährleistung & Reklamationen (Logik in gewaehrleistung.js)
+// ---------------------------------------------------------------------------
+const GW_MARKE = { laeuft: ['ok', 'läuft'], 'endet-bald': ['warn', 'endet bald'], abgelaufen: ['grau', 'abgelaufen'], keine: ['grau', 'noch nicht begonnen'] };
+const REKL_MARKE = { neu: 'rot', pruefung: 'warn', termin: 'warn', erledigt: 'ok', abgelehnt: 'grau' };
+
+function gewaehrAbschnitt(p) {
+  const rekl = p.reklamationen || [];
+  if (!(p.angebot || p.rechnung || p.abnahme || rekl.length || p.gewaehrleistung)) return '';
+  const s = gewaehrStand(p, heuteIso(), betrieb);
+  const [cls, wort] = s.aus ? ['grau', 'aus'] : GW_MARKE[s.status];
+  return `<section class="gw-box" id="gw-box">
+    <h2 class="h2">🛡 Gewährleistung <span class="marke ${cls}">${esc(wort)}</span></h2>
+    <div class="karte">
+      <button type="button" class="zeile" id="gw-einst"><span class="zeile-main"><span class="zeile-titel">${esc(gewaehrText(s))}</span>
+        <span class="zeile-sub">${esc(GEWAEHR_ARTEN[s.art].titel)}${s.beginn ? ` · ab ${formatDatum(s.beginn)} (${s.quelle === 'abnahme' ? 'Abnahme' : 'von Hand'})` : ''}</span></span><span class="pfeil">›</span></button>
+      ${s.status === 'endet-bald' && p.gewaehrleistung?.erinnertFuer !== s.ende ? '<div class="zeile"><span class="zeile-main"><span class="zeile-sub">Tipp: Dem Kunden eine Begehung vor Ablauf anbieten und einen Gewährleistungseinbehalt zurückfordern.</span></span><button type="button" class="btn sekundaer klein" id="gw-gesehen">✓ Erledigt</button></div>' : ''}
+      ${rekl.map((r) => `<button type="button" class="zeile" data-rekl="${esc(r.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(r.text.length > 70 ? `${r.text.slice(0, 70)}…` : r.text)}</span>
+        <span class="zeile-sub">${esc([formatDatum(r.datum), r.gewaehr ? 'Gewährleistung' : 'kostenpflichtig', r.termin && reklOffen(r) ? `Termin ${formatDatum(r.termin)}` : '', r.erledigtAm ? `${REKL_STATUS[r.status]} ${formatDatum(r.erledigtAm)}` : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="marke ${REKL_MARKE[r.status]}">${esc(REKL_STATUS[r.status])}</span></button>`).join('')}
+    </div>
+    <button type="button" class="btn sekundaer block" id="rekl-neu" style="margin-top:8px">＋ Reklamation aufnehmen</button>
+  </section>`;
+}
+
+function bindeGewaehr(p) {
+  view.querySelector('#gw-einst')?.addEventListener('click', () => gewaehrSheet(p));
+  view.querySelector('#rekl-neu')?.addEventListener('click', () => reklSheet(p));
+  view.querySelectorAll('[data-rekl]').forEach((b) => b.addEventListener('click', () => reklSheet(p, (p.reklamationen || []).find((r) => r.id === b.dataset.rekl))));
+  view.querySelector('#gw-gesehen')?.addEventListener('click', async () => {
+    const s = gewaehrStand(p, heuteIso(), betrieb);
+    await speichereProjekt({ ...p, gewaehrleistung: { ...(p.gewaehrleistung || {}), erinnertFuer: s.ende } });
+    toast('Erinnerung erledigt', 'ok');
+    route();
+  });
+}
+
+function gewaehrSheet(p) {
+  const d = gewaehrDaten(p, betrieb);
+  const g = p.gewaehrleistung || {};
+  const s = sheet(`<h3>🛡 Gewährleistung</h3>
+    <form id="gwf">
+      <label class="feld"><span>Vertragsart</span><select name="art">${Object.entries(GEWAEHR_ARTEN).map(([k, a]) => `<option value="${k}" ${d.art === k ? 'selected' : ''}>${esc(a.titel)}${a.monate ? ` – ${a.monate / 12} Jahre` : ''}</option>`).join('')}</select></label>
+      <p class="mute klein" id="gw-hinweis" style="margin-top:-6px"></p>
+      <label class="feld" id="gw-monate"><span>Frist in Monaten</span><input name="monate" inputmode="numeric" value="${esc(g.monate || '')}"></label>
+      ${p.abnahme?.datum ? `<p class="mute klein">Beginn: Abnahme am ${esc(formatDatum(p.abnahme.datum))}.</p>` : `<label class="feld"><span>Beginn (Abnahme/Übergabe)</span><input type="date" name="beginn" value="${esc(g.beginn || '')}"></label>
+      <p class="mute klein" style="margin-top:-6px">Ohne Abnahmeprotokoll hier das Datum der Abnahme oder Übergabe eintragen.</p>`}
+      <label class="feld"><span>Notiz (z. B. Bürgschaft, Einbehalt, Besonderheiten)</span><textarea name="notiz" rows="2">${esc(g.notiz || '')}</textarea></label>
+      <label class="check"><input type="checkbox" name="aus" ${g.aus ? 'checked' : ''}> <span>Keine Gewährleistung verfolgen (z. B. reine Materiallieferung abgeschlossen)</span></label>
+      <button class="btn block" type="submit">Speichern</button>
+      <p class="mute klein">Vereinfachte Übersicht der gesetzlichen Fristen, keine Rechtsberatung. Was im Vertrag steht, geht vor.</p>
+    </form>`);
+  const f = s.querySelector('#gwf');
+  const zeige = () => {
+    const art = f.elements.namedItem('art').value;
+    s.querySelector('#gw-hinweis').textContent = GEWAEHR_ARTEN[art].hinweis;
+    s.querySelector('#gw-monate').hidden = art !== 'frei';
+  };
+  f.elements.namedItem('art').addEventListener('change', zeige);
+  zeige();
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const x = formularDaten(f);
+    if (x.art === 'frei' && !(Number(x.monate) > 0)) { toast('Bitte die Frist in Monaten angeben.', 'fehler'); return; }
+    await speichereProjekt({ ...p, gewaehrleistung: { ...g, art: x.art, monate: x.art === 'frei' ? Math.round(Number(x.monate)) : 0, beginn: x.beginn || g.beginn || '', notiz: String(x.notiz || '').trim().slice(0, 500), aus: !!f.elements.namedItem('aus').checked } });
+    toast('Gespeichert', 'ok');
+    route();
+  });
+}
+
+function reklSheet(p, alt = null) {
+  const s = sheet(`<h3>${alt ? 'Reklamation' : 'Neue Reklamation'}</h3>
+    <form id="rkf">
+      <label class="feld"><span>Was wird reklamiert?</span><textarea name="text" rows="3" required placeholder="z. B. FI-Schalter löst immer wieder aus">${esc(alt?.text || '')}</textarea></label>
+      <div class="reihe">
+        <label class="feld"><span>Gemeldet am</span><input type="date" name="datum" value="${esc(alt?.datum || heuteIso())}"></label>
+        <label class="feld"><span>Status</span><select name="status">${Object.entries(REKL_STATUS).map(([k, t]) => `<option value="${k}" ${(alt?.status || 'neu') === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      </div>
+      <label class="feld"><span>Gemeldet von / Kontakt</span><input name="kontakt" value="${esc(alt?.kontakt || '')}" placeholder="z. B. Anruf Frau Muster"></label>
+      <label class="feld"><span>Termin zur Prüfung (optional)</span><input type="date" name="termin" value="${esc(alt?.termin || '')}"></label>
+      ${alt ? `<label class="check"><input type="checkbox" name="gewaehr" ${alt.gewaehr ? 'checked' : ''}> <span>Fällt unter die Gewährleistung (kostenlos)</span></label>` : `<p class="mute klein">${esc(gewaehrStand(p, heuteIso(), betrieb).status === 'abgelaufen' ? 'Gewährleistung ist abgelaufen – die Arbeiten wären kostenpflichtig.' : 'Wird automatisch als Gewährleistung markiert, wenn die Frist noch läuft.')}</p>`}
+      <label class="feld"><span>Ergebnis / Ursache</span><textarea name="ergebnis" rows="2" placeholder="z. B. Gerät des Kunden defekt – keine Gewährleistung">${esc(alt?.ergebnis || '')}</textarea></label>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>
+    ${alt ? '<button type="button" class="btn gefahr block" id="rk-weg" style="margin-top:10px">Löschen</button>' : ''}`);
+  s.querySelector('#rkf').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const x = formularDaten(ev.target);
+      if (alt) x.gewaehr = ev.target.elements.namedItem('gewaehr').checked;
+      const r = reklamationAus(x, { p, betrieb, alt, id: uid(), heute: heuteIso() });
+      const liste = alt ? (p.reklamationen || []).map((y) => (y.id === r.id ? r : y)) : [...(p.reklamationen || []), r];
+      // Prüftermin in die Projekttermine (eigener Eintrag je Reklamation)
+      const tid = `rk-${r.id}`;
+      let termine = (p.termine || []).filter((t) => t.id !== tid);
+      if (r.termin && reklOffen(r)) termine = [...termine, { id: tid, datum: r.termin, von: '', bis: '', titel: 'Reklamation prüfen', notiz: r.text.slice(0, 200) }];
+      await speichereProjekt({ ...p, reklamationen: liste, termine });
+      toast('Reklamation gespeichert', 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#rk-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Reklamation löschen?', { ja: 'Löschen' }))) return;
+    await speichereProjekt({ ...p, reklamationen: (p.reklamationen || []).filter((y) => y.id !== alt.id), termine: (p.termine || []).filter((t) => t.id !== `rk-${alt.id}`) });
+    route();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Netzanmeldungen: Netzbetreiber und Marktstammdatenregister (Logik in netzanmeldung.js)
+// ---------------------------------------------------------------------------
+function netzKarte(n, heute) {
+  const t = NETZ_TYPEN[n.typ];
+  const st = netzStand(n, heute);
+  return `<div class="karte netz-karte" data-netz="${esc(n.id)}">
+    <div class="netz-kopf"><b>${t.icon} ${esc(t.titel)}${n.leistungKw ? ` · ${esc(String(n.leistungKw).replace('.', ','))} kW` : ''}</b><span class="marke ${st.komplett ? 'ok' : st.schritte.some((x) => x.relevant && (x.ueberfaellig || x.nachhaken)) ? 'rot' : 'warn'}">${st.fertig}/${st.gesamt}</span></div>
+    ${n.netzbetreiber || n.vorgangsnr ? `<p class="mute klein" style="margin:0 0 6px">${esc([n.netzbetreiber, n.vorgangsnr ? `Vorgang ${n.vorgangsnr}` : ''].filter(Boolean).join(' · '))}</p>` : ''}
+    ${st.schritte.map((x) => x.relevant ? `<label class="check netz-schritt"><input type="checkbox" data-schritt="${esc(n.id)}:${esc(x.id)}" ${x.erledigtAm ? 'checked' : ''}>
+      <span>${esc(x.titel)}${x.erledigtAm ? ` <small class="mute">${esc(formatDatum(x.erledigtAm))}</small>` : ''}${x.faellig && !x.erledigtAm ? ` <small class="${x.ueberfaellig ? 'text-rot' : 'mute'}">bis ${esc(formatDatum(x.faellig))}</small>` : ''}${x.nachhaken ? ' <small class="text-rot">nachhaken</small>' : ''}${x.hinweis ? `<br><small class="mute">${esc(x.hinweis)}</small>` : ''}</span></label>`
+      : `<p class="mute klein netz-aus">– ${esc(x.titel)} (nicht nötig bis ${esc(String(x.nurUeber).replace('.', ','))} kW)</p>`).join('')}
+    <div class="reihe" style="margin-top:8px"><button type="button" class="btn sekundaer block" data-netz-daten="${esc(n.id)}" style="margin:0">Angaben</button><button type="button" class="btn sekundaer block" data-netz-blatt="${esc(n.id)}" style="margin:0">📋 Datenblatt</button></div>
+  </div>`;
+}
+
+function netzAbschnitt(p) {
+  const liste = p.netzanmeldungen || [];
+  const vorhanden = new Set(liste.map((n) => n.typ));
+  const vorschlag = erkenneAnlagen(p).filter((t) => !vorhanden.has(t));
+  if (!liste.length && !vorschlag.length) return '';
+  return `<section id="netz-box">
+    <h2 class="h2">⚡ Netzanmeldung</h2>
+    ${liste.map((n) => netzKarte(n, heuteIso())).join('')}
+    <div class="chip-reihe" style="margin-top:8px">
+      ${vorschlag.map((t) => `<button type="button" class="chip" data-netz-neu="${t}">＋ ${esc(NETZ_TYPEN[t].titel)}</button>`).join('')}
+      <button type="button" class="chip grau" data-netz-neu="">＋ Andere Anlage</button>
+    </div>
+    ${!liste.length ? '<p class="mute klein">Erkannt aus dem Projekt – antippen legt die Checkliste für Netzbetreiber und Marktstammdatenregister an.</p>' : ''}
+  </section>`;
+}
+
+function bindeNetz(p) {
+  const box = view.querySelector('#netz-box');
+  if (!box) return;
+  const speichere = async (liste) => { await speichereProjekt({ ...p, netzanmeldungen: liste }); route({ scroll: window.scrollY }); };
+  const anlegen = async (typ) => {
+    const n = neueNetzanmeldung({ id: uid(), typ, p, netzbetreiber: betrieb.netzbetreiber || '' });
+    await speichere([...(p.netzanmeldungen || []), n]);
+  };
+  box.querySelectorAll('[data-netz-neu]').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.netzNeu) { anlegen(b.dataset.netzNeu); return; }
+    const s = sheet(`<h3>Welche Anlage?</h3><div class="stack">${Object.entries(NETZ_TYPEN).map(([k, t]) => `<button type="button" class="btn sekundaer block" data-typ="${k}">${t.icon} ${esc(t.titel)}</button>`).join('')}</div>`);
+    s.querySelectorAll('[data-typ]').forEach((x) => x.addEventListener('click', () => { schliesseSheet(); anlegen(x.dataset.typ); }));
+  }));
+  box.querySelectorAll('[data-schritt]').forEach((c) => c.addEventListener('change', async () => {
+    const [nid, sid] = c.dataset.schritt.split(':');
+    const heute = heuteIso();
+    const liste = (p.netzanmeldungen || []).map((n) => {
+      if (n.id !== nid) return n;
+      let neu = schrittSetzen(n, sid, c.checked, heute);
+      // Inbetriebsetzung gemeldet: Datum der Inbetriebnahme übernehmen (Frist fürs MaStR)
+      if (c.checked && sid === 'fertig' && !neu.inbetriebnahme) neu = { ...neu, inbetriebnahme: heute };
+      return neu;
+    });
+    await speichere(liste);
+  }));
+  box.querySelectorAll('[data-netz-daten]').forEach((b) => b.addEventListener('click', () => {
+    const n = (p.netzanmeldungen || []).find((x) => x.id === b.dataset.netzDaten);
+    const f = (name, label, attrs = '') => `<label class="feld"><span>${label}</span><input name="${name}" value="${esc(n[name] ?? '')}" ${attrs}></label>`;
+    const s = sheet(`<h3>${NETZ_TYPEN[n.typ].icon} ${esc(NETZ_TYPEN[n.typ].titel)}</h3>
+      <form id="netzf">
+        <div class="reihe">${f('leistungKw', 'Leistung (kW)', 'inputmode="decimal"')}${f('inbetriebnahme', 'Inbetriebnahme', 'type="date"')}</div>
+        ${f('geraet', 'Gerät / Hersteller / Modell')}
+        <div class="reihe">${f('netzbetreiber', 'Netzbetreiber')}${f('vorgangsnr', 'Vorgangsnummer')}</div>
+        <div class="reihe">${f('zaehlernr', 'Zählernummer')}${f('mastrNr', 'MaStR-Nummer', 'placeholder="SEE…"')}</div>
+        <label class="feld"><span>Notiz</span><textarea name="notiz" rows="2">${esc(n.notiz || '')}</textarea></label>
+        <button class="btn block" type="submit">Speichern</button>
+      </form>
+      <button type="button" class="btn gefahr block" id="netz-weg" style="margin-top:10px">Anmeldung entfernen</button>`);
+    s.querySelector('#netzf').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const neu = netzanmeldungAendern(n, formularDaten(ev.target));
+      if (neu.netzbetreiber && !betrieb.netzbetreiber) await speichereBetrieb({ netzbetreiber: neu.netzbetreiber });
+      await speichere((p.netzanmeldungen || []).map((x) => (x.id === n.id ? neu : x)));
+    });
+    s.querySelector('#netz-weg').addEventListener('click', async () => {
+      if (!(await bestaetigen('Diese Anmeldung mit allen Haken entfernen?', { ja: 'Entfernen' }))) return;
+      await speichere((p.netzanmeldungen || []).filter((x) => x.id !== n.id));
+    });
+  }));
+  box.querySelectorAll('[data-netz-blatt]').forEach((b) => b.addEventListener('click', async () => {
+    const n = (p.netzanmeldungen || []).find((x) => x.id === b.dataset.netzBlatt);
+    const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+    const text = netzDatenblatt(n, { p, kunde, betrieb });
+    const s = sheet(`<h3>📋 Angaben für den Netzbetreiber</h3>
+      <p class="mute klein" style="margin-top:-8px">Zum Übertragen ins Portal des Netzbetreibers oder fürs Marktstammdatenregister.${betrieb.installateurNr ? '' : ' Tipp: Deine Nummer im Installateurverzeichnis unter Menü › Netzanmeldungen eintragen.'}</p>
+      <textarea class="netz-blatt" rows="12" readonly>${esc(text)}</textarea>
+      <button type="button" class="btn block" id="netz-kopieren">Kopieren</button>`);
+    s.querySelector('#netz-kopieren').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text); toast('Kopiert', 'ok'); } catch { const t = s.querySelector('.netz-blatt'); t.select(); toast('Text markiert – jetzt kopieren'); }
+    });
+  }));
+}
+
+async function renderNetzanmeldungen() {
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const kName = Object.fromEntries(kunden.map((k) => [k.id, kundenName(k)]));
+  const st = renderNetzanmeldungen.stand ||= { alle: false };
+  const heute = heuteIso();
+  const zeilen = netzUebersicht(projekte, heute, { alle: st.alle });
+  view.innerHTML = `<h1 class="h1">Netzanmeldungen</h1>
+    <p class="mute">Checklisten für Wallbox, PV-Anlage, Speicher, Wärmepumpe, Hausanschluss und Steckersolar – angelegt im Projekt. Erinnert an die Anmeldung vor der Montage, ans Nachhaken beim Netzbetreiber und an die Frist fürs Marktstammdatenregister (ein Monat nach Inbetriebnahme).</p>
+    <label class="check" style="margin:8px 0 12px"><input type="checkbox" id="netz-alle" ${st.alle ? 'checked' : ''}> <span>Auch abgeschlossene zeigen</span></label>
+    ${zeilen.length ? `<div class="karte">${zeilen.map((z) => {
+      const t = NETZ_TYPEN[z.anmeldung.typ];
+      return `<a class="zeile" href="#/p/${encodeURIComponent(z.projekt.id)}"><span class="zeile-main"><span class="zeile-titel">${t.icon} ${esc(anzeigeTitel(z.projekt))}</span>
+        <span class="zeile-sub">${esc([t.titel, kName[z.projekt.kundeId], z.stand.naechster ? `als Nächstes: ${z.stand.naechster.titel}` : 'abgeschlossen'].filter(Boolean).join(' · '))}</span></span>
+        <span class="marke ${z.stand.komplett ? 'ok' : z.dringend ? 'rot' : 'warn'}">${z.stand.fertig}/${z.stand.gesamt}</span></a>`;
+    }).join('')}</div>` : `<p class="mute">${st.alle ? 'Noch keine Netzanmeldungen.' : 'Keine offenen Netzanmeldungen.'} Anlegen im Projekt unter „⚡ Netzanmeldung“ (erscheint, wenn im Projekt Wallbox, PV, Speicher oder Wärmepumpe vorkommt).</p>`}
+    <form id="netz-einst" class="karte" style="margin-top:16px;padding:12px 14px">
+      <b>Angaben für das Datenblatt</b>
+      <label class="feld" style="margin-top:8px"><span>Nummer im Installateurverzeichnis</span><input name="installateurNr" value="${esc(betrieb.installateurNr || '')}"></label>
+      <label class="feld"><span>Netzbetreiber (Vorgabe für neue Anmeldungen)</span><input name="netzbetreiber" value="${esc(betrieb.netzbetreiber || '')}"></label>
+      <button class="btn sekundaer block" type="submit">Speichern</button>
+      <p class="mute klein">Vereinfachte Übersicht – maßgeblich sind die Technischen Anschlussbedingungen (TAB) und Vorgaben deines Netzbetreibers.</p>
+    </form>`;
+  view.querySelector('#netz-alle').addEventListener('change', (e) => { st.alle = e.target.checked; route(); });
+  view.querySelector('#netz-einst').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    await speichereBetrieb({ installateurNr: String(d.installateurNr || '').trim().slice(0, 60), netzbetreiber: String(d.netzbetreiber || '').trim().slice(0, 120) });
+    toast('Gespeichert', 'ok');
+  });
+}
+
+const GW_FILTER = { offen: 'Offene Reklamationen', bald: 'Endet bald', laeuft: 'Läuft', abgelaufen: 'Abgelaufen', alle: 'Alle' };
+
+async function renderGewaehrleistung() {
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const kName = Object.fromEntries(kunden.map((k) => [k.id, kundenName(k)]));
+  const st = renderGewaehrleistung.stand ||= { filter: '' };
+  const heute = heuteIso();
+  const zeichne = () => {
+    const alle = gewaehrUebersicht(projekte, heute, betrieb);
+    if (!st.filter) st.filter = alle.zahlen.offen ? 'offen' : alle.zahlen.bald ? 'bald' : 'laeuft';
+    const { zeilen, zahlen } = gewaehrUebersicht(projekte, heute, betrieb, { filter: st.filter });
+    view.querySelector('#gw-zahlen').innerHTML = `
+      <div><span class="zahl ${zahlen.offen ? 'rot' : ''}">${zahlen.offen}</span><span>offene Reklamationen</span></div>
+      <div><span class="zahl ${zahlen.bald ? 'warn' : ''}">${zahlen.bald}</span><span>endet in 90 Tagen</span></div>
+      <div><span class="zahl">${zahlen.laeuft}</span><span>Projekte in Gewährleistung</span></div>`;
+    view.querySelectorAll('[data-gf]').forEach((b) => b.classList.toggle('grau', b.dataset.gf !== st.filter));
+    view.querySelector('#gw-liste').innerHTML = zeilen.length ? `<div class="karte">${zeilen.map((z) => {
+      const [cls, wort] = GW_MARKE[z.stand.status];
+      return `<a class="zeile" href="#/p/${encodeURIComponent(z.projekt.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(z.projekt))}</span>
+        <span class="zeile-sub">${esc([kName[z.projekt.kundeId], gewaehrText(z.stand), z.offen ? `${z.offen} Reklamation${z.offen === 1 ? '' : 'en'} offen` : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="marke ${z.offen ? 'rot' : cls}">${esc(z.offen ? 'Reklamation' : wort)}</span></a>`;
+    }).join('')}</div>` : '<p class="mute">Nichts in dieser Ansicht.</p>';
+  };
+  view.innerHTML = `<h1 class="h1">Gewährleistung & Reklamationen</h1>
+    <p class="mute">Die Frist beginnt mit der Abnahme (Abnahmeprotokoll im Projekt) oder einem von Hand eingetragenen Datum. 90 Tage vor dem Ende erinnert die Übersicht daran, eine Begehung anzubieten und Einbehalte zurückzufordern. Reklamationen nimmst du im Projekt auf.</p>
+    <div class="kennzahlen" id="gw-zahlen"></div>
+    <div class="chips-wrap" style="margin:12px 0 8px">${Object.entries(GW_FILTER).map(([k, t]) => `<button type="button" class="chip" data-gf="${k}">${esc(t)}</button>`).join('')}</div>
+    <div id="gw-liste"></div>
+    <details class="karte" style="margin-top:16px;padding:12px 14px"><summary><b>Standard für neue Projekte</b></summary>
+      <label class="feld" style="margin-top:10px"><span>Vertragsart, wenn im Projekt nichts anderes eingestellt ist</span><select id="gw-standard">${Object.entries(GEWAEHR_ARTEN).filter(([k]) => k !== 'frei').map(([k, a]) => `<option value="${k}" ${(betrieb.gewaehrStandard || 'bgb-bau') === k ? 'selected' : ''}>${esc(a.titel)} – ${a.monate / 12} Jahre</option>`).join('')}</select></label>
+      <p class="mute klein">Vereinfachte Übersicht der gesetzlichen Fristen, keine Rechtsberatung.</p>
+    </details>`;
+  view.querySelectorAll('[data-gf]').forEach((b) => b.addEventListener('click', () => { st.filter = b.dataset.gf; zeichne(); }));
+  view.querySelector('#gw-standard').addEventListener('change', async (e) => { await speichereBetrieb({ gewaehrStandard: e.target.value }); toast('Gespeichert', 'ok'); zeichne(); });
   zeichne();
 }
 
@@ -8638,7 +8923,7 @@ async function renderKunde(id) {
           <span class="beleg-rechts"><span>${b.betrag === null ? '' : esc(formatEuro(b.betrag))}</span>${['rechnung', 'abschlag'].includes(b.typ) ? `<span class="marke ${b.storniert ? 'grau' : b.bezahlt ? 'ok' : b.ueberfaellig ? 'rot' : 'warn'}">${b.storniert ? 'storniert' : b.bezahlt ? 'bezahlt' : b.ueberfaellig ? 'überfällig' : 'offen'}</span>` : ''}</span>
         </button>`).join('')}</div>` : ''}
 
-    ${akteAbschnitt(eintraege, { kiFotos, projektNamen })}`;
+    ${akteAbschnitt(eintraege, { kiFotos, projektNamen, ordner: true })}`;
 
   bindeAkte(eintraege, { kundeId: id }, kiFotos, projektNamen);
   if (!mitarbeiterModus) {
@@ -8682,7 +8967,15 @@ async function renderKunde(id) {
 // ---------------------------------------------------------------------------
 const dateiGroesse = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
-function akteAbschnitt(eintraege, { kiFotos = [], projektNamen = null, leer = 'Noch nichts abgelegt – z. B. Baustellenfotos, Pläne, Aufmaße, Lieferscheine oder Notizen.' } = {}) {
+function dokZeile(e, projekt) {
+  return `
+        <button type="button" class="zeile" data-akte="${esc(e.id)}">
+          <span class="zeile-main"><span class="zeile-titel">${dokSymbol(e.mime)} ${esc(e.name || 'Dokument')}${e.fuerTeam ? ' <span class="marke ok" title="Für Mitarbeiter auf der Baustelle sichtbar">👷 Team</span>' : ''}</span><span class="zeile-sub">${esc(formatDatum(e.erstelltAm))} · ${esc(dateiGroesse(e.groesse))}${projekt(e)}</span></span>
+          <span class="pfeil">›</span>
+        </button>`;
+}
+
+function akteAbschnitt(eintraege, { kiFotos = [], projektNamen = null, ordner = false, leer = 'Noch nichts abgelegt – z. B. Baustellenfotos, Pläne, Aufmaße, Lieferscheine oder Notizen.' } = {}) {
   const fotos = eintraege.filter((e) => e.art === 'foto');
   const doks = eintraege.filter((e) => e.art === 'dokument');
   const notizen = eintraege.filter((e) => e.art === 'notiz');
@@ -8691,15 +8984,14 @@ function akteAbschnitt(eintraege, { kiFotos = [], projektNamen = null, leer = 'N
   return `
     <section class="akte">
       <h2 class="h2">Fotos, Dokumente & Notizen <small>${anzahl || ''}</small></h2>
+      ${ordner ? '<p class="mute klein" style="margin-top:-6px">Dokumente landen automatisch im passenden Ordner. Antippen zum Umbenennen, Verschieben oder für die Mitarbeiter freigeben.</p>' : ''}
       ${fotos.length || kiFotos.length ? `<div class="fotos">
         ${fotos.map((e) => `<button type="button" class="thumb gross" data-akte="${esc(e.id)}" style="background-image:url('${esc(e.url)}')" aria-label="Foto anzeigen"></button>`).join('')}
         ${kiFotos.map((f, i) => `<button type="button" class="thumb gross" data-ki="${i}" style="background-image:url('${esc(f.url)}')" aria-label="Foto anzeigen"></button>`).join('')}
       </div>` : ''}
-      ${doks.length ? `<div class="karte" style="margin-top:10px">${doks.map((e) => `
-        <button type="button" class="zeile" data-akte="${esc(e.id)}">
-          <span class="zeile-main"><span class="zeile-titel">${e.mime === 'application/pdf' ? '📄' : '📎'} ${esc(e.name || 'Dokument')}</span><span class="zeile-sub">${esc(formatDatum(e.erstelltAm))} · ${esc(dateiGroesse(e.groesse))}${projekt(e)}</span></span>
-          <span class="pfeil">›</span>
-        </button>`).join('')}</div>` : ''}
+      ${doks.length && ordner ? `<div class="dok-ordner">${nachOrdnern(doks).map((g) => `
+        <details class="karte dok-gruppe" open data-ordner="${esc(g.id)}"><summary><b>📁 ${esc(g.titel)}</b> <small class="mute">${g.eintraege.length}</small></summary>${g.eintraege.map((e) => dokZeile(e, projekt)).join('')}</details>`).join('')}</div>`
+        : doks.length ? `<div class="karte" style="margin-top:10px">${doks.map((e) => dokZeile(e, projekt)).join('')}</div>` : ''}
       ${notizen.length ? `<div class="karte" style="margin-top:10px">${notizen.map((e) => `
         <button type="button" class="zeile notiz" data-akte="${esc(e.id)}">
           <span class="zeile-main"><span class="zeile-sub">✎ ${esc(formatDatum(e.erstelltAm))}${projekt(e)}</span><span class="notiz-text">${esc(e.text)}</span></span>
@@ -8707,7 +8999,7 @@ function akteAbschnitt(eintraege, { kiFotos = [], projektNamen = null, leer = 'N
       ${anzahl ? '' : `<p class="mute klein">${esc(leer)}</p>`}
       <div class="chip-reihe" style="margin-top:12px">
         <label class="chip">📷 Fotos<input type="file" accept="image/*" multiple hidden data-upload></label>
-        <label class="chip">📎 PDF/Datei<input type="file" accept="application/pdf,image/*" multiple hidden data-upload></label>
+        <label class="chip">📎 Dokument<input type="file" accept="${esc(DOK_ACCEPT)},image/*" multiple hidden data-upload></label>
         <button type="button" class="chip" data-notiz>✎ Notiz</button>
       </div>
     </section>`;
@@ -8745,10 +9037,11 @@ async function ladeDateienHoch(files, kontext) {
     for (const [i, f] of files.entries()) {
       toast(files.length > 1 ? `Wird gespeichert … ${i + 1} von ${files.length}` : 'Wird gespeichert …');
       try {
-        const istBild = (f.type || '').startsWith('image/');
-        if (!istBild && f.type !== 'application/pdf') throw new Error('Nur Fotos und PDF-Dateien möglich.');
+        const typ = dokumentTyp(f.name, f.type);
+        if (!typ) throw new Error('Dieser Dateityp ist nicht möglich (erlaubt: Fotos, PDF, Word, Excel, Text, Mails, DWG/DXF, ZIP).');
+        const istBild = istBildTyp(typ) && typ !== 'image/heic';
         let blob = f;
-        let mime = f.type;
+        let mime = typ;
         let name = f.name || (istBild ? 'foto.jpg' : 'dokument.pdf');
         if (istBild) {
           blob = await bildAlsBlob(f, dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.82 });
@@ -8758,7 +9051,7 @@ async function ladeDateienHoch(files, kontext) {
         }
         const id = uid();
         const { pfad, url } = await dateien.hochladen(id, name, blob, mime);
-        const eintrag = akteEintrag({ id, art: istBild ? 'foto' : 'dokument', ...kontext, name, mime, groesse: blob.size, pfad, url });
+        const eintrag = akteEintrag({ id, art: istBild ? 'foto' : 'dokument', ...kontext, name, mime, groesse: blob.size, pfad, url, ordner: !istBild && !kontext.mitarbeiterId ? ordnerVorschlag(name) : '' });
         try { await store.put('akte', eintrag); } catch (err) { await dateien.loeschen(pfad).catch(() => {}); throw err; }
         if (markiert && markiert !== 'ohne') await speichereMarkierung(eintrag, markiert).catch((err) => toast(`Markierung: ${err.message}`, 'fehler'));
         ok++;
@@ -8787,7 +9080,25 @@ function zeigeEintrag(e, projektNamen = null) {
       ${e.original ? '<button type="button" class="btn sekundaer block" data-unmarkiert>Markierung entfernen (Original)</button>' : ''}
       ${e.projektId && projektNamen ? `<a class="btn sekundaer block" href="#/p/${encodeURIComponent(e.projektId)}">Zum Projekt</a>` : ''}
       <button type="button" class="btn gefahr block" data-loeschen>Löschen</button>
-    </div>`);
+    </div>
+    ${!e.mitarbeiterId && (e.art === 'dokument' || e.projektId) ? `<form id="dok-f" class="dok-form">
+      ${e.art === 'dokument' ? `<label class="feld"><span>Name</span><input name="name" value="${esc(e.name || '')}" maxlength="120" required></label>
+      <label class="feld"><span>Ordner</span><select name="ordner">${Object.entries(DOK_ORDNER).map(([k, t]) => `<option value="${k}" ${ordnerVon(e) === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>` : ''}
+      ${e.projektId ? `<label class="check"><input type="checkbox" name="fuerTeam" ${e.fuerTeam ? 'checked' : ''}> <span>👷 Für Mitarbeiter auf der Baustelle sichtbar</span></label>` : ''}
+      <button class="btn sekundaer block" type="submit">Änderungen speichern</button>
+    </form>` : ''}`);
+  s.querySelector('#dok-f')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      const neu = dokumentAendern(e, { name: f.elements.namedItem('name')?.value, ordner: f.elements.namedItem('ordner')?.value, fuerTeam: f.elements.namedItem('fuerTeam') ? f.elements.namedItem('fuerTeam').checked : undefined });
+      if (e.art !== 'dokument') delete neu.ordner;
+      await store.put('akte', neu);
+      if (e.projektId && !!neu.fuerTeam !== !!e.fuerTeam) await teamDokumenteNachziehen(e.projektId);
+      toast('Gespeichert', 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
   s.querySelector('[data-oeffnen]').addEventListener('click', () => oeffneDatei(e.url));
   s.querySelector('[data-markieren]')?.addEventListener('click', async () => {
     schliesseSheet();
@@ -8800,7 +9111,7 @@ function zeigeEintrag(e, projektNamen = null) {
   s.querySelector('a')?.addEventListener('click', () => schliesseSheet());
   s.querySelector('[data-loeschen]').addEventListener('click', async () => {
     if (!(await bestaetigen(`${e.art === 'foto' ? 'Foto' : 'Dokument'} endgültig löschen?`, { ja: 'Löschen' }))) return;
-    try { await loescheEintrag(e); toast('Gelöscht', 'ok'); route(); } catch (err) { toast(err.message, 'fehler'); }
+    try { await loescheEintrag(e); if (e.fuerTeam && e.projektId) await teamDokumenteNachziehen(e.projektId); toast('Gelöscht', 'ok'); route(); } catch (err) { toast(err.message, 'fehler'); }
   });
 }
 
@@ -8827,6 +9138,12 @@ function notizSheet(e, kontext = {}) {
     await loescheEintrag(e);
     route();
   });
+}
+
+/** Freigegebene Dokumente aufs Baustellenblatt bringen (nur wenn es eins gibt). */
+async function teamDokumenteNachziehen(projektId) {
+  const p = await store.get('projekte', projektId).catch(() => null);
+  if (p && (p.mitarbeiterIds || []).length) await veroeffentlicheBaustelle(p);
 }
 
 async function loescheEintrag(e) {
@@ -13271,6 +13588,10 @@ async function renderInventar() {
       ${INVENTAR_ARTEN.map(([k, l, i]) => `<label><input type="radio" name="inv-tab" value="${k}" ${inventarTab === k ? 'checked' : ''}><span>${i} ${esc(k === 'werkzeug' ? 'Werkzeug' : l)}${anzahl[k] ? ` <small class="mute">${anzahl[k]}</small>` : ''}</span></label>`).join('')}
     </div>
     <label class="suche" style="margin-bottom:12px"><span aria-hidden="true">🔍</span><input id="inv-suche" type="search" placeholder="Suchen: Name, Nummer, Ort, Person …" value="${esc(inventarSuchText)}" autocomplete="off" aria-label="Inventar durchsuchen"></label>
+    ${inventarTab !== 'fahrzeug' ? `<div class="reihe" style="margin:-4px 0 12px">
+      <button type="button" class="btn sekundaer block" id="inv-scan" style="margin:0">📷 Scannen</button>
+      ${liste.length ? '<button type="button" class="btn sekundaer block" id="inv-etiketten" style="margin:0">🏷 QR-Etiketten</button>' : ''}
+    </div>` : ''}
     <div id="inv-liste">${liste.length ? `<div class="karte">${liste.map((x) => {
       const z = inventarZeileSub(x, heute);
       return `<button type="button" class="zeile" data-inv="${esc(x.id)}" data-inv-zeile><span class="aufgabe-icon" aria-hidden="true">${INV_ICON[x.art]}</span>
@@ -13289,6 +13610,8 @@ async function renderInventar() {
   suche.addEventListener('input', () => { inventarSuchText = suche.value; filtere(); });
   filtere();
   view.querySelector('#inv-neu').addEventListener('click', () => inventarSheet(null, inventarTab));
+  view.querySelector('#inv-scan')?.addEventListener('click', () => scanSheet(alle));
+  view.querySelector('#inv-etiketten')?.addEventListener('click', () => etikettenDrucken(alle, inventarTab));
   view.querySelectorAll('[data-inv]').forEach((b) => b.addEventListener('click', () => {
     const x = alle.find((y) => y.id === b.dataset.inv);
     if (x) inventarDetail(x);
@@ -13301,10 +13624,86 @@ async function renderInventar() {
   });
 }
 
+/** Scanner: Kamera, Handscanner oder Eingabe → Artikel/Gerät finden und buchen. */
+function scanSheet(alle) {
+  const kamera = kameraMoeglich();
+  const s = sheet(`<h3>📷 Scannen</h3>
+    ${kamera ? '<div class="scan-bild"><video id="scan-video" playsinline muted></video><div class="scan-rahmen"></div></div><p class="mute klein" id="scan-info">Kamera wird gestartet …</p>' : '<p class="mute klein">Kamera nicht verfügbar – Code eintippen oder mit einem Handscanner einlesen.</p>'}
+    <form id="scan-f" class="reihe" style="align-items:end">
+      <label class="feld"><span>Code (EAN, Artikel-, Inventar- oder Seriennummer)</span><input name="code" autocomplete="off" inputmode="text" enterkeyhint="search"></label>
+      <button class="btn" type="submit" style="flex:0 0 auto">Suchen</button>
+    </form>
+    <div id="scan-ergebnis"></div>`);
+  let scanner = null;
+  let gefunden = false;
+  const ergebnis = s.querySelector('#scan-ergebnis');
+  const behandle = (code) => {
+    const x = findeNachCode(alle, code);
+    if (x) {
+      gefunden = true;
+      scanner?.stop();
+      if (x.art === 'lager') {
+        const lager = alle.filter((y) => y.art === 'lager' && !y.ausgemustert);
+        ergebnis.innerHTML = `<div class="karte scan-treffer"><p><b>📦 ${esc(x.name)}</b><br><span class="mute klein">Bestand ${esc(mengeText(x.bestand))} ${esc(x.einheit)}${x.lagerort ? ` · ${esc(x.lagerort)}` : ''}</span></p>
+          <div class="reihe"><button type="button" class="btn block" data-sa="entnahme" style="margin:0">➖ Entnahme</button><button type="button" class="btn sekundaer block" data-sa="zugang" style="margin:0">➕ Zugang</button></div>
+          <button type="button" class="btn sekundaer block" data-sa="detail" style="margin-top:8px">Details</button></div>`;
+        ergebnis.querySelectorAll('[data-sa]').forEach((b) => b.addEventListener('click', () => {
+          if (b.dataset.sa === 'detail') inventarDetail(x); else lagerBuchungSheet(x, b.dataset.sa, { lager });
+        }));
+        if (navigator.vibrate) navigator.vibrate(60);
+      } else {
+        inventarDetail(x);
+      }
+      return;
+    }
+    const lagerListe = alle.filter((y) => y.art === 'lager' && !y.ausgemustert && !y.ean).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    ergebnis.innerHTML = `<div class="karte scan-treffer"><p><b>Nichts gefunden</b> für <code>${esc(code)}</code>${istGtin(code) ? ' (EAN)' : ''}.</p>
+      <button type="button" class="btn block" id="scan-neu">＋ Neuer Lagerartikel mit diesem Code</button>
+      ${lagerListe.length ? `<label class="feld" style="margin-top:10px"><span>… oder einem Artikel zuordnen</span><select id="scan-zu"><option value="">Artikel wählen</option>${lagerListe.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>` : ''}</div>`;
+    ergebnis.querySelector('#scan-neu').addEventListener('click', () => { scanner?.stop(); inventarSheet(null, 'lager', { ean: code }); });
+    ergebnis.querySelector('#scan-zu')?.addEventListener('change', async (e) => {
+      const a = alle.find((y) => y.id === e.target.value);
+      if (!a) return;
+      await store.put('inventar', { ...a, ean: code });
+      a.ean = code;
+      toast(`Code bei „${a.name}“ gespeichert`, 'ok');
+      behandle(code);
+    });
+    scanner?.weiter();
+  };
+  s.querySelector('#scan-f').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const code = ev.target.elements.namedItem('code').value.trim();
+    if (code) behandle(code);
+  });
+  if (kamera) {
+    const info = s.querySelector('#scan-info');
+    starteScanner(s.querySelector('#scan-video'), (code) => { s.querySelector('[name="code"]').value = code; behandle(code); })
+      .then((sc) => { scanner = sc; if (gefunden) sc.stop(); info.textContent = sc.art === 'barcode' ? 'Barcode oder QR-Code ins Bild halten.' : 'QR-Etikett ins Bild halten. Barcodes (EAN) erkennt dieses Gerät nicht mit der Kamera – bitte eintippen.'; })
+      .catch((err) => { info.textContent = err?.name === 'NotAllowedError' ? 'Kamera nicht erlaubt – Code eintippen oder Kamera in den Einstellungen freigeben.' : `Kamera nicht verfügbar (${err?.message || err}). Code eintippen.`; s.querySelector('.scan-bild')?.remove(); });
+  }
+}
+
+/** QR-Etiketten (eigener Code je Artikel/Gerät) als Druckseite. */
+async function etikettenDrucken(alle, art) {
+  const liste = etiketten(alle, { art });
+  if (!liste.length) { toast('Keine Artikel für Etiketten.'); return; }
+  const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>QR-Etiketten</title><style>
+    @page { size: A4; margin: 10mm; } body { font-family: Arial, sans-serif; margin: 0; }
+    .raster { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+    .etikett { border: 0.3mm dashed #999; padding: 3mm; display: flex; gap: 3mm; align-items: center; break-inside: avoid; height: 30mm; box-sizing: border-box; }
+    .etikett svg { width: 24mm; height: 24mm; flex: 0 0 auto; } .etikett b { font-size: 10pt; display: block; } .etikett span { font-size: 8pt; color: #444; }
+    .hinweis { font-size: 9pt; color: #666; margin-bottom: 4mm; } @media print { .hinweis { display: none; } }
+  </style></head><body><p class="hinweis">${liste.length} Etiketten – über das Druckmenü drucken oder als PDF sichern. Mit der Scan-Funktion in „Lager, Werkzeug & Fahrzeuge“ einlesen.</p><div class="raster">
+  ${liste.map((e) => `<div class="etikett">${qrSvgCode(e.code, e.name)}<div><b>${esc(e.name)}</b><span>${esc(e.zeile2)}</span></div></div>`).join('')}
+  </div><script>setTimeout(() => print(), 400);<\/script></body></html>`;
+  oeffneDatei(URL.createObjectURL(new Blob([html], { type: 'text/html' })));
+}
+
 /** Neu anlegen oder Stammdaten bearbeiten. */
-function inventarSheet(x, art) {
+function inventarSheet(x, art, vorgabe = {}) {
   const a = x?.art || art;
-  const d = x || {};
+  const d = x || vorgabe;
   const f = (name, label, attrs = '', wert = d[name]) => `<label class="feld"><span>${label}</span><input name="${name}" value="${esc(wert ?? '')}" ${attrs}></label>`;
   const felder = a === 'lager' ? `
       ${f('name', 'Bezeichnung', 'required placeholder="z. B. NYM-J 3x1,5"')}
@@ -13312,10 +13711,11 @@ function inventarSheet(x, art) {
         <label class="feld"><span>Einheit</span><select name="einheit">${[...new Set([...LAGER_EINHEITEN, d.einheit].filter(Boolean))].map((e) => `<option ${e === (d.einheit || 'Stk.') ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label></div>
       <div class="reihe">${x ? '' : f('bestand', 'Anfangsbestand', 'inputmode="decimal" placeholder="0"')}${f('mindestbestand', 'Mindestbestand', 'inputmode="decimal" placeholder="optional"', d.mindestbestand === '' ? '' : (d.mindestbestand != null ? mengeText(d.mindestbestand) : ''))}</div>
       <div class="reihe">${f('ek', 'EK netto je Einheit (€)', 'inputmode="decimal" placeholder="optional"', d.ek === '' || d.ek == null ? '' : String(d.ek).replace('.', ','))}${f('lagerort', 'Lagerort', 'placeholder="z. B. Regal 3, Wagen 1"')}</div>
-      ${f('lieferant', 'Lieferant (optional)')}`
+      <div class="reihe">${f('lieferant', 'Lieferant (optional)')}${f('ean', 'EAN / Barcode (optional)', 'inputmode="numeric" autocomplete="off"')}</div>`
     : a === 'werkzeug' ? `
       ${f('name', 'Bezeichnung', 'required placeholder="z. B. Installationstester, Bohrhammer"')}
       <div class="reihe">${f('inventarnummer', 'Inventarnummer')}${f('seriennummer', 'Seriennummer')}</div>
+      ${f('ean', 'EAN / Barcode (optional)', 'autocomplete="off"')}
       <div class="reihe">${f('hersteller', 'Hersteller / Modell')}${f('kaufdatum', 'Kaufdatum', 'type="date"')}</div>
       <div class="reihe">${f('kaufpreis', 'Kaufpreis netto (€)', 'inputmode="decimal"', d.kaufpreis === '' || d.kaufpreis == null ? '' : String(d.kaufpreis).replace('.', ','))}${f('pruefIntervall', 'Prüfintervall (Monate)', 'inputmode="numeric" placeholder="z. B. 12"')}</div>
       <div class="reihe">${f('letztePruefung', 'Letzte Prüfung', 'type="date"')}${f('naechstePruefung', 'Nächste Prüfung', 'type="date"')}</div>
