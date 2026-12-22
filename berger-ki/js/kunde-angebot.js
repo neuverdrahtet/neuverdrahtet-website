@@ -6,7 +6,7 @@ import { links } from './links.js';
 import { esc, toast, sheet, schliesseSheet, formularDaten } from './ui.js';
 import { unterschreibenLassen } from './unterschrift.js';
 import {
-  summen, gruppiereNachArt, positionsBetrag, formatEuro, formatMenge, formatDatum, kundenName, auftragsText, heuteIso,
+  summen, gruppiere, positionsBetrag, formatEuro, formatMenge, formatDatum, kundenName, auftragsText, heuteIso,
   VARIANTEN, variantenBetrag, variantenText, summenMitWahl,
 } from './logik.js';
 import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
@@ -102,7 +102,7 @@ async function zeige({ pruefung = '' } = {}) {
   document.title = `Angebot ${a.nummer} – ${b.firmenname || ''}`;
   const logo = /^data:image\/(png|jpe?g|webp|svg\+xml);base64,/.test(b.logoDataUrl || '') ? `<img class="kunde-logo" src="${b.logoDataUrl}" alt="${esc(b.firmenname)}">` : `<div class="kunde-firma">${esc(b.firmenname)}</div>`;
   const nummern = new Map();
-  gruppiereNachArt(pos).forEach((g, gi) => g.positionen.forEach(({ pos: ps }, i) => nummern.set(ps.id, `${gi + 1}.${i + 1}`)));
+  gruppiere(pos).forEach((g, gi) => g.positionen.forEach(({ pos: ps }, i) => nummern.set(ps.id, `${gi + 1}.${i + 1}`)));
   const offen = link.status === 'offen' && !fristAbgelaufen;
   const wahlTeil = offen ? wahlHtml(pos, []) : '';
   const gewaehlt = link.status === 'angenommen' && Array.isArray(link.antwort?.wahl) ? link.antwort.wahl : [];
@@ -120,9 +120,9 @@ async function zeige({ pruefung = '' } = {}) {
          <div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sw.brutto))}</span></div>`) + planHtml;
   };
   const positionenHtml = detailgrad === 'abschnitte'
-    ? gruppiereNachArt(pos).filter((g) => g.positionen.length).map((g) => `
+    ? gruppiere(pos).filter((g) => g.positionen.length).map((g) => `
         <div class="pos"><span class="pos-kopf"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></span></div>`).join('')
-    : gruppiereNachArt(pos).filter((g) => g.positionen.length).map((g, gi) => `
+    : gruppiere(pos).filter((g) => g.positionen.length).map((g, gi) => `
         <div class="pos kunde-gruppe"><span class="pos-kopf"><span>${gi + 1}. ${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></span></div>
         ${g.positionen.map(({ pos: ps }, i) => `
         <div class="pos ${VARIANTEN[ps.variante] ? 'pos-variante' : ''}">

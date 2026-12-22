@@ -2,7 +2,7 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v73';
+const CACHE = 'kk-v74';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg',
@@ -21,7 +21,7 @@ const DATEIEN = [
   './js/gobd.js', './js/ids.js', './js/import.js', './js/inventar.js', './js/kalender.js', './js/ki.js', './js/kunde-angebot.js',
   './js/kunde-portal.js', './js/kunde-rechnung.js', './js/kunde-termin.js', './js/links.js', './js/logik.js', './js/lohn.js', './js/mail.js', './js/markieren.js', './js/offline.js', './js/pdf.js', './js/plantafel.js',
   './js/plattform.js', './js/portal.js', './js/postfach.js', './js/push.js', './js/prompts.js', './js/protokolle.js', './js/pruefung.js', './js/store.js',
-  './js/team-zugang.js', './js/team.js', './js/terminwahl.js', './js/texte.js', './js/ui.js', './js/umzug.js', './js/unterschrift.js', './js/zahllink.js',
+  './js/csvimport.js', './js/gliederung.js', './js/team-zugang.js', './js/team.js', './js/terminwahl.js', './js/texte.js', './js/ui.js', './js/umzug.js', './js/unterschrift.js', './js/zahllink.js',
   './js/verbindungen.js', './js/versand.js', './js/vertraege.js', './js/zugferd.js',
   './vendor/firebase/firebase-app.js', './vendor/firebase/firebase-auth.js', './vendor/firebase/firebase-firestore.js', './vendor/firebase/firebase-storage.js',
   './vendor/fonts/LiberationSans-Bold.ttf', './vendor/fonts/LiberationSans-Regular.ttf',

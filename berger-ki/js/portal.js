@@ -3,7 +3,7 @@
 // sieht und dem Betrieb eine Nachricht schreiben kann. Die App legt einen
 // Stand im öffentlichen Dokument kundenPortale/{token} ab und frischt ihn auf,
 // wenn sich etwas ändert. Reine Funktionen, ohne DOM - in Node testbar.
-import { summen, steuerFuer, belegBetraege, gutschriftSumme } from './logik.js';
+import { summen, steuerFuer, belegBetraege, gutschriftSumme, teilzahlungsSumme } from './logik.js';
 
 export const PORTAL_TAGE = 365;
 const rund = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -46,7 +46,7 @@ function portalBelege(p, { heute, zahlUrl, pdf }) {
     betrag: rund(extra.betrag ?? belegBetraege(b).zahlbetrag), zustand: extra.zustand, zahlUrl: extra.zahlUrl || '', datei: pdf(typ, b),
   });
   for (const a of p.abschlaege || []) {
-    liste.push(eintrag('abschlag', a, { titel: 'Abschlagsrechnung', zustand: a.storno ? 'storniert' : a.bezahlt ? 'bezahlt' : 'offen', zahlUrl: !a.storno && !a.bezahlt ? zahl(a) : '' }));
+    liste.push(eintrag('abschlag', a, { titel: 'Abschlagsrechnung', ...(!a.bezahlt && !a.storno && teilzahlungsSumme(a) ? { betrag: belegBetraege(a).zahlbetrag - teilzahlungsSumme(a) } : {}), zustand: a.storno ? 'storniert' : a.bezahlt ? 'bezahlt' : 'offen', zahlUrl: !a.storno && !a.bezahlt ? zahl(a) : '' }));
     if (a.storno) liste.push(eintrag('storno', a.storno, { titel: 'Stornorechnung', zustand: 'storno' }));
   }
   for (const a of p.archiv || []) {
@@ -58,7 +58,7 @@ function portalBelege(p, { heute, zahlUrl, pdf }) {
     const offen = p.status !== 'bezahlt';
     liste.push(eintrag('rechnung', p.rechnung, {
       titel: (p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung',
-      betrag: rund(belegBetraege(p.rechnung).zahlbetrag - gutschriftSumme(p, p.rechnung.nummer)),
+      betrag: rund(belegBetraege(p.rechnung).zahlbetrag - gutschriftSumme(p, p.rechnung.nummer) - (offen ? teilzahlungsSumme(p.rechnung) : 0)),
       zustand: offen ? 'offen' : 'bezahlt', zahlUrl: offen ? zahl(p.rechnung) : '',
     }));
   }

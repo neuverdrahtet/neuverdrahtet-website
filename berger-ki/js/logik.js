@@ -319,6 +319,40 @@ export function gruppiereNachArt(positionen) {
   }).filter((g) => g.positionen.length);
 }
 
+/** Eigene Gliederung: mindestens eine Position hat einen Titel (pos.abschnitt). */
+export const OHNE_ABSCHNITT = 'Weitere Leistungen';
+export const abschnittVon = (pos) => String(pos?.abschnitt || '').trim();
+export function hatGliederung(positionen) {
+  return (positionen || []).some((pos) => abschnittVon(pos));
+}
+
+/**
+ * Positionen in Abschnitte gruppieren: mit eigener Gliederung nach Titel
+ * (Reihenfolge des ersten Vorkommens, Positionen ohne Titel zuletzt), sonst
+ * wie bisher nach Art (Arbeit, Material, Sonstiges). Gleiche Form wie
+ * gruppiereNachArt; Titel-Gruppen haben id 't:<Titel>' und gliederung: true.
+ */
+export function gruppiere(positionen) {
+  if (!hatGliederung(positionen)) return gruppiereNachArt(positionen);
+  const gruppen = new Map();
+  (positionen || []).forEach((pos, index) => {
+    const t = abschnittVon(pos) || OHNE_ABSCHNITT;
+    if (!gruppen.has(t)) gruppen.set(t, []);
+    gruppen.get(t).push({ pos, index });
+  });
+  const titel = [...gruppen.keys()].filter((t) => t !== OHNE_ABSCHNITT);
+  if (gruppen.has(OHNE_ABSCHNITT)) titel.push(OHNE_ABSCHNITT);
+  return titel.map((t) => {
+    const liste = gruppen.get(t);
+    return {
+      id: `t:${t}`, titel: t, kurz: t, gliederung: true,
+      positionen: liste,
+      netto: rundeCent(liste.reduce((n, { pos }) => n + positionsBetrag(pos), 0)),
+      stunden: Math.round(liste.filter(({ pos }) => artVon(pos) === 'arbeit').reduce((n, { pos }) => n + (Number(pos.menge) || 0), 0) * 100) / 100,
+    };
+  });
+}
+
 function isoDatum(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -883,6 +917,35 @@ export const MAHNSTUFEN = [
 const tageZwischen = (vonIso, bisIso) => Math.round((new Date(`${bisIso}T12:00:00`) - new Date(`${vonIso}T12:00:00`)) / 86400000);
 const plusTage = (iso, tage) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + tage); return isoDatum(d); };
 
+/** Summe der bisherigen (Teil-)Zahlungen auf einen Beleg. */
+export function teilzahlungsSumme(beleg) {
+  return rundeCent((beleg?.teilzahlungen || []).reduce((n, z) => n + (Number(z.betrag) || 0), 0));
+}
+
+/**
+ * Zahlungseingang auf einen Beleg buchen. offen = Restbetrag vor dieser
+ * Zahlung (aus offenePosten). Weniger als offen: Teilzahlung, der Rest bleibt
+ * offen - außer mit ausbuchen { grund } (Skonto, Rundung, Kulanz): dann gilt
+ * der Beleg als bezahlt und die Differenz steht im Beleg.
+ * Liefert { beleg, voll, rest, ueberzahlt }. Ob eine Rechnung bezahlt ist,
+ * steht zusätzlich im Projektstatus - das setzt der Aufrufer bei voll.
+ */
+export function zahlungBuchen(beleg, offen, zahlung, { ausbuchen = null } = {}) {
+  const betrag = rundeCent(Number(String(zahlung?.betrag ?? '').replace(',', '.')));
+  if (!(betrag > 0)) throw new Error('Bitte einen Betrag über 0 € eingeben.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(zahlung?.datum || '')) throw new Error('Bitte das Datum der Zahlung angeben.');
+  const vorher = rundeCent(Number(offen) || 0);
+  const rest = rundeCent(vorher - betrag);
+  const eintrag = { ...zahlung, betrag, id: zahlung.id || `z${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` };
+  const bisher = beleg.teilzahlungen || [];
+  const differenz = rest > 0.004 && ausbuchen ? { betrag: rest, grund: String(ausbuchen.grund || '').trim().slice(0, 120) || 'Differenz ausgebucht', datum: zahlung.datum } : null;
+  const voll = rest <= 0.004 || !!differenz;
+  if (!voll) return { beleg: { ...beleg, teilzahlungen: [...bisher, eintrag] }, voll: false, rest, ueberzahlt: 0 };
+  // Voll bezahlt: einzelne Zahlung wie bisher nur in "zahlung"; nach Teilzahlungen alle in der Liste
+  const neu = { ...beleg, bezahlt: true, bezahltAm: zahlung.datum, zahlung: eintrag, ...(bisher.length ? { teilzahlungen: [...bisher, eintrag] } : {}), ...(differenz ? { differenz } : {}) };
+  return { beleg: neu, voll: true, rest: 0, ueberzahlt: rest < -0.004 ? rundeCent(-rest) : 0 };
+}
+
 /** Alle unbezahlten Rechnungen und Abschläge aus den Projekten. */
 export function offenePosten(projekte, heute = isoDatum(new Date())) {
   const liste = [];
@@ -898,8 +961,10 @@ export function offenePosten(projekte, heute = isoDatum(new Date())) {
     const letzte = (o.beleg.mahnungen || []).at(-1) || null;
     // Gutschriften zu dieser Rechnung mindern den offenen Betrag
     const gutschrift = gutschriftSumme(o.projekt, o.beleg.nummer);
-    return { ...o, betrag: rundeCent(belegBetraege(o.beleg).zahlbetrag - gutschrift), gutschrift, ueberfaellig, letzteMahnung: letzte, mahnstufe: letzte?.stufe || 0 };
-  }).filter((o) => !(o.gutschrift > 0) || o.betrag > 0).sort((a, b) => b.ueberfaellig - a.ueberfaellig);
+    // Teilzahlungen mindern den offenen Betrag
+    const gezahlt = teilzahlungsSumme(o.beleg);
+    return { ...o, betrag: rundeCent(belegBetraege(o.beleg).zahlbetrag - gutschrift - gezahlt), gutschrift, gezahlt, ueberfaellig, letzteMahnung: letzte, mahnstufe: letzte?.stufe || 0 };
+  }).filter((o) => !(o.gutschrift > 0 || o.gezahlt > 0) || o.betrag > 0).sort((a, b) => b.ueberfaellig - a.ueberfaellig);
 }
 
 /** Zinssatz p. a. nach § 288 BGB: Basiszins + 5 (Verbraucher) bzw. + 9 Prozentpunkte (Unternehmen). */
@@ -927,7 +992,8 @@ export function erstelleMahnung(beleg, { betrieb = {}, kunde = null, stufe, gebu
   const info = MAHNSTUFEN.find((m) => m.stufe === st);
   if (!info) throw new Error('Unbekannte Mahnstufe.');
   // Gutschriften zu diesem Beleg mindern die Forderung
-  const hauptforderung = rundeCent(belegBetraege(beleg).zahlbetrag - (Number(gutschrift) || 0));
+  const bereitsGezahlt = teilzahlungsSumme(beleg);
+  const hauptforderung = rundeCent(belegBetraege(beleg).zahlbetrag - (Number(gutschrift) || 0) - bereitsGezahlt);
   if (!(hauptforderung > 0)) throw new Error('Für diesen Beleg ist nichts offen.');
   const geb = rundeCent(Number(String(gebuehr ?? vorschlagMahngebuehr(st, { betrieb, kunde, beleg })).replace(',', '.')) || 0);
   if (geb < 0) throw new Error('Die Gebühr darf nicht negativ sein.');
@@ -943,6 +1009,7 @@ export function erstelleMahnung(beleg, { betrieb = {}, kunde = null, stufe, gebu
     datum: heute,
     frist: plusTage(heute, frist),
     hauptforderung,
+    ...(bereitsGezahlt > 0 ? { bereitsGezahlt } : {}),
     gebuehr: geb,
     gebuehrenBisher,
     zinsen: zinsBetrag,
@@ -1223,7 +1290,7 @@ const LINK_BETRIEB = ['firmenname', 'inhaber', 'strasse', 'plz', 'ort', 'telefon
   'iban', 'bic', 'bank', 'kontoinhaber', 'kleinunternehmer', 'steuersatz', 'logoDataUrl', 'logoPosition', 'logoGroesse',
   'angebotSchlusstext', 'widerrufText', 'agbText'];
 const LINK_KUNDE = ['firma', 'anrede', 'vorname', 'nachname', 'strasse', 'plz', 'ort', 'kundennummer'];
-const LINK_POSITION = ['id', 'art', 'gewerk', 'bezeichnung', 'beschreibung', 'einheit', 'menge', 'einzelpreis', 'aufmass', 'variante', 'alternativZu'];
+const LINK_POSITION = ['id', 'art', 'gewerk', 'bezeichnung', 'beschreibung', 'einheit', 'menge', 'einzelpreis', 'aufmass', 'variante', 'alternativZu', 'abschnitt'];
 
 const nimm = (obj, felder) => Object.fromEntries(felder.filter((f) => obj?.[f] !== undefined && obj?.[f] !== null && obj?.[f] !== '').map((f) => [f, obj[f]]));
 
@@ -1445,11 +1512,16 @@ export function lexwareAngebot(p, betrieb, contactId) {
   });
   // Alternativen hängen als Unterposition an ihrer Bezugsposition, Bedarfspositionen sind "optional"
   const unter = (pos) => alle.filter((x) => alternativBezug(alle, x)?.id === pos.id).map((x) => ({ ...item(x), alternative: true }));
-  const lineItems = alle.filter((pos) => !alternativBezug(alle, pos)).map((pos) => {
+  const zeile = (pos) => {
     const subItems = VARIANTEN[pos.variante] ? [] : unter(pos);
     return { ...item(pos), ...(VARIANTEN[pos.variante] ? { optional: true } : {}), ...(subItems.length ? { subItems } : {}) };
-  });
-  if (!lineItems.length) throw new Error('Das Angebot hat keine Positionen.');
+  };
+  const haupt = alle.filter((pos) => !alternativBezug(alle, pos));
+  // Eigene Gliederung: je Titel eine Textzeile, darunter die Positionen
+  const lineItems = hatGliederung(haupt)
+    ? gruppiere(haupt).flatMap((g) => [{ type: 'text', name: kuerze(g.titel, 255), description: `Zwischensumme netto ${formatEuro(g.netto)}` }, ...g.positionen.map(({ pos }) => zeile(pos))])
+    : haupt.map(zeile);
+  if (!lineItems.some((x) => x.type !== 'text')) throw new Error('Das Angebot hat keine Positionen.');
   if (lineItems.reduce((n, x) => n + 1 + (x.subItems?.length || 0), 0) > 300) throw new Error('Lexware erlaubt höchstens 300 Positionen.');
   const q = {
     voucherDate: lexZeit(p.angebot.datum),

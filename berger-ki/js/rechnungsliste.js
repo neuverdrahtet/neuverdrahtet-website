@@ -7,12 +7,13 @@ export const RE_FILTER = { offen: 'Offen', ueberfaellig: 'Überfällig', bezahlt
 const RECHNUNGSARTEN = ['rechnung', 'abschlag', 'gutschrift', 'storno'];
 const rund = (n) => Math.round(n * 100) / 100;
 
-/** offen | ueberfaellig | bezahlt | storniert | gutschrift | storno */
+/** offen | teilbezahlt | ueberfaellig | bezahlt | storniert | gutschrift | storno */
 export function rechnungStand(b) {
   if (b.typ === 'gutschrift' || b.typ === 'storno') return b.typ;
   if (b.storniert) return 'storniert';
   if (b.bezahlt) return 'bezahlt';
-  return b.ueberfaellig ? 'ueberfaellig' : 'offen';
+  if (b.ueberfaellig) return 'ueberfaellig';
+  return (b.beleg?.teilzahlungen || []).length ? 'teilbezahlt' : 'offen';
 }
 
 /**
@@ -31,7 +32,7 @@ export function ausgangsrechnungen(projekte = [], kunden = [], { betrieb = {}, h
       const op = offenBetrag.get(`${b.projekt.id}|${b.nummer}`);
       return {
         ...b, stand: st, kunde: kName[b.projekt.kundeId] || '',
-        offen: ['offen', 'ueberfaellig'].includes(st) ? (op ? op.betrag : b.betrag) : 0,
+        offen: ['offen', 'teilbezahlt', 'ueberfaellig'].includes(st) ? (op ? op.betrag : b.betrag) : 0,
         faelligAm: b.beleg.faelligAm || '', bezahltAm: st === 'bezahlt' ? b.beleg.bezahltAm || '' : '',
         tageUeber: op?.ueberfaellig || 0, mahnstufe: op?.mahnstufe || 0,
       };
@@ -40,7 +41,7 @@ export function ausgangsrechnungen(projekte = [], kunden = [], { betrieb = {}, h
   const s = String(suche || '').toLowerCase().trim();
   const zeilen = alle
     .filter((z) => !jahr || String(z.datum || '').startsWith(jahr))
-    .filter((z) => stand === 'alle' || (stand === 'offen' ? ['offen', 'ueberfaellig'].includes(z.stand) : z.stand === stand))
+    .filter((z) => stand === 'alle' || (stand === 'offen' ? ['offen', 'teilbezahlt', 'ueberfaellig'].includes(z.stand) : z.stand === stand))
     .filter((z) => !s || `${z.nummer} ${z.kunde} ${z.projekt.titel || ''} ${z.projekt.ort || ''}`.toLowerCase().includes(s))
     .sort((a, b) => (stand === 'offen' || stand === 'ueberfaellig' ? b.tageUeber - a.tageUeber || String(a.faelligAm).localeCompare(String(b.faelligAm)) : 0)
       || String(b.datum || '').localeCompare(String(a.datum || '')) || String(b.nummer).localeCompare(String(a.nummer)));
@@ -48,10 +49,10 @@ export function ausgangsrechnungen(projekte = [], kunden = [], { betrieb = {}, h
   const imJahr = alle.filter((z) => !jahr || String(z.datum || '').startsWith(jahr));
   const summe = (f) => rund(imJahr.filter(f).reduce((n, z) => n + (z.offen || 0), 0));
   const summen = {
-    offen: summe((z) => z.stand === 'offen' || z.stand === 'ueberfaellig'),
+    offen: summe((z) => ['offen', 'teilbezahlt', 'ueberfaellig'].includes(z.stand)),
     ueberfaellig: summe((z) => z.stand === 'ueberfaellig'),
     bezahlt: rund(imJahr.filter((z) => z.stand === 'bezahlt').reduce((n, z) => n + z.betrag, 0)),
-    anzahl: { offen: imJahr.filter((z) => ['offen', 'ueberfaellig'].includes(z.stand)).length, ueberfaellig: imJahr.filter((z) => z.stand === 'ueberfaellig').length, bezahlt: imJahr.filter((z) => z.stand === 'bezahlt').length, alle: imJahr.length },
+    anzahl: { offen: imJahr.filter((z) => ['offen', 'teilbezahlt', 'ueberfaellig'].includes(z.stand)).length, ueberfaellig: imJahr.filter((z) => z.stand === 'ueberfaellig').length, bezahlt: imJahr.filter((z) => z.stand === 'bezahlt').length, alle: imJahr.length },
   };
   return { zeilen, summen, jahre };
 }
@@ -60,7 +61,7 @@ export function ausgangsrechnungen(projekte = [], kunden = [], { betrieb = {}, h
 export function rechnungenCsv(zeilen) {
   const zahl = (n) => (Number(n) || 0).toFixed(2).replace('.', ',');
   const feld = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const STAND = { offen: 'offen', ueberfaellig: 'überfällig', bezahlt: 'bezahlt', storniert: 'storniert', gutschrift: 'Gutschrift', storno: 'Storno' };
+  const STAND = { offen: 'offen', teilbezahlt: 'teilbezahlt', ueberfaellig: 'überfällig', bezahlt: 'bezahlt', storniert: 'storniert', gutschrift: 'Gutschrift', storno: 'Storno' };
   const ART = { rechnung: 'Rechnung', abschlag: 'Abschlagsrechnung', gutschrift: 'Gutschrift', storno: 'Stornorechnung' };
   const kopf = ['Nummer', 'Art', 'Datum', 'Fällig', 'Kunde', 'Projekt', 'Betrag', 'Offen', 'Stand', 'Bezahlt am'];
   return [kopf.join(';'), ...zeilen.map((z) => [feld(z.nummer), ART[z.typ], z.datum || '', z.faelligAm, feld(z.kunde), feld(z.projekt.titel || ''), zahl(z.betrag), zahl(z.offen), STAND[z.stand], z.bezahltAm].join(';'))].join('\r\n');

@@ -1,7 +1,7 @@
 // Angebot und Rechnung als PDF (jsPDF + AutoTable, lokal unter vendor/).
 import {
   dauerMinuten, zeitStunden,
-  gruppiereNachArt, summen, formatEuro, formatDatum, formatMenge, positionsBetrag,
+  gruppiere, summen, formatEuro, formatDatum, formatMenge, positionsBetrag,
   kundenAnschrift, briefAnrede, anzeigeTitel,
   logoHoehe, belegBetraege, zeitBestaetigungGueltig, heuteIso,
   aufmassPositionen, aufmassFormel, aufmassWert, aufmassMenge,
@@ -379,7 +379,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   const steuer = istRechnung ? belegSteuer(re) : steuerFuer(betrieb, projekt);
 
   // Positionen
-  const gruppen = gruppiereNachArt(positionen);
+  const gruppen = gruppiere(positionen);
   const body = [];
   const gpText = (pos) => (VARIANTEN[pos.variante] ? `(${fE(variantenBetrag(pos))})` : pos.ohneGb ? (pos.gaeb?.art === 'alternativ' ? 'Alternative' : pos.gaeb?.art === 'entfaellt' ? tt('entfällt', 'omitted') : tt('nur EP', 'unit price only')) : fE(positionsBetrag(pos)));
   // Positionsnummern (für "Alternative zu Pos. 1.2") und Kennzeichnung der Bedarfs-/Alternativpositionen
@@ -413,7 +413,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
       body.push([positionen.length > 1 ? `${pi + 1}  ${text}` : text, fM(pos.menge), einh(pos.einheit), fE(pos.einzelpreis), fE(positionsBetrag(pos))]);
     });
   } else gruppen.forEach((g, gi) => {
-    const gTitel = en ? ART_TITEL_EN[g.id] || g.titel : g.titel;
+    const gTitel = en && !g.gliederung ? ART_TITEL_EN[g.id] || g.titel : g.titel;
     const kopf = g.id === 'arbeit' && !istStorno ? `${gi + 1}. ${gTitel} (${tt('ca.', 'approx.')} ${fM(g.stunden)} ${tt('Std.', 'h')})` : `${gi + 1}. ${gTitel}`;
     if (detailgrad === 'abschnitte') {
       body.push([{ content: kopf, styles: { fontStyle: 'bold' } }, '', '', '', fE(g.netto)]);
@@ -804,7 +804,9 @@ export async function mahnungPdf({ projekt, betrieb, kunde, beleg, mahnung }) {
   doc.text(zeilen, RAND, y);
   y += zeilen.length * 4.6 + 6;
 
-  const body = [[en ? `${beleg.abschlag ? 'Interim invoice' : 'Invoice'} ${beleg.nummer} dated ${fD(beleg.datum)}` : `${beleg.abschlag ? 'Abschlagsrechnung' : 'Rechnung'} ${beleg.nummer} vom ${formatDatum(beleg.datum)}`, fE(mahnung.hauptforderung)]];
+  const gezahlt = Number(mahnung.bereitsGezahlt) || 0;
+  const body = [[en ? `${beleg.abschlag ? 'Interim invoice' : 'Invoice'} ${beleg.nummer} dated ${fD(beleg.datum)}` : `${beleg.abschlag ? 'Abschlagsrechnung' : 'Rechnung'} ${beleg.nummer} vom ${formatDatum(beleg.datum)}`, fE(mahnung.hauptforderung + gezahlt)]];
+  if (gezahlt) body.push([en ? 'Less your payments received' : 'abzüglich Ihrer bisherigen Zahlungen', fE(-gezahlt)]);
   if (mahnung.gebuehrenBisher) body.push([en ? 'Reminder fees from previous reminders' : 'Mahngebühren aus früheren Mahnungen', fE(mahnung.gebuehrenBisher)]);
   if (mahnung.gebuehr) body.push([mahnung.gebuehr >= 40 && kunde?.firma ? (en ? 'Late payment lump sum (Section 288 (5) BGB)' : 'Verzugspauschale (§ 288 Abs. 5 BGB)') : (en ? 'Reminder fee' : 'Mahngebühr'), fE(mahnung.gebuehr)]);
   if (mahnung.zinsen) body.push([en ? `Default interest ${mengeEn(mahnung.zinssatz)}% p.a. for ${mahnung.zinsTage} days from ${fD(mahnung.zinsAb)}` : `Verzugszinsen ${formatMenge(mahnung.zinssatz)} % p. a. für ${mahnung.zinsTage} Tage ab ${formatDatum(mahnung.zinsAb)}`, fE(mahnung.zinsen)]);
