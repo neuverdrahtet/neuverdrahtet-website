@@ -476,7 +476,9 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   // QR-Code zum Bezahlen (GiroCode) links neben den Summen, wenn Platz ist
   // Kunde mit Lastschriftmandat: Einzug statt Überweisung (kein QR-Code)
   const lastschrift = istRechnung && !istStorno && !istGutschrift && bb?.zahlbetrag > 0 && perLastschrift(kunde, betrieb, String(re.datum || new Date().toISOString().slice(0, 10)));
-  const epc = istRechnung && !istStorno && !lastschrift && bb?.zahlbetrag > 0
+  // Online schon bezahlt (z. B. Anzahlung bei der Auftragserteilung): Quittungshinweis statt Zahlungsaufforderung
+  const onlineBezahlt = istRechnung && !istStorno && !istGutschrift && re.bezahlt && re.zahlung?.quelle === 'online' ? re.zahlung : null;
+  const epc = istRechnung && !istStorno && !lastschrift && !onlineBezahlt && bb?.zahlbetrag > 0
     ? girocodeFuerBeleg({ betrieb, betrag: bb.zahlbetrag, nummer: re.nummer, kundennummer: kunde?.kundennummer }) : null;
   let epcGezeichnet = false;
   let epcEnde = 0;
@@ -537,7 +539,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     if (istGutschrift) schluss.push(`This invoice correction reduces the amount of invoice ${re.bezug?.nummer || ''}. If the invoice has already been paid, we will refund the amount or offset it against open receivables; otherwise please only pay the remaining amount.`);
     else if (istStorno) schluss.push('Any amount already paid will be refunded or offset against open receivables. This cancellation invoice cancels the above invoice in full.');
     else if (istRechnung) {
-      if (lastschrift) schluss.push(vorabInfoEn({ betrag: bb.zahlbetrag, faelligAm: re.faelligAm || re.datum, mandat: kunde.sepa, betrieb }));
+      if (onlineBezahlt) schluss.push(`The amount of ${fE(onlineBezahlt.betrag)} was paid online on ${fD(onlineBezahlt.datum)}. Thank you – there is nothing left to pay.`);
+      else if (lastschrift) schluss.push(vorabInfoEn({ betrag: bb.zahlbetrag, faelligAm: re.faelligAm || re.datum, mandat: kunde.sepa, betrieb }));
       else schluss.push(Number(re.zahlungszielTage) === 0
         ? `Please transfer the amount of ${fE(bb.zahlbetrag)} immediately without deduction to the account below, quoting invoice number ${re.nummer}.`
         : `Please transfer the amount of ${fE(bb.zahlbetrag)} by ${fD(re.faelligAm)} without deduction to the account below, quoting invoice number ${re.nummer}.`);
@@ -558,7 +561,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     schluss.push('Ein bereits gezahlter Betrag wird Ihnen erstattet bzw. mit offenen Forderungen verrechnet. Diese Stornorechnung hebt die genannte Rechnung vollständig auf.');
   } else if (istRechnung) {
     const betrag = fE(bb.zahlbetrag);
-    if (lastschrift) schluss.push(vorabInfo({ betrag: bb.zahlbetrag, faelligAm: re.faelligAm || re.datum, mandat: kunde.sepa, betrieb }));
+    if (onlineBezahlt) schluss.push(`Den Betrag von ${fE(onlineBezahlt.betrag)} haben Sie am ${fD(onlineBezahlt.datum)} bereits online bezahlt. Vielen Dank – es ist nichts mehr zu überweisen.`);
+    else if (lastschrift) schluss.push(vorabInfo({ betrag: bb.zahlbetrag, faelligAm: re.faelligAm || re.datum, mandat: kunde.sepa, betrieb }));
     else schluss.push(Number(re.zahlungszielTage) === 0
       ? `Bitte überweisen Sie den Betrag von ${betrag} sofort ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`
       : `Bitte überweisen Sie den Betrag von ${betrag} bis zum ${fD(re.faelligAm)} ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`);
@@ -1645,14 +1649,13 @@ export async function protokollPdf({ projekt, pr, betrieb, kunde, fotos = [], bl
  * GiroCode zeichnen (Kasten mit QR-Code und kurzer Erklärung). Liefert das
  * neue y. Der Code ist 28 mm groß; Banking-Apps lesen ihn ab etwa 2 cm.
  */
-function zeichneGirocode(doc, text, { x, y, betrag, dunkel, grau, mm = 28, breite = 170, en = false }) {
+/** QR-Code als Vektor zeichnen (x, y = linke obere Ecke inkl. Ruhezone, mm = Kantenlänge). */
+function zeichneQr(doc, text, { x, y, mm, ruhe = 2 }) {
   const { groesse, dunkel: istDunkel } = qrMatrix(text);
-  const ruhe = 2; // Ruhezone in Modulen (innerhalb des weißen Kastens)
   const m = mm / (groesse + 2 * ruhe);
-  doc.setDrawColor(220).setLineWidth(0.3).roundedRect(x, y, breite, mm + 4, 2, 2);
   doc.setFillColor(0, 0, 0);
-  const x0 = x + 2 + ruhe * m;
-  const y0 = y + 2 + ruhe * m;
+  const x0 = x + ruhe * m;
+  const y0 = y + ruhe * m;
   for (let r = 0; r < groesse; r++) {
     // Nebeneinanderliegende dunkle Module als ein Rechteck (kleineres PDF)
     let c = 0;
@@ -1664,6 +1667,11 @@ function zeichneGirocode(doc, text, { x, y, betrag, dunkel, grau, mm = 28, breit
       c = ende + 1;
     }
   }
+}
+
+function zeichneGirocode(doc, text, { x, y, betrag, dunkel, grau, mm = 28, breite = 170, en = false }) {
+  doc.setDrawColor(220).setLineWidth(0.3).roundedRect(x, y, breite, mm + 4, 2, 2);
+  zeichneQr(doc, text, { x: x + 2, y: y + 2, mm });
   const tx = x + mm + 7;
   const schmal = breite < 120;
   doc.setFont('helvetica', 'bold').setFontSize(schmal ? 9 : 10).setTextColor(...dunkel).text(en ? (schmal ? ['Pay easily', 'by QR code'] : 'Pay easily by QR code') : schmal ? ['Bequem bezahlen', 'per QR-Code'] : 'Bequem bezahlen per QR-Code', tx, y + 7);
@@ -2025,4 +2033,30 @@ export async function projektmappePdf({ projekt, betrieb, kunde, deckblatt, leis
   ziel.setAuthor(betrieb.firmenname || '');
   const bytes = await ziel.save();
   return { blob: new Blob([bytes], { type: 'application/pdf' }), dateiname: `Projektmappe_${dateiTeil(anzeigeTitel(projekt)).slice(0, 50)}_${heuteIso()}.pdf` };
+}
+
+/** QR-Aushang zum Stempeln (A4): großer Code, Baustelle, kurze Anleitung. */
+export async function stempelAushangPdf({ projekt, betrieb, url, adresse = '' }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  doc.setFont('helvetica', 'bold').setFontSize(15).setTextColor(...dunkel).text(betrieb.firmenname || '', 105, 24, { align: 'center' });
+  doc.setFontSize(30).setTextColor(0).text('Zeiterfassung', 105, 44, { align: 'center' });
+  doc.setFont('helvetica', 'normal').setFontSize(14).setTextColor(...grau).text('Beim Kommen und Gehen scannen', 105, 54, { align: 'center' });
+  const mm = 120;
+  zeichneQr(doc, url, { x: 105 - mm / 2, y: 64, mm, ruhe: 3 });
+  let y = 64 + mm + 14;
+  doc.setFont('helvetica', 'bold').setFontSize(18).setTextColor(...dunkel);
+  const titel = doc.splitTextToSize(anzeigeTitel(projekt), BREITE);
+  doc.text(titel, 105, y, { align: 'center' });
+  y += titel.length * 8;
+  if (adresse) { doc.setFont('helvetica', 'normal').setFontSize(12).setTextColor(0).text(doc.splitTextToSize(adresse, BREITE), 105, y, { align: 'center' }); y += 10; }
+  doc.setFontSize(10.5).setTextColor(...grau);
+  const anleitung = [
+    '1. Handy-Kamera oder in der App „QR an der Baustelle scannen“ auf den Code richten.',
+    '2. Die Arbeitszeit startet auf dieser Baustelle (beim zweiten Scan: Arbeit beenden).',
+    'Nur für Mitarbeiter, die dieser Baustelle zugeteilt sind.',
+  ];
+  doc.text(anleitung, 105, Math.max(y + 4, 250), { align: 'center', lineHeightFactor: 1.5 });
+  doc.setFontSize(7.5).text('Hängt der Aushang nicht mehr an der Baustelle, im Projekt einen neuen Code erzeugen – der alte gilt dann nicht mehr.', 105, 287, { align: 'center' });
+  return { blob: doc.output('blob'), dateiname: `QR-Stempeln_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
 }

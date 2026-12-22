@@ -34,13 +34,14 @@ import { unterschreibenLassen } from './unterschrift.js';
 import { regiebericht, regieAbrechnen, regieAbrechnungZurueck, regieStatus, regieKurz, regieStunden, REGIE_STATUS_TEXT } from './regie.js';
 import { regieFormular, regieZusammenfassung } from './regie-ansicht.js';
 import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
-import { ZAHLUNGSPLAN_VORLAGEN, zahlungsplan, planAusVorlage, ratenStand, naechsteRate, planAenderbar, planSumme } from './zahlungsplan.js';
+import { ZAHLUNGSPLAN_VORLAGEN, zahlungsplan, planAusVorlage, ratenStand, naechsteRate, planAenderbar, planSumme, anzahlungFuerLink, anzahlungUebernehmen } from './zahlungsplan.js';
 import { NACHFASS_MODI, NACHFASS_TEXT_STANDARD, nachfassEinstellungen, nachfassFaellig, nachfassMail, mitNachfassung, nachfassStand } from './nachfassen.js';
 import { links, terminLinks, rechnungLinks, portale, umfrageLinks } from './links.js';
+import { TERMIN_ERINNERUNG_MODI, terminErinnerungModus, terminErinnerungenFaellig, terminErinnerungText, terminZeitText, telefonRoh } from './kundeninfo.js';
 import { UMFRAGE_KRITERIEN, umfrageFaellig, umfrageAbTagen, umfrageNachricht, umfrageLinkInhalt, umfrageAntwortUebernehmen, umfrageAuswertung, umfrageSchnitt } from './zufriedenheit.js';
 import { markiereFoto } from './markieren.js';
 import { PORTAL_TAGE, portalInhalt, portalPdfs, pruefwert, dateiId } from './portal.js';
-import { rechnungLinkInhalt, paypalMeName, mitBezahllink, onlineZahlung } from './zahllink.js';
+import { rechnungLinkInhalt, paypalMeName, mitBezahllink, onlineZahlung, onlineAnzahlung } from './zahllink.js';
 import { kalender } from './kalender.js';
 import { TERMIN_ARTEN, freieSlots, slotsPruefen, terminLinkInhalt, reservierteSlots, terminAntwortUebernehmen } from './terminwahl.js';
 import { werkora, lexware } from './anbindung.js';
@@ -100,7 +101,7 @@ import {
   bauzeitenplan, vorgang as bzVorgang, berechne as bzBerechne, zeitachse as bzZeitachse, kw as bzKw, verschiebe as bzVerschiebe, fortschritt as bzFortschritt,
   freieTage as bzFrei, naechsterArbeitstag, ausVorlage as bzAusVorlage, VORLAGEN as BZ_VORLAGEN, tafelDaten as bzTafelDaten, heuteImPlan as bzHeute,
 } from './bauzeitenplan.js';
-import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
+import { istMitarbeiterRolle, stempelQrUrl, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
   einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv, dekodiere, artikelNachNr,
@@ -385,7 +386,12 @@ function route({ scroll = 0 } = {}) {
     plattform.ersetze(`#/p/${encodeURIComponent(teile[1])}`);
     return;
   }
-  if (teile[0] === 'k' && teile[1]) {
+  if (teile[0] === 'stempel' && teile[1]) {
+    // QR-Aushang im Büro-Konto geöffnet: Stempeln geht nur in der Mitarbeiter-App
+    history.replaceState(null, '', `#/p/${teile[1]}`);
+    toast('Dieser QR-Code ist zum Stempeln für Mitarbeiter – hier ist das Projekt.', 'info');
+    render = () => renderProjekt(teile[1]);
+  } else if (teile[0] === 'k' && teile[1]) {
     render = () => renderKunde(teile[1]);
   } else if (teile[0] === 'p' && teile[1]) {
     render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : teile[2] === 'bauzeiten' ? () => renderBauzeiten(teile[1]) : teile[2] === 'plaene' ? () => renderPlaene(teile[1]) : teile[2] === 'plan' && teile[3] ? () => renderPlan(teile[1], teile[3]) : teile[2] === 'pruefung' && teile[3] ? () => renderPruefung(teile[1], teile[3]) : teile[2] === 'geraete' && teile[3] ? () => renderGeraetepruefung(teile[1], teile[3]) : teile[2] === 'protokoll' && teile[3] ? () => renderProtokoll(teile[1], teile[3]) : () => renderProjekt(teile[1]);
@@ -1171,6 +1177,15 @@ async function renderProjekte() {
     aufgaben.push({ art: 'geraete', projekt: f.projekt, titel: `Geräteprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.gp.bereich ? `${f.gp.bereich} · ` : ''}ab ${formatDatum(f.naechste)}` });
   }
   if (!mitarbeiterModus) aufgaben.push(...gewaehrAufgaben(projekte, heuteIso(), betrieb), ...netzAufgaben(projekte, heuteIso()), ...vobAufgaben(projekte, heuteIso()));
+  if (!mitarbeiterModus) {
+    const erModus = terminErinnerungModus(betrieb);
+    const autoMail = erModus === 'auto' && mail.bereit();
+    const erFaellig = terminErinnerungenFaellig(projekte, kundenById, { heute: heuteIso(), modus: erModus });
+    for (const f of erFaellig.filter((x) => !(autoMail && x.kunde.email))) {
+      aufgaben.push({ art: 'erinnerung', projekt: f.projekt, termin: f.termin, titel: `An ${f.termin.titel && f.termin.titel !== 'Termin' ? f.termin.titel : 'Termin'} erinnern`, sub: terminZeitText(f.termin) });
+    }
+    if (autoMail && erFaellig.some((x) => x.kunde.email)) setTimeout(() => automatischErinnern(), 0);
+  }
   const umfrageAn = !mitarbeiterModus && betrieb.umfrageAktiv !== false;
   if (umfrageAn) {
     for (const f of umfrageFaellig(projekte, { heute: heuteIso(), ab: umfrageAbTagen(betrieb) })) {
@@ -1209,7 +1224,7 @@ async function renderProjekte() {
     .filter((a, i, l) => l.findIndex((x) => x.id === a.id) === i);
   if (kalEinst().auto && kalender.bereit() && Date.now() - (kalEinst().letzter?.zeit || 0) > 10 * 60000) planeKalenderAbgleich(500);
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
-  setTimeout(() => synchronisiereLinks(projekte), 0);
+  setTimeout(() => synchronisiereLinks(projekte).then(() => synchronisiereAnzahlungen(projekte)), 0);
   setTimeout(() => synchronisiereTerminLinks(projekte), 0);
   setTimeout(() => synchronisiereUmfragen(projekte), 0);
   setTimeout(() => synchronisiereZahlLinks(projekte), 0);
@@ -1220,7 +1235,7 @@ async function renderProjekte() {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨' };
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
   view.innerHTML = `
@@ -1260,6 +1275,7 @@ async function renderProjekte() {
             </a>
             ${a.art === 'nachfassen' ? `<button type="button" class="btn sekundaer klein-btn" data-nachgefasst="${esc(a.projekt.id)}" title="Heute nachgefasst">✓ Erledigt</button>`
     : a.art === 'bewertung' ? `<button type="button" class="btn sekundaer klein-btn" data-bewertung="${esc(a.projekt.id)}">⭐ Anfragen</button>`
+      : a.art === 'erinnerung' ? `<button type="button" class="btn sekundaer klein-btn" data-erinnern="${esc(a.projekt.id)}" data-termin="${esc(a.termin.id)}">🔔 Senden</button>`
       : a.art === 'umfrage' || a.art === 'kritik' ? `<button type="button" class="btn sekundaer klein-btn" data-umfrage="${esc(a.projekt.id)}">${a.art === 'kritik' ? 'Ansehen' : '📝 Senden'}</button>` : '<span class="pfeil">›</span>'}
           </div>`).join('')}
         ${aufgaben.length > 8 ? `<p class="mute klein" style="margin:8px 12px">… und ${aufgaben.length - 8} weitere</p>` : ''}
@@ -1407,6 +1423,11 @@ async function renderProjekte() {
   view.querySelectorAll('[data-bewertung]').forEach((b) => b.addEventListener('click', () => {
     const p = projekte.find((x) => x.id === b.dataset.bewertung);
     if (p) bewertungSheet(p);
+  }));
+  view.querySelectorAll('[data-erinnern]').forEach((b) => b.addEventListener('click', () => {
+    const p = projekte.find((x) => x.id === b.dataset.erinnern);
+    const t = (p?.termine || []).find((x) => x.id === b.dataset.termin);
+    if (p && t) erinnerungSheet(p, t);
   }));
   view.querySelectorAll('[data-umfrage]').forEach((b) => b.addEventListener('click', () => {
     const p = projekte.find((x) => x.id === b.dataset.umfrage);
@@ -2051,7 +2072,7 @@ async function renderProjekt(id) {
   const steuerArt = steuerP.steuerart;
   const steuerFest = !!(p.rechnung && !p.rechnung.storno) || (p.abschlaege || []).some((a) => !a.storno);
   const sum = { ...summen(pos, steuerP), steuersatz: steuerP.steuersatz };
-  setTimeout(() => synchronisiereLinks([p]), 0);
+  setTimeout(() => synchronisiereLinks([p]).then(() => synchronisiereAnzahlungen([p])), 0);
   setTimeout(() => synchronisiereTerminLinks([p]), 0);
   if (p.umfrage?.status === 'offen') setTimeout(() => synchronisiereUmfragen([p]), 0);
   setTimeout(() => synchronisiereZahlLinks([p]), 0);
@@ -2268,6 +2289,7 @@ async function renderProjekt(id) {
   view.querySelector('#tagebuch')?.addEventListener('click', () => tagebuchSheet(p));
   view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
   view.querySelector('#checkliste')?.addEventListener('click', () => checklisteSheet(p));
+  view.querySelector('#stempel-qr')?.addEventListener('click', () => stempelQrSheet(p).catch((err) => toast(err.message, 'fehler')));
   view.querySelector('#projektmappe')?.addEventListener('click', () => projektmappeSheet(p).catch((err) => toast(err.message, 'fehler')));
   view.querySelector('#protokoll-neu')?.addEventListener('click', () => protokollNeuDialog(p));
   view.querySelectorAll('[data-folge]').forEach((b) => b.addEventListener('click', () => {
@@ -3468,12 +3490,21 @@ function bindeLinkBlock(s, holeP, kunde, detailgrad, texteVorbereiten) {
         const inhalt = { ...linkInhalt(p, linkBetrieb, kunde, { detailgrad: detailgrad() }), anhaenge: t.wahl?.anhaenge || anhangVorschlag({ betrieb, kunde, typ: 'angebot', beleg: p.angebot }) };
         if (!inhalt.anhaenge.agb) delete inhalt.betrieb.agbText;
         if (!inhalt.anhaenge.widerruf) delete inhalt.betrieb.widerrufText;
+        // Zahlungsplan + Stripe: erste Rate gleich nach der Online-Annahme bezahlbar
+        let anzahlung = null;
+        if ((p.zahlungsplan || []).length > 1 && betrieb.anzahlungOnline !== false) {
+          try {
+            anzahlung = anzahlungFuerLink(p, betrieb, { stripeAktiv: !!(await holeStripeStatus()).aktiv, seite: new URL('angebot.html', location.href).href });
+            if (anzahlung) inhalt.zahlUrl = `${await kiServerBasis()}/api/zahlung`;
+          } catch { anzahlung = null; }
+          if (anzahlung) inhalt.anzahlung = anzahlung;
+        }
         await links.erstelle(token, nutzer.uid, { ...inhalt, meldeUrl: await pushMeldeUrl() });
         const neu = await speichereProjekt({
           ...p,
           status: ['kalkuliert', 'entwurf', 'fragen'].includes(p.status) ? 'versendet' : p.status,
           angebot: { ...p.angebot, versendetAm: p.angebot.versendetAm || heuteIso() },
-          angebotLink: { token, status: 'offen', erstelltAm: new Date().toISOString(), ablaufAm: inhalt.ablaufAm, kennung: positionenKennung(p.ergebnis?.positionen || []) },
+          angebotLink: { token, status: 'offen', erstelltAm: new Date().toISOString(), ablaufAm: inhalt.ablaufAm, kennung: positionenKennung(p.ergebnis?.positionen || []), ...(anzahlung ? { anzahlung: { status: 'offen', betrag: anzahlung.betrag, rateId: anzahlung.rateId } } : {}) },
         });
         dokumentSheet(neu, 'angebot');
         toast('Link erstellt – jetzt „Link senden“ tippen', 'ok');
@@ -3517,6 +3548,69 @@ async function synchronisiereLinks(projekte) {
     }
   } finally { linkPruefungLaeuft = false; }
   if (geaendert && plattform.pfad() === vorher && !document.getElementById('sheet-bg')) route();
+}
+
+// Anzahlung nach Online-Annahme: bezahlt -> Abschlagsrechnung für die Rate
+// erstellen (bzw. vorhandene nehmen) und als bezahlt buchen.
+const anzahlungGeprueft = new Map();
+let anzahlungPruefungLaeuft = false;
+async function synchronisiereAnzahlungen(projekte) {
+  if (!links.verfuegbar || anzahlungPruefungLaeuft) return;
+  const jetzt = Date.now();
+  const offen = projekte.filter((p) => !p._geloescht && p.angebotLink?.status === 'angenommen' && p.angebotLink.anzahlung?.status === 'offen'
+    && !(jetzt - (anzahlungGeprueft.get(p.angebotLink.token) || 0) < 15000));
+  if (!offen.length) return;
+  anzahlungPruefungLaeuft = true;
+  const vorher = plattform.pfad();
+  let geaendert = 0;
+  try {
+    for (const p of offen.slice(0, 10)) {
+      const token = p.angebotLink.token;
+      anzahlungGeprueft.set(token, jetzt);
+      let link = await links.lies(token).catch(() => null);
+      if (link?.anzahlung?.status === 'offen' && link.anzahlung.checkoutAm && !DEMO_MODUS) {
+        // Kunde war bei Stripe, Seite evtl. vorher geschlossen: dort nachsehen
+        const r = await ki.zahlung.pruefen(token, 'anzahlung').catch(() => null);
+        if (r?.status === 'bezahlt') link = (await links.lies(token).catch(() => null)) || link;
+      }
+      const z = onlineAnzahlung(link);
+      if (!z) continue;
+      if (await bucheAnzahlung(p.id, token, link.anzahlung.rateId, z)) geaendert++;
+    }
+  } finally { anzahlungPruefungLaeuft = false; }
+  if (geaendert && plattform.pfad() === vorher && !document.getElementById('sheet-bg')) route();
+}
+
+async function bucheAnzahlung(projektId, token, rateId, z) {
+  let p = await store.get('projekte', projektId);
+  if (!p || p.angebotLink?.token !== token || p.angebotLink.anzahlung?.status !== 'offen') return false;
+  const zahlung = { datum: z.datum, betrag: z.betrag, name: z.name, zweck: z.zweck, umsatzId: z.umsatzId, quelle: 'online' };
+  const merke = async (pr, extra) => speichereProjekt({ ...pr, angebotLink: { ...pr.angebotLink, anzahlung: { ...pr.angebotLink.anzahlung, status: 'bezahlt', bezahltAm: z.datum, ...extra } } });
+  const plan = anzahlungUebernehmen(p, betrieb, { rateId, betrag: z.betrag });
+  try {
+    if (plan.art === 'neu') {
+      const { projekt: gespeichert, abschlag } = await mitNummer(p, (b, aktuell) => erstelleAbschlag(aktuell, b, {
+        prozent: plan.rate.prozent, text: plan.rate.text, zahlungszielTage: 0, rateId: plan.rate.id,
+      }));
+      p = await speichereProjekt(mitBeleg(gespeichert, abschlag, (x) => ({ ...x, bezahlt: true, bezahltAm: z.datum, zahlung })));
+      p = await merke(p, { abschlag: abschlag.nummer });
+      toast(`💶 Anzahlung ${formatEuro(z.betrag)} zu Angebot ${p.angebot.nummer} online bezahlt – Abschlagsrechnung ${abschlag.nummer} erstellt und als bezahlt gebucht`, 'ok');
+      await automatikNachRechnung(p, belegAus(p, abschlag.nummer)).catch((err) => console.warn('Automatik:', err?.message || err));
+      return true;
+    }
+    if (plan.art === 'vorhanden') {
+      p = await speichereProjekt(mitBeleg(p, plan.abschlag, (x) => ({ ...x, bezahlt: true, bezahltAm: z.datum, zahlung })));
+      await merke(p, { abschlag: plan.abschlag.nummer });
+      toast(`💶 Anzahlung ${formatEuro(z.betrag)} online bezahlt – Abschlagsrechnung ${plan.abschlag.nummer} als bezahlt gebucht`, 'ok');
+      return true;
+    }
+  } catch (err) {
+    console.warn('Anzahlung:', err?.message || err);
+    plan.grund = err.message;
+  }
+  await merke(p, { pruefen: plan.grund || 'bitte prüfen', zahlung });
+  toast(`⚠ Anzahlung ${formatEuro(z.betrag)} zu Angebot ${p.angebot?.nummer || ''} online erhalten, aber nicht automatisch gebucht: ${plan.grund || 'bitte prüfen'}`, 'fehler');
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -3615,6 +3709,7 @@ function baustelleAbschnitt(p) {
       <button type="button" class="zeile" id="tagebuch"><span class="aufgabe-icon" aria-hidden="true">📔</span><span class="zeile-main"><span class="zeile-titel">Bautagebuch</span><span class="zeile-sub">${tb ? `${tb} Eintr${tb === 1 ? 'ag' : 'äge'} · zuletzt ${esc(formatDatum(p.tagebuch.at(-1).datum))}` : 'Noch keine Einträge – KI formuliert aus Stichworten'}</span></span><span class="pfeil">›</span></button>
       <button type="button" class="zeile" id="maengel"><span class="aufgabe-icon" aria-hidden="true">⚠</span><span class="zeile-main"><span class="zeile-titel">Mängelliste</span><span class="zeile-sub">${(p.maengel || []).length ? `${offen} offen${ueber ? ` · ${ueber} über der Frist` : ''} · ${(p.maengel || []).length - offen} erledigt` : 'Keine Mängel erfasst'}</span></span><span class="pfeil">›</span></button>
       <button type="button" class="zeile" id="checkliste"><span class="aufgabe-icon" aria-hidden="true">✅</span><span class="zeile-main"><span class="zeile-titel">Baustellenende-Checkliste</span><span class="zeile-sub">${cl.erledigt} von ${cl.gesamt} erledigt</span></span><span class="pfeil">›</span></button>
+      ${teamZugangMoeglich() ? `<button type="button" class="zeile" id="stempel-qr"><span class="aufgabe-icon" aria-hidden="true">🔳</span><span class="zeile-main"><span class="zeile-titel">QR-Aushang zum Stempeln</span><span class="zeile-sub">${p.stempelQr ? 'Code aktiv – PDF erneut drucken oder neuen Code erzeugen' : 'Zum Aufhängen an der Baustelle: Monteure scannen beim Kommen und Gehen'}</span></span><span class="pfeil">›</span></button>` : ''}
       <button type="button" class="zeile" id="projektmappe"><span class="aufgabe-icon" aria-hidden="true">📚</span><span class="zeile-main"><span class="zeile-titel">Projektmappe (PDF)</span><span class="zeile-sub">Übergabe-Dokumentation: Deckblatt, Leistungen, Fotos, Protokolle, Pläne</span></span><span class="pfeil">›</span></button>
     </div>`;
 }
@@ -6456,6 +6551,92 @@ async function sendeNachfassung(projektId) {
   return speichereProjekt(mitNachfassung(p, { am: new Date().toISOString(), an: f.an, stufe: f.stufe }));
 }
 
+// ---------------------------------------------------------------------------
+// Termin-Erinnerung an den Kunden (Werktag vorher)
+// ---------------------------------------------------------------------------
+async function erinnerungTexte(p, t, kunde) {
+  const ma = await tafel.mitarbeiter().catch(() => []);
+  const namen = (p.mitarbeiterIds || []).map((id) => ma.find((m) => m.id === id)).filter(Boolean)
+    .map((m) => m.vorname || m.name || '').filter(Boolean);
+  const adresse = p.ort || [kunde.strasse, [kunde.plz, kunde.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  return terminErinnerungText({ betrieb, kunde, projekt: { titel: anzeigeTitel(p) }, termin: t, monteure: namen, adresse });
+}
+
+async function merkeErinnerung(projektId, terminId, daten) {
+  const frisch = await store.get('projekte', projektId);
+  if (!frisch) return;
+  await speichereProjekt({ ...frisch, termine: (frisch.termine || []).map((x) => (x.id === terminId ? { ...x, ...daten } : x)) });
+}
+
+async function erinnerungSheet(p, t) {
+  const kunde = (await store.get('kunden', p.kundeId)) || {};
+  const n = await erinnerungTexte(p, t, kunde);
+  const wa = whatsappNummer(kunde.mobil || kunde.telefon);
+  const kannSenden = !!kunde.email && mail.verfuegbar && mail.bereit();
+  const s = sheet(`
+    <h3>🔔 Kunden an den Termin erinnern</h3>
+    <p class="mute">${esc(kundenName(kunde) || 'Kunde')} · ${esc(terminZeitText(t))}</p>
+    <label class="feld"><span>Nachricht</span><textarea id="er-text" rows="12">${esc(n.text)}</textarea></label>
+    <div style="display:grid;gap:8px;margin-top:10px">
+    ${kannSenden ? `<button type="button" class="btn block" data-er="mail">✉️ Per E-Mail an ${esc(kunde.email)} senden</button>` : ''}
+    ${kunde.email ? `<button type="button" class="btn ${kannSenden ? 'sekundaer' : ''} block" data-er="mailto">E-Mail an ${esc(kunde.email)} vorbereiten</button>` : ''}
+    ${wa ? `<button type="button" class="btn sekundaer block" data-er="whatsapp">💬 Per WhatsApp an ${esc(kunde.mobil || kunde.telefon)}</button>` : ''}
+    ${kunde.mobil || kunde.telefon ? `<a class="btn sekundaer block" data-er="sms" href="sms:${esc(telefonRoh(kunde.mobil || kunde.telefon))}?&body=${encodeURIComponent(n.text)}">📱 Per SMS</a>` : ''}
+    <button type="button" class="btn sekundaer block" data-er="aus">Für diesen Termin nicht erinnern</button>
+    </div>
+    <p class="mute klein">Automatisch per E-Mail: Menü → Automatik → Termin-Erinnerung.</p>`);
+  s.querySelectorAll('[data-er]').forEach((btn) => btn.addEventListener('click', async (e) => {
+    const art = btn.dataset.er;
+    const text = s.querySelector('#er-text').value.trim();
+    try {
+      if (art === 'aus') {
+        await merkeErinnerung(p.id, t.id, { erinnerungAus: true });
+      } else {
+        if (art !== 'sms') btn.disabled = true;
+        if (art === 'mail') await sendeMail({ an: kunde.email, betreff: n.betreff, text, antwortAn: betrieb.email || '' });
+        else if (art === 'mailto') location.href = `mailto:${encodeURIComponent(kunde.email)}?subject=${encodeURIComponent(n.betreff)}&body=${encodeURIComponent(text)}`;
+        else if (art === 'whatsapp') window.open(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+        else if (art === 'sms') e.currentTarget.href = `sms:${telefonRoh(kunde.mobil || kunde.telefon)}?&body=${encodeURIComponent(text)}`;
+        await merkeErinnerung(p.id, t.id, { erinnertAm: new Date().toISOString(), erinnertPer: { mail: 'E-Mail', mailto: 'E-Mail', whatsapp: 'WhatsApp', sms: 'SMS' }[art] });
+        if (art === 'mail') toast(`Erinnerung an ${kunde.email} gesendet`, 'ok');
+      }
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message || 'Senden fehlgeschlagen', 'fehler');
+    }
+  }));
+}
+
+let erinnernLaeuft = false;
+/** Beim Öffnen der Übersicht: fällige Erinnerungen per E-Mail senden (höchstens 10 je Durchgang). */
+async function automatischErinnern() {
+  if (erinnernLaeuft || !mail.bereit() || terminErinnerungModus(betrieb) !== 'auto') return 0;
+  erinnernLaeuft = true;
+  let n = 0;
+  try {
+    const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+    const liste = terminErinnerungenFaellig(projekte, kunden, { heute: heuteIso(), modus: 'auto' }).filter((f) => f.kunde.email).slice(0, 10);
+    for (const f of liste) {
+      try {
+        const m = await erinnerungTexte(f.projekt, f.termin, f.kunde);
+        await sendeMail({ an: f.kunde.email, betreff: m.betreff, text: m.text, antwortAn: betrieb.email || '' });
+        await merkeErinnerung(f.projekt.id, f.termin.id, { erinnertAm: new Date().toISOString(), erinnertPer: 'E-Mail (automatisch)' });
+        n++;
+      } catch (err) {
+        toast(`Termin-Erinnerung: ${err.message}`, 'fehler');
+        break;
+      }
+    }
+  } finally { erinnernLaeuft = false; }
+  if (n) {
+    toast(`🔔 ${n} Kunde${n === 1 ? '' : 'n'} an den Termin erinnert`, 'ok');
+    if (!plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route();
+  }
+  return n;
+}
+
 let nachfassenLaeuft = false;
 /** Beim Öffnen der Übersicht: fällige Erinnerungen senden (höchstens 10 je Durchgang). */
 async function automatischNachfassen({ melden = true } = {}) {
@@ -6525,6 +6706,9 @@ function renderAutomatik() {
       <label class="feld"><span>Betreff</span><input name="nachfassBetreff" value="${esc(b.nachfassBetreff || '')}" placeholder="Unser Angebot {nummer}: {projekt}"></label>
       <label class="feld"><span>Text</span><textarea name="nachfassText" rows="9" placeholder="${esc(NACHFASS_TEXT_STANDARD)}">${esc(b.nachfassText || '')}</textarea></label>
       <p class="mute klein">Platzhalter: {anrede}, {nummer}, {datum}, {gueltig}, {betrag}, {projekt}, {link} (Absatz mit dem Angebotslink, falls einer offen ist), {telefon}, {absender}, {firma}. Leer = Standardtext. Erinnert wird nur bei Angeboten mit Status „versendet“, solange sie gültig sind und der Kunde eine E-Mail-Adresse hat – gezählt ab dem Versand bzw. der letzten Erinnerung oder deinem „✓ Nachgefasst“. Gesendet wird, sobald die Übersicht geöffnet ist und Google verbunden ist; sonst steht es unter „Braucht dich“. Je Angebot abschaltbar.</p>
+      <div class="label">Termin-Erinnerung an Kunden</div>
+      <label class="feld"><span>Am Werktag vor dem Termin</span><select name="terminErinnerung">${Object.entries(TERMIN_ERINNERUNG_MODI).map(([k, v]) => `<option value="${k}" ${terminErinnerungModus(b) === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <p class="mute klein" style="margin-top:-4px">Erinnert an Projekttermine von morgen (freitags bis Montag) mit Uhrzeit, Ort und Monteur. Automatisch gesendet wird beim Öffnen der Übersicht über dein Google-Konto; Kunden ohne E-Mail erscheinen unter „Braucht dich“ (WhatsApp/SMS).</p>
       <div class="label">E-Mail-Signatur</div>
       <label class="feld"><span>Signatur unter allen E-Mails</span><select name="mailSignatur">${Object.entries(SIGNATUR_QUELLEN).map(([k, v]) => `<option value="${k}" ${(b.mailSignatur || 'gmail') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <label class="feld" id="sig-eigen" ${(b.mailSignatur || 'gmail') === 'eigen' ? '' : 'hidden'}><span>Eigene Signatur</span><textarea name="mailSignaturText" rows="6" placeholder="${esc(signaturAusBetrieb(b)?.text || 'Name\nFirma\nTelefon')}">${esc(b.mailSignaturText || '')}</textarea></label>
@@ -6572,6 +6756,7 @@ function renderAutomatik() {
       nachfassTage: nachfassEinstellungen({ nachfassTage: d.nachfassTage }).tage,
       nachfassMax: nachfassEinstellungen({ nachfassMax: d.nachfassMax }).max,
       nachfassBetreff: d.nachfassBetreff || '', nachfassText: d.nachfassText || '',
+      terminErinnerung: TERMIN_ERINNERUNG_MODI[d.terminErinnerung] ? d.terminErinnerung : 'hinweis',
       ...(lexware.verfuegbar ? { autoLexware: !!d.autoLexware } : {}),
     });
     toast('Gespeichert', 'ok');
@@ -6734,6 +6919,33 @@ function pdfSheet({ titel, untertitel = '', kunde, erzeuge, mail, extra = '' }) 
 // ---------------------------------------------------------------------------
 // Projektmappe: alles zur Übergabe in einem PDF (Logik in projektmappe.js)
 // ---------------------------------------------------------------------------
+/** QR-Aushang zum Stempeln: Schlüssel je Projekt, PDF mit großem Code. */
+async function stempelQrSheet(projekt, { neu = false } = {}) {
+  let p = (await store.get('projekte', projekt.id)) || projekt;
+  if (!p.stempelQr || neu) {
+    p = await speichereProjekt({ ...p, stempelQr: links.neuerToken() });
+    if (neu) toast('Neuer Code erzeugt – der alte Aushang gilt nicht mehr', 'ok');
+  }
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
+  const adresse = p.ort || [kunde?.strasse, [kunde?.plz, kunde?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const url = stempelQrUrl(new URL('./', location.href).href, p.id, p.stempelQr);
+  const ohneTeam = !(p.mitarbeiterIds || []).length;
+  const s = pdfSheet({
+    titel: '🔳 QR-Aushang zum Stempeln',
+    untertitel: anzeigeTitel(p),
+    kunde,
+    erzeuge: async () => (await import('./pdf.js')).stempelAushangPdf({ projekt: p, betrieb, url, adresse }),
+    extra: `<p class="mute klein">Ausdrucken und an der Baustelle aufhängen (z. B. am Verteiler oder Bauzaun). Wer der Baustelle zugeteilt ist, scannt beim Kommen und Gehen – mit der Handy-Kamera oder in der App unter „QR an der Baustelle scannen“. Die Zeit läuft dann auf diesem Projekt${betrieb.stempelOrtung ? ', mit Standort' : ''}.</p>
+      ${ohneTeam ? '<p class="hinweis-band">Diesem Projekt ist noch niemand zugeteilt – erst im Team einplanen, sonst kann niemand stempeln.</p>' : ''}
+      <button type="button" class="btn sekundaer block" id="qr-neu">Neuen Code erzeugen (alter Aushang wird ungültig)</button>`,
+  });
+  s.querySelector('#qr-neu')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Neuen Code erzeugen? Der bisherige Aushang funktioniert dann nicht mehr.', { ja: 'Neuen Code erzeugen', gefahr: false }))) return;
+    schliesseSheet();
+    stempelQrSheet(p, { neu: true }).catch((err) => toast(err.message, 'fehler'));
+  });
+}
+
 async function projektmappeSheet(p) {
   const [kunde, akteAlle] = await Promise.all([p.kundeId ? store.get('kunden', p.kundeId).catch(() => null) : null, store.list('akte').catch(() => [])]);
   const gewaehr = gewaehrStand(p, heuteIso(), betrieb);
@@ -8538,6 +8750,7 @@ function bindeTermine(p) {
         const neu = termin({ ...formularDaten(e.target), id: t?.id || uid() });
         if (t?.werkoraTerminId) neu.werkoraTerminId = t.werkoraTerminId;
         if (t?.folgeVon) neu.folgeVon = t.folgeVon;
+        if (t && t.datum === neu.datum && t.von === neu.von) for (const k of ['erinnertAm', 'erinnertPer', 'erinnerungAus']) if (t[k]) neu[k] = t[k];
         if (t?.tafelTerminId) {
           neu.tafelTerminId = t.tafelTerminId;
           const tt = await tafel.lies(t.tafelTerminId).catch(() => null);
@@ -10988,6 +11201,7 @@ function renderFirma() {
       ${feld('paypalMe', 'PayPal.me-Name (optional)', 'placeholder="z. B. meinbetrieb" autocomplete="off" autocapitalize="off"')}
       <div class="karte" id="stripe-block" style="padding:12px 14px;margin-bottom:10px"><p class="mute klein" style="margin:0">Lade …</p></div>
       <label class="check"><input type="checkbox" name="zahllinkAuto" ${b.zahllinkAuto ? 'checked' : ''}> <span>Bezahllink automatisch in jede Rechnungs-E-Mail einfügen</span></label>
+      <label class="check"><input type="checkbox" name="anzahlungOnline" ${b.anzahlungOnline !== false ? 'checked' : ''}> <span>Anzahlung bei Online-Annahme: Kunde kann die erste Rate des Zahlungsplans gleich online bezahlen (mit Stripe)</span></label>
       <div class="label">Kalkulation</div>
       <div class="reihe">
         <label class="feld"><span>Stundensatz netto (€) *</span><input name="stundensatz" type="number" step="0.5" min="1" required inputmode="decimal" value="${esc(b.stundensatz)}"></label>

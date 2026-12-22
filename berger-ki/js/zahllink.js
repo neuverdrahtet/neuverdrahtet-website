@@ -100,3 +100,20 @@ export function onlineZahlung(link) {
     anbieter: z.anbieter || 'stripe',
   };
 }
+
+/** Anzahlung aus einem Angebotslink als Zahlung (wie onlineZahlung) oder null. */
+export function onlineAnzahlung(link) {
+  const a = link?.anzahlung;
+  if (!a || a.status !== 'bezahlt' || !a.zahlung) return null;
+  const z = a.zahlung;
+  const nummer = link.projekt?.angebot?.nummer || '';
+  return {
+    datum: /^\d{4}-\d{2}-\d{2}$/.test(z.am || '') ? z.am : String(z.gemeldetAm || '').slice(0, 10),
+    betrag: rund(z.betrag),
+    name: `Online-Zahlung (${z.art || 'Stripe'})`,
+    zweck: `Anzahlung zu Angebot ${nummer}`.trim(),
+    umsatzId: `online-${String(z.zahlungsId || z.sitzung || link.token || '').slice(0, 60)}`,
+    quelle: 'online',
+    anbieter: z.anbieter || 'stripe',
+  };
+}

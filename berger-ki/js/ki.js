@@ -61,7 +61,7 @@ export const ki = {
     status: () => anfrage('/api/zahlung/status', { method: 'POST', body: {} }),
     einrichten: (schluessel) => anfrage('/api/zahlung/einrichten', { method: 'POST', body: { schluessel } }),
     entfernen: () => anfrage('/api/zahlung/entfernen', { method: 'POST', body: {} }),
-    pruefen: (token) => anfrage('/api/zahlung/pruefen', { method: 'POST', body: { token } }),
+    pruefen: (token, art = '') => anfrage('/api/zahlung/pruefen', { method: 'POST', body: art ? { token, art } : { token } }),
   },
   /** Pro-Abo: Stripe-Checkout bzw. Kundenportal öffnen (nur wenn der Server es anbietet). */
   aboCheckout: () => anfrage('/api/abo/checkout', { method: 'POST', body: { zurueck: location.origin + location.pathname } }),
