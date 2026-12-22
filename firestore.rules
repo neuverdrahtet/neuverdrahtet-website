@@ -721,9 +721,9 @@ service cloud.firestore {
 
       match /{sammlung}/{id} {
         allow read, delete: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben'];
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben', 'unterweisungen', 'quittungen', 'bausteine'];
         allow create, update: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben']
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben', 'unterweisungen', 'quittungen', 'bausteine']
           && request.resource.data.id == id;
       }
 
@@ -866,6 +866,39 @@ service cloud.firestore {
           && request.resource.data.status == 'zurueckgezogen'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'geaendertAm'])
           && request.resource.data.get('geaendertAm', '') is string;
+      }
+
+      // Arbeitsschutz: Mitarbeiter lesen ihre Unterweisungen und bestätigen
+      // sie (oder die Gefährdungsbeurteilung ihrer Baustelle) einmal je
+      // Fassung - nur für sich selbst, ohne Ändern oder Löschen
+      // (wie ki-kalkulator/firestore.rules).
+      match /unterweisungen/{id} {
+        allow get, list: if teamKonto() && bkMitarbeiterId() in resource.data.mitarbeiterIds;
+      }
+      match /quittungen/{id} {
+        function quittungOk(d) {
+          return d.keys().hasOnly(['id', 'bezug', 'bezugId', 'version', 'mitarbeiterId', 'uid', 'name', 'am', 'unterschrift'])
+            && d.keys().hasAll(['id', 'bezug', 'bezugId', 'version', 'mitarbeiterId', 'uid', 'am'])
+            && d.uid == request.auth.uid
+            && d.mitarbeiterId == bkMitarbeiterId()
+            && d.version is int && d.version > 0
+            && d.bezugId is string && d.bezugId.size() > 0 && d.bezugId.size() <= 64
+            && d.id == id && id == d.bezugId + '_v' + string(d.version) + '_' + d.mitarbeiterId
+            && d.get('name', '') is string && d.get('name', '').size() <= 80
+            && d.am is string && d.am.size() <= 40
+            && (!('unterschrift' in d) || (d.unterschrift is map && d.unterschrift.keys().hasOnly(['bild', 'name', 'ort'])
+              && d.unterschrift.bild is string && d.unterschrift.bild.size() <= 150000 && d.unterschrift.bild.matches('data:image/png;base64,.*')
+              && d.unterschrift.get('name', '') is string && d.unterschrift.get('name', '').size() <= 80
+              && d.unterschrift.get('ort', '') is string && d.unterschrift.get('ort', '').size() <= 80))
+            && ((d.bezug == 'unterweisung'
+                && bkMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/gemeinsam/unterweisungen/$(d.bezugId)).data.mitarbeiterIds
+                && get(/databases/$(database)/documents/bergerKi/gemeinsam/unterweisungen/$(d.bezugId)).data.version == d.version)
+              || (d.bezug == 'gefaehrdung'
+                && bkMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(d.bezugId)).data.mitarbeiterIds
+                && get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(d.bezugId)).data.gefaehrdung.version == d.version));
+        }
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
+        allow create: if teamKonto() && quittungOk(request.resource.data);
       }
 
       // Team in Berger KI (config werkora.team = 'bergerKi'): Plantafel-Termine

@@ -758,6 +758,40 @@ export async function mahnungPdf({ projekt, betrieb, kunde, beleg, mahnung }) {
   return { blob: await fertig(doc, betrieb), dateiname };
 }
 
+/** Allgemeiner Brief (z. B. Bedenken-, Behinderungs-, Mehrkostenanzeige). */
+export async function briefPdf({ betrieb, empfaenger, info = [], betreff, anrede, absaetze = [], gruss = [], dateiname, hinweis = '' }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  anschriftUndInfo(doc, { betrieb, kunde: empfaenger, RAND, grau, info });
+  fusszeile(doc, betrieb, RAND, grau);
+  let y = 95;
+  doc.setFontSize(12).setFont('helvetica', 'bold').setTextColor(...dunkel);
+  const kopf = doc.splitTextToSize(betreff, BREITE);
+  doc.text(kopf, RAND, y);
+  y += kopf.length * 5.6 + 5;
+  doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0);
+  const schreibe = (text, abstand = 3.2) => {
+    for (const zeile of doc.splitTextToSize(text, BREITE)) {
+      if (y > 268) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 25; }
+      doc.text(zeile, RAND, y);
+      y += 4.6;
+    }
+    y += abstand;
+  };
+  schreibe(anrede);
+  absaetze.forEach((a) => schreibe(a));
+  y += 2;
+  gruss.forEach((z) => schreibe(z, 0));
+  if (hinweis) {
+    y += 4;
+    doc.setFontSize(8).setTextColor(...grau);
+    schreibe(hinweis, 0);
+  }
+  seitenzahlen(doc, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname };
+}
+
 /** Abnahmeprotokoll mit Unterschrift des Auftraggebers. */
 export async function abnahmePdf({ projekt, betrieb, kunde }) {
   const ab = projekt.abnahme;

@@ -78,6 +78,9 @@ import { tourStopps, optimiereReihenfolge, zeitplan, mapsLinks, adresseVon, minu
 import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
 import { ortPruefung, ortKurz, ORTUNG_RADIUS } from './ortung.js';
 import { GEWAEHR_ARTEN, REKL_STATUS, gewaehrStand, gewaehrText, gewaehrDaten, reklamation as reklamationAus, reklOffen, gewaehrAufgaben, gewaehrUebersicht } from './gewaehrleistung.js';
+import { HERKUNFT, UNBEKANNT as HERKUNFT_UNBEKANNT, herkunftDaten, quellenAuswertung } from './quellen.js';
+import { SCHREIBEN_ARTEN, BEDENKEN_GEGEN, VERSANDARTEN, schreiben as vobSchreiben, schreibenText, nummerFuer, grundlageVon, schreibenStatus, vobAufgaben, behinderungsTage, empfaengerAlsKunde, plusTage as vobPlusTage } from './vob.js';
+import { UNTERWEISUNG_VORLAGEN, UNTERWEISUNG_INTERVALL, QUALI_ARTEN, GEFAEHRDUNGEN, unterweisung, quittung, unterweisungStand, nachweis, nachweisStand, gefaehrdungAusEingabe, gefaehrdungFuerTeam, gefaehrdungStand, arbeitsschutzAufgaben, arbeitsschutzUebersicht } from './arbeitsschutz.js';
 import { NETZ_TYPEN, erkenneAnlagen, neueNetzanmeldung, netzanmeldungAendern, schrittSetzen, netzStand, netzAufgaben, netzUebersicht, netzDatenblatt } from './netzanmeldung.js';
 import { findeNachCode, istGtin, etiketten, starteScanner, kameraMoeglich } from './scan.js';
 import { DOK_ORDNER, DOK_ACCEPT, dokumentTyp, istBildTyp, dokSymbol, ordnerVorschlag, ordnerVon, nachOrdnern, dokumentAendern, teamDokumente } from './dokumente.js';
@@ -96,8 +99,9 @@ import {
 import { istMitarbeiterRolle, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
-  einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv, dekodiere,
+  einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv, dekodiere, artikelNachNr,
 } from './datanorm.js';
+import { TEIL_ARTEN, baustein as bausteinAusEingabe, bausteinPreis, positionenAusBaustein, bausteinEinfuegen, bausteinAusPositionen, BAUSTEIN_BEISPIELE } from './bausteine.js';
 import {
   ARTEN, NETZFORMEN, SCHUTZ, RCD_TYPEN, BESICHTIGUNG, ERPROBUNG, bewerteStromkreis, bewertePruefung, zsGrenze,
   neuePruefung, neuerStromkreis, naechsterTermin, fruehereProtokolle, faelligePruefungen,
@@ -329,6 +333,7 @@ function route({ scroll = 0 } = {}) {
     vorlagen: [renderVorlagen, ''],
     auswertung: [renderAuswertung, ''],
     preise: [renderPreise, ''],
+    bausteine: [renderBausteine, ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
@@ -347,6 +352,7 @@ function route({ scroll = 0 } = {}) {
     aufgaben: [renderAufgaben, ''],
     gewaehrleistung: [renderGewaehrleistung, ''],
     netzanmeldungen: [renderNetzanmeldungen, ''],
+    arbeitsschutz: [renderArbeitsschutz, ''],
     bank: [renderBank, ''],
     datev: [renderDatev, ''],
     kasse: [renderKasse, ''],
@@ -663,7 +669,7 @@ async function projektAusWebAnfrage(a, kunden) {
   if (!kunde) kunde = await speichereKunde(kundeAusAnfrage(a, { id: uid() }));
   await webAnfrageErledigt(a, { kundeId: kunde.id });
   schliesseSheet();
-  sichereEntwurf({ beschreibung: beschreibungAusAnfrage(a), ort: [a.plz, a.ort].filter(Boolean).join(' ') || kunde.ort || '', bilder: [], kundeId: kunde.id });
+  sichereEntwurf({ beschreibung: beschreibungAusAnfrage(a), ort: [a.plz, a.ort].filter(Boolean).join(' ') || kunde.ort || '', bilder: [], kundeId: kunde.id, herkunft: 'website' });
   toast(`Neues Projekt für ${kundenName(kunde)} – Beschreibung aus der Website-Anfrage`, 'ok');
   geheZu('#/neu');
 }
@@ -822,6 +828,7 @@ function menue() {
     ] },
     { titel: 'Angebote & Kalkulation', eintraege: [
       { route: 'vorlagen', icon: '★', titel: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
+      { route: 'bausteine', icon: '🧱', titel: 'Leistungsbausteine', sub: 'z. B. Steckdose komplett: Material + Arbeitszeit mit einem Tipp ins Angebot' },
       { route: 'preise', icon: '€', titel: 'Eigene Preise', sub: 'Haben bei der Kalkulation Vorrang' },
       { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
       { route: 'texte', icon: '📝', titel: 'Schlusstexte, AGB & Widerruf', sub: 'Texte zur Auswahl und Anlagen für Angebote und Rechnungen' },
@@ -838,6 +845,7 @@ function menue() {
       { route: 'team', icon: '👷', titel: 'Team', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge einplanen, Zeiten freigeben' },
       { route: 'kapazitaet', icon: '📊', titel: 'Kapazität', sub: 'Wer hat wann noch Luft? Verfügbare und verplante Tage je Woche, Auftragsbestand' },
       { route: 'tour', icon: '🧭', titel: 'Tourenplanung', sub: 'Tagesroute je Mitarbeiter: beste Reihenfolge, Fahrzeiten, Navigation' },
+      { route: 'arbeitsschutz', icon: '🦺', titel: 'Arbeitsschutz', sub: 'Unterweisungen mit Unterschrift, Nachweise, Gefährdungsbeurteilung' },
       { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
     ] },
     { titel: 'Material & Fahrzeuge', eintraege: [
@@ -851,7 +859,7 @@ function menue() {
       { route: 'kasse', icon: '💶', titel: 'Kassenbuch', sub: 'Barkasse: Einnahmen und Ausgaben, Kassensturz, Monats-PDF und DATEV' },
       { route: 'bank', icon: '🏦', titel: 'Zahlungsabgleich', sub: 'Kontoauszug laden, Zahlungen Rechnungen zuordnen und als bezahlt buchen' },
       { route: 'liquiditaet', icon: '📈', titel: 'Liquiditätsvorschau', kurz: 'Liquidität', sub: 'Kontostand der nächsten Wochen aus offenen Rechnungen, Eingangsrechnungen, Verträgen und festen Kosten' },
-      { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, offene Posten, Angebotsquote, Kalkulation vs. Ist' },
+      { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, Angebotsquote, Anfragen nach Herkunft, Kalkulation vs. Ist' },
       { route: 'automatik', icon: '✉️', titel: 'Automatik: Versand & Buchhaltung', kurz: 'Automatik', sub: `Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}, Angebote nachfassen` },
       { route: 'datev', icon: '📤', titel: 'DATEV-Export', sub: 'Ausgangs- und Eingangsrechnungen als Buchungsstapel fürs Steuerbüro' },
       { route: 'gobd', icon: '📘', titel: 'GoBD-Verfahrensdokumentation', kurz: 'GoBD-Dokumentation', sub: 'Für Finanzamt und Steuerbüro als PDF' },
@@ -1149,7 +1157,7 @@ async function renderProjekte() {
   for (const f of faelligeGeraetepruefungen(projekte, { heute: heuteIso() })) {
     aufgaben.push({ art: 'geraete', projekt: f.projekt, titel: `Geräteprüfung ${f.ueberfaellig ? 'überfällig' : 'fällig'}`, sub: `${f.gp.bereich ? `${f.gp.bereich} · ` : ''}ab ${formatDatum(f.naechste)}` });
   }
-  if (!mitarbeiterModus) aufgaben.push(...gewaehrAufgaben(projekte, heuteIso(), betrieb), ...netzAufgaben(projekte, heuteIso()));
+  if (!mitarbeiterModus) aufgaben.push(...gewaehrAufgaben(projekte, heuteIso(), betrieb), ...netzAufgaben(projekte, heuteIso()), ...vobAufgaben(projekte, heuteIso()));
   for (const f of bewertungFaellig(projekte, { heute: heuteIso(), link: betrieb.bewertungLink })) {
     aufgaben.push({ art: 'bewertung', projekt: f.projekt, titel: 'Um Bewertung bitten', sub: `bezahlt ${f.tage ? `vor ${f.tage} Tag${f.tage === 1 ? '' : 'en'}` : 'heute'}` });
   }
@@ -1167,6 +1175,7 @@ async function renderProjekte() {
   const kalOffen = kalEinst().auto && kalEinst().offen && !kalender.bereit();
   const invFaellig = inventarFaellig(inventar, heuteIso());
   const anlFaellig = mitarbeiterModus ? [] : anlagenUebersicht(kunden, heuteIso(), { nurFaellig: true });
+  const asHinweise = mitarbeiterModus ? [] : await ladeArbeitsschutz().then((d) => arbeitsschutzAufgaben({ ...d, heute: heuteIso() })).catch(() => []);
   const todo = mitarbeiterModus ? [] : await store.list('aufgaben').catch(() => []);
   const todoFaellig = aufgabenGruppen(todo, heuteIso(), { wer: gemeinsam() ? 'meine' : 'alle', uid: nutzer?.uid || '', name: meinName() })
     .filter((g) => g.id === 'ueberfaellig' || g.id === 'heute').flatMap((g) => g.aufgaben)
@@ -1184,7 +1193,7 @@ async function renderProjekte() {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', reklamation: '🛡', gewaehr: '🛡', netz: '⚡' };
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨' };
   const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
 
   view.innerHTML = `
@@ -1202,8 +1211,8 @@ async function renderProjekte() {
     <div id="portal-post"></div>
     <div id="chat-post"></div>
     <div id="anfragen"></div>
-    ${aufgaben.length || vHinweis || versandOffen.length || nachfassOffen.length || kalOffen || invFaellig.length || anlFaellig.length || todoFaellig.length ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + todoFaellig.length}</span></div>
+    ${aufgaben.length || vHinweis || versandOffen.length || nachfassOffen.length || kalOffen || invFaellig.length || anlFaellig.length || asHinweise.length || todoFaellig.length ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + todoFaellig.length}</span></div>
       <div class="karte" style="margin-bottom:22px">
         ${kalOffen ? '<div class="zeile aufgabe aufgabe-kalender"><button type="button" class="zeile-link" id="kalender-offen"><span class="aufgabe-icon" aria-hidden="true">🗓</span><span class="zeile-main"><span class="zeile-titel">Termine in den Google-Kalender übertragen</span><span class="zeile-sub">Termine wurden geändert · Google-Verbindung abgelaufen</span></span></button><span class="pfeil">›</span></div>' : ''}
         ${versandOffen.length ? `<div class="zeile aufgabe aufgabe-versand"><button type="button" class="zeile-link" id="versand-offen"><span class="aufgabe-icon" aria-hidden="true">✉️</span><span class="zeile-main"><span class="zeile-titel">${versandOffen.length} Rechnung${versandOffen.length === 1 ? '' : 'en'} per E-Mail senden</span><span class="zeile-sub">${esc(versandOffen.map((x) => x.beleg.nummer).slice(0, 4).join(', '))} · Google-Verbindung fehlte</span></span></button><span class="pfeil">›</span></div>` : ''}
@@ -1211,6 +1220,7 @@ async function renderProjekte() {
         ${invFaellig.length ? `<div class="zeile aufgabe aufgabe-inventar"><a class="zeile-link" href="#/inventar"><span class="aufgabe-icon" aria-hidden="true">📦</span><span class="zeile-main"><span class="zeile-titel">${invFaellig.length === 1 ? esc(invFaellig[0].titel) : `${invFaellig.length} Punkte bei Lager, Werkzeug & Fahrzeugen`}</span><span class="zeile-sub">${esc(invFaellig.slice(0, 3).map((f) => (f.art === 'nachbestellen' ? `${f.eintrag.name}: Bestand niedrig` : `${f.titel} ${f.ueberfaellig ? 'überfällig' : `am ${formatDatum(f.datum)}`}`)).join(' · '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${todoFaellig.slice(0, 5).map((a) => `<div class="zeile aufgabe aufgabe-todo"><button type="button" class="zeile-link" data-todo="${esc(a.id)}"><span class="aufgabe-icon" aria-hidden="true">${a.faellig < heuteIso() ? '⏰' : '✅'}</span><span class="zeile-main"><span class="zeile-titel">${a.wichtig ? '❗ ' : ''}${esc(a.titel)}</span><span class="zeile-sub">${esc([fristText(a, heuteIso()), a.zustaendigName, a.kundeId ? kundenName(kunden.find((k) => k.id === a.kundeId)) : ''].filter(Boolean).join(' · '))}</span></span></button><button type="button" class="rund klein-rund" data-todo-ok="${esc(a.id)}" aria-label="Erledigt">✓</button></div>`).join('')}
         ${todoFaellig.length > 5 ? `<a class="zeile aufgabe" href="#/aufgaben"><span class="aufgabe-icon">✅</span><span class="zeile-main"><span class="zeile-titel">${todoFaellig.length - 5} weitere fällige Aufgaben</span></span><span class="pfeil">›</span></a>` : ''}
+        ${asHinweise.length ? `<div class="zeile aufgabe aufgabe-arbeitsschutz"><a class="zeile-link" href="${esc(asHinweise.length === 1 ? asHinweise[0].route : '#/arbeitsschutz')}"><span class="aufgabe-icon" aria-hidden="true">🦺</span><span class="zeile-main"><span class="zeile-titel">${asHinweise.length === 1 ? esc(asHinweise[0].titel) : `Arbeitsschutz: ${asHinweise.length} Punkte`}</span><span class="zeile-sub">${esc(asHinweise.length === 1 ? asHinweise[0].sub : asHinweise.slice(0, 2).map((h) => h.titel).join(' · '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${anlFaellig.length ? `<div class="zeile aufgabe aufgabe-anlage"><a class="zeile-link" href="#/anlagen"><span class="aufgabe-icon" aria-hidden="true">🔌</span><span class="zeile-main"><span class="zeile-titel">${anlFaellig.length === 1 ? `${esc(anlageName(anlFaellig[0].anlage))}: Prüfung/Wartung ${anlFaellig[0].status === 'ueberfaellig' ? 'überfällig' : 'fällig'}` : `${anlFaellig.length} Anlagen: Prüfung/Wartung fällig`}</span><span class="zeile-sub">${esc(anlFaellig.slice(0, 3).map((x) => `${kundenName(x.kunde)} ${formatDatum(x.naechste)}`).join(' · '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${vHinweis ? `<div class="zeile aufgabe aufgabe-vertrag"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${vHinweis.anzahlFaellig} Vertragsrechnung${vHinweis.anzahlFaellig === 1 ? '' : 'en'} fällig</span><span class="zeile-sub">${esc(vHinweis.faellig.map((x) => x.v.titel).slice(0, 3).join(', '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${aufgaben.slice(0, 8).map((a) => `
@@ -1428,6 +1438,28 @@ document.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 // Neues Projekt erfassen
 // ---------------------------------------------------------------------------
+// Anfragequelle (Logik in quellen.js)
+function herkunftChip(p) {
+  const h = HERKUNFT[p.herkunft];
+  return `<button type="button" class="chip ${h ? '' : 'grau'}" id="herkunft" title="Wie kam die Anfrage?">${h ? `${h.icon} ${esc(h.titel)}${p.empfohlenVon ? ` (${esc(p.empfohlenVon)})` : ''}` : '🧭 Herkunft?'}</button>`;
+}
+
+function herkunftSheet(vorgabe, speichern) {
+  const s = sheet(`<h3>🧭 Wie kam die Anfrage?</h3>
+    <p class="mute klein" style="margin-top:-6px">Für die Auswertung: Welche Quelle bringt Aufträge und Umsatz?</p>
+    <form id="hkf">
+      <div class="chips-wrap">${Object.entries(HERKUNFT).map(([id, h]) => `<label class="chip-check"><input type="radio" name="herkunft" value="${id}" ${vorgabe.herkunft === id ? 'checked' : ''}><span>${h.icon} ${esc(h.titel)}</span></label>`).join('')}</div>
+      <label class="feld" id="hk-empf" style="margin-top:12px" ${vorgabe.herkunft === 'empfehlung' ? '' : 'hidden'}><span>Empfohlen von (optional)</span><input name="empfohlenVon" value="${esc(vorgabe.empfohlenVon || '')}" placeholder="z. B. Familie Kaya"></label>
+      <button class="btn block" type="submit" style="margin-top:12px">Übernehmen</button>
+      ${vorgabe.herkunft ? '<button type="button" class="btn sekundaer block" id="hk-leer" style="margin-top:8px">Keine Angabe</button>' : ''}
+    </form>`);
+  const form = s.querySelector('#hkf');
+  form.querySelectorAll('[name="herkunft"]').forEach((r) => r.addEventListener('change', () => { s.querySelector('#hk-empf').hidden = form.herkunft.value !== 'empfehlung'; }));
+  const fertig = async (d) => { try { schliesseSheet(); await speichern(d); } catch (err) { toast(err.message, 'fehler'); } };
+  form.addEventListener('submit', (e) => { e.preventDefault(); fertig(herkunftDaten({ herkunft: form.herkunft.value, empfohlenVon: form.empfohlenVon.value })); });
+  s.querySelector('#hk-leer')?.addEventListener('click', () => fertig({ herkunft: '', empfohlenVon: '' }));
+}
+
 function ladeEntwurf() {
   try { return JSON.parse(sessionStorage.getItem(ENTWURF_KEY) || 'null') || { beschreibung: '', ort: '', bilder: [] }; } catch { return { beschreibung: '', ort: '', bilder: [] }; }
 }
@@ -1450,6 +1482,7 @@ function renderNeu() {
         <label class="chip">＋ Fotos<input type="file" id="foto" accept="image/*" multiple hidden></label>
         <button type="button" class="chip" id="ort-btn">📍 <span id="ort-label" class="ellipsis">${esc(entwurf.ort || 'Standort')}</span></button>
         <button type="button" class="chip grau" id="mic" hidden>🎙️ Diktieren</button>
+        <button type="button" class="chip ${entwurf.herkunft ? '' : 'grau'}" id="herkunft-btn">${entwurf.herkunft ? `${HERKUNFT[entwurf.herkunft].icon} ${esc(HERKUNFT[entwurf.herkunft].titel)}` : '🧭 Wie kam die Anfrage?'}</button>
         <button type="button" class="chip" id="vorlage-btn">📋 Aus Vorlage</button>
         <label class="chip">📄 LV (GAEB)<input type="file" id="gaeb-datei" accept=".x81,.x83,.x84,.x86,.X81,.X83,.X84,.X86,.xml,application/xml,text/xml" hidden></label>
       </div>
@@ -1487,6 +1520,14 @@ function renderNeu() {
     sichern();
     zeichneBilder();
   });
+
+  view.querySelector('#herkunft-btn').addEventListener('click', () => herkunftSheet({ herkunft: entwurf.herkunft, empfohlenVon: entwurf.empfohlenVon }, (d) => {
+    Object.assign(entwurf, d);
+    sichern();
+    const b = view.querySelector('#herkunft-btn');
+    b.classList.toggle('grau', !d.herkunft);
+    b.textContent = d.herkunft ? `${HERKUNFT[d.herkunft].icon} ${HERKUNFT[d.herkunft].titel}` : '🧭 Wie kam die Anfrage?';
+  }));
 
   view.querySelector('#ort-btn').addEventListener('click', () => {
     const host = view.querySelector('#ort-host');
@@ -1539,6 +1580,7 @@ function renderNeu() {
     if (beschreibung.length < 10) { toast('Bitte beschreibe den Auftrag etwas genauer.'); text.focus(); return; }
     const p = neuesProjekt({ id: uid(), beschreibung, ort: entwurf.ort, bilder: entwurf.bilder });
     if (entwurf.kundeId) p.kundeId = entwurf.kundeId;
+    Object.assign(p, Object.fromEntries(Object.entries(herkunftDaten(entwurf)).filter(([, v]) => v)));
     await speichereProjekt(p);
     sessionStorage.removeItem(ENTWURF_KEY);
     geheZu(`#/p/${p.id}/fragen`);
@@ -1605,6 +1647,7 @@ async function veroeffentlicheBaustelle(p) {
       const blatt = baustelleAusProjekt(p, kunde, betrieb);
       if (blatt.ortung && !blatt.geo) blatt.geo = await baustellenGeo(blatt.ort);
       blatt.dokumente = teamDokumente(await store.list('akte').catch(() => []), p.id);
+      if (p.gefaehrdung) blatt.gefaehrdung = gefaehrdungFuerTeam(p.gefaehrdung);
       await store.put('baustellen', blatt);
       if (!p.baustelleAktiv) { p = { ...p, baustelleAktiv: true }; await store.put('projekte', p); }
     } else if (p.baustelleAktiv) {
@@ -1988,10 +2031,13 @@ async function renderProjekt(id) {
     <div class="chip-reihe">
       <button type="button" class="chip ${kunde ? '' : 'grau'}" id="kunde">👤 ${esc(kunde ? kundenName(kunde) : 'Kunde auswählen')}</button>
       ${kunde ? `<a class="chip" href="#/k/${encodeURIComponent(kunde.id)}">🗂 Kundenakte</a>` : ''}
+      ${mitarbeiterModus ? '' : herkunftChip(p)}
     </div>
     ${terminAbschnitt(p)}
     ${teamAbschnitt(p)}
     ${istKundendienst(p) ? '' : regieAbschnitt(p)}
+    ${mitarbeiterModus ? '' : vobAbschnitt(p)}
+    ${mitarbeiterModus ? '' : gefaehrdungAbschnitt(p)}
     ${mitarbeiterModus ? '' : netzAbschnitt(p)}
     ${mitarbeiterModus ? '' : gewaehrAbschnitt(p)}
     <div id="wv-box"></div>
@@ -2013,7 +2059,7 @@ async function renderProjekt(id) {
               ${ps.annahme ? `<span class="pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${esc(ps.annahme)}</span>` : ''}
             </button>`).join('')}
         </div>`).join('') || '<p class="mute">Keine Positionen.</p>'}
-      <button type="button" class="btn sekundaer block" id="pos-neu" style="margin-top:14px">＋ Position hinzufügen</button>
+      <div class="reihe" style="margin-top:14px"><button type="button" class="btn sekundaer" id="pos-neu">＋ Position</button><button type="button" class="btn sekundaer" id="baustein-neu">🧱 Baustein einfügen</button></div>
       ${aufmassPositionen(p).length ? '<button type="button" class="btn sekundaer block" id="aufmass-pdf" style="margin-top:10px">📏 Aufmaßblatt (PDF)</button>' : ''}
       ${materialListe(p).length ? '<button type="button" class="btn sekundaer block" id="abgleich" style="margin-top:10px">🏬 Materialpreise mit Großhandel abgleichen</button>' : ''}
       ${materialListe(p).length ? `<button type="button" class="btn sekundaer block" id="material" style="margin-top:10px">🛒 Materialliste${Object.values(p.materialAbgehakt || {}).filter(Boolean).length ? ` · ${Object.values(p.materialAbgehakt).filter(Boolean).length}/${materialListe(p).length} besorgt` : ''}</button>` : ''}
@@ -2114,9 +2160,16 @@ async function renderProjekt(id) {
     });
   });
   view.querySelector('#kunde').addEventListener('click', () => waehleKunde(p, kunden));
+  view.querySelector('#herkunft')?.addEventListener('click', () => herkunftSheet(p, async (d) => {
+    const frisch = await ladeProjekt(p.id);
+    await speichereProjekt({ ...frisch, herkunft: d.herkunft, empfohlenVon: d.empfohlenVon });
+    toast('Herkunft gespeichert', 'ok');
+    route({ scroll: window.scrollY });
+  }));
   view.querySelector('#menue').addEventListener('click', () => projektMenue(p));
   view.querySelectorAll('.pos').forEach((el) => el.addEventListener('click', () => bearbeitePosition(p, Number(el.dataset.i))));
   view.querySelector('#pos-neu')?.addEventListener('click', () => bearbeitePosition(p, -1));
+  view.querySelector('#baustein-neu')?.addEventListener('click', () => bausteinEinfuegenSheet(p));
   view.querySelector('#gaeb-x84')?.addEventListener('click', () => gaebExport(p));
   view.querySelector('#steuerart')?.addEventListener('change', async (e) => {
     try {
@@ -2180,6 +2233,8 @@ async function renderProjekt(id) {
   wiedervorlagenAbschnitt(view.querySelector('#wv-box'), { kundeId: p.kundeId || '', projektId: p.id }).catch((err) => console.warn('Wiedervorlagen:', err.message));
   bindeGewaehr(p);
   bindeNetz(p);
+  bindeGefaehrdung(p);
+  bindeVob(p);
   if (istKundendienst(p)) bindeKd(p, kunde);
   zeichneChatKnopf(p).catch((err) => console.warn('Chat:', err?.message));
   if (chatNachRoute === p.id) { chatNachRoute = null; setTimeout(() => oeffneBueroChat(p), 0); }
@@ -3658,6 +3713,460 @@ function reklSheet(p, alt = null) {
     if (!(await bestaetigen('Reklamation löschen?', { ja: 'Löschen' }))) return;
     await speichereProjekt({ ...p, reklamationen: (p.reklamationen || []).filter((y) => y.id !== alt.id), termine: (p.termine || []).filter((t) => t.id !== `rk-${alt.id}`) });
     route();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Schreiben an den Auftraggeber: Bedenken-, Behinderungs-, Mehrkostenanzeige (Logik in vob.js)
+// ---------------------------------------------------------------------------
+function vobAbschnitt(p) {
+  const liste = [...(p.schreiben || [])].sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+  const heute = heuteIso();
+  const tage = behinderungsTage(p, heute);
+  return `<section id="vob-box">
+    <h2 class="h2">📨 Schreiben an den Auftraggeber ${tage ? `<small>${tage} Tage Behinderung</small>` : ''}</h2>
+    ${liste.length ? `<div class="karte">${liste.map((x) => {
+      const st = schreibenStatus(x, heute);
+      const t = SCHREIBEN_ARTEN[x.art];
+      return `<button type="button" class="zeile" data-schreiben="${esc(x.id)}"><span class="zeile-main"><span class="zeile-titel">${t.icon} ${esc(t.titel)} ${esc(nummerFuer(p, x))}</span>
+        <span class="zeile-sub">${esc([formatDatum(x.datum), x.leistung || x.ursache || '', x.versendetAm ? `versendet ${formatDatum(x.versendetAm)}${x.versandart ? ` (${VERSANDARTEN[x.versandart] || x.versandart})` : ''}` : '', x.frist && !x.antwort ? `Frist ${formatDatum(x.frist)}` : ''].filter(Boolean).join(' · ').slice(0, 160))}</span></span>
+        <span class="marke ${st.farbe}">${esc(st.text)}</span></button>`;
+    }).join('')}</div>` : ''}
+    <div class="chips-wrap" style="margin-top:8px">
+      <button type="button" class="chip" data-vob-neu="bedenken">＋ Bedenkenanzeige</button>
+      <button type="button" class="chip" data-vob-neu="behinderung">＋ Behinderungsanzeige</button>
+      <button type="button" class="chip" data-vob-neu="mehrkosten">＋ Mehrkostenanzeige</button>
+    </div>
+    ${liste.length ? '' : '<p class="mute klein">Schriftlich und rechtzeitig anzeigen sichert Vergütung, Fristverlängerung und Haftung – mit Vorlage nach VOB/B oder BGB, als PDF auf deinem Briefkopf.</p>'}
+  </section>`;
+}
+
+function bindeVob(p) {
+  const box = view.querySelector('#vob-box');
+  if (!box) return;
+  box.querySelectorAll('[data-vob-neu]').forEach((b) => b.addEventListener('click', () => vobSheet(p, null, b.dataset.vobNeu)));
+  box.querySelectorAll('[data-schreiben]').forEach((b) => b.addEventListener('click', () => vobDetail(p, (p.schreiben || []).find((x) => x.id === b.dataset.schreiben))));
+}
+
+async function vobSpeichern(p, neu) {
+  const frisch = await ladeProjekt(p.id);
+  let liste = frisch.schreiben || [];
+  // Wegfall gemeldet: die Behinderung endet an diesem Tag
+  if (neu.art === 'wegfall' && neu.bezugId) liste = liste.map((x) => (x.id === neu.bezugId ? { ...x, beendetAm: neu.ende } : x));
+  const gespeichert = await speichereProjekt({ ...frisch, schreiben: liste.some((x) => x.id === neu.id) ? liste.map((x) => (x.id === neu.id ? neu : x)) : [...liste, neu] });
+  return gespeichert;
+}
+
+function vobSheet(p, alt, art, vorgabe = {}) {
+  const a = alt?.art || art;
+  const t = SCHREIBEN_ARTEN[a];
+  const d = { ...(alt || { datum: heuteIso(), grundlage: grundlageVon(p), frist: t.frist ? vobPlusTage(heuteIso(), t.frist) : '' }), ...vorgabe };
+  const f = (name, label, attrs = '') => `<label class="feld"><span>${label}</span><input name="${name}" value="${esc(d[name] ?? '')}" ${attrs}></label>`;
+  const ta = (name, label, rows = 3, ph = '') => `<label class="feld"><span>${label}</span><textarea name="${name}" rows="${rows}" placeholder="${esc(ph)}">${esc(d[name] || '')}</textarea></label>`;
+  const e = d.empfaenger || {};
+  const felder = {
+    bedenken: `<label class="feld"><span>Bedenken gegen</span><select name="gegen">${Object.entries(BEDENKEN_GEGEN).map(([k, v]) => `<option value="${k}" ${d.gegen === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      ${ta('leistung', 'Betroffene Leistung', 2, 'z. B. Montage der Unterverteilung im Keller')}
+      ${ta('gruende', 'Bedenken / Begründung', 4, 'z. B. Wand ist feucht, Vorleistung Estrich nicht fertig, Kabelquerschnitt laut Planung zu gering …')}
+      ${ta('vorschlag', 'Unser Vorschlag (optional)', 2)}
+      <label class="check"><input type="checkbox" name="zurueckstellen" ${d.zurueckstellen ? 'checked' : ''}> <span>Betroffene Arbeiten bis zur Entscheidung zurückstellen</span></label>`,
+    behinderung: `${f('seit', 'Behindert seit', 'type="date"')}
+      ${ta('ursache', 'Ursache', 3, 'z. B. Baustrom fehlt, Vorgewerk nicht fertig, Pläne fehlen, Zugang verschlossen')}
+      ${ta('betroffen', 'Betroffene Arbeiten', 2)}
+      ${f('dauer', 'Voraussichtliche Dauer (optional)', 'placeholder="z. B. zwei Wochen"')}
+      ${ta('bitte', 'Was soll der Auftraggeber tun? (optional)', 2, 'z. B. Baustromverteiler bereitstellen')}`,
+    wegfall: `<div class="reihe">${f('ende', 'Behinderung entfallen am', 'type="date"')}${f('wiederaufnahme', 'Arbeiten wieder aufgenommen am', 'type="date"')}</div><input type="hidden" name="bezugId" value="${esc(d.bezugId || '')}">`,
+    mehrkosten: `<label class="feld"><span>Anlass</span><select name="anlass"><option value="zusatz" ${d.anlass !== 'aenderung' ? 'selected' : ''}>Zusätzliche Leistung (nicht im Vertrag)</option><option value="aenderung" ${d.anlass === 'aenderung' ? 'selected' : ''}>Geänderte Leistung (Anordnung)</option></select></label>
+      ${ta('leistung', 'Leistung', 3, 'z. B. 4 zusätzliche Außensteckdosen mit Zuleitung')}
+      <div class="reihe">${f('angeordnetVon', 'Angeordnet von', 'placeholder="z. B. Bauleiter Herr Meier"')}${f('angeordnetAm', 'am', 'type="date"')}</div>
+      ${f('kosten', 'Geschätzte Mehrkosten netto (€, optional)', 'inputmode="decimal"')}`,
+  }[a];
+  const s = sheet(`<h3>${t.icon} ${esc(t.titel)}</h3>
+    <form id="vobf">
+      ${felder}
+      <div class="reihe">
+        ${f('datum', 'Datum', 'type="date"')}
+        ${a === 'bedenken' || a === 'mehrkosten' ? f('frist', 'Antwort bis', 'type="date"') : ''}
+      </div>
+      <label class="feld"><span>Vertragsgrundlage</span><select name="grundlage"><option value="vob" ${d.grundlage === 'vob' ? 'selected' : ''}>VOB/B vereinbart</option><option value="bgb" ${d.grundlage !== 'vob' ? 'selected' : ''}>BGB (ohne VOB/B)</option></select></label>
+      <div class="label"><span>Empfänger</span></div>
+      <div class="chips-wrap">
+        <label class="chip-check"><input type="radio" name="empfaengerArt" value="kunde" ${d.empfaenger ? '' : 'checked'}><span>Auftraggeber (Kunde)</span></label>
+        <label class="chip-check"><input type="radio" name="empfaengerArt" value="anders" ${d.empfaenger ? 'checked' : ''}><span>Andere Stelle (Bauleitung, Architekt)</span></label>
+      </div>
+      <div id="vob-empf" ${d.empfaenger ? '' : 'hidden'}>
+        <div class="reihe"><label class="feld"><span>Firma</span><input name="empfFirma" value="${esc(e.firma || '')}"></label><label class="feld"><span>z. Hd.</span><input name="empfName" value="${esc(e.name || '')}"></label></div>
+        <label class="feld"><span>Straße</span><input name="empfStrasse" value="${esc(e.strasse || '')}"></label>
+        <div class="reihe"><label class="feld"><span>PLZ</span><input name="empfPlz" value="${esc(e.plz || '')}"></label><label class="feld"><span>Ort</span><input name="empfOrt" value="${esc(e.ort || '')}"></label></div>
+      </div>
+      <button class="btn block" type="submit" style="margin-top:12px">Speichern und PDF</button>
+      <p class="mute klein">Vorlage, keine Rechtsberatung. Anzeigen müssen den richtigen Empfänger erreichen (beim VOB-Vertrag den Auftraggeber selbst). Zugang nachweisbar sichern, z. B. per Einschreiben, Bote oder E-Mail mit Antwort.</p>
+    </form>`);
+  const form = s.querySelector('#vobf');
+  form.querySelectorAll('[name="empfaengerArt"]').forEach((r) => r.addEventListener('change', () => { s.querySelector('#vob-empf').hidden = form.empfaengerArt.value !== 'anders'; }));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const daten = formularDaten(form);
+      daten.empfaengerArt = form.empfaengerArt.value;
+      const neu = vobSchreiben(daten, { alt, id: uid(), art: a, p, heute: heuteIso() });
+      const gespeichert = await vobSpeichern(p, neu);
+      schliesseSheet();
+      toast('Gespeichert', 'ok');
+      route({ scroll: window.scrollY });
+      vobPdf(gespeichert, neu);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function vobPdf(p, x) {
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const t = schreibenText(x, { p, betrieb });
+  const empfaenger = empfaengerAlsKunde(x, kunde);
+  const nr = nummerFuer(p, x);
+  const info = [['Datum', formatDatum(x.datum)], ['Unser Zeichen', `${p.angebot?.nummer ? `${p.angebot.nummer}/` : ''}${nr}`], ...(p.angebot?.nummer ? [['Auftrag', p.angebot.nummer]] : [])];
+  const anrede = x.empfaenger ? 'Sehr geehrte Damen und Herren,' : (briefAnredeText(kunde) === 'Guten Tag,' ? 'Sehr geehrte Damen und Herren,' : briefAnredeText(kunde));
+  pdfSheet({
+    titel: `${SCHREIBEN_ARTEN[x.art].titel} ${nr}`,
+    untertitel: t.betreff,
+    kunde: x.empfaenger ? null : kunde,
+    erzeuge: async () => (await import('./pdf.js')).briefPdf({
+      betrieb, empfaenger, info, betreff: t.betreff, anrede, absaetze: t.absaetze, gruss: t.gruss,
+      dateiname: `${SCHREIBEN_ARTEN[x.art].titel}_${nr}_${x.datum}.pdf`.replace(/\s+/g, '_'),
+    }),
+    mail: { betreff: t.betreff, text: `${anrede}
+
+anbei erhalten Sie unsere ${SCHREIBEN_ARTEN[x.art].titel} zum Bauvorhaben ${anzeigeTitel(p)}. Bitte bestätigen Sie uns den Eingang.
+
+Mit freundlichen Grüßen
+${betrieb.inhaber || betrieb.firmenname || ''}` },
+    extra: x.versendetAm ? '' : '<p class="mute klein" style="margin-top:10px">Nach dem Versand im Schreiben „Als versendet markieren“ – dann erinnert die App an Frist und Antwort.</p>',
+  });
+}
+
+function vobDetail(p, x) {
+  if (!x) return;
+  const t = SCHREIBEN_ARTEN[x.art];
+  const st = schreibenStatus(x, heuteIso());
+  const text = schreibenText(x, { p, betrieb });
+  const s = sheet(`<h3>${t.icon} ${esc(t.titel)} ${esc(nummerFuer(p, x))} <span class="marke ${st.farbe}">${esc(st.text)}</span></h3>
+    <p class="mute klein" style="margin-top:-6px">${esc(text.betreff)}</p>
+    <div class="karte vob-vorschau">${text.absaetze.map((a) => `<p>${esc(a)}</p>`).join('')}</div>
+    ${x.versendetAm ? `<p class="klein">📤 Versendet am ${esc(formatDatum(x.versendetAm))}${x.versandart ? ` (${esc(VERSANDARTEN[x.versandart] || x.versandart)})` : ''}</p>` : ''}
+    ${x.antwort ? `<p class="klein">📥 Antwort vom ${esc(formatDatum(x.antwort.datum))}: ${esc(x.antwort.text || '')}</p>` : ''}
+    <div class="stack">
+      <button type="button" class="btn block" id="vob-pdf">📄 PDF / Senden</button>
+      ${x.versendetAm ? '' : `<div class="karte" style="padding:10px 12px"><div class="reihe" style="align-items:end"><label class="feld" style="margin:0"><span>Versendet am</span><input type="date" id="vob-am" value="${heuteIso()}"></label><label class="feld" style="margin:0"><span>per</span><select id="vob-art">${Object.entries(VERSANDARTEN).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label></div><button type="button" class="btn sekundaer block" id="vob-versendet" style="margin-top:8px">📤 Als versendet markieren</button></div>`}
+      ${x.antwort || x.art === 'wegfall' ? '' : '<button type="button" class="btn sekundaer block" id="vob-antwort">📥 Antwort eintragen</button>'}
+      ${x.art === 'behinderung' && x.versendetAm && !x.beendetAm ? '<button type="button" class="btn sekundaer block" id="vob-wegfall">▶️ Behinderung beendet – Wegfall melden</button>' : ''}
+      ${x.art === 'mehrkosten' && !x.nachtragId && !p.rechnung ? '<button type="button" class="btn sekundaer block" id="vob-nachtrag">➕ Nachtrag dazu anlegen</button>' : ''}
+      ${x.versendetAm ? '' : '<button type="button" class="btn sekundaer block" id="vob-bearbeiten">✎ Bearbeiten</button>'}
+      ${x.versendetAm ? '' : '<button type="button" class="btn gefahr block" id="vob-weg">Entwurf löschen</button>'}
+    </div>`);
+  const fertig = async (neu, msg = 'Gespeichert') => { await vobSpeichern(p, neu); schliesseSheet(); toast(msg, 'ok'); route({ scroll: window.scrollY }); };
+  s.querySelector('#vob-pdf').addEventListener('click', () => { schliesseSheet(); vobPdf(p, x); });
+  s.querySelector('#vob-versendet')?.addEventListener('click', () => fertig({ ...x, versendetAm: s.querySelector('#vob-am').value || heuteIso(), versandart: s.querySelector('#vob-art').value }, 'Als versendet markiert'));
+  s.querySelector('#vob-bearbeiten')?.addEventListener('click', () => { schliesseSheet(); vobSheet(p, x); });
+  s.querySelector('#vob-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Entwurf löschen?', { ja: 'Löschen' }))) return;
+    const frisch = await ladeProjekt(p.id);
+    await speichereProjekt({ ...frisch, schreiben: (frisch.schreiben || []).filter((y) => y.id !== x.id) });
+    schliesseSheet(); route({ scroll: window.scrollY });
+  });
+  s.querySelector('#vob-antwort')?.addEventListener('click', () => {
+    const a = sheet(`<h3>📥 Antwort des Auftraggebers</h3><form id="vob-af">
+      <label class="feld"><span>Datum</span><input type="date" name="datum" value="${heuteIso()}"></label>
+      <label class="feld"><span>Inhalt der Antwort</span><textarea name="text" rows="3" placeholder="z. B. Ausführung wie vorgeschlagen freigegeben / Nachtrag beauftragt"></textarea></label>
+      <button class="btn block" type="submit">Speichern</button></form>`);
+    a.querySelector('#vob-af').addEventListener('submit', (ev) => { ev.preventDefault(); const d = formularDaten(ev.target); fertig({ ...x, antwort: { datum: d.datum || heuteIso(), text: String(d.text || '').trim().slice(0, 1000) } }); });
+  });
+  s.querySelector('#vob-wegfall')?.addEventListener('click', () => { schliesseSheet(); vobSheet(p, null, 'wegfall', { bezugId: x.id, grundlage: x.grundlage, empfaenger: x.empfaenger, ende: heuteIso(), wiederaufnahme: heuteIso() }); });
+  s.querySelector('#vob-nachtrag')?.addEventListener('click', async () => {
+    try {
+      const frisch = await ladeProjekt(p.id);
+      const nid = uid();
+      let neu = neuerNachtrag(frisch, { id: nid, titel: x.leistung.slice(0, 120), grund: `Mehrkostenanzeige vom ${formatDatum(x.datum)}${x.angeordnetVon ? `, angeordnet von ${x.angeordnetVon}` : ''}` });
+      const nt = neu.nachtraege.find((y) => y.id === nid);
+      neu = { ...neu, schreiben: (neu.schreiben || []).map((y) => (y.id === x.id ? { ...y, nachtragId: nid, nachtragNummer: nt?.nummer || '' } : y)) };
+      await speichereProjekt(neu);
+      schliesseSheet();
+      toast(`Nachtrag ${nt?.nummer || ''} angelegt – Positionen dort ergänzen`, 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Arbeitsschutz: Unterweisungen, Nachweise, Gefährdungsbeurteilung (Logik in arbeitsschutz.js)
+// ---------------------------------------------------------------------------
+const NW_MARKE = { abgelaufen: ['rot', 'abgelaufen'], 'laeuft-ab': ['warn', 'läuft ab'], gueltig: ['ok', 'gültig'], unbefristet: ['grau', 'ohne Ablauf'] };
+
+async function ladeArbeitsschutz() {
+  const [unterweisungen, quittungen, basis, akten] = await Promise.all([
+    store.list('unterweisungen').then((l) => l.filter((u) => !u._geloescht)),
+    store.list('quittungen').catch(() => []),
+    tafel.mitarbeiter().catch(() => []),
+    store.list('mitarbeiter').catch(() => []),
+  ]);
+  // Mit Werkora liegen Nachweise im eigenen Akte-Datensatz (gleiche ID)
+  const akteVon = Object.fromEntries(akten.map((m) => [m.id, m]));
+  const mitarbeiter = basis.map((m) => ({ ...m, nachweise: akteVon[m.id]?.nachweise || m.nachweise || [] }));
+  return { unterweisungen, quittungen, mitarbeiter };
+}
+
+function nachweisZeile(n, heute) {
+  const st = nachweisStand(n, heute);
+  const [farbe, text] = NW_MARKE[st.status];
+  return `<button type="button" class="zeile" data-nachweis="${esc(n.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(n.bezeichnung)}</span>
+    <span class="zeile-sub">${esc([n.datum ? `vom ${formatDatum(n.datum)}` : '', n.gueltigBis ? `gültig bis ${formatDatum(n.gueltigBis)}` : '', n.notiz].filter(Boolean).join(' · '))}</span></span>
+    <span class="marke ${farbe}">${esc(text)}</span></button>`;
+}
+
+function nachweisSheet(m, eigen, n) {
+  const d = n || {};
+  const s = sheet(`<h3>${n ? 'Nachweis' : 'Nachweis eintragen'} – ${esc(m.name)}</h3>
+    <form id="nwf">
+      <label class="feld"><span>Art</span><select name="art">${Object.entries(QUALI_ARTEN).map(([k, a]) => `<option value="${k}" ${d.art === k ? 'selected' : ''}>${esc(a.titel)}</option>`).join('')}</select></label>
+      <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" value="${esc(d.bezeichnung || '')}" placeholder="leer = Art"></label>
+      <div class="reihe">
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(d.datum || '')}"></label>
+        <label class="feld"><span>Gültig bis</span><input name="gueltigBis" type="date" value="${esc(d.gueltigBis || '')}"></label>
+      </div>
+      <p class="mute klein" id="nw-hinweis"></p>
+      <label class="feld"><span>Notiz</span><input name="notiz" value="${esc(d.notiz || '')}" placeholder="z. B. Schulungsträger, Fahrzeugklasse"></label>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>
+    ${n ? '<button type="button" class="btn gefahr block" id="nw-weg" style="margin-top:10px">Nachweis löschen</button>' : ''}
+    <p class="mute klein">Scan oder Foto des Nachweises unten in der Akte ablegen.</p>`);
+  const form = s.querySelector('#nwf');
+  const hinweis = () => {
+    const a = QUALI_ARTEN[form.art.value];
+    s.querySelector('#nw-hinweis').textContent = a.monate && !form.gueltigBis.value ? `Ohne „Gültig bis“ werden ${a.monate} Monate ab dem Datum angenommen.` : '';
+  };
+  form.addEventListener('input', hinweis); hinweis();
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const neu = nachweis(formularDaten(form), { alt: n, id: uid() });
+      const liste = n ? (m.nachweise || []).map((x) => (x.id === n.id ? neu : x)) : [...(m.nachweise || []), neu];
+      await speichereAkte(m, eigen, { nachweise: liste });
+      schliesseSheet();
+      toast('Gespeichert', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#nw-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`„${n.bezeichnung}“ löschen?`, { ja: 'Löschen' }))) return;
+    await speichereAkte(m, eigen, { nachweise: (m.nachweise || []).filter((x) => x.id !== n.id) });
+    schliesseSheet();
+    route({ scroll: window.scrollY });
+  });
+}
+
+async function renderArbeitsschutz() {
+  const teile = plattform.pfad().replace(/^#\/?/, '').split('/');
+  if (teile[1] === 'u' && teile[2]) return renderUnterweisung(decodeURIComponent(teile[2]));
+  const heute = heuteIso();
+  const d = await ladeArbeitsschutz();
+  const ue = arbeitsschutzUebersicht({ ...d, heute });
+  const liste = [...d.unterweisungen].sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+  const hinweise = arbeitsschutzAufgaben({ ...d, heute });
+  view.innerHTML = `<h1 class="h1">🦺 Arbeitsschutz</h1>
+    <p class="mute">Unterweisungen (mindestens einmal im Jahr, DGUV Vorschrift 1) bestätigen die Mitarbeiter mit Unterschrift in ihrer App oder direkt hier. Nachweise mit Ablaufdatum stehen in der Mitarbeiterakte, die Gefährdungsbeurteilung je Baustelle im Projekt.</p>
+    ${hinweise.length ? `<div class="karte hinweis-karte">${hinweise.map((h) => `<a class="zeile" href="${esc(h.route)}"><span class="zeile-main"><span class="zeile-titel">${esc(h.titel)}</span><span class="zeile-sub">${esc(h.sub)}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
+    <div class="topbar" style="margin-top:12px"><h2 class="h2" style="margin:0">Unterweisungen</h2><button type="button" class="btn klein" id="uw-neu">＋ Unterweisung</button></div>
+    ${liste.length ? `<div class="karte">${liste.map((u) => {
+      const st = unterweisungStand(u, d.quittungen, heute);
+      return `<a class="zeile" href="#/arbeitsschutz/u/${encodeURIComponent(u.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(u.titel)}</span>
+        <span class="zeile-sub">${esc([formatDatum(u.datum), u.durchgefuehrtVon, st.wiederholen ? `wiederholen ${formatDatum(st.wiederholen)}` : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="marke ${st.komplett ? 'ok' : 'warn'}">${st.bestaetigt}/${st.gesamt}</span></a>`;
+    }).join('')}</div>` : '<p class="mute">Noch keine Unterweisung. Vorlagen gibt es z. B. für die fünf Sicherheitsregeln, Leitern, PSA, Elektrowerkzeuge, Erste Hilfe und Firmenfahrzeuge.</p>'}
+    <h2 class="h2">Mitarbeiter</h2>
+    ${ue.length ? `<div class="karte">${ue.map((x) => {
+      const offen = x.nachweise.filter((n) => n.stand.status === 'abgelaufen' || n.stand.status === 'laeuft-ab');
+      return `<a class="zeile" href="#/mitarbeiter/${encodeURIComponent(x.m.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(x.m.name)}</span>
+        <span class="zeile-sub">${esc([x.letzte ? `letzte Unterweisung ${formatDatum(x.letzte)}` : 'noch keine Unterweisung bestätigt', `${x.nachweise.length} Nachweis${x.nachweise.length === 1 ? '' : 'e'}`, ...offen.map((n) => `${n.bezeichnung} ${NW_MARKE[n.stand.status][1]}`)].join(' · '))}</span></span>
+        <span class="marke ${x.ueberfaellig ? 'rot' : x.warnung ? 'warn' : 'ok'}">${x.ueberfaellig ? 'Unterweisung fällig' : x.warnung ? 'prüfen' : 'ok'}</span></a>`;
+    }).join('')}</div>` : '<p class="mute">Noch keine Mitarbeiter angelegt.</p>'}
+    <p class="mute klein" style="margin-top:14px">Die Vorlagen sind Vorschläge und ersetzen keine Gefährdungsbeurteilung des Betriebs oder Beratung durch Fachkraft für Arbeitssicherheit und Berufsgenossenschaft (keine Rechtsberatung).</p>`;
+  view.querySelector('#uw-neu').addEventListener('click', () => unterweisungSheet(null, d.mitarbeiter));
+}
+
+function unterweisungSheet(u, mitarbeiter) {
+  const d = u || { datum: heuteIso(), intervallMonate: UNTERWEISUNG_INTERVALL, durchgefuehrtVon: meinName(), mitarbeiterIds: mitarbeiter.filter((m) => !m.ausgeschieden).map((m) => m.id) };
+  const s = sheet(`<h3>${u ? 'Unterweisung bearbeiten' : 'Neue Unterweisung'}</h3>
+    <form id="uwf">
+      ${u ? '' : `<label class="feld"><span>Vorlage</span><select id="uw-vorlage"><option value="">– eigene Unterweisung –</option>${UNTERWEISUNG_VORLAGEN.map((v) => `<option value="${v.id}">${esc(v.titel)}</option>`).join('')}</select></label>`}
+      <label class="feld"><span>Thema</span><input name="titel" value="${esc(d.titel || '')}" required></label>
+      <label class="feld"><span>Inhalt (sehen die Mitarbeiter in ihrer App)</span><textarea name="inhalt" rows="10">${esc(d.inhalt || '')}</textarea></label>
+      <div class="reihe">
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(d.datum || '')}"></label>
+        <label class="feld"><span>Wiederholen nach (Monaten)</span><input name="intervallMonate" type="number" min="0" max="60" value="${esc(String(d.intervallMonate ?? UNTERWEISUNG_INTERVALL))}"></label>
+      </div>
+      <label class="feld"><span>Durchgeführt von</span><input name="durchgefuehrtVon" value="${esc(d.durchgefuehrtVon || '')}"></label>
+      <div class="label"><span>Teilnehmer</span></div>
+      <div class="chips-wrap">${mitarbeiter.filter((m) => !m.ausgeschieden || (d.mitarbeiterIds || []).includes(m.id)).map((m) => `<label class="chip-check"><input type="checkbox" name="ma" value="${esc(m.id)}" ${(d.mitarbeiterIds || []).includes(m.id) ? 'checked' : ''}><span>${esc(m.name)}</span></label>`).join('') || '<p class="mute">Keine Mitarbeiter angelegt.</p>'}</div>
+      ${u ? '<p class="mute klein">Wird Thema oder Inhalt geändert, müssen alle neu bestätigen.</p>' : ''}
+      <button class="btn block" type="submit" style="margin-top:12px">Speichern</button>
+    </form>`);
+  const form = s.querySelector('#uwf');
+  s.querySelector('#uw-vorlage')?.addEventListener('change', (e) => {
+    const v = UNTERWEISUNG_VORLAGEN.find((x) => x.id === e.target.value);
+    if (!v) return;
+    form.titel.value = v.titel;
+    form.inhalt.value = v.inhalt;
+  });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const e = formularDaten(form);
+      const neu = unterweisung({ ...e, mitarbeiterIds: [...form.querySelectorAll('[name="ma"]:checked')].map((x) => x.value) }, { alt: u, id: uid(), heute: heuteIso() });
+      await store.put('unterweisungen', neu);
+      if (!u && teamZugangMoeglich()) pushMelde('einplanung', { mitarbeiterIds: neu.mitarbeiterIds, titel: '🦺 Neue Unterweisung', text: `${neu.titel} – bitte lesen und bestätigen`, url: '#/' });
+      schliesseSheet();
+      toast('Gespeichert', 'ok');
+      geheZu(`#/arbeitsschutz/u/${encodeURIComponent(neu.id)}`);
+      if (u) route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function renderUnterweisung(id) {
+  const heute = heuteIso();
+  const d = await ladeArbeitsschutz();
+  const u = d.unterweisungen.find((x) => x.id === id);
+  if (!u) { view.innerHTML = `${kopf({ zurueck: '#/arbeitsschutz' })}<div class="leer"><p>Unterweisung nicht gefunden.</p></div>`; return; }
+  const st = unterweisungStand(u, d.quittungen, heute);
+  const maVon = Object.fromEntries(d.mitarbeiter.map((m) => [m.id, m]));
+  view.innerHTML = `${kopf({ zurueck: '#/arbeitsschutz' })}
+    <h1 class="h1 h1-detail">🦺 ${esc(u.titel)}</h1>
+    <p class="mute" style="margin-top:-6px">${esc([formatDatum(u.datum), u.durchgefuehrtVon ? `durchgeführt von ${u.durchgefuehrtVon}` : '', st.wiederholen ? `wiederholen ${formatDatum(st.wiederholen)}` : '', u.version > 1 ? `Fassung ${u.version}` : ''].filter(Boolean).join(' · '))}</p>
+    <h2 class="h2">Bestätigt ${st.bestaetigt}/${st.gesamt}</h2>
+    <div class="karte">${st.je.map((x) => {
+      const m = maVon[x.mitarbeiterId];
+      return `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(m?.name || x.quittung?.name || x.mitarbeiterId)}</span>
+        <span class="zeile-sub">${x.quittung ? esc(`${formatDatum(x.quittung.am.slice(0, 10))}${x.quittung.vorOrt ? ' · vor Ort' : ' · in der App'}`) : 'noch offen'}</span></span>
+        ${x.quittung?.unterschrift ? `<img class="uw-sig" src="${esc(x.quittung.unterschrift.bild)}" alt="Unterschrift">` : ''}
+        ${x.quittung ? '<span class="marke ok">✓</span>' : `<button type="button" class="btn sekundaer klein" data-vorort="${esc(x.mitarbeiterId)}">✍ Vor Ort</button>`}</div>`;
+    }).join('')}</div>
+    <h2 class="h2">Inhalt</h2>
+    <div class="karte" style="padding:12px 14px"><p class="text" style="white-space:pre-wrap;margin:0">${esc(u.inhalt)}</p></div>
+    <div class="stack" style="margin-top:14px">
+      <button type="button" class="btn sekundaer block" id="uw-druck">🖨 Nachweis drucken / PDF</button>
+      <button type="button" class="btn sekundaer block" id="uw-bearbeiten">✎ Bearbeiten</button>
+      <button type="button" class="btn sekundaer block" id="uw-kopie">⟳ Wiederholen (neue Unterweisung mit gleichem Inhalt)</button>
+      <button type="button" class="btn gefahr block" id="uw-weg">Löschen</button>
+    </div>`;
+  view.querySelectorAll('[data-vorort]').forEach((b) => b.addEventListener('click', async () => {
+    const m = maVon[b.dataset.vorort];
+    const sig = await unterschreibenLassen({ titel: u.titel, text: `${m?.name || ''}: Ich habe an der Unterweisung teilgenommen und den Inhalt verstanden.`, name: m?.name || '', ort: betrieb.ort || '' });
+    if (!sig) return;
+    await store.put('quittungen', quittung({ bezugId: u.id, version: u.version || 1, mitarbeiterId: b.dataset.vorort, uid: nutzer?.uid || '', name: m?.name || sig.name, unterschrift: sig, vorOrt: true }));
+    toast('Unterschrift gespeichert', 'ok');
+    route({ scroll: window.scrollY });
+  }));
+  view.querySelector('#uw-bearbeiten').addEventListener('click', () => unterweisungSheet(u, d.mitarbeiter));
+  view.querySelector('#uw-kopie').addEventListener('click', () => unterweisungSheet(null, d.mitarbeiter));
+  view.querySelector('#uw-kopie').addEventListener('click', () => {
+    const f = document.querySelector('#uwf');
+    if (!f) return;
+    f.titel.value = u.titel; f.inhalt.value = u.inhalt; f.intervallMonate.value = u.intervallMonate;
+    f.querySelectorAll('[name="ma"]').forEach((c) => { c.checked = u.mitarbeiterIds.includes(c.value) && !maVon[c.value]?.ausgeschieden; });
+  });
+  view.querySelector('#uw-weg').addEventListener('click', async () => {
+    if (!(await bestaetigen(`Unterweisung „${u.titel}“ mit allen Bestätigungen löschen? Besser als Nachweis aufbewahren.`, { ja: 'Löschen' }))) return;
+    await store.remove('unterweisungen', u.id);
+    geheZu('#/arbeitsschutz');
+  });
+  view.querySelector('#uw-druck').addEventListener('click', () => {
+    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Unterweisungsnachweis – ${esc(u.titel)}</title><style>
+      @page { size: A4; margin: 16mm; } body { font-family: Arial, sans-serif; font-size: 10.5pt; color: #111; }
+      h1 { font-size: 15pt; margin: 0 0 4mm; } .kopf { color: #444; margin-bottom: 6mm; } .inhalt { white-space: pre-wrap; border: 0.3mm solid #bbb; padding: 4mm; margin-bottom: 6mm; }
+      table { width: 100%; border-collapse: collapse; } th, td { border: 0.3mm solid #999; padding: 2mm; text-align: left; vertical-align: middle; } td img { height: 12mm; }
+      .fuss { margin-top: 8mm; color: #555; font-size: 9pt; }
+    </style></head><body>
+      <h1>Unterweisungsnachweis</h1>
+      <div class="kopf"><b>${esc(betrieb.firmenname || '')}</b><br>Thema: <b>${esc(u.titel)}</b><br>Datum: ${esc(formatDatum(u.datum))}${u.durchgefuehrtVon ? ` · Durchgeführt von: ${esc(u.durchgefuehrtVon)}` : ''}${u.version > 1 ? ` · Fassung ${u.version}` : ''}</div>
+      <div class="inhalt">${esc(u.inhalt)}</div>
+      <table><thead><tr><th>Name</th><th>Bestätigt am</th><th>Unterschrift</th></tr></thead><tbody>
+      ${st.je.map((x) => `<tr><td>${esc(maVon[x.mitarbeiterId]?.name || x.quittung?.name || '')}</td><td>${x.quittung ? esc(new Date(x.quittung.am).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })) : ''}</td><td>${x.quittung?.unterschrift ? `<img src="${esc(x.quittung.unterschrift.bild)}" alt="">` : x.quittung ? 'in der App bestätigt' : ''}</td></tr>`).join('')}
+      </tbody></table>
+      <p class="fuss">Erstellt mit Berger KI am ${esc(formatDatum(heute))}. Aufbewahren als Nachweis der Unterweisung.</p>
+      <script>setTimeout(() => print(), 400);<\/script></body></html>`;
+    oeffneDatei(URL.createObjectURL(new Blob([html], { type: 'text/html' })));
+  });
+}
+
+function gefaehrdungAbschnitt(p) {
+  const gb = p.gefaehrdung;
+  if (!gb) return `<section id="gb-box"><button type="button" class="btn sekundaer block" id="gb-neu">🦺 Gefährdungsbeurteilung für diese Baustelle</button></section>`;
+  const namen = gb.punkte.map((x) => GEFAEHRDUNGEN.find((g) => g.id === x.id)?.titel.replace(/ \(.*\)$/, '') || x.id);
+  return `<section id="gb-box"><h2 class="h2">🦺 Gefährdungsbeurteilung</h2>
+    <button type="button" class="karte zeile" id="gb-bearbeiten" style="width:100%;text-align:left;padding:12px 14px"><span class="zeile-main"><span class="zeile-titel">${esc(namen.join(', ') || 'Sonstige Gefährdungen')}</span>
+      <span class="zeile-sub">${esc([formatDatum(gb.datum), gb.verantwortlich, (p.mitarbeiterIds || []).length ? 'Team bestätigt in der App' : 'noch kein Team zugeteilt'].filter(Boolean).join(' · '))}</span><span class="zeile-sub" id="gb-stand"></span></span><span class="pfeil">›</span></button></section>`;
+}
+
+function bindeGefaehrdung(p) {
+  const box = view.querySelector('#gb-box');
+  if (!box) return;
+  box.querySelector('#gb-neu, #gb-bearbeiten')?.addEventListener('click', () => gefaehrdungSheet(p));
+  if (p.gefaehrdung && (p.mitarbeiterIds || []).length) {
+    Promise.all([store.list('quittungen').catch(() => []), tafel.mitarbeiter().catch(() => [])]).then(([q, ma]) => {
+      const st = gefaehrdungStand(p, q);
+      const name = (id) => ma.find((m) => m.id === id)?.name || id;
+      const el = box.querySelector('#gb-stand');
+      if (el && st) el.innerHTML = `${st.bestaetigt.length}/${st.gesamt} bestätigt${st.offen.length ? ` · offen: ${esc(st.offen.map(name).join(', '))}` : ' ✓'}`;
+    });
+  }
+}
+
+function gefaehrdungSheet(p) {
+  const gb = p.gefaehrdung || { datum: heuteIso(), verantwortlich: meinName(), punkte: [], sonstiges: '' };
+  const hat = (id) => gb.punkte.find((x) => x.id === id);
+  // Vorschläge aus dem Projekt
+  const text = `${p.titel || ''} ${p.beschreibung || ''}`.toLowerCase();
+  const vorschlag = new Set(['spannung', ...(/(dach|pv|photovoltaik|außen|aussen|fassade|leiter|gerüst|hallendecke)/.test(text) ? ['absturz'] : []), ...(/(schlitz|stemm|bohr|altbau|sanier)/.test(text) ? ['staub', 'laerm'] : []), ...(/(keller|schacht)/.test(text) ? ['enge'] : [])]);
+  const neu = !p.gefaehrdung;
+  const s = sheet(`<h3>🦺 Gefährdungsbeurteilung</h3>
+    <p class="mute klein" style="margin-top:-6px">Gefährdungen auf dieser Baustelle und die Schutzmaßnahmen. Das Team sieht sie in der Mitarbeiter-App und bestätigt sie.</p>
+    <form id="gbf">
+      ${GEFAEHRDUNGEN.map((g) => {
+        const x = hat(g.id);
+        const an = x || (neu && vorschlag.has(g.id));
+        return `<div class="gb-punkt">
+          <label class="check"><input type="checkbox" name="g_${g.id}" ${an ? 'checked' : ''}> <span><b>${esc(g.titel)}</b></span></label>
+          <div class="gb-mass" ${an ? '' : 'hidden'}>${g.massnahmen.map((mt, i) => `<label class="chip-check"><input type="checkbox" name="m_${g.id}_${i}" ${x ? (x.massnahmen.includes(mt) ? 'checked' : '') : 'checked'}><span>${esc(mt)}</span></label>`).join('')}
+            <input name="n_${g.id}" value="${esc(x?.notiz || '')}" placeholder="Weitere Maßnahme / Hinweis" class="gb-notiz"></div>
+        </div>`;
+      }).join('')}
+      <label class="feld"><span>Sonstige Gefährdungen und Maßnahmen</span><textarea name="sonstiges" rows="2">${esc(gb.sonstiges || '')}</textarea></label>
+      <div class="reihe">
+        <label class="feld"><span>Datum</span><input name="datum" type="date" value="${esc(gb.datum || '')}"></label>
+        <label class="feld"><span>Verantwortlich</span><input name="verantwortlich" value="${esc(gb.verantwortlich || '')}"></label>
+      </div>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>
+    ${p.gefaehrdung ? '<button type="button" class="btn gefahr block" id="gb-weg" style="margin-top:10px">Entfernen</button>' : ''}`);
+  const form = s.querySelector('#gbf');
+  form.querySelectorAll('[name^="g_"]').forEach((c) => c.addEventListener('change', () => { c.closest('.gb-punkt').querySelector('.gb-mass').hidden = !c.checked; }));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const gbNeu = gefaehrdungAusEingabe(formularDaten(form), { alt: p.gefaehrdung, heute: heuteIso() });
+      await speichereProjekt({ ...p, gefaehrdung: gbNeu });
+      if ((p.mitarbeiterIds || []).length && teamZugangMoeglich() && gbNeu.version !== p.gefaehrdung?.version) pushMelde('einplanung', { mitarbeiterIds: p.mitarbeiterIds, titel: '🦺 Gefährdungsbeurteilung', text: `${anzeigeTitel(p)}: bitte lesen und bestätigen`, url: `#/b/${encodeURIComponent(p.id)}` });
+      schliesseSheet();
+      toast('Gespeichert', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#gb-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Gefährdungsbeurteilung entfernen?', { ja: 'Entfernen' }))) return;
+    const { gefaehrdung, ...rest } = p;
+    void gefaehrdung;
+    await speichereProjekt(rest);
+    schliesseSheet();
+    route({ scroll: window.scrollY });
   });
 }
 
@@ -7692,8 +8201,9 @@ function bindeTermine(p) {
 let auswertungJahr = new Date().getFullYear();
 
 async function renderAuswertung() {
-  const [projekte, kunden, belege] = await Promise.all([store.list('projekte'), store.list('kunden'), store.list('belege').catch(() => [])]);
+  const [projekte, kunden, belege, webAnfragen] = await Promise.all([store.list('projekte'), store.list('kunden'), store.list('belege').catch(() => []), store.list('anfragen').catch(() => [])]);
   const a = auswertung(projekte, { jahr: auswertungJahr });
+  const qa = quellenAuswertung({ projekte, anfragen: webAnfragen, jahr: auswertungJahr });
   const pe = projektErgebnisse(projekte.map((p) => mitBelegEinkaeufen(p, belege)), betrieb, { jahr: auswertungJahr });
   const max = Math.max(...a.monate.map((m) => m.netto), 1);
   const kundeName = (id) => kundenName(kunden.find((k) => k.id === id)) || '(gelöscht)';
@@ -7715,6 +8225,19 @@ async function renderAuswertung() {
       <div><span class="zahl">${a.quote === null ? '–' : `${a.quote} %`}</span><span>beauftragt (${a.angenommen})</span></div>
       <div><span class="zahl">${esc(formatEuro(a.angebotsvolumen))}</span><span>Volumen netto</span></div>
     </div>
+    <h2 class="h2" id="quellen">Anfragen nach Herkunft <small>${qa.summe.anfragen} Anfragen ${a.jahr}</small></h2>
+    ${qa.liste.length ? `<div class="karte quellen">
+      <div class="quelle-kopf"><span>Quelle</span><span>Anfragen</span><span>Aufträge</span><span>Umsatz</span></div>
+      ${qa.liste.map((r) => `<div class="quelle-zeile ${r.id === HERKUNFT_UNBEKANNT ? 'mute' : ''}">
+        <span class="quelle-name">${HERKUNFT[r.id] ? HERKUNFT[r.id].icon : '?'} ${esc(r.titel.replace(/ \(.*\)$/, ''))}${r.empfehler.length ? `<small class="mute">${esc(r.empfehler.slice(0, 3).map((e) => `${e.name}${e.anzahl > 1 ? ` (${e.anzahl})` : ''}`).join(', '))}</small>` : ''}</span>
+        <span>${r.anfragen}</span>
+        <span>${r.auftraege}${r.quote === null ? '' : `<small class="quote ${r.quote >= 50 ? 'gut' : r.quote >= 25 ? '' : 'schwach'}">${r.quote} %</small>`}</span>
+        <span class="betrag">${esc(formatEuro(r.umsatz))}${r.schnitt ? `<small class="mute">Ø Auftrag ${esc(formatEuro(r.schnitt))}</small>` : ''}</span>
+      </div>`).join('')}
+    </div>
+    ${qa.ohneAngabe ? `<p class="mute klein">${qa.ohneAngabe} ${qa.ohneAngabe === 1 ? 'Anfrage' : 'Anfragen'} ohne Herkunft – im Projekt unter „Kunde“ nachtragen (🧭). Kunden mit früheren Projekten zählen automatisch als Stammkunde.</p>` : ''}`
+      : '<p class="mute">Noch keine Anfragen in diesem Jahr.</p>'}
+
     <h2 class="h2">Ergebnis je Projekt <small>berechnete Projekte, netto</small></h2>
     ${pe.liste.length ? `
       <div class="kennzahlen">
@@ -7947,6 +8470,210 @@ function bearbeitePosition(p, index, vorbelegt = null) {
       .map((x) => (weg && x.alternativZu === weg ? (({ alternativZu: _, ...r }) => r)(x) : x));
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
     route();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Leistungsbausteine (Logik in bausteine.js)
+// ---------------------------------------------------------------------------
+async function bausteinKontext() {
+  const [kat, preise] = await Promise.all([katalogDaten().catch(() => ({ index: [] })), store.list('preise').catch(() => [])]);
+  return { stundensatz: Number(betrieb.stundensatz) || 0, aufschlag: betrieb.materialaufschlag, artikel: (l, nr) => artikelNachNr(kat.index, l, nr), preise };
+}
+const ladeBausteine = async () => (await store.list('bausteine').catch(() => [])).filter((b) => !b._geloescht)
+  .sort((a, b) => String(a.gruppe || '').localeCompare(String(b.gruppe || ''), 'de') || String(a.titel).localeCompare(String(b.titel), 'de'));
+
+function bausteinZeileHtml(b, pr, { knopf = 'data-baustein' } = {}) {
+  const teile = [pr.material ? `Material ${formatEuro(pr.material)}` : '', pr.arbeit ? `Arbeit ${formatEuro(pr.arbeit)} (${formatMenge(pr.stunden)} Std.)` : '', pr.sonstiges ? `Sonstiges ${formatEuro(pr.sonstiges)}` : ''].filter(Boolean).join(' · ');
+  return `<button type="button" class="zeile" ${knopf}="${esc(b.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(b.titel)}${b.gruppe ? ` <span class="marke grau">${esc(b.gruppe)}</span>` : ''}</span>
+    <span class="zeile-sub">${esc(teile)}${pr.geaendert ? ` · <span class="bs-hinweis">🏬 ${pr.geaendert} EK geändert</span>` : ''}${pr.fehlt ? ` · <span class="bs-hinweis warn">⚠ ${pr.fehlt} Preis${pr.fehlt === 1 ? '' : 'e'} nicht mehr gefunden</span>` : ''}</span></span>
+    <span class="betrag">${esc(formatEuro(pr.gesamt))}<small class="mute"> / ${esc(b.einheit || 'Stk.')}</small></span></button>`;
+}
+
+async function renderBausteine() {
+  const [liste, ctx] = await Promise.all([ladeBausteine(), bausteinKontext()]);
+  view.innerHTML = `
+    ${kopf({ zurueck: '#/profil', rechts: '<button type="button" class="rund primaer" id="bs-neu" aria-label="Neuer Baustein">＋</button>' })}
+    <h1 class="h1">Leistungsbausteine</h1>
+    <p class="mute" style="margin-top:-12px">Wiederkehrende Leistungen aus Material, Arbeitszeit und Sonstigem – im Projekt mit „🧱 Baustein einfügen“ und Anzahl ins Angebot. Material mit Großhandelsartikel folgt dem aktuellen Einkaufspreis (+ ${esc(formatMenge(betrieb.materialaufschlag || 0))} % Aufschlag), Arbeit deinem Stundensatz (${esc(formatEuro(ctx.stundensatz))}).</p>
+    ${liste.length ? `<div class="karte">${liste.map((b) => bausteinZeileHtml(b, bausteinPreis(b, ctx))).join('')}</div>`
+      : `<div class="karte" style="padding:14px"><p style="margin-top:0">Noch keine Bausteine.</p><button type="button" class="btn sekundaer block" id="bs-beispiele">Beispiele übernehmen (Steckdose, Lichtauslass, Netzwerkdose)</button><p class="mute klein">Preise in den Beispielen sind Platzhalter – bitte anpassen oder Artikel aus deinem Großhandelskatalog zuordnen.</p></div>`}`;
+  view.querySelector('#bs-neu').addEventListener('click', () => bausteinEditor(null));
+  view.querySelector('#bs-beispiele')?.addEventListener('click', async () => {
+    for (const e of BAUSTEIN_BEISPIELE) await store.put('bausteine', bausteinAusEingabe(e, { id: uid(), uidFn: uid }));
+    toast(`${BAUSTEIN_BEISPIELE.length} Beispiele angelegt`, 'ok');
+    route();
+  });
+  view.querySelectorAll('[data-baustein]').forEach((b) => b.addEventListener('click', () => bausteinEditor(liste.find((x) => x.id === b.dataset.baustein))));
+}
+
+async function bausteinEditor(alt, entwurf = null) {
+  const [ctx, preise] = await Promise.all([bausteinKontext(), store.list('preise').catch(() => [])]);
+  const st = entwurf || (alt ? JSON.parse(JSON.stringify(alt)) : { titel: '', einheit: 'Stk.', gruppe: '', beschreibung: '', teile: [{ art: 'material', bezeichnung: '', menge: 1, einheit: 'Stk.', preis: '' }, { art: 'arbeit', bezeichnung: 'Montage', menge: 0.5, einheit: 'Std.', preis: '' }] });
+  const teilHtml = (t, i) => `<div class="bs-teil" data-i="${i}">
+      <div class="bs-teil-kopf"><select name="art" aria-label="Art">${Object.entries(TEIL_ARTEN).map(([k, v]) => `<option value="${k}" ${t.art === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        <input name="bezeichnung" value="${esc(t.bezeichnung || '')}" placeholder="Bezeichnung" list="bs-preise" aria-label="Bezeichnung">
+        <button type="button" class="rund klein-rund" data-weg="${i}" aria-label="Bestandteil entfernen">✕</button></div>
+      <div class="bs-teil-werte">
+        <label><span>Menge</span><input name="menge" inputmode="decimal" value="${esc(String(t.menge ?? '').replace('.', ','))}"></label>
+        <label><span>Einheit</span><input name="einheit" value="${esc(t.einheit || '')}"></label>
+        <label><span>${t.art === 'arbeit' ? 'Satz €/Std.' : 'Preis € (VK)'}</span><input name="preis" inputmode="decimal" value="${esc(t.art === 'arbeit' && !t.eigenerSatz ? '' : String(t.preis ?? '').replace('.', ','))}" placeholder="${t.art === 'arbeit' ? esc(formatMenge(ctx.stundensatz)) : t.artikel ? 'aus Katalog' : ''}" ${t.artikel ? 'disabled' : ''}></label>
+        ${t.art === 'material' ? `<button type="button" class="btn sekundaer klein-btn" data-katalog="${i}" title="Artikel aus dem Großhandelskatalog">🏬</button>` : ''}
+      </div>
+      ${t.artikel ? `<p class="mute klein bs-artikel">🏬 ${esc(t.artikel.lieferant || 'Großhandel')} · Art.-Nr. ${esc(t.artikel.nr)} · Preis folgt dem EK <button type="button" class="link-knopf" data-loesen="${i}">lösen</button></p>` : ''}
+      ${t.preisId && !t.artikel ? '<p class="mute klein bs-artikel">€ aus „Eigene Preise“ – Preis folgt deiner Preisliste</p>' : ''}
+    </div>`;
+  const s = sheet(`<h3>${alt ? 'Baustein bearbeiten' : 'Neuer Baustein'}</h3>
+    <form id="bsf">
+      <label class="feld"><span>Name</span><input name="titel" value="${esc(st.titel)}" placeholder="z. B. Steckdose komplett (UP)" required></label>
+      <div class="reihe">
+        <label class="feld"><span>Einheit</span><input name="bsEinheit" value="${esc(st.einheit || 'Stk.')}"></label>
+        <label class="feld"><span>Gruppe (optional)</span><input name="gruppe" value="${esc(st.gruppe || '')}" placeholder="z. B. Elektro"></label>
+      </div>
+      <div class="label"><span>Bestandteile je ${esc(st.einheit || 'Stk.')}</span></div>
+      <div id="bs-teile">${st.teile.map(teilHtml).join('')}</div>
+      <datalist id="bs-preise">${preise.filter((x) => !x._geloescht).map((x) => `<option value="${esc(x.bezeichnung)}">`).join('')}</datalist>
+      <div class="chips-wrap" style="margin:8px 0 12px">
+        <button type="button" class="chip" data-plus="material">＋ Material</button>
+        <button type="button" class="chip" data-plus="arbeit">＋ Arbeitszeit</button>
+        <button type="button" class="chip" data-plus="sonstiges">＋ Sonstiges</button>
+      </div>
+      <p class="zahl-status" id="bs-summe"></p>
+      <button class="btn block" type="submit">Speichern</button>
+      ${alt ? '<button type="button" class="btn gefahr block" id="bs-weg" style="margin-top:10px">Baustein löschen</button>' : ''}
+    </form>`);
+  const form = s.querySelector('#bsf');
+  const sammle = () => {
+    const d = formularDaten(form);
+    Object.assign(st, { titel: d.titel, einheit: d.bsEinheit, gruppe: d.gruppe });
+    st.teile = [...form.querySelectorAll('.bs-teil')].map((el) => {
+      const alt2 = st.teile[Number(el.dataset.i)] || {};
+      const wert = (n) => el.querySelector(`[name="${n}"]`).value;
+      const t = { ...alt2, art: wert('art'), bezeichnung: wert('bezeichnung').trim(), menge: wert('menge'), einheit: wert('einheit') };
+      if (!t.artikel) t.preis = wert('preis');
+      if (t.art === 'arbeit') { t.eigenerSatz = String(t.preis).trim() !== ''; delete t.artikel; delete t.preisId; }
+      if (t.art !== 'material') delete t.artikel;
+      if (!t.artikel && t.art !== 'arbeit') {
+        const pr = preise.find((x) => !x._geloescht && String(x.bezeichnung || '').trim().toLowerCase() === t.bezeichnung.toLowerCase());
+        if (pr) { t.preisId = pr.id; if (String(t.preis).trim() === '') t.preis = pr.preis; if (!t.einheit) t.einheit = pr.einheit; } else delete t.preisId;
+      }
+      return t;
+    });
+    return st;
+  };
+  const vorschau = () => {
+    try {
+      const b = bausteinAusEingabe(sammle(), { id: 'vorschau', uidFn: uid });
+      const pr = bausteinPreis(b, ctx);
+      s.querySelector('#bs-summe').innerHTML = `<span>Preis heute: <b>${esc(formatEuro(pr.gesamt))}</b> / ${esc(b.einheit)} · Material ${esc(formatEuro(pr.material))} · Arbeit ${esc(formatEuro(pr.arbeit))} (${esc(formatMenge(pr.stunden))} Std.)${pr.sonstiges ? ` · Sonstiges ${esc(formatEuro(pr.sonstiges))}` : ''}</span>`;
+    } catch (err) { s.querySelector('#bs-summe').textContent = err.message; }
+  };
+  form.addEventListener('input', vorschau);
+  form.addEventListener('change', (e) => { if (e.target.name === 'art') { sammle(); bausteinEditor(alt, st); } });
+  vorschau();
+  form.querySelectorAll('[data-plus]').forEach((b) => b.addEventListener('click', () => {
+    sammle();
+    st.teile.push(b.dataset.plus === 'arbeit' ? { art: 'arbeit', bezeichnung: 'Montage', menge: 0.5, einheit: 'Std.', preis: '' } : { art: b.dataset.plus, bezeichnung: '', menge: 1, einheit: b.dataset.plus === 'sonstiges' ? 'psch' : 'Stk.', preis: '' });
+    bausteinEditor(alt, st);
+  }));
+  form.querySelectorAll('[data-weg]').forEach((b) => b.addEventListener('click', () => { sammle(); st.teile.splice(Number(b.dataset.weg), 1); bausteinEditor(alt, st); }));
+  form.querySelectorAll('[data-loesen]').forEach((b) => b.addEventListener('click', () => {
+    sammle();
+    const t = st.teile[Number(b.dataset.loesen)];
+    const pr = bausteinPreis({ teile: [t] }, ctx).teile[0];
+    delete t.artikel;
+    t.preis = pr.preis;
+    bausteinEditor(alt, st);
+  }));
+  form.querySelectorAll('[data-katalog]').forEach((b) => b.addEventListener('click', () => {
+    sammle();
+    const i = Number(b.dataset.katalog);
+    const t = st.teile[i];
+    katalogSucheSheet({
+      vorschlag: t.bezeichnung,
+      onWahl: (a) => {
+        st.teile[i] = { ...t, bezeichnung: t.bezeichnung || a.text, einheit: a.einheit || t.einheit, preis: verkaufspreis(a.ek, betrieb.materialaufschlag), artikel: { lieferantId: a.lieferantId, nr: a.nr, lieferant: a.lieferant, text: a.text, ek: a.ek } };
+        delete st.teile[i].preisId;
+        bausteinEditor(alt, st);
+      },
+    });
+  }));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const b = bausteinAusEingabe(sammle(), { alt, id: uid(), uidFn: uid });
+      await store.put('bausteine', b);
+      schliesseSheet();
+      toast('Baustein gespeichert', 'ok');
+      if (plattform.pfad().startsWith('#/bausteine')) route(); else geheZu('#/bausteine');
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#bs-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`Baustein „${alt.titel}“ löschen? Angebote, in denen er steckt, bleiben unverändert.`, { ja: 'Löschen' }))) return;
+    await store.remove('bausteine', alt.id);
+    schliesseSheet();
+    route();
+  });
+}
+
+async function bausteinEinfuegenSheet(p) {
+  const [liste, ctx] = await Promise.all([ladeBausteine(), bausteinKontext()]);
+  let eingefuegt = 0;
+  const s = sheet(`<h3>🧱 Baustein einfügen</h3>
+    ${liste.length ? `<input class="eingabe" id="bsi-suche" type="search" placeholder="Suchen …" autocomplete="off">
+      <div class="karte bsi-liste" style="margin-top:10px">${liste.map((b) => {
+        const pr = bausteinPreis(b, ctx);
+        return `<div class="bsi-zeile" data-titel="${esc(`${b.titel} ${b.gruppe || ''}`.toLowerCase())}">
+          <span class="zeile-main"><span class="zeile-titel">${esc(b.titel)}</span><span class="zeile-sub">${esc(formatEuro(pr.gesamt))} / ${esc(b.einheit || 'Stk.')} · ${esc(formatMenge(pr.stunden))} Std.${pr.fehlt ? ' · ⚠ Preis prüfen' : ''}</span></span>
+          <input class="bsi-anzahl" data-anzahl="${esc(b.id)}" inputmode="decimal" value="1" aria-label="Anzahl">
+          <button type="button" class="btn klein-btn" data-einfuegen="${esc(b.id)}">＋</button>
+        </div>`;
+      }).join('')}</div>
+      <p class="zahl-status" id="bsi-status"></p>
+      <button type="button" class="btn block" id="bsi-fertig">Fertig</button>`
+      : '<p>Noch keine Bausteine. Lege z. B. „Steckdose komplett“ mit Material und Arbeitszeit an – danach fügst du sie hier mit Anzahl ein.</p><a class="btn block" href="#/bausteine">Bausteine anlegen</a>'}
+    ${(p.ergebnis?.positionen || []).length ? '<button type="button" class="btn sekundaer block" id="bsi-aus" style="margin-top:10px">Aus Positionen dieses Projekts einen Baustein machen</button>' : ''}`);
+  const fertig = () => { schliesseSheet(); if (eingefuegt) route({ scroll: window.scrollY }); };
+  const zu = s.closest('.sheet-bg');
+  zu.addEventListener('click', (e) => { if (e.target === zu && eingefuegt) route({ scroll: window.scrollY }); });
+  s.querySelector('#bsi-fertig')?.addEventListener('click', fertig);
+  s.querySelector('#bsi-suche')?.addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    s.querySelectorAll('.bsi-zeile').forEach((z) => { z.hidden = q && !q.split(/\s+/).every((w) => z.dataset.titel.includes(w)); });
+  });
+  s.querySelectorAll('[data-einfuegen]').forEach((btn) => btn.addEventListener('click', async () => {
+    const b = liste.find((x) => x.id === btn.dataset.einfuegen);
+    const anzahl = s.querySelector(`[data-anzahl="${CSS.escape(b.id)}"]`).value;
+    btn.disabled = true;
+    try {
+      const neue = positionenAusBaustein(b, anzahl, ctx, { uidFn: uid });
+      const frisch = await ladeProjekt(p.id);
+      const r = bausteinEinfuegen(frisch.ergebnis?.positionen || [], neue);
+      await speichereProjekt({ ...frisch, ergebnis: { ...(frisch.ergebnis || {}), positionen: r.positionen } });
+      eingefuegt += 1;
+      const summe = neue.reduce((n, x) => n + x.menge * x.einzelpreis, 0);
+      s.querySelector('#bsi-status').textContent = `✓ ${b.titel} × ${formatMenge(Number(String(anzahl).replace(',', '.')))} eingefügt (${formatEuro(summe)} netto)${r.zusammen ? ' – mit vorhandenen Positionen zusammengefasst' : ''}`;
+    } catch (err) { toast(err.message, 'fehler'); } finally { btn.disabled = false; }
+  }));
+  s.querySelector('#bsi-aus')?.addEventListener('click', () => bausteinAusProjektSheet(p));
+}
+
+function bausteinAusProjektSheet(p) {
+  const pos = (p.ergebnis?.positionen || []).map((x, i) => ({ x, i })).filter(({ x }) => !x.variante);
+  const s = sheet(`<h3>Baustein aus Positionen</h3>
+    <form id="bsa">
+      <label class="feld"><span>Name des Bausteins</span><input name="titel" required placeholder="z. B. Steckdose komplett (UP)"></label>
+      <label class="feld"><span>Die Mengen gelten für wie viele Einheiten?</span><input name="anzahl" inputmode="decimal" value="1"></label>
+      <div class="label"><span>Positionen</span></div>
+      ${pos.map(({ x, i }) => `<label class="check"><input type="checkbox" name="i${i}"> <span>${esc(x.bezeichnung)} <span class="mute klein">${esc(formatMenge(x.menge))} ${esc(x.einheit)} × ${esc(formatEuro(x.einzelpreis))}</span></span></label>`).join('')}
+      <button class="btn block" type="submit" style="margin-top:12px">Weiter</button>
+    </form>`);
+  s.querySelector('#bsa').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const gewaehlt = pos.filter(({ i }) => d[`i${i}`]).map(({ x }) => x);
+    if (!gewaehlt.length) { toast('Bitte mindestens eine Position auswählen.'); return; }
+    bausteinEditor(null, bausteinAusPositionen(gewaehlt, { titel: String(d.titel || '').trim(), anzahl: String(d.anzahl || '1').replace(',', '.') }));
   });
 }
 
@@ -10409,12 +11136,18 @@ async function renderMitarbeiterAkte(id) {
       feld('IBAN', m.iban),
     ], '<p class="mute klein" style="margin-top:6px">Nur für Inhaber und Büro sichtbar, nicht in der Mitarbeiter-App.</p><button type="button" class="btn sekundaer block" data-akte-teil="lohn" style="margin-top:6px">✎ Lohndaten bearbeiten</button>')}
 
+    <h2 class="h2">🦺 Nachweise & Schulungen</h2>
+    ${(m.nachweise || []).length ? `<div class="karte">${[...m.nachweise].sort((a, b) => String(a.gueltigBis || '9999').localeCompare(String(b.gueltigBis || '9999'))).map((n) => nachweisZeile(n, heute)).join('')}</div>` : '<p class="mute klein">Noch keine Nachweise – z. B. Ersthelfer, Bestellung zur Elektrofachkraft, Hubarbeitsbühne, Führerscheinkontrolle. Bei Ablauf erinnert die Startseite.</p>'}
+    <button type="button" class="btn sekundaer block" id="nw-neu" style="margin-top:10px">＋ Nachweis eintragen</button>
+
     ${m.notizen ? `<h2 class="h2">Notizen</h2><p class="text">${esc(m.notizen)}</p>` : ''}
     ${akteAbschnitt(eintraege, { leer: 'Noch nichts abgelegt – z. B. Arbeitsvertrag, Zeugnisse, Führerschein- oder Schulungsnachweise, Krankmeldungen.' })}`;
 
   view.querySelector('#ma-bearbeiten')?.addEventListener('click', () => mitarbeiterSheet(eigen || m, alle));
   view.querySelectorAll('[data-akte-teil]').forEach((b) => b.addEventListener('click', () => akteSheet(m, eigen, b.dataset.akteTeil)));
   view.querySelector('#abw-neu').addEventListener('click', () => abwesenheitSheet(m, eigen, null));
+  view.querySelector('#nw-neu').addEventListener('click', () => nachweisSheet(m, eigen, null));
+  view.querySelectorAll('[data-nachweis]').forEach((b) => b.addEventListener('click', () => nachweisSheet(m, eigen, (m.nachweise || []).find((n) => n.id === b.dataset.nachweis))));
   view.querySelector('#ueb-einzeln').addEventListener('click', () => uebertragEinzeln(m, eigen, jahr));
   zeigeUrlaubAntraege(view.querySelector('#urlaub-antraege'), { mitarbeiterId: m.id, verlauf: true }).catch(() => {});
   view.querySelectorAll('[data-abw]').forEach((b) => b.addEventListener('click', () => abwesenheitSheet(m, eigen, (m.abwesenheiten || []).find((a) => a.id === b.dataset.abw))));

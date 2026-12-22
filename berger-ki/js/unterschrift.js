@@ -4,23 +4,23 @@ import { esc, toast, sheet, schliesseSheet, formularDaten } from './ui.js';
 import { unterschrift } from './logik.js';
 
 /** Unterschrift-Sheet. Liefert das Unterschrift-Objekt oder null (abgebrochen). */
-export function unterschreibenLassen({ titel, text, name = '', ort = '' }) {
+export function unterschreibenLassen({ titel, text, name = '', ort = '', tx = (x) => x }) {
   return new Promise((resolve) => {
     const s = sheet(`
       <h3>${esc(titel)}</h3>
       <p style="margin-top:-4px">${esc(text)}</p>
       <div class="unterschrift-feld">
-        <canvas aria-label="Unterschriftsfeld"></canvas>
+        <canvas aria-label="${esc(tx('Unterschriftsfeld'))}"></canvas>
         <span class="unterschrift-linie"></span>
-        <span class="unterschrift-hinweis">Hier mit dem Finger unterschreiben</span>
-        <button type="button" class="btn sekundaer klein-btn" data-leeren>Löschen</button>
+        <span class="unterschrift-hinweis">${esc(tx('Hier mit dem Finger unterschreiben'))}</span>
+        <button type="button" class="btn sekundaer klein-btn" data-leeren>${esc(tx('Löschen'))}</button>
       </div>
       <form id="uf">
         <div class="reihe">
-          <label class="feld"><span>Name (Druckbuchstaben)</span><input name="name" value="${esc(name)}" autocomplete="off"></label>
-          <label class="feld"><span>Ort</span><input name="ort" value="${esc(ort)}" autocomplete="off"></label>
+          <label class="feld"><span>${esc(tx('Name (Druckbuchstaben)'))}</span><input name="name" value="${esc(name)}" autocomplete="off"></label>
+          <label class="feld"><span>${esc(tx('Ort'))}</span><input name="ort" value="${esc(ort)}" autocomplete="off"></label>
         </div>
-        <button class="btn block" type="submit">Unterschrift übernehmen</button>
+        <button class="btn block" type="submit">${esc(tx('Unterschrift übernehmen'))}</button>
       </form>`);
     const bg = s.closest('.sheet-bg');
     const canvas = s.querySelector('canvas');
@@ -65,7 +65,7 @@ export function unterschreibenLassen({ titel, text, name = '', ort = '' }) {
     s.querySelector('#uf').addEventListener('submit', (e) => {
       e.preventDefault();
       const pkte = striche.flat();
-      if (pkte.length < 8) { toast('Bitte im Feld unterschreiben.'); return; }
+      if (pkte.length < 8) { toast(tx('Bitte im Feld unterschreiben.')); return; }
       // Zuschneiden und auf max. 600 × 200 px als PNG
       const xs = pkte.map((q) => q[0]); const ys = pkte.map((q) => q[1]);
       const rand = 6;
@@ -87,7 +87,7 @@ export function unterschreibenLassen({ titel, text, name = '', ort = '' }) {
         const u = unterschrift({ bild: aus.toDataURL('image/png'), ...formularDaten(e.target) });
         beende(u);
         schliesseSheet();
-      } catch (err) { toast(err.message, 'fehler'); }
+      } catch (err) { toast(tx(err.message), 'fehler'); }
     });
   });
 }

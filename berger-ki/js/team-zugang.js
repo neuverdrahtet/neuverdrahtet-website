@@ -7,6 +7,8 @@ import { holeStandort, naechsteBaustelle, ORT_FEHLT_TEXT } from './ortung.js';
 import { store, dateien, uid } from './store.js';
 import { esc, toast, sheet, schliesseSheet, formularDaten, bildAlsBlob, bestaetigen, oeffneDatei } from './ui.js';
 import { DOK_ORDNER, dokSymbol } from './dokumente.js';
+import { offeneUnterweisungen, quittung, quittungId } from './arbeitsschutz.js';
+import { unterschreibenLassen } from './unterschrift.js';
 import { formatDatum, formatMenge, heuteIso, WETTER } from './logik.js';
 import { meldung, MELDUNG_ARTEN, meldungPush } from './baustelle.js';
 import { markiereFoto } from './markieren.js';
@@ -71,6 +73,7 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   if (eigen && teile[0] === 'zeiten') return renderZeiten({ ...ctx, wocheRoh: teile[1] });
   if (eigen && teile[0] === 'urlaub') return renderUrlaub(ctx);
   if (teile[0] === 'fahrten') return renderFahrten(ctx);
+  if (teile[0] === 'unterweisung' && teile[1]) return renderUnterweisungMa({ ...ctx, id: decodeURIComponent(teile[1]) });
   return renderListe(ctx);
 }
 
@@ -274,12 +277,13 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}<h1 class="h1">${esc(tx('Meine Baustellen'))}</h1><p class="mute">${esc(tx('Lade …'))}</p>`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
   const heute = heuteIso();
-  const [baustellen, zeitDaten, termine, chats, fahrzeuge] = await Promise.all([
+  const [baustellen, zeitDaten, termine, chats, fahrzeuge, uwOffen] = await Promise.all([
     store.abfrage('baustellen', 'mitarbeiterIds', 'array-contains', maId),
     eigen ? meineZeiten(maId) : null,
     eigen ? store.abfrage('termine', 'mitarbeiterIds', 'array-contains', maId).catch(() => []) : [],
     meineChats(maId),
     meineFahrzeuge(maId),
+    meineOffenenUnterweisungen(maId),
   ]);
   const chatNeu = Object.fromEntries(ungelesenJeProjekt(chats, gelesenAlle(), nutzer.uid).map((e) => [e.projektId, e.anzahl]));
   const liste = baustellen
@@ -294,6 +298,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   const stopps = stoppsHeute({ termine, baustellen, heute });
   const tourLinks = mapsLinks('', stopps.map((s) => s.adresse));
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}
+    ${uwOffen.length ? `<div class="karte uw-offen"><p style="margin:0 0 6px"><b>🦺 ${esc(tx('Unterweisungen'))}</b> <span class="marke warn">${esc(tx('{n} offen', { n: uwOffen.length }))}</span></p>${uwOffen.map((u) => `<a class="zeile" href="#/unterweisung/${encodeURIComponent(u.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(u.titel)}</span><span class="zeile-sub">${esc(formatDatum(u.datum))} · ${esc(tx('Bitte lesen und unterschreiben'))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
     ${eigen ? stempelKarte(laufend, baustellen) : ''}
     ${tourLinks.map((l, i) => `<a class="btn sekundaer block tour-heute" href="${esc(l)}" target="_blank" rel="noopener" style="margin-bottom:10px">🧭 ${esc(tx('Heutige Route in Google Maps'))} ${stopps.length > 1 || tourLinks.length > 1 ? `<small>(${[stopps.length > 1 ? esc(tx('{n} Stopps', { n: stopps.length })) : '', tourLinks.length > 1 ? `${i + 1}/${tourLinks.length}` : ''].filter(Boolean).join(' · ')})</small>` : ''}</a>`).join('')}
     ${fahrtenKarte(fahrzeuge)}
@@ -315,6 +320,52 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   if (eigen) bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten: zeitDaten.zeiten, neu: () => { schliesseSheet(); return renderListe({ view, nutzer, maId, name, eigen, abmelden }); } });
 }
 
+async function meineOffenenUnterweisungen(maId) {
+  try {
+    const [uw, q] = await Promise.all([
+      store.abfrage('unterweisungen', 'mitarbeiterIds', 'array-contains', maId),
+      store.abfrage('quittungen', 'mitarbeiterId', '==', maId),
+    ]);
+    return offeneUnterweisungen(uw, q, maId);
+  } catch { return []; }
+}
+
+async function renderUnterweisungMa({ view, id, nutzer, maId, name, abmelden }) {
+  let u = null;
+  let erledigt = null;
+  try {
+    const [uw, q] = await Promise.all([
+      store.abfrage('unterweisungen', 'mitarbeiterIds', 'array-contains', maId),
+      store.abfrage('quittungen', 'mitarbeiterId', '==', maId).catch(() => []),
+    ]);
+    u = uw.find((x) => x.id === id && !x._geloescht) || null;
+    if (u) erledigt = q.find((x) => x.id === quittungId(u.id, u.version || 1, maId)) || null;
+  } catch { u = null; }
+  if (!u) {
+    view.innerHTML = `${kopfzeile(name)}<div class="leer"><p>${esc(tx('Diese Unterweisung gibt es nicht (mehr).'))}</p><a class="btn" href="#/">${esc(tx('Meine Baustellen'))}</a></div>`;
+    view.querySelector('#abmelden').addEventListener('click', abmelden);
+    return;
+  }
+  view.innerHTML = `${kopfzeile(name)}
+    <a href="#/" class="mute klein">‹ ${esc(tx('Zurück'))}</a>
+    <h1 class="h1">🦺 ${esc(u.titel)}</h1>
+    <p class="mute" style="margin-top:-6px">${esc([formatDatum(u.datum), u.durchgefuehrtVon].filter(Boolean).join(' · '))}</p>
+    <div class="karte" style="padding:12px 14px"><p class="text" style="white-space:pre-wrap;margin:0">${esc(u.inhalt)}</p></div>
+    ${erledigt ? `<p class="hinweis-band ok" style="margin-top:12px">✓ ${esc(tx('Bestätigt am {datum}', { datum: formatDatum(erledigt.am.slice(0, 10)) }))}</p>`
+      : `<button type="button" class="btn block" id="uw-ok" style="margin-top:14px">✍ ${esc(tx('Gelesen und verstanden – unterschreiben'))}</button>
+      <p class="mute klein">${esc(tx('Fragen? Bitte vor dem Unterschreiben im Büro oder beim Vorarbeiter klären.'))}</p>`}`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelector('#uw-ok')?.addEventListener('click', async () => {
+    const sig = await unterschreibenLassen({ titel: u.titel, text: tx('Ich habe die Unterweisung gelesen und verstanden.'), name, tx });
+    if (!sig) return;
+    try {
+      await store.put('quittungen', quittung({ bezugId: u.id, version: u.version || 1, mitarbeiterId: maId, uid: nutzer.uid, name, unterschrift: sig }));
+      toast(tx('Unterschrift gespeichert'), 'ok');
+      location.hash = '#/';
+    } catch (err) { toast(istNetzFehler(err) ? tx('Kein Netz – bitte gleich noch einmal.') : fehlerText(err), 'fehler'); }
+  });
+}
+
 async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue, chatAuf = false }) {
   let b;
   try { b = await store.get('baustellen', id); } catch { b = null; }
@@ -323,6 +374,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     view.querySelector('#abmelden').addEventListener('click', abmelden);
     return;
   }
+  const gbOk = b.gefaehrdung ? await store.get('quittungen', quittungId(id, b.gefaehrdung.version || 1, maId)).catch(() => null) : null;
   const offen = (await store.abfrage('meldungen', 'mitarbeiterId', '==', maId).catch(() => [])).filter((m) => m.projektId === id)
     .sort((x, y) => String(y.am).localeCompare(String(x.am)));
   // Fotos, die auf Netz warten (noch nicht hochgeladen)
@@ -363,6 +415,12 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     <h2 class="h2">${esc(tx('Termine'))}</h2>
     ${termine.length ? `<div class="karte">${termine.map((t) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(terminText(t))}</span>${t.notiz ? `<span class="zeile-sub">${esc(t.notiz)}</span>` : ''}</span></div>`).join('')}</div>` : `<p class="mute">${esc(tx('Keine kommenden Termine.'))}</p>`}
 
+    ${b.gefaehrdung ? `<h2 class="h2">🦺 ${esc(tx('Gefährdungen & Schutzmaßnahmen'))}</h2><div class="karte gb-team">
+      ${b.gefaehrdung.punkte.map((x) => `<div class="gb-team-punkt"><b>⚠ ${esc(tx(x.titel))}</b>${x.massnahmen.length ? `<ul>${x.massnahmen.map((mt) => `<li>${esc(tx(mt))}</li>`).join('')}</ul>` : ''}${x.notiz ? `<p class="klein">${esc(x.notiz)}</p>` : ''}</div>`).join('')}
+      ${b.gefaehrdung.sonstiges ? `<p class="text" style="white-space:pre-wrap">${esc(b.gefaehrdung.sonstiges)}</p>` : ''}
+      ${b.gefaehrdung.verantwortlich ? `<p class="mute klein">${esc(tx('Verantwortlich'))}: ${esc(b.gefaehrdung.verantwortlich)}</p>` : ''}
+      ${gbOk ? `<p class="hinweis-band ok">✓ ${esc(tx('Bestätigt am {datum}', { datum: formatDatum(gbOk.am.slice(0, 10)) }))}</p>` : `<button type="button" class="btn block" id="gb-ok">✓ ${esc(tx('Gelesen – bestätigen'))}</button>`}
+    </div>` : ''}
     ${(b.dokumente || []).length ? `<h2 class="h2">${esc(tx('Unterlagen'))} <small>${b.dokumente.length}</small></h2><div class="karte">${b.dokumente.map((d, i) => `<button type="button" class="zeile" data-unterlage="${i}"><span class="zeile-main"><span class="zeile-titel">${dokSymbol(d.mime)} ${esc(d.name)}</span><span class="zeile-sub">${esc(tx(DOK_ORDNER[d.ordner] || DOK_ORDNER.sonstiges))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
     ${(b.leistungen || []).length ? `<h2 class="h2">${esc(tx('Leistungen'))}</h2><div class="karte">${b.leistungen.map((l) => `<div class="pos"><span class="pos-kopf"><span>${esc(l.bezeichnung)}</span><span>${esc(formatMenge(l.menge))} ${esc(l.einheit)}</span></span>${l.beschreibung ? `<span class="pos-sub">${esc(l.beschreibung)}</span>` : ''}</div>`).join('')}</div>` : ''}
 
@@ -417,6 +475,14 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
       bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten, neu });
     }).catch(() => {});
   }
+  view.querySelector('#gb-ok')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try {
+      await store.put('quittungen', quittung({ bezug: 'gefaehrdung', bezugId: id, version: b.gefaehrdung.version || 1, mitarbeiterId: maId, uid: nutzer.uid, name }));
+      toast(tx('Bestätigt'), 'ok');
+      renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue });
+    } catch (err) { e.target.disabled = false; toast(istNetzFehler(err) ? tx('Kein Netz – bitte gleich noch einmal.') : fehlerText(err), 'fehler'); }
+  });
   view.querySelectorAll('[data-unterlage]').forEach((el) => el.addEventListener('click', () => {
     const d = (b.dokumente || [])[Number(el.dataset.unterlage)];
     if (d?.url) oeffneDatei(d.url);
