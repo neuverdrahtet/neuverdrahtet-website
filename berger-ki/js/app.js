@@ -1121,11 +1121,14 @@ function renderEinrichten() {
 // ---------------------------------------------------------------------------
 const ANSICHT_KEY = 'kk-projekt-ansicht';
 let suchText = '';
-let zeigeArchiv = false; // bezahlte Projekte gelten automatisch als archiviert
+// Projektliste: laufende, Archiv (bezahlt) oder Abgelehnte - je ein eigener Bereich
+let projektBereich = 'laufend';
 let sucheFokussieren = false;
 let eigeneDatenGeprueft = null;
 
 const istArchiviert = (p) => p.status === 'bezahlt';
+const istAbgelehnt = (p) => p.status === 'abgelehnt';
+const bereichVon = (p) => (istArchiviert(p) ? 'archiv' : istAbgelehnt(p) ? 'abgelehnt' : 'laufend');
 
 async function renderProjekte() {
   const vertraege = await vertraegeBeimStart();
@@ -1262,13 +1265,14 @@ async function renderProjekte() {
         <a class="btn" href="#/neu">+ Neue Kalkulation</a>
       </div>` : `
       <div class="liste-kopf">
-        <h2 class="h2">Projekte <small>${projekte.filter((p) => !istArchiviert(p)).length}</small></h2>
+        <h2 class="h2">Projekte <small>${projekte.filter((p) => bereichVon(p) === 'laufend').length}</small></h2>
         <label class="suche"><span aria-hidden="true">🔍</span><input id="suche" type="search" placeholder="Suchen: Kunde, Ort, Nummer, Position …" value="${esc(suchText)}" autocomplete="off" aria-label="Projekte und Kunden durchsuchen"><kbd class="nur-breit">Strg K</kbd></label>
         <div class="segment ansicht-wahl" role="radiogroup" aria-label="Ansicht">
           <label><input type="radio" name="ansicht" value="liste" ${ansicht === 'liste' ? 'checked' : ''}><span>☰ Liste</span></label>
           <label><input type="radio" name="ansicht" value="board" ${ansicht === 'board' ? 'checked' : ''}><span>▦ Board</span></label>
         </div>
-        ${projekte.some(istArchiviert) ? `<button type="button" class="chip ${zeigeArchiv ? '' : 'grau'}" id="archiv-schalter" aria-pressed="${zeigeArchiv}">📦 Archiv ${projekte.filter(istArchiviert).length}</button>` : ''}
+        ${projekte.some(istArchiviert) ? `<button type="button" class="chip ${projektBereich === 'archiv' ? '' : 'grau'}" data-bereich="archiv" aria-pressed="${projektBereich === 'archiv'}">📦 Archiv ${projekte.filter(istArchiviert).length}</button>` : ''}
+        ${projekte.some(istAbgelehnt) ? `<button type="button" class="chip ${projektBereich === 'abgelehnt' ? '' : 'grau'}" data-bereich="abgelehnt" aria-pressed="${projektBereich === 'abgelehnt'}">✕ Abgelehnt ${projekte.filter(istAbgelehnt).length}</button>` : ''}
       </div>
       <div id="projekt-bereich"></div>`}`;
 
@@ -1318,7 +1322,8 @@ async function renderProjekte() {
     const modus = view.querySelector('input[name="ansicht"]:checked')?.value || 'liste';
     const treffer = suchText.trim() ? suche(suchText, { projekte, kunden }) : null;
     // Suche findet auch Archiviertes; sonst entweder die laufenden oder das Archiv
-    const liste = treffer ? treffer.projekte : projekte.filter((p) => istArchiviert(p) === zeigeArchiv);
+    if (projektBereich !== 'laufend' && !projekte.some((p) => bereichVon(p) === projektBereich)) projektBereich = 'laufend';
+    const liste = treffer ? treffer.projekte : projekte.filter((p) => bereichVon(p) === projektBereich);
     const kundenTreffer = treffer ? treffer.kunden.slice(0, 5) : [];
     const kundenHtml = kundenTreffer.length ? `
       <div class="label">Kunden</div>
@@ -1329,7 +1334,11 @@ async function renderProjekte() {
       bereich.innerHTML = `<p class="mute" style="text-align:center;margin:24px 0">Nichts gefunden für „${esc(suchText.trim())}“.</p>`;
       return;
     }
-    if (!treffer && zeigeArchiv) {
+    if (!treffer && projektBereich === 'abgelehnt') {
+      bereich.innerHTML = `<p class="mute klein">Abgelehnte Angebote stehen hier getrennt von den laufenden Projekten. Sie bleiben vollständig erhalten – im Projekt lässt sich der Stand jederzeit wieder ändern.</p><div class="projekt-liste">${liste.map(projektKarte).join('') || '<p class="mute">Keine abgelehnten Projekte.</p>'}</div>`;
+      return;
+    }
+    if (!treffer && projektBereich === 'archiv') {
       bereich.innerHTML = `<p class="mute klein">Bezahlte Projekte werden automatisch archiviert. Sie bleiben vollständig erhalten – mit Rechnung, Fotos und Dokumenten.</p><div class="projekt-liste">${liste.map(projektKarte).join('') || '<p class="mute">Das Archiv ist leer.</p>'}</div>`;
       return;
     }
@@ -1357,7 +1366,11 @@ async function renderProjekte() {
   sucheFeld?.addEventListener('keydown', (e) => { if (e.key === 'Escape') { suchText = ''; sucheFeld.value = ''; zeichne(); sucheFeld.blur(); } });
   if (sucheFokussieren && sucheFeld) { sucheFokussieren = false; sucheFeld.focus(); sucheFeld.select(); }
   view.querySelectorAll('input[name="ansicht"]').forEach((r) => r.addEventListener('change', () => { localStorage.setItem(ANSICHT_KEY, r.value); zeichne(); }));
-  view.querySelector('#archiv-schalter')?.addEventListener('click', (e) => { zeigeArchiv = !zeigeArchiv; e.currentTarget.classList.toggle('grau', !zeigeArchiv); e.currentTarget.setAttribute('aria-pressed', String(zeigeArchiv)); zeichne(); });
+  view.querySelectorAll('[data-bereich]').forEach((b) => b.addEventListener('click', () => {
+    projektBereich = projektBereich === b.dataset.bereich ? 'laufend' : b.dataset.bereich;
+    view.querySelectorAll('[data-bereich]').forEach((x) => { const an = x.dataset.bereich === projektBereich; x.classList.toggle('grau', !an); x.setAttribute('aria-pressed', String(an)); });
+    zeichne();
+  }));
   view.querySelectorAll('[data-nachgefasst]').forEach((b) => b.addEventListener('click', async () => {
     const p = projekte.find((x) => x.id === b.dataset.nachgefasst);
     if (!p) return;
@@ -3422,7 +3435,7 @@ async function aufgabeSheet(alt = null, vorgabe = {}) {
   const a = alt || { titel: vorgabe.titel || '', notiz: '', faellig: '', uhrzeit: '', wichtig: false, wiederholung: '', zustaendigUid: '', kundeId: vorgabe.kundeId || '', projektId: vorgabe.projektId || '' };
   const heute = heuteIso();
   const kundenAktiv = kunden.filter((k) => !k._geloescht).sort((x, y) => kundenName(x).localeCompare(kundenName(y), 'de'));
-  const projektWahl = (kundeId) => projekte.filter((p) => !p._geloescht && (!kundeId || p.kundeId === kundeId) && (!istArchiviert(p) || p.id === a.projektId))
+  const projektWahl = (kundeId) => projekte.filter((p) => !p._geloescht && (!kundeId || p.kundeId === kundeId) && (bereichVon(p) === 'laufend' || p.id === a.projektId))
     .sort((x, y) => String(y.geaendertAm || '').localeCompare(String(x.geaendertAm || ''))).slice(0, 60);
   const s = sheet(`<h3>${alt ? 'Aufgabe' : vorgabe.kundeId || vorgabe.projektId ? 'Wiedervorlage' : 'Neue Aufgabe'}</h3>
     <form id="auf" class="stack">
