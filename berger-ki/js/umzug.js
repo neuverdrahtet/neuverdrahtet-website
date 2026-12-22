@@ -6,7 +6,7 @@
  */
 import { zaehlerZusammen } from './logik.js';
 
-export const UMZUG_SAMMLUNGEN = ['kunden', 'projekte', 'preise', 'vorlagen', 'vertraege', 'lieferanten', 'akte', 'mitarbeiter', 'termine', 'zeiten', 'freigaben', 'belege', 'inventar', 'fahrten', 'urlaubsantraege', 'kasse', 'subunternehmer', 'bestellungen'];
+export const UMZUG_SAMMLUNGEN = ['kunden', 'projekte', 'preise', 'vorlagen', 'vertraege', 'lieferanten', 'akte', 'mitarbeiter', 'termine', 'zeiten', 'freigaben', 'belege', 'inventar', 'fahrten', 'urlaubsantraege', 'kasse', 'subunternehmer', 'bestellungen', 'aufgaben'];
 export const SICHERUNG_FORMAT = 2;
 
 const ID = /^[A-Za-z0-9_.-]{1,200}$/;

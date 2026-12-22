@@ -612,6 +612,7 @@ service cloud.firestore {
     //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
     //   (subunternehmer: Nachunternehmer mit Freistellungsbescheinigung)
     //   (bestellungen: Bestellungen beim Großhandel und Wareneingang)
+    //   (aufgaben: Aufgaben und Wiedervorlagen des Büros)
     //   bergerKiLinks/{token}          Angebot per Link (siehe unten)
     //   bergerKiTermine/{token}        Terminvorschläge per Link (siehe unten)
     //   bergerKiRechnungen/{token}     Rechnung online bezahlen per Link (siehe unten)
@@ -720,9 +721,9 @@ service cloud.firestore {
 
       match /{sammlung}/{id} {
         allow read, delete: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen'];
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben'];
         allow create, update: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen']
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben']
           && request.resource.data.id == id;
       }
 
@@ -881,8 +882,16 @@ service cloud.firestore {
         function offeneWoche(d) {
           return !exists(/databases/$(database)/documents/bergerKi/gemeinsam/freigaben/$(d.woche + '_' + bkMitarbeiterId()));
         }
+        // Standort beim Ein-/Ausstempeln (nur wenn eingeschaltet): Punkt + Genauigkeit oder Grund, warum er fehlt
+        function ortOk(o) {
+          return o is map && o.keys().hasOnly(['lat', 'lng', 'genau', 'am', 'fehlt'])
+            && o.get('lat', 0) is number && o.get('lng', 0) is number && o.get('genau', 0) is number
+            && o.get('am', '') is string && o.get('fehlt', '') is string && o.get('fehlt', '').size() <= 20;
+        }
         function zeitOk(d) {
-          return d.keys().hasOnly(['id', 'mitarbeiterId', 'datum', 'woche', 'startzeit', 'endzeit', 'pauseMinuten', 'dauerMinuten', 'projektId', 'taetigkeit', 'beschreibung', 'quelle', 'laeuft', 'startAm', 'uid', 'erstelltAm', 'aktualisiertAm', 'geaendertVon'])
+          return d.keys().hasOnly(['id', 'mitarbeiterId', 'datum', 'woche', 'startzeit', 'endzeit', 'pauseMinuten', 'dauerMinuten', 'projektId', 'taetigkeit', 'beschreibung', 'quelle', 'laeuft', 'startAm', 'uid', 'erstelltAm', 'aktualisiertAm', 'geaendertVon', 'ortStart', 'ortEnde'])
+            && (!('ortStart' in d) || ortOk(d.ortStart))
+            && (!('ortEnde' in d) || ortOk(d.ortEnde))
             && d.id == id
             && d.mitarbeiterId == bkMitarbeiterId()
             && d.uid == request.auth.uid

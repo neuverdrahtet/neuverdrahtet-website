@@ -56,6 +56,9 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     maengel: (p.maengel || []).map((m) => ({ id: m.id, text: m.text, ort: m.ort || '', frist: m.frist || '', status: m.status })),
     // Bauzeitenplan: wer wann was macht (ohne Notizen des Büros)
     ablauf: p.bauzeitenplan?.start ? ablaufFuerBaustelle(p.bauzeitenplan, { frei: freieTage(p.bauzeitenplan.start, betrieb?.bundesland) }) : [],
+    // Stempeln mit Ortung (Einstellung des Betriebs) und Lage der Baustelle
+    ortung: !!betrieb?.stempelOrtung,
+    geo: Number.isFinite(p.geo?.lat) && Number.isFinite(p.geo?.lng) ? { lat: p.geo.lat, lng: p.geo.lng } : null,
     aktualisiertAm: jetzt,
   };
 }

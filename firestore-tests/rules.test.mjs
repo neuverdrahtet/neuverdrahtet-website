@@ -1236,6 +1236,31 @@ await pruefe('R99: Bestellungen: Büro verwaltet, Mitarbeiter und Kunden haben k
   await assertSucceeds(deleteDoc(B(buero, 'b1')));
 });
 
+await pruefe('R100: Aufgaben: Büro verwaltet, Mitarbeiter und Kunden haben keinen Zugriff', async () => {
+  const A = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'aufgaben', id);
+  const a = { id: 'a1', titel: 'Zählerantrag stellen', faellig: '2026-12-23', zustaendigUid: 'buero-1', erledigtAm: '' };
+  const buero = bergerDb('buero-1');
+  await assertSucceeds(setDoc(A(buero, 'a1'), a));
+  await assertSucceeds(updateDoc(A(buero, 'a1'), { erledigtAm: '2026-12-23T10:00:00Z' }));
+  await assertSucceeds(getDocs(collection(buero, 'bergerKi', 'gemeinsam', 'aufgaben')));
+  await assertFails(setDoc(A(buero, 'a2'), { ...a, id: 'a9' }), 'falsche ID');
+  await assertFails(getDoc(A(bergerDb('mitarbeiter-2'), 'a1')), 'Mitarbeiter liest nicht');
+  await assertFails(getDoc(A(bergerDb('kunde-1'), 'a1')), 'Kunde liest nicht');
+  await assertSucceeds(deleteDoc(A(buero, 'a1')));
+});
+
+await pruefe('R101: Zeiten: Mitarbeiter stempelt mit Standort, nur bekannte Standort-Felder', async () => {
+  const db = bergerDb('mitarbeiter-2');
+  const ref = (id) => doc(db, 'bergerKi', 'gemeinsam', 'zeiten', id);
+  const z = (id, d = {}) => ({ id, mitarbeiterId: 'ma-2', datum: '2026-12-22', woche: '2026-12-21', startzeit: '07:00', endzeit: '', pauseMinuten: 0, dauerMinuten: 0, projektId: 'p1', taetigkeit: '', beschreibung: '', quelle: 'stempel', laeuft: true, startAm: '2026-12-22T06:00:00Z', uid: 'mitarbeiter-2', erstelltAm: '2026-12-22T06:00:00Z', aktualisiertAm: '2026-12-22T06:00:00Z', ...d });
+  await assertSucceeds(setDoc(ref('z1'), z('z1')), 'ohne Standort wie bisher');
+  await assertSucceeds(setDoc(ref('z2'), z('z2', { ortStart: { lat: 51.45131, lng: 7.01412, genau: 19, am: '2026-12-22T06:00:00.000Z' } })));
+  await assertSucceeds(setDoc(ref('z2'), z('z2', { ortStart: { lat: 51.45131, lng: 7.01412, genau: 19, am: 'x' }, ortEnde: { fehlt: 'verweigert', am: 'y' }, laeuft: false, dauerMinuten: 60 })));
+  await assertFails(setDoc(ref('z3'), z('z3', { ortStart: { lat: 51, lng: 7, weg: [1, 2] } })), 'keine Wegaufzeichnung');
+  await assertFails(setDoc(ref('z3'), z('z3', { ortStart: { lat: '51', lng: 7 } })), 'ungültig');
+  await assertFails(setDoc(ref('z3'), z('z3', { ort: { lat: 51, lng: 7 } })), 'unbekanntes Feld');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

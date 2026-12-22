@@ -263,6 +263,23 @@ await pruefe('B13: Push - Mitarbeiter darf Benachrichtigungen (Einplanung, Chat)
   assert(fremd.status === 400, `fremder Push-Dienst erwartet 400, war ${fremd.status}`);
 });
 
+await pruefe('B13b: Push - Aufgabe zuweisen geht nur vom Büro und nur an die zugewiesene Person', async () => {
+  const sub = (n) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/auf-${n}`, keys: { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' } });
+  const ad = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('admin-1'), body: { subscription: sub(1) } }), ENV);
+  assert(ad.status === 200, `Abo ${ad.status}`);
+  assert((await ad.json()).ereignisse.includes('aufgabe'), 'Büro kann Aufgaben-Push wählen');
+  const senden = async (uid, body) => worker.fetch(anfrage('/berger-ki/api/push/senden', { tok: await idToken(uid), body: { art: 'aufgabe', titel: 'Neue Aufgabe', text: 'Rückruf', ...body } }), ENV);
+  const vorher = protokoll.length;
+  const ok = await senden('buero-1', { empfaengerUid: 'admin-1' });
+  assert(ok.status === 200, `Senden ${ok.status} ${await ok.clone().text()}`);
+  assert((await ok.json()).empfaenger === 1, 'genau ein Gerät');
+  assert(protokoll.slice(vorher).some((u) => u.endsWith('/auf-1')), 'an das Gerät der zugewiesenen Person');
+  const keiner = await senden('buero-1', { empfaengerUid: 'mitarbeiter-1' });
+  assert((await keiner.json()).empfaenger === 0, 'Mitarbeiter-Geräte bekommen keine Büro-Aufgaben');
+  const ma = await senden('mitarbeiter-1', { empfaengerUid: 'admin-1' });
+  assert(ma.status === 403, `Mitarbeiter darf nicht zuweisen: ${ma.status}`);
+});
+
 await pruefe('B14: Online bezahlen - Stripe verbinden nur Admin/Büro, Schlüssel in bergerKiIntern, Kundenseite ohne Login', async () => {
   const ohne = await worker.fetch(anfrage('/berger-ki/api/zahlung/einrichten', { body: { schluessel: STRIPE_KEY } }), ENV);
   assert(ohne.status === 401, `ohne Login erwartet 401, war ${ohne.status}`);

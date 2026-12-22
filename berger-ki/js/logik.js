@@ -724,9 +724,19 @@ export function akteFuerKunde(eintraege, kundeId, projekte = []) {
 export function kundenUebersicht(kundeId, projekte, betrieb = {}, heute = isoDatum(new Date())) {
   const eigene = (projekte || []).filter((p) => p.kundeId === kundeId)
     .sort((a, b) => String(b.erstelltAm || '').localeCompare(String(a.erstelltAm || '')));
+  const { belege, umsatz } = projektBelege(eigene, betrieb, heute);
+  const offen = rundeCent(offenePosten(eigene, heute).reduce((n, o) => n + o.betrag, 0));
+  return { projekte: eigene, belege, umsatz, offen };
+}
+
+/**
+ * Alle Belege der Projekte (Angebote, Rechnungen, Abschläge, Stornos,
+ * Gutschriften, Abnahmen), neueste zuerst; umsatz = Summe der gültigen Rechnungen.
+ */
+export function projektBelege(projekte, betrieb = {}, heute = isoDatum(new Date())) {
   const belege = [];
   let umsatz = 0;
-  for (const p of eigene) {
+  for (const p of projekte || []) {
     if (p.angebot) {
       belege.push({ projekt: p, typ: 'angebot', beleg: p.angebot, nummer: p.angebot.nummer, datum: p.angebot.datum, betrag: summen(p.ergebnis?.positionen, steuerFuer(betrieb, p)).brutto, unterschrieben: !!p.angebot.unterschrift });
     }
@@ -754,8 +764,7 @@ export function kundenUebersicht(kundeId, projekte, betrieb = {}, heute = isoDat
     if (['rechnung', 'abschlag'].includes(b.typ) && !b.storniert && !b.bezahlt && b.beleg.faelligAm < heute) b.ueberfaellig = true;
   }
   belege.sort((a, b) => String(b.datum || '').localeCompare(String(a.datum || '')) || String(b.nummer).localeCompare(String(a.nummer)));
-  const offen = rundeCent(offenePosten(eigene, heute).reduce((n, o) => n + o.betrag, 0));
-  return { projekte: eigene, belege, umsatz, offen };
+  return { belege, umsatz };
 }
 
 // ---------------------------------------------------------------------------
