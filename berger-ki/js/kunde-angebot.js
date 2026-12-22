@@ -36,7 +36,57 @@ function ungueltig() {
 
 const personName = (k) => [k?.vorname, k?.nachname].filter(Boolean).join(' ');
 
-async function zeige() {
+/** Adresse des KI-Servers nur als https (lokal: http://localhost zum Testen). */
+function zahlUrl(link, pfad) {
+  try {
+    const u = new URL(`${link.zahlUrl}/${pfad}`);
+    if (u.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(u.hostname)) return u.href;
+  } catch { /* ungültig */ }
+  return '';
+}
+
+async function post(url, body) {
+  let r;
+  try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error('Keine Verbindung. Bitte Internet prüfen und erneut versuchen.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || `Fehler (${r.status})`), { status: r.status });
+  return d;
+}
+
+const warte = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Nach dem Rücksprung von Stripe ein paar Mal nachsehen, bis die Anzahlung als bezahlt gemeldet ist. */
+async function pruefeAnzahlung(link) {
+  const url = zahlUrl(link, 'pruefen');
+  if (!url) return 'offen';
+  let st = 'offen';
+  for (let i = 0; i < 6; i++) {
+    try { st = (await post(url, { token, art: 'anzahlung' })).status; } catch { st = 'offen'; }
+    if (st === 'bezahlt' || st === 'wartet') return st;
+    await warte(1500 + i * 1000);
+  }
+  return st;
+}
+
+/** Anzahlung nach der Annahme (erste Rate des Zahlungsplans), wenn der Betrieb Online-Zahlung anbietet. */
+function anzahlungHtml(link, { pruefung = '' } = {}) {
+  const a = link.anzahlung;
+  if (link.status !== 'angenommen' || !a || !zahlUrl(link, 'checkout')) return '';
+  if (a.status === 'bezahlt' || pruefung === 'fertig') {
+    return `<div class="zahl-status ok" style="margin-top:12px"><span>✓ Anzahlung bezahlt</span><b>${esc(formatEuro(a.zahlung?.betrag ?? a.betrag))}</b></div>
+      <p class="mute klein">Vielen Dank! Die Rechnung über die Anzahlung erhalten Sie vom Betrieb.</p>`;
+  }
+  if (pruefung === 'wartet') return '<div class="zahl-status warn" style="margin-top:12px"><span>Zahlung in Bearbeitung</span><b>Wir melden uns, sobald sie eingegangen ist.</b></div>';
+  return `<div class="karte" id="anzahlung" style="margin-top:14px;padding:14px">
+      <p style="margin:0 0 6px"><b>Anzahlung ${esc(formatMenge(a.prozent))} % ${esc(a.text || '')}</b></p>
+      <p class="h2" style="margin:0 0 10px">${esc(formatEuro(a.betrag))}</p>
+      ${pruefung === 'offen' ? '<p class="mute klein">Die Zahlung ist noch nicht angekommen. Falls Sie bezahlt haben, schauen Sie bitte in ein paar Minuten noch einmal nach.</p>' : ''}
+      <button type="button" class="btn block" id="anzahlen">💳 Anzahlung jetzt online bezahlen</button>
+      <p class="mute klein" style="margin:8px 0 0">Sicher per Karte, Apple Pay, Google Pay u. a. (über Stripe). Sie können die Anzahlung auch später nach Erhalt der Rechnung überweisen.</p>
+    </div>`;
+}
+
+async function zeige({ pruefung = '' } = {}) {
   let link;
   try { link = await links.lies(token, { alsKunde: true }); } catch { link = null; }
   if (!link) { ungueltig(); return; }
@@ -83,7 +133,8 @@ async function zeige() {
         </div>`).join('')}`).join('');
   const status = link.status === 'angenommen'
     ? `<div class="zahl-status ok"><span>✓ Auftrag erteilt</span><b>${esc(link.antwort?.name || '')}, ${esc(formatDatum(link.antwort?.datum))}</b></div>
-       <p class="mute">Vielen Dank für Ihren Auftrag! ${esc(b.firmenname || 'Wir')} meldet sich bei Ihnen zur Terminabstimmung.</p>`
+       <p class="mute">Vielen Dank für Ihren Auftrag! ${esc(b.firmenname || 'Wir')} meldet sich bei Ihnen zur Terminabstimmung.</p>
+       ${anzahlungHtml(link, { pruefung })}`
     : link.status === 'abgelehnt'
       ? '<div class="zahl-status"><span>Angebot abgelehnt</span><b>Danke für Ihre Rückmeldung</b></div>'
       : fristAbgelaufen
@@ -150,6 +201,31 @@ async function zeige() {
     } catch (err) { toast(err.message, 'fehler'); }
     zeige();
   });
+
+  view.querySelector('#anzahlen')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Einen Moment …';
+    try {
+      const { url } = await post(zahlUrl(link, 'checkout'), { token, art: 'anzahlung' });
+      location.href = url;
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = '💳 Anzahlung jetzt online bezahlen';
+      toast(err.message, 'fehler');
+      if (err.status === 409) zeige();
+    }
+  });
+
+  // Zurück von Stripe: Zahlung nachsehen
+  if (!pruefung && new URLSearchParams(location.search).get('zahlung') === 'ok' && link.anzahlung && link.anzahlung.status !== 'bezahlt') {
+    history.replaceState(null, '', `${location.pathname}${location.hash}`);
+    const box = view.querySelector('#anzahlung');
+    if (box) box.innerHTML = '<p class="mute">Zahlung wird geprüft …</p>';
+    const st = await pruefeAnzahlung(link);
+    zeige({ pruefung: st === 'bezahlt' ? 'fertig' : st });
+    return;
+  }
 
   view.querySelector('#ablehnen')?.addEventListener('click', () => {
     const s = sheet(`

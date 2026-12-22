@@ -59,7 +59,12 @@ export function rechnungsMail({ betrieb = {}, kunde = null, beleg, projekt = nul
   };
   const fuelle = (t) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in werte ? werte[k] : m));
   // Mit Signatur stehen Name und Firma schon darunter: im Standardtext nicht doppelt
-  const vorlage = String(betrieb.mailText || '').trim() || (mitSignatur ? MAIL_TEXT_STANDARD.replace(/\n\{absender\}\n\{firma\}$/, '') : MAIL_TEXT_STANDARD);
+  let vorlage = String(betrieb.mailText || '').trim() || (mitSignatur ? MAIL_TEXT_STANDARD.replace(/\n\{absender\}\n\{firma\}$/, '') : MAIL_TEXT_STANDARD);
+  // Schon online bezahlt (Anzahlung bei der Auftragserteilung): keine Zahlungsaufforderung
+  if (beleg.bezahlt && beleg.zahlung?.quelle === 'online') {
+    werte.bezahltAm = formatDatum(beleg.zahlung.datum || beleg.bezahltAm);
+    vorlage = vorlage.replace('Bitte überweisen Sie den Betrag bis zum {faellig}.', 'Den Betrag haben Sie am {bezahltAm} bereits online bezahlt – vielen Dank!');
+  }
   return {
     betreff: fuelle(String(betrieb.mailBetreff || '').trim() || `${art} {nummer}${werte.projekt ? ': {projekt}' : ''} – {firma}`),
     text: fuelle(vorlage),

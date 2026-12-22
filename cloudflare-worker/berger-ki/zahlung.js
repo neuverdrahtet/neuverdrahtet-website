@@ -9,6 +9,10 @@
 //   <Intern>/<bestand>/checkout/<token>     letzte Stripe-Checkout-Sitzung zu einem Rechnungslink
 // Rechnungslinks (env.RECHNUNG_SAMMLUNG, Standard "rechnungLinks"): legt die
 // App an; nur der Worker setzt dort status "bezahlt" und zahlung { … }.
+// Anzahlung nach Online-Annahme: Angebotslinks (env.LINK_SAMMLUNG, Standard
+// "angebotLinks") mit anzahlung { betrag, text, seite } von der App; ist der
+// Link angenommen, zahlt der Kunde dort die erste Rate. Nur der Worker setzt
+// anzahlung.status "bezahlt" und anzahlung.zahlung { … }.
 
 import { firestoreRest, pushDienst } from './push.js';
 
@@ -34,13 +38,13 @@ export const SCHLUESSEL = /^(sk|rk)_(live|test)_[A-Za-z0-9]{16,247}$/;
 const cent = (euro) => Math.round((Number(euro) || 0) * 100);
 const kurz = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
-/** Rücksprung nur zur eigenen Kundenseite (erlaubte Herkunft, Pfad endet auf rechnung.html). */
-export function rechnungsSeite(env, wunsch) {
+/** Rücksprung nur zur eigenen Kundenseite (erlaubte Herkunft, Pfad endet auf rechnung.html bzw. angebot.html). */
+export function rechnungsSeite(env, wunsch, datei = 'rechnung.html') {
   const erlaubt = String(env.ALLOWED_ORIGINS || '').split(',').map((x) => x.trim()).filter(Boolean);
   try {
     const u = new URL(String(wunsch || ''));
     const lokal = ['localhost', '127.0.0.1'].includes(u.hostname) && env.ZAHLUNG_LOKAL === 'true';
-    if ((erlaubt.includes(u.origin) || lokal) && /\/rechnung\.html$/.test(u.pathname)) return `${u.origin}${u.pathname}`;
+    if ((erlaubt.includes(u.origin) || lokal) && u.pathname.endsWith(`/${datei}`)) return `${u.origin}${u.pathname}`;
   } catch { /* ungültig */ }
   return null;
 }
@@ -72,6 +76,7 @@ export function zahlungDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = 
   if (!db) return null;
   const INTERN = env.PUSH_SAMMLUNG || 'pushIntern';
   const LINKS = env.RECHNUNG_SAMMLUNG || 'rechnungLinks';
+  const ANGEBOTE = env.LINK_SAMMLUNG || 'angebotLinks';
   const KONTEN = env.KONTEN_SAMMLUNG || 'teamKonten';
   const GEMEINSAM = env.GEMEINSAMER_BESTAND || '';
   const API = env.STRIPE_API_BASIS || STRIPE_API;
@@ -105,9 +110,9 @@ export function zahlungDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = 
 
   const ablage = (bestand) => `${INTERN}/${bestand}/zahlung/stripe`;
 
-  async function linkUndBetrieb(token) {
+  async function linkUndBetrieb(token, sammlung = LINKS) {
     if (!TOKEN.test(String(token || ''))) throw fehler(404, 'Dieser Link ist nicht mehr gültig.');
-    const l = await db.get(`${LINKS}/${token}`);
+    const l = await db.get(`${sammlung}/${token}`);
     if (!l || l.token !== token) throw fehler(404, 'Dieser Link ist nicht mehr gültig.');
     const k = await konto(l.uid).catch(() => null);
     if (!k?.bestand) throw fehler(404, 'Dieser Link ist nicht mehr gültig.');
@@ -115,8 +120,8 @@ export function zahlungDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = 
   }
 
   /** Bezahlt-Status in den Link schreiben (einmal) und das Büro benachrichtigen. */
-  async function alsBezahlt(token, l, bestand, s) {
-    if (l.status === 'bezahlt') return;
+  async function alsBezahlt(token, l, bestand, s, { anzahlung = false } = {}) {
+    if (anzahlung ? l.anzahlung?.status === 'bezahlt' : l.status === 'bezahlt') return;
     const pi = s.payment_intent && typeof s.payment_intent === 'object' ? s.payment_intent : null;
     const methode = pi?.payment_method_types?.[0] || s.payment_method_types?.[0] || '';
     const zahlung = {
@@ -128,18 +133,88 @@ export function zahlungDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = 
       zahlungsId: String(pi?.id || s.payment_intent || '').slice(0, 120),
       gemeldetAm: new Date(jetzt()).toISOString(),
     };
-    if (!(await db.aendere(`${LINKS}/${token}`, { status: 'bezahlt', zahlung }))) return;
+    const ok = anzahlung
+      ? await db.aendere(`${ANGEBOTE}/${token}`, { anzahlung: { ...l.anzahlung, status: 'bezahlt', zahlung } })
+      : await db.aendere(`${LINKS}/${token}`, { status: 'bezahlt', zahlung });
+    if (!ok) return;
     // nur einmal melden, auch wenn Kundenseite und App gleichzeitig nachsehen
-    if (!(await db.setze(`${INTERN}/${bestand}/gemeldet/zahlung-${token}`, { am: zahlung.gemeldetAm }, { nurNeu: true }))) return;
+    if (!(await db.setze(`${INTERN}/${bestand}/gemeldet/${anzahlung ? 'anzahlung' : 'zahlung'}-${token}`, { am: zahlung.gemeldetAm }, { nurNeu: true }))) return;
     const push = pushDienst(env, { fetchFn, kontoFuer: konto, jetzt });
     const name = kurz(l.kunde?.name, 60);
     const betrag = zahlung.betrag.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
     await push?.anBuero(bestand, {
-      titel: `💶 ${l.beleg?.titel || 'Rechnung'} ${l.beleg?.nummer || ''} online bezahlt`.replace(/\s+/g, ' '),
+      titel: (anzahlung ? `💶 Anzahlung zu Angebot ${l.projekt?.angebot?.nummer || ''} online bezahlt` : `💶 ${l.beleg?.titel || 'Rechnung'} ${l.beleg?.nummer || ''} online bezahlt`).replace(/\s+/g, ' '),
       text: [name, betrag, zahlung.art].filter(Boolean).join(' · '),
       url: l.projektId ? `#/p/${encodeURIComponent(l.projektId)}` : '#/',
       tag: `zahlung-${token.slice(0, 8)}`,
     }).catch((err) => console.warn('Push:', err?.message || err));
+  }
+
+  /** Stripe-Sitzung anlegen oder eine offene wiederverwenden -> { url } */
+  async function sitzung({ token, merkName, bestand, cfg, betrag, titel, beschreibung, nummer, metadata, seite, bezahlt }) {
+    const merk = `${INTERN}/${bestand}/checkout/${merkName}`;
+    const alt = await db.get(merk);
+    if (alt?.sitzung && alt.betrag === betrag && alt.endung === cfg.endung) {
+      const s = await stripe(cfg.schluessel, 'GET', `/checkout/sessions/${encodeURIComponent(alt.sitzung)}`).catch(() => null);
+      const st = sitzungsStatus(s);
+      if (st === 'bezahlt') { await bezahlt(s); throw fehler(409, 'Das ist bereits bezahlt.'); }
+      if (st === 'wartet') throw fehler(409, 'Ihre Zahlung wird gerade bearbeitet.');
+      if (st === 'offen' && s?.url) return { url: s.url, neu: false };
+    }
+    const s = await stripe(cfg.schluessel, 'POST', '/checkout/sessions', {
+      mode: 'payment',
+      line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: betrag, product_data: { name: titel, description: beschreibung || undefined } } }],
+      client_reference_id: nummer || undefined,
+      metadata: { ...metadata, token: token.slice(0, 8) },
+      payment_intent_data: { description: titel, metadata },
+      locale: 'de',
+      success_url: `${seite}?zahlung=ok#${token}`,
+      cancel_url: `${seite}#${token}`,
+      expires_at: String(Math.floor(jetzt() / 1000) + 23 * 3600),
+    });
+    await db.setze(merk, { sitzung: String(s.id), betrag, endung: cfg.endung, am: new Date(jetzt()).toISOString() });
+    return { url: s.url, neu: true };
+  }
+
+  /** Anzahlung zu einem angenommenen Angebotslink bezahlen -> { url } */
+  async function anzahlungCheckout(token) {
+    const { l, bestand } = await linkUndBetrieb(token, ANGEBOTE);
+    const a = l.anzahlung;
+    if (a?.status === 'bezahlt') throw fehler(409, 'Die Anzahlung ist bereits bezahlt.');
+    if (!a || a.status !== 'offen') throw fehler(400, 'Für dieses Angebot ist keine Online-Anzahlung vorgesehen.');
+    if (l.status !== 'angenommen') throw fehler(400, 'Die Anzahlung ist erst nach der Auftragserteilung möglich.');
+    const betrag = zahlbetragCent({ beleg: { betrag: a.betrag } });
+    if (!betrag) throw fehler(400, 'Der Betrag kann nicht online bezahlt werden.');
+    const seite = rechnungsSeite(env, a.seite, 'angebot.html');
+    if (!seite) throw fehler(400, 'Rücksprungadresse ungültig.');
+    const cfg = await db.get(ablage(bestand));
+    if (!cfg?.schluessel) throw fehler(400, 'Online-Zahlung ist beim Betrieb gerade nicht eingerichtet.');
+    const nummer = kurz(l.projekt?.angebot?.nummer, 40);
+    const r = await sitzung({
+      token, merkName: `a-${token}`, bestand, cfg, betrag, seite, nummer,
+      titel: `Anzahlung zu Angebot ${nummer}`.trim(),
+      beschreibung: kurz([a.text, l.projekt?.titel].filter(Boolean).join(' – '), 200),
+      metadata: { angebot: nummer, art: 'anzahlung' },
+      bezahlt: (s) => alsBezahlt(token, l, bestand, s, { anzahlung: true }),
+    });
+    if (r.neu) await db.aendere(`${ANGEBOTE}/${token}`, { anzahlung: { ...a, checkoutAm: new Date(jetzt()).toISOString() } }).catch(() => {});
+    return { url: r.url };
+  }
+
+  async function anzahlungPruefen(token) {
+    const { l, bestand } = await linkUndBetrieb(token, ANGEBOTE);
+    if (!l.anzahlung) return { status: 'offen' };
+    if (l.anzahlung.status === 'bezahlt') return { status: 'bezahlt', zahlung: l.anzahlung.zahlung || null };
+    const merk = await db.get(`${INTERN}/${bestand}/checkout/a-${token}`);
+    const cfg = merk?.sitzung ? await db.get(ablage(bestand)) : null;
+    if (!merk?.sitzung || !cfg?.schluessel) return { status: 'offen' };
+    const s = await stripe(cfg.schluessel, 'GET', `/checkout/sessions/${encodeURIComponent(merk.sitzung)}?expand%5B%5D=payment_intent`);
+    const st = sitzungsStatus(s);
+    if (st === 'bezahlt') {
+      await alsBezahlt(token, l, bestand, s, { anzahlung: true });
+      return { status: 'bezahlt', zahlung: (await db.get(`${ANGEBOTE}/${token}`))?.anzahlung?.zahlung || null };
+    }
+    return { status: st };
   }
 
   return {
@@ -173,9 +248,10 @@ export function zahlungDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = 
       return { stripe: { aktiv: false } };
     },
 
-    /** Kundenseite: Stripe-Checkout für einen Rechnungslink öffnen -> { url } */
+    /** Kundenseite: Stripe-Checkout für einen Rechnungslink (oder art "anzahlung": Angebotslink) öffnen -> { url } */
     async checkout(body) {
       const token = String(body?.token || '');
+      if (body?.art === 'anzahlung') return anzahlungCheckout(token);
       const { l, bestand } = await linkUndBetrieb(token);
       if (l.status === 'bezahlt') throw fehler(409, 'Diese Rechnung ist bereits bezahlt.');
       if (l.status !== 'offen' || !(Date.parse(l.ablaufAm) > jetzt())) throw fehler(404, 'Dieser Link ist nicht mehr gültig.');
@@ -186,38 +262,22 @@ export function zahlungDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = 
       if (!seite) throw fehler(400, 'Rücksprungadresse ungültig.');
       const cfg = await db.get(ablage(bestand));
       if (!cfg?.schluessel) throw fehler(400, 'Online-Zahlung ist beim Betrieb gerade nicht eingerichtet.');
-
-      // Offene Sitzung weiterverwenden (kein doppelter Checkout bei zweitem Klick)
-      const merk = `${INTERN}/${bestand}/checkout/${token}`;
-      const alt = await db.get(merk);
-      if (alt?.sitzung && alt.betrag === betrag && alt.endung === cfg.endung) {
-        const s = await stripe(cfg.schluessel, 'GET', `/checkout/sessions/${encodeURIComponent(alt.sitzung)}`).catch(() => null);
-        const st = sitzungsStatus(s);
-        if (st === 'bezahlt') { await alsBezahlt(token, l, bestand, s); throw fehler(409, 'Diese Rechnung ist bereits bezahlt.'); }
-        if (st === 'wartet') throw fehler(409, 'Ihre Zahlung wird gerade bearbeitet.');
-        if (st === 'offen' && s?.url) return { url: s.url };
-      }
       const nummer = kurz(l.beleg?.nummer, 40);
-      const titel = `${kurz(l.beleg?.titel || 'Rechnung', 40)} ${nummer}`.trim();
-      const s = await stripe(cfg.schluessel, 'POST', '/checkout/sessions', {
-        mode: 'payment',
-        line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: betrag, product_data: { name: titel, description: kurz(l.projekt?.titel || l.betrieb?.firmenname, 200) || undefined } } }],
-        client_reference_id: nummer || undefined,
-        metadata: { rechnung: nummer, token: token.slice(0, 8) },
-        payment_intent_data: { description: titel, metadata: { rechnung: nummer } },
-        locale: 'de',
-        success_url: `${seite}?zahlung=ok#${token}`,
-        cancel_url: `${seite}#${token}`,
-        expires_at: String(Math.floor(jetzt() / 1000) + 23 * 3600),
-      });
-      await db.setze(merk, { sitzung: String(s.id), betrag, endung: cfg.endung, am: new Date(jetzt()).toISOString() });
-      await db.aendere(`${LINKS}/${token}`, { checkoutAm: new Date(jetzt()).toISOString() }).catch(() => {});
-      return { url: s.url };
+      const r = await sitzung({
+        token, merkName: token, bestand, cfg, betrag, seite, nummer,
+        titel: `${kurz(l.beleg?.titel || 'Rechnung', 40)} ${nummer}`.trim(),
+        beschreibung: kurz(l.projekt?.titel || l.betrieb?.firmenname, 200),
+        metadata: { rechnung: nummer },
+        bezahlt: (s) => alsBezahlt(token, l, bestand, s),
+      }).catch((e) => { if (e.status === 409 && e.message === 'Das ist bereits bezahlt.') e.message = 'Diese Rechnung ist bereits bezahlt.'; throw e; });
+      if (r.neu) await db.aendere(`${LINKS}/${token}`, { checkoutAm: new Date(jetzt()).toISOString() }).catch(() => {});
+      return { url: r.url };
     },
 
     /** Kundenseite oder App: Zahlungsstand bei Stripe nachsehen -> { status } */
     async pruefen(body) {
       const token = String(body?.token || '');
+      if (body?.art === 'anzahlung') return anzahlungPruefen(token);
       const { l, bestand } = await linkUndBetrieb(token);
       if (l.status === 'bezahlt') return { status: 'bezahlt', zahlung: l.zahlung || null };
       const merk = await db.get(`${INTERN}/${bestand}/checkout/${token}`);

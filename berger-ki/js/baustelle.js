@@ -42,11 +42,13 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     mitarbeiterIds: [...new Set((p.mitarbeiterIds || []).map(String).filter(Boolean))],
     titel: anzeigeTitel(p),
     beschreibung: text(p.beschreibung, 2000),
+    firma: text(betrieb?.firmenname, 120),
     ort: text(p.ort || [kunde?.strasse, [kunde?.plz, kunde?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '), 200),
     kunde: kunde ? {
       name: kundenName(kunde),
       ansprechpartner: [kunde.vorname, kunde.nachname].filter(Boolean).join(' '),
       telefon: text(kunde.telefon || kunde.mobil, 40),
+      mobil: text(kunde.mobil, 40),
       strasse: text(kunde.strasse, 120), plz: text(kunde.plz, 10), ort: text(kunde.ort, 80),
     } : null,
     termine: (p.termine || []).map((t) => ({ id: t.id, datum: t.datum, von: t.von || '', bis: t.bis || '', titel: t.titel || '', notiz: t.notiz || '' })),
@@ -58,6 +60,8 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     ablauf: p.bauzeitenplan?.start ? ablaufFuerBaustelle(p.bauzeitenplan, { frei: freieTage(p.bauzeitenplan.start, betrieb?.bundesland) }) : [],
     // Stempeln mit Ortung (Einstellung des Betriebs) und Lage der Baustelle
     ortung: !!betrieb?.stempelOrtung,
+    // QR-Aushang zum Stempeln: nur Codes mit diesem Schlüssel gelten
+    qr: /^[\w-]{16,64}$/.test(p.stempelQr || '') ? p.stempelQr : '',
     geo: Number.isFinite(p.geo?.lat) && Number.isFinite(p.geo?.lng) ? { lat: p.geo.lat, lng: p.geo.lng } : null,
     aktualisiertAm: jetzt,
   };
@@ -154,4 +158,13 @@ export function meldungPush(m, { titel = '', text = '' } = {}) {
 export function einplanungPush({ datum, von = '', titel = '', ort = '' }) {
   const tag = datum ? new Date(`${datum}T12:00:00`).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '';
   return { titel: `📅 Eingeplant: ${[tag, von ? `${von} Uhr` : ''].filter(Boolean).join(', ')}`, text: [titel, ort].filter(Boolean).join(' · '), url: '#/' };
+}
+
+/** Adresse im QR-Aushang: App-Seite mit #/stempel/<projekt>/<schlüssel>. */
+export const stempelQrUrl = (basis, projektId, qr) => new URL(`#/stempel/${encodeURIComponent(projektId)}/${encodeURIComponent(qr)}`, basis).href;
+
+/** Liest projektId und Schlüssel aus einem gescannten QR-Text (oder null). */
+export function stempelQrLesen(text) {
+  const m = String(text || '').match(/#\/stempel\/([\w-]{1,64})\/([\w-]{16,64})(?:$|[/?])/);
+  return m ? { projektId: m[1], qr: m[2] } : null;
 }

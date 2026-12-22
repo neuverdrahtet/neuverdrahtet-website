@@ -2,7 +2,7 @@
 // bei Auftrag, 60 % nach Rohinstallation, 10 % mit der Schlussrechnung).
 // Jede Rate außer der letzten wird als Abschlagsrechnung gestellt, die
 // letzte ist der Rest mit der Schlussrechnung. Reine Logik, in Node testbar.
-import { summen, steuerFuer, auftragsPositionen, aktiveAbschlaege, belegBetraege, rundeCent, formatEuro, formatMenge } from './logik.js';
+import { summen, steuerFuer, auftragsPositionen, aktiveAbschlaege, belegBetraege, rundeCent, formatEuro, formatMenge, variantenPositionen } from './logik.js';
 
 export const ZAHLUNGSPLAN_VORLAGEN = [
   { name: '30 / 60 / 10', raten: [[30, 'bei Auftragserteilung'], [60, 'nach Fertigstellung der Rohinstallation'], [10, 'nach Abnahme (Schlussrechnung)']] },
@@ -99,4 +99,34 @@ export function planZeilen(plan, summe) {
 export function planText(plan, summe) {
   if (!(plan || []).length) return '';
   return `Zahlungsplan:\n${planZeilen(plan, summe).map((z) => `${z.zeile}: ${formatEuro(z.betrag)}`).join('\n')}`;
+}
+
+/**
+ * Anzahlung für den Angebotslink: die erste Rate des Zahlungsplans, die der
+ * Kunde nach der Online-Annahme gleich bezahlen kann. null, wenn nicht
+ * möglich (abgeschaltet, kein Stripe, kein Plan mit mind. 2 Raten, Bedarfs-/
+ * Alternativpositionen - dann steht die Summe erst mit der Wahl fest).
+ */
+export function anzahlungFuerLink(projekt, betrieb, { stripeAktiv = false, seite = '' } = {}) {
+  if (!stripeAktiv || betrieb?.anzahlungOnline === false || projekt.rechnung) return null;
+  if (variantenPositionen(projekt.ergebnis?.positionen || []).length) return null;
+  const erste = ratenStand(projekt, betrieb)[0];
+  if (!erste || erste.schluss || erste.status !== 'offen' || !(erste.betrag >= 0.5)) return null;
+  return { status: 'offen', rateId: erste.id, text: String(erste.text || '').slice(0, 200), prozent: erste.prozent, betrag: rundeCent(erste.betrag), seite };
+}
+
+/**
+ * Online bezahlte Anzahlung ins Projekt übernehmen: Was ist zu tun?
+ * { art: 'neu', rate } Abschlag für die Rate erstellen und als bezahlt buchen
+ * { art: 'vorhanden', abschlag } schon gestellten Abschlag als bezahlt buchen
+ * { art: 'pruefen', grund } nicht automatisch (Betrag passt nicht, schon bezahlt …)
+ */
+export function anzahlungUebernehmen(projekt, betrieb, { rateId, betrag }) {
+  if (projekt.rechnung) return { art: 'pruefen', grund: 'Es gibt schon eine Schlussrechnung.' };
+  const r = ratenStand(projekt, betrieb).find((x) => x.id === rateId);
+  if (!r) return { art: 'pruefen', grund: 'Die Rate steht nicht mehr im Zahlungsplan.' };
+  const gleich = (x) => Math.abs(rundeCent(x) - rundeCent(betrag)) < 0.005;
+  if (r.status === 'offen') return gleich(r.betrag) ? { art: 'neu', rate: r } : { art: 'pruefen', grund: `Die Rate beträgt inzwischen ${formatEuro(r.betrag)}.` };
+  if (r.status === 'abgerechnet' && r.abschlag && gleich(r.betrag)) return { art: 'vorhanden', abschlag: r.abschlag };
+  return { art: 'pruefen', grund: r.status === 'bezahlt' ? 'Die Rate war schon als bezahlt gebucht – bitte prüfen, ob doppelt gezahlt wurde.' : 'Die Abschlagsrechnung zur Rate hat einen anderen Betrag.' };
 }

@@ -10,7 +10,8 @@ import { DOK_ORDNER, dokSymbol } from './dokumente.js';
 import { offeneUnterweisungen, quittung, quittungId } from './arbeitsschutz.js';
 import { unterschreibenLassen } from './unterschrift.js';
 import { formatDatum, formatMenge, heuteIso, WETTER } from './logik.js';
-import { meldung, MELDUNG_ARTEN, meldungPush } from './baustelle.js';
+import { meldung, MELDUNG_ARTEN, meldungPush, stempelQrLesen } from './baustelle.js';
+import { starteScanner, kameraMoeglich } from './scan.js';
 import { markiereFoto } from './markieren.js';
 import { online, istAusstehend, istNetzFehler } from './offline.js';
 import { pushMelde, oeffnePushEinstellungen } from './push.js';
@@ -18,7 +19,9 @@ import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, CHAT_SAMMLUNG }
 import { oeffneChat } from './chat-ansicht.js';
 import { FAHRT_ARTEN, FAHRT_ART_NAME, fahrt, fahrtenVon, naechsterKmStand, fahrtVorschlaege } from './fahrtenbuch.js';
 import { urlaubsantrag, zieheZurueck, kontoAusSpiegel, urlaubstageIm, zeitraumText } from './urlaub.js';
-import { stoppsHeute, mapsLinks } from './tour.js';
+import { stoppsHeute, mapsLinks, fahrt as fahrtSchaetzen } from './tour.js';
+import { ankunftUm, unterwegsText, telefonRoh } from './kundeninfo.js';
+import { whatsappNummer } from './bewertung.js';
 import { regieFormular } from './regie-ansicht.js';
 import { regieStunden } from './regie.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl } from './sprache.js';
@@ -70,6 +73,7 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   }
   const ctx = { view, nutzer, maId, name, eigen, abmelden, fotoQueue };
   if (teile[0] === 'b' && teile[1]) return renderBaustelle({ ...ctx, id: teile[1], chatAuf: teile[2] === 'chat' });
+  if (eigen && teile[0] === 'stempel' && teile[1]) return renderStempelQr({ ...ctx, id: decodeURIComponent(teile[1]), qr: decodeURIComponent(teile[2] || '') });
   if (eigen && teile[0] === 'zeiten') return renderZeiten({ ...ctx, wocheRoh: teile[1] });
   if (eigen && teile[0] === 'urlaub') return renderUrlaub(ctx);
   if (teile[0] === 'fahrten') return renderFahrten(ctx);
@@ -101,10 +105,12 @@ function stempelKarte(laufend, baustellen, { hier = '' } = {}) {
     const b = baustellen.find((x) => x.id === laufend.projektId);
     return `<div class="karte stempel-karte laeuft">
       <div class="stempel-info"><span class="stempel-punkt"></span><span><b>${esc(tx('Arbeitszeit läuft'))}</b><span class="mute klein">${esc(tx('seit {zeit} Uhr', { zeit: laufend.startzeit }))}${b ? ` · ${esc(b.titel)}` : laufend.taetigkeit ? ` · ${esc(laufend.taetigkeit)}` : ''}</span></span><b class="stempel-uhr" id="stempel-uhr">${esc(std(laufMinuten(laufend)))}</b></div>
-      <button type="button" class="btn gefahr block" id="stempel-stopp">■ ${esc(tx('Arbeit beenden'))}</button></div>`;
+      <button type="button" class="btn gefahr block" id="stempel-stopp">■ ${esc(tx('Arbeit beenden'))}</button>
+      ${kameraMoeglich() ? `<button type="button" class="btn sekundaer block" data-qr-scan style="margin-top:8px">📷 ${esc(tx('QR an der Baustelle scannen'))}</button>` : ''}</div>`;
   }
   return `<div class="karte stempel-karte">
     <button type="button" class="btn block" id="stempel-start" data-hier="${esc(hier)}">▶ ${esc(tx('Arbeit beginnen'))}${hier ? ` (${esc(tx('hier'))})` : ''}</button>
+    ${kameraMoeglich() ? `<button type="button" class="btn sekundaer block" data-qr-scan style="margin-top:8px">📷 ${esc(tx('QR an der Baustelle scannen'))}</button>` : ''}
     <a href="#/zeiten" class="mute klein stempel-link">${esc(tx('Zeit nachtragen oder Woche ansehen'))} ›</a></div>`;
 }
 
@@ -115,6 +121,7 @@ function bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten, neu }) 
   const ortung = baustellen.some((b) => b.ortung);
   const uhr = view.querySelector('#stempel-uhr');
   if (laufend && uhr) stempelTakt = setInterval(() => { if (!uhr.isConnected) { clearInterval(stempelTakt); return; } uhr.textContent = std(laufMinuten(laufend)); }, 30000);
+  view.querySelector('[data-qr-scan]')?.addEventListener('click', () => qrScanSheet());
   view.querySelector('#stempel-start')?.addEventListener('click', (e) => {
     const hier = e.currentTarget.dataset.hier;
     const heute = heuteIso();
@@ -405,6 +412,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
         <button type="button" class="btn sekundaer" id="mangel">⚠ ${esc(tx('Mangel'))}</button>
         <button type="button" class="btn sekundaer" id="notiz">✎ ${esc(tx('Notiz'))}</button>
       </div>
+      ${k && (k.mobil || k.telefon) ? `<button type="button" class="btn sekundaer block" id="unterwegs">🚐 ${esc(tx('Ich bin unterwegs'))}</button>` : ''}
       <button type="button" class="btn sekundaer block" id="regie">✍ ${esc(tx('Regiebericht mit Unterschrift'))}</button>
       <button type="button" class="btn sekundaer block" id="chat">💬 ${esc(tx('Chat mit dem Büro'))}</button>
     </div>
@@ -447,6 +455,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   };
   const neu = () => { schliesseSheet(); return renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue }); };
   view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelector('#unterwegs')?.addEventListener('click', () => unterwegsSheet(b, name));
   // Chat mit dem Büro: Team kommt aus dem Baustellenblatt (so prüfen es auch die Regeln)
   const chatKnopf = view.querySelector('#chat');
   const chatOeffnen = () => oeffneChat({
@@ -555,6 +564,116 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
 }
 
 /** Bauzeitenplan des Büros: was läuft, was kommt (eigene Vorgänge mit 👷). */
+/** Kamera öffnen und einen Stempel-QR-Code lesen; springt dann auf #/stempel/… */
+function qrScanSheet() {
+  const s = sheet(`<h3>📷 ${esc(tx('QR an der Baustelle scannen'))}</h3>
+    <div class="scan-bild"><video id="qr-video" playsinline muted></video><div class="scan-rahmen"></div></div>
+    <p class="mute klein" id="qr-info">${esc(tx('Kamera auf den Aushang an der Baustelle richten.'))}</p>`);
+  starteScanner(s.querySelector('#qr-video'), (code) => {
+    const z = stempelQrLesen(code);
+    if (!z) { s.querySelector('#qr-info').textContent = tx('Das ist kein QR-Code zum Stempeln.'); return; }
+    schliesseSheet();
+    location.hash = `#/stempel/${encodeURIComponent(z.projektId)}/${encodeURIComponent(z.qr)}`;
+  }).catch((err) => { s.querySelector('#qr-info').textContent = fehlerText(err, 'Kamera nicht verfügbar'); });
+}
+
+/**
+ * QR-Aushang gescannt: Arbeit auf dieser Baustelle beginnen bzw. beenden.
+ * Läuft die Zeit auf einer anderen Baustelle, erst nachfragen.
+ */
+async function renderStempelQr({ view, nutzer, maId, name, eigen, abmelden, fotoQueue, id, qr }) {
+  const weiter = () => { history.replaceState(null, '', `#/b/${encodeURIComponent(id)}`); return renderBaustelle({ view, nutzer, maId, name, eigen, abmelden, fotoQueue, id }); };
+  const meldeSeite = (symbol, titel, text) => {
+    view.innerHTML = `${kopfzeile(name)}<div class="leer"><div class="leer-icon">${symbol}</div><h1 class="h1">${esc(titel)}</h1>${text ? `<p class="mute">${esc(text)}</p>` : ''}<a class="btn" href="#/">${esc(tx('Meine Baustellen'))}</a></div>`;
+    view.querySelector('#abmelden')?.addEventListener('click', abmelden);
+  };
+  let b;
+  try { b = await store.get('baustellen', id); } catch { b = null; }
+  if (!b || !(b.mitarbeiterIds || []).includes(maId)) { meldeSeite('🚫', tx('Diese Baustelle ist dir nicht (mehr) zugeteilt.'), ''); return; }
+  if (!b.qr || b.qr !== qr) { meldeSeite('⚠', tx('Dieser QR-Code gilt nicht mehr'), tx('Bitte im Büro einen neuen Aushang anfordern oder über die App stempeln.')); return; }
+  const { zeiten } = await meineZeiten(maId);
+  const laufend = zeiten.find((z) => z.laeuft);
+  const ort = b.ortung ? await holeStandort() : null;
+  if (laufend && laufend.projektId === id) {
+    const lauf = laufMinuten(laufend);
+    const s = sheet(`<h3>■ ${esc(tx('Arbeit beenden'))}</h3>
+      <p class="mute" style="margin-top:-8px">${esc(b.titel)} · ${esc(tx('Seit {zeit} Uhr: {dauer}', { zeit: laufend.startzeit, dauer: std(lauf) }))}</p>
+      <form id="sf">
+        <label class="feld"><span>${esc(tx('Pause (Minuten)'))}</span><input name="pauseMinuten" inputmode="numeric" value="${mindestPause(lauf)}"></label>
+        <button class="btn gefahr block" type="submit">■ ${esc(tx('Beenden'))}</button>
+      </form>`);
+    s.querySelector('#sf').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const fertig = stempelStopp(laufend, { pauseMinuten: formularDaten(ev.target).pauseMinuten, ort });
+        if (fertig) { await store.put('zeiten', fertig); toast(tx('Gespeichert: {dauer}', { dauer: std(fertig.dauerMinuten) }), 'ok'); } else await store.remove('zeiten', laufend.id);
+        schliesseSheet();
+        weiter();
+      } catch (err) { toast(fehlerText(err), 'fehler'); }
+    });
+    await weiter();
+    return;
+  }
+  if (laufend) {
+    const andere = (await baustellenFuer(maId)).find((x) => x.id === laufend.projektId);
+    const ok = await bestaetigen(tx('Deine Zeit läuft noch seit {zeit} Uhr auf „{titel}“. Dort beenden und hier beginnen?', { zeit: laufend.startzeit, titel: andere?.titel || tx('Werkstatt / Büro / Sonstiges') }), { ja: tx('Wechseln'), nein: tx('Abbrechen'), gefahr: false });
+    if (!ok) { await weiter(); return; }
+    const fertig = stempelStopp(laufend, { pauseMinuten: mindestPause(laufMinuten(laufend)), ort });
+    if (fertig) await store.put('zeiten', fertig); else await store.remove('zeiten', laufend.id);
+    zeiten.splice(zeiten.indexOf(laufend), 1);
+  }
+  try {
+    await store.put('zeiten', stempelStart({ id: uid(), mitarbeiterId: maId, projektId: id, taetigkeit: '', uid: nutzer.uid, laufend: zeiten.filter((z) => z.laeuft), ort }));
+    toast(`✓ ${tx('Arbeitszeit läuft')} · ${b.titel}`, 'ok');
+  } catch (err) { toast(fehlerText(err), 'fehler'); }
+  await weiter();
+}
+
+/** „Ich bin unterwegs“: Nachricht an den Kunden mit voraussichtlicher Ankunft (WhatsApp/SMS vom eigenen Handy). */
+async function unterwegsSheet(b, name) {
+  const k = b.kunde || {};
+  const nummer = k.mobil || k.telefon;
+  const wa = whatsappNummer(nummer);
+  let minuten = 20;
+  let geschaetzt = null;
+  const s = sheet(`<h3>🚐 ${esc(tx('Ich bin unterwegs'))}</h3>
+    <p class="mute klein" style="margin-top:-8px">${esc(tx('Nachricht an den Kunden mit voraussichtlicher Ankunft. Gesendet wird von deinem Handy.'))}</p>
+    <div class="label"><span>${esc(tx('Ankunft in'))}</span><span id="uw-schaetz" class="mute klein">${esc(tx('Standort wird ermittelt …'))}</span></div>
+    <div class="chip-reihe" id="uw-min">${[10, 20, 30, 45, 60].map((m) => `<button type="button" class="chip" data-min="${m}">${m} min</button>`).join('')}</div>
+    <label class="feld" style="margin-top:10px"><span>${esc(tx('Nachricht'))}</span><textarea id="uw-text" rows="5"></textarea></label>
+    <div style="display:grid;gap:8px">
+      ${wa ? `<button type="button" class="btn block" id="uw-wa">💬 WhatsApp</button>` : ''}
+      <a class="btn ${wa ? 'sekundaer' : ''} block" id="uw-sms" href="#">📱 SMS</a>
+    </div>`);
+  const textFeld = s.querySelector('#uw-text');
+  const setze = (m) => {
+    minuten = m;
+    textFeld.value = unterwegsText({ ansprechpartner: k.ansprechpartner, kundeName: k.name, monteur: name, firma: b.firma, ankunft: ankunftUm(new Date(), m) });
+    s.querySelectorAll('[data-min]').forEach((c) => c.classList.toggle('aktiv', Number(c.dataset.min) === m));
+  };
+  setze(minuten);
+  s.querySelectorAll('[data-min]').forEach((c) => c.addEventListener('click', () => setze(Number(c.dataset.min))));
+  s.querySelector('#uw-sms').addEventListener('click', (e) => { e.currentTarget.href = `sms:${telefonRoh(nummer)}?&body=${encodeURIComponent(textFeld.value)}`; });
+  s.querySelector('#uw-wa')?.addEventListener('click', () => window.open(`https://wa.me/${wa}?text=${encodeURIComponent(textFeld.value)}`, '_blank', 'noopener'));
+  if (b.geo) {
+    const ort = await holeStandort({ timeout: 8000 });
+    const f = ort && !ort.fehlt ? fahrtSchaetzen(ort, b.geo) : null;
+    const el = s.querySelector('#uw-schaetz');
+    if (!el?.isConnected) return;
+    if (f) {
+      geschaetzt = Math.max(5, Math.round(f.minuten / 5) * 5);
+      el.textContent = tx('ca. {min} min ({km} km)', { min: geschaetzt, km: String(f.km).replace('.', ',') });
+      if (!s.querySelector(`[data-min="${geschaetzt}"]`)) {
+        const c = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: `${geschaetzt} min` });
+        c.dataset.min = geschaetzt;
+        c.addEventListener('click', () => setze(geschaetzt));
+        s.querySelector('#uw-min').prepend(c);
+      }
+      setze(geschaetzt);
+    } else el.textContent = '';
+  } else s.querySelector('#uw-schaetz').textContent = '';
+}
+
 function ablaufHtml(b, maId, heute = heuteIso()) {
   const liste = (b.ablauf || []).filter((v) => !v.erledigt && v.bis >= heute);
   if (!liste.length) return '';
