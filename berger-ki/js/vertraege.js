@@ -39,7 +39,7 @@ export function plusTage(s, n) {
 }
 
 /** Prüft und normalisiert einen Vertrag (aus dem Formular). */
-export function vertrag({ id, kundeId = '', titel = '', positionen = [], intervall = 'monatlich', start = '', ende = '', abrechnung = 'voraus', auto = false, aktiv = true, abgerechnet = 0, rechnungen = [], notiz = '', erstelltAm }) {
+export function vertrag({ id, kundeId = '', titel = '', positionen = [], intervall = 'monatlich', start = '', ende = '', abrechnung = 'voraus', auto = false, aktiv = true, abgerechnet = 0, rechnungen = [], notiz = '', erstelltAm, einplanen = null, geplant = 0, wartungstermine = [] }) {
   const name = String(titel || '').trim();
   if (!name) throw new Error('Bitte einen Namen für den Vertrag eingeben (z. B. „Wartungsvertrag Heizungsanlage“).');
   if (!kundeId) throw new Error('Bitte einen Kunden auswählen.');
@@ -62,6 +62,100 @@ export function vertrag({ id, kundeId = '', titel = '', positionen = [], interva
     id, kundeId, titel: name.slice(0, 120), positionen: pos, intervall, start, ende: ende || '', abrechnung,
     auto: auto === true || auto === 'on', aktiv: aktiv !== false, abgerechnet: Math.max(0, Math.round(Number(abgerechnet) || 0)),
     rechnungen, notiz: String(notiz || '').trim(), erstelltAm: erstelltAm || new Date().toISOString(),
+    einplanen: einplanung(einplanen), geplant: Math.max(0, Math.round(Number(geplant) || 0)), wartungstermine: Array.isArray(wartungstermine) ? wartungstermine : [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Wartungstermine automatisch einplanen
+// ---------------------------------------------------------------------------
+export const EINPLAN_STANDARD = { an: false, versatzTage: 0, vorlaufTage: 28, uhrzeit: '08:00', mitarbeiterIds: [], kundeInformieren: false };
+const MAX_EINPLANEN = 6;
+
+/** Prüft die Einplan-Einstellungen eines Vertrags. */
+export function einplanung(e) {
+  if (!e) return null;
+  const zahl = (x, std) => (x === '' || x == null ? std : Number(String(x).replace(',', '.')));
+  const versatz = zahl(e.versatzTage, 0);
+  const vorlauf = zahl(e.vorlaufTage, 28);
+  if (!Number.isInteger(versatz) || versatz < 0 || versatz > 365) throw new Error('Wartung einplanen: Tage nach Beginn des Zeitraums bitte zwischen 0 und 365.');
+  if (!Number.isInteger(vorlauf) || vorlauf < 1 || vorlauf > 180) throw new Error('Wartung einplanen: Vorlauf bitte zwischen 1 und 180 Tagen.');
+  const uhrzeit = String(e.uhrzeit || '08:00');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(uhrzeit)) throw new Error('Wartung einplanen: Uhrzeit bitte als HH:MM.');
+  return {
+    an: e.an === true || e.an === 'on', versatzTage: versatz, vorlaufTage: vorlauf, uhrzeit,
+    mitarbeiterIds: [...new Set((e.mitarbeiterIds || []).filter(Boolean))].slice(0, 20),
+    kundeInformieren: e.kundeInformieren === true || e.kundeInformieren === 'on',
+  };
+}
+
+const wochentag = (s) => new Date(`${s}T12:00:00`).getDay();
+/** Samstag/Sonntag auf den folgenden Montag schieben. */
+export function werktag(s) {
+  const w = wochentag(s);
+  return w === 6 ? plusTage(s, 2) : w === 0 ? plusTage(s, 1) : s;
+}
+
+/** Wunschtermin der Wartung im Zeitraum k (nie nach dessen Ende). */
+export function wartungsDatum(v, k) {
+  const per = periode(v, k);
+  const e = v.einplanen || EINPLAN_STANDARD;
+  let d = werktag(plusTage(per.von, e.versatzTage || 0));
+  if (d > per.bis) d = werktag(per.von);
+  return { ...per, datum: d };
+}
+
+/**
+ * Zeiträume, deren Wartungstermin jetzt angelegt werden soll: Wunschtermin
+ * höchstens `vorlaufTage` entfernt. Liegt er schon in der Vergangenheit, wird
+ * auf den nächsten Werktag ab morgen geplant; ganz vergangene Zeiträume werden
+ * übersprungen (höchstens 6 auf einmal).
+ */
+export function faelligeWartungen(v, heute) {
+  const e = v.einplanen;
+  const liste = [];
+  if (!v.aktiv || !e?.an) return liste;
+  const grenze = plusTage(heute, e.vorlaufTage);
+  for (let k = v.geplant || 0; liste.length < MAX_EINPLANEN; k += 1) {
+    const w = wartungsDatum(v, k);
+    if ((v.ende && w.von > v.ende) || w.datum > grenze) break;
+    if (w.bis < heute) continue; // Zeitraum ganz vorbei: nicht nachträglich einplanen
+    liste.push(w.datum > heute ? w : { ...w, datum: werktag(plusTage(heute, 1)), nachgeholt: true });
+  }
+  return liste;
+}
+
+/** Nächster noch nicht angelegter Wartungstermin (für die Anzeige). */
+export function naechsteWartung(v) {
+  if (!v.aktiv || !v.einplanen?.an) return null;
+  const w = wartungsDatum(v, v.geplant || 0);
+  return v.ende && w.von > v.ende ? null : w;
+}
+
+/** Daten für den Plantafel-Termin (werkoraTermin/tafelTermin). */
+export function wartungsTerminDaten(v, w, { kunde = null } = {}) {
+  const adr = kunde ? [kunde.strasse, [kunde.plz, kunde.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
+  return {
+    titel: `Wartung: ${v.titel}`.slice(0, 120), datum: w.datum, uhrzeit: v.einplanen?.uhrzeit || '08:00', ort: adr,
+    mitarbeiterIds: v.einplanen?.mitarbeiterIds || [],
+    notizen: [`Wartungsvertrag, Zeitraum ${periodenText(w)}`, ...v.positionen.map((p) => `- ${p.bezeichnung}`), v.notiz ? `Hinweis: ${v.notiz}` : ''].filter(Boolean).join('\n'),
+  };
+}
+
+/** Vertrag nach dem Einplanen: Zähler weiter, Termin gemerkt (letzte 24). */
+export function mitWartungstermin(v, w, terminId) {
+  return {
+    ...v, geplant: w.k + 1,
+    wartungstermine: [...(v.wartungstermine || []), { k: w.k, terminId, datum: w.datum, von: w.von, bis: w.bis }].slice(-24),
+  };
+}
+
+/** Text der Kunden-Mail zum geplanten Wartungstermin. */
+export function wartungsMail({ v, w, kunde = {}, betrieb = {} }) {
+  const anrede = kunde.nachname ? `Guten Tag ${[kunde.anrede, kunde.nachname].filter(Boolean).join(' ')}` : 'Guten Tag';
+  return {
+    betreff: `Wartungstermin am ${datumDe(w.datum)} – ${v.titel}`,
+    text: `${anrede},\n\nfür Ihren Vertrag „${v.titel}“ haben wir die nächste Wartung für ${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][wochentag(w.datum)]}. ${datumDe(w.datum)} ab ${v.einplanen?.uhrzeit || '08:00'} Uhr eingeplant.\n\nPasst Ihnen der Termin nicht, antworten Sie einfach auf diese E-Mail${betrieb.telefon ? ` oder rufen Sie uns an: ${betrieb.telefon}` : ''}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}`.trim(),
   };
 }
 

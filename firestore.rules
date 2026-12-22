@@ -610,6 +610,7 @@ service cloud.firestore {
     //    mitarbeiter ist die Personalakte, nur Admin/Büro)
     //   (freigaben: Wochenfreigaben der Werkora-Zeiten, Team → Zeiten)
     //   (akte: Fotos/Dokumente/Notizen; Dateien in Storage bergerKi/{uid}/...)
+    //   (subunternehmer: Nachunternehmer mit Freistellungsbescheinigung)
     //   bergerKiLinks/{token}          Angebot per Link (siehe unten)
     //   bergerKiTermine/{token}        Terminvorschläge per Link (siehe unten)
     //   bergerKiRechnungen/{token}     Rechnung online bezahlen per Link (siehe unten)
@@ -718,10 +719,31 @@ service cloud.firestore {
 
       match /{sammlung}/{id} {
         allow read, delete: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten'];
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer'];
         allow create, update: if bergerKiZugriff()
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten']
+          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer']
           && request.resource.data.id == id;
+      }
+
+      // Kassenbuch (GoBD): Buchungen nur anlegen, nie ändern oder löschen;
+      // Korrekturen sind eigene Storno-Buchungen.
+      match /kasse/{id} {
+        function kasseOk(d) {
+          return d.keys().hasOnly(['id', 'nr', 'datum', 'art', 'betrag', 'steuersatz', 'text', 'belegNr', 'projektId', 'stornoVon', 'zaehlung', 'soll', 'ist', 'differenz', 'erfasstAm', 'erfasstVon'])
+            && d.keys().hasAll(['id', 'nr', 'datum', 'art', 'betrag', 'text', 'erfasstAm'])
+            && d.id == id
+            && d.nr is int && d.nr > 0
+            && d.datum is string && d.datum.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && d.art in ['einnahme', 'ausgabe', 'einlage', 'entnahme', 'vonBank', 'zurBank', 'anfang', 'differenz', 'zaehlung']
+            && d.betrag is number && d.betrag > -10000000 && d.betrag < 10000000
+            && d.text is string && d.text.size() > 0 && d.text.size() <= 200
+            && d.get('belegNr', '') is string && d.get('belegNr', '').size() <= 40
+            && d.get('stornoVon', '') is string && d.get('stornoVon', '').size() <= 64
+            && d.get('erfasstVon', '') is string && d.get('erfasstVon', '').size() <= 80
+            && (!('zaehlung' in d) || d.zaehlung is map);
+        }
+        allow read: if bergerKiZugriff();
+        allow create: if bergerKiZugriff() && kasseOk(request.resource.data);
       }
 
       // Mitarbeiter-Zugang (nur im gemeinsamen Bestand): Konten mit Rolle

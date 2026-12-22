@@ -9,7 +9,9 @@ const zahl = (v) => {
   if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
   const s = String(v ?? '').trim().replace(/\s|€/g, '');
   if (!s) return 0;
-  return Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s);
+  if (s.includes(',')) return Number(s.replace(/\./g, '').replace(',', '.'));
+  // "6.000" = Tausenderpunkt (sonst würden daraus 6 €), "12.5" = Dezimalpunkt
+  return Number(/^-?\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, '') : s);
 };
 const iso = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
 const text = (v, n) => String(v ?? '').trim().slice(0, n);
@@ -42,6 +44,11 @@ export function belegAusEingabe(e = {}, alt = {}) {
     reverseCharge: !!e.reverseCharge,
     art: BELEG_ARTEN.some(([k]) => k === e.art) ? e.art : 'material',
     projektId: text(e.projektId, 64),
+    // Fremdleistung: Subunternehmer (subunternehmer.js) und ggf. die Vergabe im Projekt
+    subId: e.art === 'fremd' ? text(e.subId, 64) : '',
+    vergabeId: e.art === 'fremd' ? text(e.vergabeId, 64) : '',
+    // Bauabzugsteuer (§ 48 EStG) einbehalten: Betrag, Auszahlung, Anmeldefrist
+    ...(e.bauabzug && e.art === 'fremd' ? { bauabzug: { betrag: rund(e.bauabzug.betrag), auszahlung: rund(e.bauabzug.auszahlung), anmeldenBis: iso(e.bauabzug.anmeldenBis) } } : {}),
     kommission: text(e.kommission, 120),
     notiz: text(e.notiz, 500),
     status,

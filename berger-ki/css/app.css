@@ -924,3 +924,52 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .label .link-knopf { font-size: 13px; text-transform: none; letter-spacing: 0; }
 .kunde-plan { margin-top: 10px; font-size: 14px; }
 .kunde-plan .summe span:first-child { padding-right: 12px; }
+
+/* Kassenbuch */
+.betrag.minus { color: #b42318; }
+.zaehl-raster { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 10px; }
+.zaehl-raster .feld { margin-bottom: 8px; }
+.summe-box { background: #ecfdf3; color: #05603a; border-radius: 12px; padding: 10px 14px; margin: 6px 0 12px; font-weight: 600; }
+.summe-box.warn { background: #fff1e6; color: #8a3b0a; }
+
+/* Liquiditätsvorschau */
+.liq-diagramm { display: flex; gap: 4px; align-items: stretch; height: 160px; margin: 6px 0 14px; padding: 8px; background: var(--karte, #fff); border-radius: 14px; }
+.liq-saeule { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.liq-plus, .liq-minus { flex: 1; display: flex; }
+.liq-plus { align-items: flex-end; border-bottom: 1px solid #d0d5dd; }
+.liq-minus { align-items: flex-start; }
+.liq-plus span, .liq-minus span { display: block; width: 100%; border-radius: 3px; }
+.liq-plus span { background: #12715b; }
+.liq-minus span { background: #d92d20; }
+.liq-saeule small { text-align: center; font-size: 10px; color: var(--mute); }
+.liq-woche > summary { list-style: none; cursor: pointer; }
+.liq-woche > summary::-webkit-details-marker { display: none; }
+.liq-posten { padding-left: 24px; background: #fafaf7; }
+
+/* Kapazitätsübersicht */
+.kap-scroll { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+.kap-tabelle { border-collapse: separate; border-spacing: 3px; font-size: 12px; min-width: 100%; }
+.kap-tabelle thead th { font-weight: 600; color: var(--mute); text-align: center; white-space: nowrap; }
+.kap-tabelle thead th small { display: block; font-weight: 400; font-size: 10px; }
+.kap-name { position: sticky; left: 0; background: var(--hg, #f6f5f1); text-align: left; font-weight: 600; white-space: nowrap; padding-right: 6px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.kap-name .punkt { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.kap-zelle { position: relative; min-width: 58px; text-align: center; border-radius: 8px; padding: 5px 3px; background: var(--karte, #fff); }
+.kap-zelle b { display: block; font-size: 13px; }
+.kap-zelle small { display: block; font-size: 10px; color: inherit; opacity: .8; }
+.kap-weg { color: var(--mute); background: transparent; }
+.kap-frei { background: #e7f6ef; color: #0f5132; }
+.kap-mittel { background: #fff4d6; color: #7a4d00; }
+.kap-voll { background: #fde2c8; color: #8a3b00; }
+.kap-ueber { background: #fbd5d3; color: #8f1d17; }
+.kap-konflikt { position: absolute; top: 2px; right: 4px; font-style: normal; font-weight: 700; color: #b42318; }
+.kap-summe th, .kap-summe td { border-top: 2px solid var(--linie, #ddd); }
+.kap-legende { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.kap-legende span { padding: 2px 8px; border-radius: 999px; }
+
+/* Serien-Mail */
+.sm-art { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; padding: 12px 14px; cursor: pointer; }
+.sm-art input { grid-row: span 2; }
+.sm-art .mute { grid-column: 2; }
+.sm-vorschau { white-space: pre-wrap; font: inherit; font-size: 13px; margin: 6px 0 0; color: var(--text); }
+.sm-balken { height: 8px; background: var(--linie, #e5e5e5); border-radius: 99px; overflow: hidden; margin: 8px 0; }
+.sm-balken span { display: block; height: 100%; background: var(--akzent, #12715b); transition: width .3s; }

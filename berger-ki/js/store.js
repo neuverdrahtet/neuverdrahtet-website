@@ -11,7 +11,10 @@ import { schreibeMitFrist, leseMitFrist, online, mitFrist, AUSSTEHEND, OHNE_NETZ
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
 // Angaben; die Dateien selbst liegen im Datei-Speicher, siehe dateien).
-export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'belege', 'anfragen', 'inventar', 'fahrten', 'urlaubsantraege'];
+export const SAMMLUNGEN = ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'belege', 'anfragen', 'inventar', 'fahrten', 'urlaubsantraege', 'kasse', 'subunternehmer'];
+// Kassenbuch: Buchungen werden nie geändert oder gelöscht (GoBD); die
+// Datenbankregeln erlauben nur das Anlegen.
+export const UNVERAENDERBAR = ['kasse'];
 // Mitarbeiter-Zugang (siehe baustelle.js): Baustellenblätter ohne Preise und
 // Meldungen von der Baustelle. Werden nicht exportiert oder übernommen.
 export const TEAM_SAMMLUNGEN = ['baustellen', 'meldungen', 'chat', 'urlaubskonten'];
@@ -183,6 +186,7 @@ async function firestoreStore(uid) {
       const chat = await getDocs(collection(betriebRef, 'chat'));
       for (const d of chat.docs) await dateien.loeschen(d.data().foto?.pfad);
       for (const samm of [...SAMMLUNGEN, ...TEAM_SAMMLUNGEN]) {
+        if (UNVERAENDERBAR.includes(samm)) continue; // Aufbewahrungspflicht
         const s = await getDocs(collection(betriebRef, samm));
         for (let i = 0; i < s.docs.length; i += 400) {
           const batch = writeBatch(db);

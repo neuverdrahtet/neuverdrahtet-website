@@ -69,6 +69,23 @@ export function leseCamt(xml) {
   return liste;
 }
 
+/** Schlusssaldo eines CAMT-Auszugs (CLBD, sonst CLAV/ITBD): { betrag, datum } oder null. */
+export function leseCamtSaldo(xml) {
+  let best = null;
+  for (const b of alle(String(xml || ''), 'Bal')) {
+    const tp = erstes(b, 'Tp', 'CdOrPrtry', 'Cd') || erstes(b, 'Tp', 'Cd');
+    const rang = { CLBD: 3, ITBD: 2, CLAV: 1 }[tp];
+    if (!rang) continue;
+    const betrag = Number(erstes(b, 'Amt'));
+    // <Dt><Dt>…</Dt></Dt> ist verschachtelt: Datum direkt aus dem Abschnitt lesen
+    const datum = (/<(?:[\w-]+:)?Dt(?:Tm)?>\s*(\d{4}-\d{2}-\d{2})/.exec(b) || [])[1] || '';
+    if (!Number.isFinite(betrag) || !/^\d{4}-\d{2}-\d{2}$/.test(datum)) continue;
+    const wert = { betrag: rund(erstes(b, 'CdtDbtInd') === 'DBIT' ? -betrag : betrag), datum };
+    if (!best || datum > best.datum || (datum === best.datum && rang > best.rang)) best = { ...wert, rang };
+  }
+  return best ? { betrag: best.betrag, datum: best.datum } : null;
+}
+
 function csvZeile(zeile, trenner) {
   const felder = [];
   let feld = '', inQ = false;
