@@ -1125,3 +1125,27 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 /* SEPA-Lastschrift */
 .ls-zeile { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .ls-zeile input { width: 20px; height: 20px; flex: none; }
+
+/* Projektmappe */
+.mappe-teile .zeile { gap: 10px; cursor: pointer; }
+.mappe-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.mappe-foto { position: relative; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+.mappe-foto img, .mappe-foto > span { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--flaeche, #f1f3f6); display: grid; place-items: center; }
+.mappe-foto input { position: absolute; top: 4px; left: 4px; }
+.mappe-foto input:not(:checked) ~ img { opacity: .35; }
+.mappe-foto small { font-size: 11px; color: var(--mute, #6b7280); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mappe-link { background: none; border: 0; padding: 0; color: var(--akzent, #2563eb); font: inherit; cursor: pointer; text-decoration: underline; }
+.en-block { padding: 12px 14px; margin-bottom: 12px; }
+
+/* Kundenzufriedenheit: Sterne auf der Kundenseite und Auswertung */
+.umfrage .sterne-feld { border: 0; padding: 0; margin: 0 0 14px; }
+.umfrage .sterne-feld legend { font-weight: 600; margin-bottom: 4px; }
+.sterne { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 4px; }
+.stern { cursor: pointer; font-size: 34px; line-height: 1; color: var(--linie, #d1d5db); }
+.stern input { position: absolute; opacity: 0; pointer-events: none; }
+.stern:hover, .stern:hover ~ .stern, .stern:has(input:checked), .stern:has(input:checked) ~ .stern { color: #f59e0b; }
+.stern:has(input:focus-visible) { outline: 2px solid var(--akzent); outline-offset: 2px; border-radius: 6px; }
+.zf-sterne { color: #f59e0b; letter-spacing: 1px; white-space: nowrap; }
+.zf-balken { height: 8px; border-radius: 4px; background: var(--linie); overflow: hidden; }
+.zf-balken i { display: block; height: 100%; background: #f59e0b; }
+.zf-krit { display: grid; grid-template-columns: 1fr 2fr auto; gap: 6px 10px; align-items: center; margin: 4px 0 14px; }

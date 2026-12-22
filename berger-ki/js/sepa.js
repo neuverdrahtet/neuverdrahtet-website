@@ -163,7 +163,7 @@ export function painXml({ betrieb = {}, posten = [], einzugAm, msgId, jetzt = ne
 `;
 }
 
-const ibanKurz = (iban) => { const s = ibanNormal(iban); return s ? `${s.slice(0, 4)} **** ${s.slice(-4)}` : ''; };
+export const ibanKurz = (iban) => { const s = ibanNormal(iban); return s ? `${s.slice(0, 4)} **** ${s.slice(-4)}` : ''; };
 
 /** Vorabinformation (Pre-Notification) für die Rechnung. */
 export function vorabInfo({ betrag, faelligAm, mandat: m, betrieb = {} }) {

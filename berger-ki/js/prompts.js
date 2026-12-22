@@ -229,6 +229,29 @@ export function normalisiereAufmass(r) {
   return { zeilen, hinweis: kurz(r?.hinweis, 300) };
 }
 
+// ---- Belegtexte übersetzen (Angebot/Rechnung auf Englisch) ----
+export const UEBERSETZEN_MAX = 150;
+
+export function uebersetzungSystem() {
+  return `Du übersetzt Texte aus Angeboten und Rechnungen eines deutschen Handwerksbetriebs (Elektro, Sanitär, Heizung, Bau) ins Englische für Kunden, die kein Deutsch sprechen.
+
+Regeln:
+- Fachlich korrekt und kurz, wie in einem britischen oder internationalen Handwerkerangebot üblich (z. B. "Unterverteilung" = "sub-distribution board", "FI-Schutzschalter" = "RCD", "Leitung NYM-J 3x1,5" = "cable NYM-J 3x1.5").
+- Normbezeichnungen, Typen, Hersteller, Artikelnummern und Maße unverändert lassen (Dezimalkomma darf zum Punkt werden).
+- Nichts hinzufügen, nichts weglassen, keine Preise erfinden.
+- Gib genau so viele Texte zurück, wie du bekommst, in derselben Reihenfolge. Leere Texte bleiben leer.`;
+}
+
+export function uebersetzungText({ texte }) {
+  return `Texte (JSON-Liste):\n${JSON.stringify((texte || []).map((t) => String(t ?? '').slice(0, 1500)))}`;
+}
+
+export function normalisiereUebersetzung(r, anzahl) {
+  const texte = (Array.isArray(r?.texte) ? r.texte : []).map((t) => kurz(t, 2000));
+  if (texte.length !== anzahl) throw new Error('Die Übersetzung ist unvollständig – bitte noch einmal versuchen.');
+  return { texte };
+}
+
 // ---- Lieferanten-Preisliste auslesen ----
 export const PREISLISTE_MAX = 300;
 
