@@ -30,14 +30,17 @@ export const EREIGNISSE = {
   anfrage: 'Neue Anfrage über die Website',
   einplanung: 'Ich wurde für einen Termin eingeplant',
   chat: 'Chat-Nachrichten zu Baustellen',
+  aufgabe: 'Mir wurde eine Aufgabe zugewiesen',
 };
-export const BUERO_EREIGNISSE = ['meldung', 'kunde', 'anfrage'];
+export const BUERO_EREIGNISSE = ['meldung', 'kunde', 'anfrage', 'aufgabe'];
 export const MITARBEITER_EREIGNISSE = ['einplanung', 'chat'];
 const istBuero = (rolle) => ['admin', 'buero'].includes(rolle);
 // Stand der Abos: Abos von vor dem Chat (ohne stand) bekommen Chat-Nachrichten
-// mit, bis jemand die Auswahl auf dem Gerät neu speichert.
-const ABO_STAND = 2;
-const will = (a, ereignis) => (a.ereignisse || []).includes(ereignis) || (ereignis === 'chat' && !a.stand);
+// mit, Abos von vor den Aufgaben (stand < 3) zugewiesene Aufgaben – bis jemand
+// die Auswahl auf dem Gerät neu speichert.
+const ABO_STAND = 3;
+const will = (a, ereignis) => (a.ereignisse || []).includes(ereignis)
+  || (ereignis === 'chat' && !a.stand) || (ereignis === 'aufgabe' && (Number(a.stand) || 0) < 3);
 
 // ---------------------------------------------------------------------------
 // VAPID und Verschlüsselung
@@ -357,7 +360,7 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
       return { ok: true };
     },
 
-    /** Von der App ausgelöst: test (eigene Geräte), meldung (ans Büro), einplanung (an Mitarbeiter), chat (Büro + Team der Baustelle). */
+    /** Von der App ausgelöst: test (eigene Geräte), meldung (ans Büro), einplanung (an Mitarbeiter), chat (Büro + Team der Baustelle), aufgabe (an eine Person im Büro). */
     async sende(nutzer, body) {
       const k = await mitglied(nutzer.uid);
       const n = nachrichtAus(body || {});
@@ -370,6 +373,13 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
         return verteile(k.bestand, (a) => a.mitarbeiterId && ids.has(a.mitarbeiterId) && a.uid !== nutzer.uid && (a.ereignisse || []).includes('einplanung'), n);
       }
       if (body.art === 'chat') return chat(nutzer, k, body, n);
+      if (body.art === 'aufgabe') {
+        // Büro weist einer anderen Person im Büro eine Aufgabe zu: nur an deren Geräte
+        if (!istBuero(k.rolle)) throw Object.assign(new Error('Nur das Büro weist Aufgaben zu.'), { status: 403 });
+        const an = String(body.empfaengerUid || '').slice(0, 128);
+        if (!an || an === nutzer.uid) return { gesendet: 0, empfaenger: 0 };
+        return verteile(k.bestand, (a) => a.uid === an && istBuero(a.rolle) && will(a, 'aufgabe'), { ...n, url: '#/aufgaben' });
+      }
       throw Object.assign(new Error('Unbekannte Benachrichtigung.'), { status: 400 });
     },
 

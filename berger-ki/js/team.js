@@ -183,11 +183,13 @@ export function zeitDatensatz(d, { id, alt = {}, quelle = 'buero', uid = '', jet
     beschreibung: String(d.beschreibung ?? alt.beschreibung ?? '').trim().slice(0, 1000),
     quelle: q, laeuft: false, startAm: alt.startAm || '', uid: alt.uid || uid,
     erstelltAm: alt.erstelltAm || jetzt, aktualisiertAm: jetzt,
+    // beim Stempeln gespeicherter Standort bleibt beim Korrigieren erhalten
+    ...(alt.ortStart ? { ortStart: alt.ortStart } : {}), ...(alt.ortEnde ? { ortEnde: alt.ortEnde } : {}),
   };
 }
 
 /** Stempeluhr: Kommen. Höchstens eine laufende Zeit je Mitarbeiter. */
-export function stempelStart({ id, mitarbeiterId, projektId = '', taetigkeit = '', uid = '', laufend = [], jetzt = new Date() }) {
+export function stempelStart({ id, mitarbeiterId, projektId = '', taetigkeit = '', uid = '', laufend = [], ort = null, jetzt = new Date() }) {
   if (!mitarbeiterId) throw new Error('Kein Mitarbeiter.');
   if (laufend.some((z) => z.laeuft && z.mitarbeiterId === mitarbeiterId && !z._geloescht)) throw new Error('Deine Zeit läuft schon – erst stoppen.');
   const datum = isoTag(jetzt);
@@ -195,6 +197,7 @@ export function stempelStart({ id, mitarbeiterId, projektId = '', taetigkeit = '
     id, mitarbeiterId, datum, woche: wochenStart(datum), startzeit: uhrVon(jetzt), endzeit: '', pauseMinuten: 0, dauerMinuten: 0,
     projektId: String(projektId || ''), taetigkeit: String(taetigkeit || '').trim().slice(0, 200), beschreibung: '',
     quelle: 'stempel', laeuft: true, startAm: jetzt.toISOString(), uid, erstelltAm: jetzt.toISOString(), aktualisiertAm: jetzt.toISOString(),
+    ...(ort ? { ortStart: ort } : {}),
   };
 }
 
@@ -208,7 +211,7 @@ export function laufMinuten(z, jetzt = new Date()) {
  * einer Minute: null (Eintrag verwerfen). Über 16 Std.: Fehler, bitte von
  * Hand korrigieren.
  */
-export function stempelStopp(z, { pauseMinuten, beschreibung, jetzt = new Date() } = {}) {
+export function stempelStopp(z, { pauseMinuten, beschreibung, ort = null, jetzt = new Date() } = {}) {
   if (!z?.laeuft) throw new Error('Es läuft keine Zeit.');
   const brutto = laufMinuten(z, jetzt);
   if (brutto < 1) return null;
@@ -221,6 +224,7 @@ export function stempelStopp(z, { pauseMinuten, beschreibung, jetzt = new Date()
     ...z, endzeit: uhrVon(jetzt), pauseMinuten: pause, dauerMinuten, laeuft: false,
     beschreibung: beschreibung === undefined ? z.beschreibung : String(beschreibung || '').trim().slice(0, 1000),
     aktualisiertAm: jetzt.toISOString(),
+    ...(ort ? { ortEnde: ort } : {}),
   };
 }
 

@@ -3,6 +3,7 @@
 // Baustellen, ohne Preise. Änderungen gehen als Meldung ans Büro (siehe
 // baustelle.js), das sie ins Projekt übernimmt. Ohne Werkora dazu die
 // eigenen Termine und die Zeiterfassung (Stempeluhr, Nachtragen).
+import { holeStandort, naechsteBaustelle, ORT_FEHLT_TEXT } from './ortung.js';
 import { store, dateien, uid } from './store.js';
 import { esc, toast, sheet, schliesseSheet, formularDaten, bildAlsBlob, bestaetigen } from './ui.js';
 import { formatDatum, formatMenge, heuteIso, WETTER } from './logik.js';
@@ -102,8 +103,10 @@ function stempelKarte(laufend, baustellen, { hier = '' } = {}) {
 }
 
 let stempelTakt = null;
+const ORTUNG_HINWEIS = 'Beim Stempeln wird einmalig dein Standort gespeichert, damit das Büro sieht, an welcher Baustelle du warst. Dazwischen wird nichts aufgezeichnet.';
 function bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten, neu }) {
   clearInterval(stempelTakt);
+  const ortung = baustellen.some((b) => b.ortung);
   const uhr = view.querySelector('#stempel-uhr');
   if (laufend && uhr) stempelTakt = setInterval(() => { if (!uhr.isConnected) { clearInterval(stempelTakt); return; } uhr.textContent = std(laufMinuten(laufend)); }, 30000);
   view.querySelector('#stempel-start')?.addEventListener('click', (e) => {
@@ -116,16 +119,33 @@ function bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten, neu }) 
           ${baustellen.map((b) => `<option value="${esc(b.id)}" ${b.id === vorschlag ? 'selected' : ''}>${esc(b.titel)}</option>`).join('')}</select></label>
         <label class="feld"><span>${esc(tx('Tätigkeit (optional)'))}</span><input name="taetigkeit" list="st-t" autocomplete="off" placeholder="${esc(tx('z. B. Montage, Fahrt'))}"></label>
         <datalist id="st-t">${['Montage', 'Fahrt', 'Material holen', 'Werkstatt', 'Kundendienst'].map((t) => `<option value="${esc(tx(t))}">`).join('')}</datalist>
+        ${ortung ? `<p class="mute klein ortung-hinweis">📍 ${esc(tx(ORTUNG_HINWEIS))}</p><p class="klein" id="st-ort">${esc(tx('Standort wird ermittelt …'))}</p>` : ''}
         <button class="btn block" type="submit">▶ ${esc(tx('Jetzt beginnen'))}</button>
       </form>`);
+    // Ortung: Standort gleich holen und die Baustelle in der Nähe vorschlagen
+    let gewaehlt = false;
+    s.querySelector('[name="projektId"]').addEventListener('change', () => { gewaehlt = true; });
+    const standort = ortung ? holeStandort() : Promise.resolve(null);
+    if (ortung) {
+      standort.then((ort) => {
+        const zeile = s.querySelector('#st-ort');
+        if (!zeile?.isConnected) return;
+        const nah = !ort?.fehlt ? naechsteBaustelle(ort, baustellen) : null;
+        if (nah && !gewaehlt && !hier) s.querySelector('[name="projektId"]').value = nah.baustelle.id;
+        zeile.textContent = ort?.fehlt ? `${tx(ORT_FEHLT_TEXT[ort.fehlt] || 'Standort nicht verfügbar')} – ${tx('Ohne Standort – trotzdem stempeln ist möglich.')}` : nah ? `📍 ${tx('Du bist an: {titel}', { titel: nah.baustelle.titel })}` : `📍 ${tx('Standort erfasst')}`;
+      });
+    }
     s.querySelector('#sf').addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      const knopf = ev.target.querySelector('button[type="submit"]');
+      knopf.disabled = true;
       try {
         const d = formularDaten(ev.target);
-        await store.put('zeiten', stempelStart({ id: uid(), mitarbeiterId: maId, projektId: d.projektId, taetigkeit: d.taetigkeit, uid: nutzer.uid, laufend: zeiten }));
+        const ort = await standort;
+        await store.put('zeiten', stempelStart({ id: uid(), mitarbeiterId: maId, projektId: d.projektId, taetigkeit: d.taetigkeit, uid: nutzer.uid, laufend: zeiten, ort }));
         toast(tx('Arbeitszeit läuft'), 'ok');
         neu();
-      } catch (err) { toast(fehlerText(err), 'fehler'); }
+      } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
     });
   });
   view.querySelector('#stempel-stopp')?.addEventListener('click', () => {
@@ -136,16 +156,21 @@ function bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten, neu }) 
         <label class="feld"><span>${esc(tx('Pause (Minuten)'))}</span><input name="pauseMinuten" inputmode="numeric" value="${mindestPause(lauf)}"></label>
         <p class="mute klein" style="margin-top:-6px">${esc(tx('Gesetzlich: über 6 Std. mindestens 30 min, über 9 Std. 45 min.'))}</p>
         <label class="feld"><span>${esc(tx('Was hast du gemacht? (optional)'))}</span><textarea name="beschreibung" rows="2">${esc(laufend.beschreibung || '')}</textarea></label>
+        ${ortung ? `<p class="mute klein ortung-hinweis">📍 ${esc(tx(ORTUNG_HINWEIS))}</p>` : ''}
         <button class="btn gefahr block" type="submit">■ ${esc(tx('Beenden'))}</button>
       </form>`);
+    const standort = ortung ? holeStandort() : Promise.resolve(null);
     s.querySelector('#sf').addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      const knopf = ev.target.querySelector('button[type="submit"]');
+      knopf.disabled = true;
       try {
         const d = formularDaten(ev.target);
-        const fertig = stempelStopp(laufend, { pauseMinuten: d.pauseMinuten, beschreibung: d.beschreibung });
+        const ort = await standort;
+        const fertig = stempelStopp(laufend, { pauseMinuten: d.pauseMinuten, beschreibung: d.beschreibung, ort });
         if (fertig) { await store.put('zeiten', fertig); toast(tx('Gespeichert: {dauer}', { dauer: std(fertig.dauerMinuten) }), 'ok'); } else { await store.remove('zeiten', laufend.id); toast(tx('Unter einer Minute – nicht gespeichert')); }
         neu();
-      } catch (err) { toast(fehlerText(err), 'fehler'); }
+      } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
     });
   });
 }

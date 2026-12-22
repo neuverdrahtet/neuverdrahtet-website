@@ -280,6 +280,7 @@ img.avatar { background: #fff; box-shadow: inset 0 0 0 1px var(--linie); }
 .kennzahlen > div { background: var(--karte, #fff); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
 .kennzahlen .zahl { font-weight: 700; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kennzahlen .zahl.warn { color: #b45309; }
+.kennzahlen .zahl.rot { color: #b91c1c; }
 .kennzahlen span:last-child { color: var(--mute); font-size: 13px; }
 .beleg-rechts { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-weight: 600; white-space: nowrap; }
 .marke { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: #fef3c7; color: #92400e; }
@@ -1001,3 +1002,37 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .kd-karte { padding: 12px 14px; }
 .kd-kopf { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
 .kd-karte .text { margin: 6px 0; white-space: pre-wrap; }
+.board-info { display: block; font-size: 12.5px; color: var(--text); margin-top: 4px; }
+
+/* Aufgaben */
+.aufgabe-zeile { display: flex; align-items: center; gap: 10px; padding-left: 12px; }
+.aufgabe-zeile .zeile-link { flex: 1; min-width: 0; background: none; border: 0; text-align: left; padding: 10px 12px 10px 0; color: inherit; font: inherit; cursor: pointer; }
+.aufgabe-zeile.erledigt .zeile-titel { text-decoration: line-through; color: var(--mute); }
+.haken { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--mute); background: transparent; color: #fff; font-weight: 700; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.haken.rot { border-color: var(--rot); }
+.aufgabe-zeile.erledigt .haken { background: var(--akzent); border-color: var(--akzent); }
+.haken:hover { border-color: var(--akzent); }
+.text-rot { color: var(--rot); font-weight: 600; }
+.aufgabe-todo .klein-rund { flex: none; width: 34px; height: 34px; margin-right: 10px; }
+
+/* Kontaktverlauf */
+.verlauf { border-left: 2px solid var(--linie); margin-left: 14px; padding-left: 0; }
+.verlauf-monat { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 14px 0 6px -14px; background: var(--bg); padding: 2px 0; }
+.verlauf-eintrag { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 10px -14px; }
+.verlauf-eintrag[role="button"] { cursor: pointer; }
+.verlauf-eintrag[role="button"]:hover .verlauf-inhalt { border-color: var(--akzent); }
+.verlauf-icon { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--karte); border: 1px solid var(--linie); display: grid; place-items: center; font-size: 13px; }
+.verlauf-inhalt { flex: 1; min-width: 0; background: var(--karte); border: 1px solid var(--linie); border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.verlauf-kopf { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.verlauf-kopf b { font-weight: 600; font-size: 14px; }
+.verlauf-kopf small { flex: none; }
+.verlauf-text { white-space: pre-wrap; font-size: 14px; }
+.typ-kontakt .verlauf-inhalt { border-left: 3px solid var(--akzent); }
+.klein-chip { font-size: 13px; padding: 4px 10px; }
+
+/* Stempeln mit Ortung */
+.ortung-hinweis { margin: 4px 0 2px; }
+#st-ort { margin: 0 0 10px; }
+.ortung-einstellung { margin-top: 14px; }
+.ortung-einstellung details { margin-top: 6px; }
+.ortung-muster { background: var(--flaeche, rgba(0,0,0,.04)); border-radius: 8px; padding: 8px 10px; }

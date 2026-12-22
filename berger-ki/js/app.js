@@ -46,6 +46,9 @@ import { werkora, lexware } from './anbindung.js';
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
 import { BELEG_ARTEN, BELEG_STEUERSAETZE, belegAusEingabe, belegDoppelt, projektVorschlag, belegeAlsEinkaeufe, mitBelegEinkaeufen, belegUebersicht, sortiereBelege, belegeCsv } from './eingang.js';
 import { leseKontoauszug, zuordnen, abgleichUebersicht, leseCamtSaldo } from './bank.js';
+import { KONTAKT_ARTEN, VERLAUF_FILTER, kontaktEintrag, istKontakt, kundenVerlauf, verlaufGefiltert, verlaufNachMonat } from './kontaktverlauf.js';
+import { WIEDERHOLUNG, schnellDatum, aufgabeAusEingabe, aufgabeErledigen, aufgabeWiederOeffnen, aufgabeFrist, aufgabenGruppen, aufgabenZaehler, fristText } from './aufgaben.js';
+import { RE_FILTER, ausgangsrechnungen, rechnungenCsv } from './rechnungsliste.js';
 import { KD_PRIO, KD_STATUS, kdEinstellungen, kundendienstAuftrag, istKundendienst, kdStatus, kdUebersicht, mitKdZusatz } from './kundendienst.js';
 import { BESTELL_STATUS, bestellPosition, neueBestellung, naechsteBestellNummer, positionenAusMaterial, nachbestellVorschlag, bestellStatus, bestellSumme, alsBestellt, stornieren as bestellungStornieren, restAbschliessen, wareneingang, bestellUebersicht, bestellMail, offeneMenge } from './bestellungen.js';
 import { ANLAGEN_TYPEN, EREIGNIS_ARTEN, anlageAusEingabe, anlageName, ereignisEintragen, ereignisEntfernen, anlageVerlauf, anlageFaellig, garantieStatus, anlagenUebersicht, mitAnlage, ohneAnlage } from './anlagen.js';
@@ -73,6 +76,7 @@ import {
 } from './texte.js';
 import { tourStopps, optimiereReihenfolge, zeitplan, mapsLinks, adresseVon, minuten as tourMinuten } from './tour.js';
 import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
+import { ortPruefung, ortKurz, ORTUNG_RADIUS } from './ortung.js';
 import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, verschiebeKiTermin, tageZwischen, ohneMitarbeiter } from './plantafel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
 import { mail } from './mail.js';
@@ -335,6 +339,8 @@ function route({ scroll = 0 } = {}) {
     import: [renderImport, ''],
     benutzer: [renderBenutzer, ''],
     eingang: [renderEingang, ''],
+    rechnungen: [renderAusgangsrechnungen, ''],
+    aufgaben: [renderAufgaben, ''],
     bank: [renderBank, ''],
     datev: [renderDatev, ''],
     kasse: [renderKasse, ''],
@@ -802,6 +808,7 @@ async function belegAlsAnhang(p, art, kunde) {
 function menue() {
   return [
     { titel: 'Kunden & Anfragen', eintraege: [
+      !mitarbeiterModus && { route: 'aufgaben', icon: '✅', titel: 'Aufgaben & Wiedervorlagen', kurz: 'Aufgaben', sub: 'To-dos mit Fälligkeit, Zuständigem und Bezug zu Kunde oder Projekt' },
       mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'anlagen', icon: '🔌', titel: 'Anlagen', sub: 'Zählerschrank, Wallbox, PV, Wärmepumpe … je Kunde mit Prüf- und Wartungsfristen' },
@@ -831,6 +838,7 @@ function menue() {
       { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
     ] },
     { titel: 'Finanzen & Buchhaltung', eintraege: [
+      { route: 'rechnungen', icon: '📤', titel: 'Ausgangsrechnungen', sub: 'Alle Rechnungen und Abschläge: offen, überfällig, bezahlt – mit Summen und CSV' },
       { route: 'eingang', icon: '🧾', titel: 'Eingangsrechnungen', sub: 'Lieferantenrechnungen per Foto oder PDF mit KI erfassen, Projekten zuordnen' },
       { route: 'kasse', icon: '💶', titel: 'Kassenbuch', sub: 'Barkasse: Einnahmen und Ausgaben, Kassensturz, Monats-PDF und DATEV' },
       { route: 'bank', icon: '🏦', titel: 'Zahlungsabgleich', sub: 'Kontoauszug laden, Zahlungen Rechnungen zuordnen und als bezahlt buchen' },
@@ -1097,8 +1105,11 @@ function renderEinrichten() {
 // ---------------------------------------------------------------------------
 const ANSICHT_KEY = 'kk-projekt-ansicht';
 let suchText = '';
+let zeigeArchiv = false; // bezahlte Projekte gelten automatisch als archiviert
 let sucheFokussieren = false;
 let eigeneDatenGeprueft = null;
+
+const istArchiviert = (p) => p.status === 'bezahlt';
 
 async function renderProjekte() {
   const vertraege = await vertraegeBeimStart();
@@ -1147,6 +1158,11 @@ async function renderProjekte() {
   const kalOffen = kalEinst().auto && kalEinst().offen && !kalender.bereit();
   const invFaellig = inventarFaellig(inventar, heuteIso());
   const anlFaellig = mitarbeiterModus ? [] : anlagenUebersicht(kunden, heuteIso(), { nurFaellig: true });
+  const todo = mitarbeiterModus ? [] : await store.list('aufgaben').catch(() => []);
+  const todoFaellig = aufgabenGruppen(todo, heuteIso(), { wer: gemeinsam() ? 'meine' : 'alle', uid: nutzer?.uid || '', name: meinName() })
+    .filter((g) => g.id === 'ueberfaellig' || g.id === 'heute').flatMap((g) => g.aufgaben)
+    .concat(gemeinsam() ? aufgabenGruppen(todo, heuteIso(), { wer: 'offen' }).filter((g) => g.id === 'ueberfaellig' || g.id === 'heute').flatMap((g) => g.aufgaben) : [])
+    .filter((a, i, l) => l.findIndex((x) => x.id === a.id) === i);
   if (kalEinst().auto && kalender.bereit() && Date.now() - (kalEinst().letzter?.zeit || 0) > 10 * 60000) planeKalenderAbgleich(500);
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte), 0);
@@ -1177,13 +1193,15 @@ async function renderProjekte() {
     <div id="portal-post"></div>
     <div id="chat-post"></div>
     <div id="anfragen"></div>
-    ${aufgaben.length || vHinweis || versandOffen.length || nachfassOffen.length || kalOffen || invFaellig.length || anlFaellig.length ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0)}</span></div>
+    ${aufgaben.length || vHinweis || versandOffen.length || nachfassOffen.length || kalOffen || invFaellig.length || anlFaellig.length || todoFaellig.length ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + todoFaellig.length}</span></div>
       <div class="karte" style="margin-bottom:22px">
         ${kalOffen ? '<div class="zeile aufgabe aufgabe-kalender"><button type="button" class="zeile-link" id="kalender-offen"><span class="aufgabe-icon" aria-hidden="true">🗓</span><span class="zeile-main"><span class="zeile-titel">Termine in den Google-Kalender übertragen</span><span class="zeile-sub">Termine wurden geändert · Google-Verbindung abgelaufen</span></span></button><span class="pfeil">›</span></div>' : ''}
         ${versandOffen.length ? `<div class="zeile aufgabe aufgabe-versand"><button type="button" class="zeile-link" id="versand-offen"><span class="aufgabe-icon" aria-hidden="true">✉️</span><span class="zeile-main"><span class="zeile-titel">${versandOffen.length} Rechnung${versandOffen.length === 1 ? '' : 'en'} per E-Mail senden</span><span class="zeile-sub">${esc(versandOffen.map((x) => x.beleg.nummer).slice(0, 4).join(', '))} · Google-Verbindung fehlte</span></span></button><span class="pfeil">›</span></div>` : ''}
         ${nachfassOffen.length ? `<div class="zeile aufgabe aufgabe-nachfassen"><button type="button" class="zeile-link" id="nachfass-offen"><span class="aufgabe-icon" aria-hidden="true">📨</span><span class="zeile-main"><span class="zeile-titel">${nachfassOffen.length} Angebot${nachfassOffen.length === 1 ? '' : 'e'} automatisch nachfassen</span><span class="zeile-sub">${esc(nachfassOffen.map((x) => x.projekt.angebot.nummer).slice(0, 4).join(', '))} · Erinnerung per E-Mail · Google-Verbindung fehlt</span></span></button><span class="pfeil">›</span></div>` : ''}
         ${invFaellig.length ? `<div class="zeile aufgabe aufgabe-inventar"><a class="zeile-link" href="#/inventar"><span class="aufgabe-icon" aria-hidden="true">📦</span><span class="zeile-main"><span class="zeile-titel">${invFaellig.length === 1 ? esc(invFaellig[0].titel) : `${invFaellig.length} Punkte bei Lager, Werkzeug & Fahrzeugen`}</span><span class="zeile-sub">${esc(invFaellig.slice(0, 3).map((f) => (f.art === 'nachbestellen' ? `${f.eintrag.name}: Bestand niedrig` : `${f.titel} ${f.ueberfaellig ? 'überfällig' : `am ${formatDatum(f.datum)}`}`)).join(' · '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
+        ${todoFaellig.slice(0, 5).map((a) => `<div class="zeile aufgabe aufgabe-todo"><button type="button" class="zeile-link" data-todo="${esc(a.id)}"><span class="aufgabe-icon" aria-hidden="true">${a.faellig < heuteIso() ? '⏰' : '✅'}</span><span class="zeile-main"><span class="zeile-titel">${a.wichtig ? '❗ ' : ''}${esc(a.titel)}</span><span class="zeile-sub">${esc([fristText(a, heuteIso()), a.zustaendigName, a.kundeId ? kundenName(kunden.find((k) => k.id === a.kundeId)) : ''].filter(Boolean).join(' · '))}</span></span></button><button type="button" class="rund klein-rund" data-todo-ok="${esc(a.id)}" aria-label="Erledigt">✓</button></div>`).join('')}
+        ${todoFaellig.length > 5 ? `<a class="zeile aufgabe" href="#/aufgaben"><span class="aufgabe-icon">✅</span><span class="zeile-main"><span class="zeile-titel">${todoFaellig.length - 5} weitere fällige Aufgaben</span></span><span class="pfeil">›</span></a>` : ''}
         ${anlFaellig.length ? `<div class="zeile aufgabe aufgabe-anlage"><a class="zeile-link" href="#/anlagen"><span class="aufgabe-icon" aria-hidden="true">🔌</span><span class="zeile-main"><span class="zeile-titel">${anlFaellig.length === 1 ? `${esc(anlageName(anlFaellig[0].anlage))}: Prüfung/Wartung ${anlFaellig[0].status === 'ueberfaellig' ? 'überfällig' : 'fällig'}` : `${anlFaellig.length} Anlagen: Prüfung/Wartung fällig`}</span><span class="zeile-sub">${esc(anlFaellig.slice(0, 3).map((x) => `${kundenName(x.kunde)} ${formatDatum(x.naechste)}`).join(' · '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${vHinweis ? `<div class="zeile aufgabe aufgabe-vertrag"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${vHinweis.anzahlFaellig} Vertragsrechnung${vHinweis.anzahlFaellig === 1 ? '' : 'en'} fällig</span><span class="zeile-sub">${esc(vHinweis.faellig.map((x) => x.v.titel).slice(0, 3).join(', '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${aufgaben.slice(0, 8).map((a) => `
@@ -1225,12 +1243,13 @@ async function renderProjekte() {
         <a class="btn" href="#/neu">+ Neue Kalkulation</a>
       </div>` : `
       <div class="liste-kopf">
-        <h2 class="h2">Projekte <small>${projekte.length}</small></h2>
+        <h2 class="h2">Projekte <small>${projekte.filter((p) => !istArchiviert(p)).length}</small></h2>
         <label class="suche"><span aria-hidden="true">🔍</span><input id="suche" type="search" placeholder="Suchen: Kunde, Ort, Nummer, Position …" value="${esc(suchText)}" autocomplete="off" aria-label="Projekte und Kunden durchsuchen"><kbd class="nur-breit">Strg K</kbd></label>
         <div class="segment ansicht-wahl" role="radiogroup" aria-label="Ansicht">
           <label><input type="radio" name="ansicht" value="liste" ${ansicht === 'liste' ? 'checked' : ''}><span>☰ Liste</span></label>
           <label><input type="radio" name="ansicht" value="board" ${ansicht === 'board' ? 'checked' : ''}><span>▦ Board</span></label>
         </div>
+        ${projekte.some(istArchiviert) ? `<button type="button" class="chip ${zeigeArchiv ? '' : 'grau'}" id="archiv-schalter" aria-pressed="${zeigeArchiv}">📦 Archiv ${projekte.filter(istArchiviert).length}</button>` : ''}
       </div>
       <div id="projekt-bereich"></div>`}`;
 
@@ -1242,11 +1261,25 @@ async function renderProjekte() {
         <span class="thumb" style="${p.bilder?.[0] ? `background-image:url('${esc(p.bilder[0])}')` : ''}">${p.bilder?.[0] ? '' : '📝'}</span>
         <span class="zeile-main">
           <span class="zeile-titel ellipsis">${esc(anzeigeTitel(p))}</span>
-          <span class="zeile-sub ellipsis">${ueberfaelligIds.has(p.id) ? '⚠ überfällig · ' : ''}${p.laeuft ? '⏱ läuft · ' : ''}${kunde ? `${esc(kundenName(kunde))} · ` : ''}${esc(STATUS[p.status] || p.status)} · ${esc(relativesDatum(p.geaendertAm))}</span>
+          <span class="zeile-sub ellipsis">${ueberfaelligIds.has(p.id) ? '⚠ überfällig · ' : ''}${p.laeuft ? '⏱ läuft · ' : ''}${kunde ? `${esc(kundenName(kunde))} · ` : ''}${esc(STATUS[p.status] || p.status)}${istArchiviert(p) ? ' · 📦 Archiv' : ''} · ${esc(relativesDatum(p.geaendertAm))}</span>
           ${sum ? `<span class="betrag">${esc(formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto))}</span>` : ''}
         </span>
         <span class="pfeil">›</span>
       </a>`;
+  };
+  // Das Wichtigste je Stand: nächster Termin, wie lange das Angebot schon draußen ist, wann die Rechnung fällig ist
+  const heuteB = heuteIso();
+  const boardInfo = (p) => {
+    const teile = [];
+    if (istKundendienst(p) && p.kd?.prio !== 'normal') teile.push(p.kd.prio === 'notdienst' ? '🚨 Notdienst' : '❗ dringend');
+    const t = (p.termine || []).filter((x) => x.datum >= heuteB).sort((a, b) => `${a.datum}${a.von || ''}`.localeCompare(`${b.datum}${b.von || ''}`))[0];
+    if (t) teile.push(`📅 ${t.datum === heuteB ? 'heute' : formatDatum(t.datum)}${t.von ? ` ${t.von}` : ''}`);
+    if (p.status === 'versendet' && p.angebot?.datum) {
+      const tage = Math.round((new Date(`${heuteB}T12:00:00Z`) - new Date(`${String(p.angebot.datum).slice(0, 10)}T12:00:00Z`)) / 864e5);
+      if (tage > 0) teile.push(`Angebot seit ${tage} Tag${tage === 1 ? '' : 'en'}`);
+    }
+    if (p.status === 'berechnet' && p.rechnung?.faelligAm && !ueberfaelligIds.has(p.id)) teile.push(`fällig ${formatDatum(p.rechnung.faelligAm)}`);
+    return teile.join(' · ');
   };
   const boardKarte = (p) => {
     const sum = p.ergebnis ? summen(auftragsPositionen(p), steuerFuer(betrieb, p)) : null;
@@ -1255,6 +1288,7 @@ async function renderProjekte() {
       <a class="board-karte ${ueberfaelligIds.has(p.id) ? 'warn' : ''}" href="#/p/${encodeURIComponent(p.id)}" draggable="true" data-id="${esc(p.id)}">
         <span class="zeile-titel">${esc(anzeigeTitel(p))}</span>
         <span class="zeile-sub">${kunde ? esc(kundenName(kunde)) : 'ohne Kunde'}${p.ort ? ` · ${esc(p.ort)}` : ''}</span>
+        ${boardInfo(p) ? `<span class="board-info">${esc(boardInfo(p))}</span>` : ''}
         <span class="board-fuss"><span>${ueberfaelligIds.has(p.id) ? '⚠ überfällig' : p.laeuft ? '⏱ läuft' : esc(STATUS[p.status] || p.status)}</span>${sum ? `<b>${esc(formatEuro(sum.netto))}</b>` : ''}</span>
       </a>`;
   };
@@ -1264,7 +1298,8 @@ async function renderProjekte() {
     if (!bereich) return;
     const modus = view.querySelector('input[name="ansicht"]:checked')?.value || 'liste';
     const treffer = suchText.trim() ? suche(suchText, { projekte, kunden }) : null;
-    const liste = treffer ? treffer.projekte : projekte;
+    // Suche findet auch Archiviertes; sonst entweder die laufenden oder das Archiv
+    const liste = treffer ? treffer.projekte : projekte.filter((p) => istArchiviert(p) === zeigeArchiv);
     const kundenTreffer = treffer ? treffer.kunden.slice(0, 5) : [];
     const kundenHtml = kundenTreffer.length ? `
       <div class="label">Kunden</div>
@@ -1275,8 +1310,13 @@ async function renderProjekte() {
       bereich.innerHTML = `<p class="mute" style="text-align:center;margin:24px 0">Nichts gefunden für „${esc(suchText.trim())}“.</p>`;
       return;
     }
+    if (!treffer && zeigeArchiv) {
+      bereich.innerHTML = `<p class="mute klein">Bezahlte Projekte werden automatisch archiviert. Sie bleiben vollständig erhalten – mit Rechnung, Fotos und Dokumenten.</p><div class="projekt-liste">${liste.map(projektKarte).join('') || '<p class="mute">Das Archiv ist leer.</p>'}</div>`;
+      return;
+    }
     if (modus === 'board') {
-      const spalten = BOARD_SPALTEN.filter((sp) => sp.id !== 'abgelehnt' || liste.some((p) => boardSpalte(p) === 'abgelehnt'));
+      // Bezahlte Projekte sind erledigt: nicht im Board, aber in Liste und Suche
+      const spalten = BOARD_SPALTEN.filter((sp) => (sp.id !== 'bezahlt' || (treffer && liste.some(istArchiviert))) && (sp.id !== 'abgelehnt' || liste.some((p) => boardSpalte(p) === 'abgelehnt')));
       bereich.innerHTML = `${kundenHtml}
         <p class="mute klein nur-breit-block">Karten mit der Maus in eine andere Spalte ziehen, um den Stand zu ändern.</p>
         <div class="board">${spalten.map((sp) => {
@@ -1298,6 +1338,7 @@ async function renderProjekte() {
   sucheFeld?.addEventListener('keydown', (e) => { if (e.key === 'Escape') { suchText = ''; sucheFeld.value = ''; zeichne(); sucheFeld.blur(); } });
   if (sucheFokussieren && sucheFeld) { sucheFokussieren = false; sucheFeld.focus(); sucheFeld.select(); }
   view.querySelectorAll('input[name="ansicht"]').forEach((r) => r.addEventListener('change', () => { localStorage.setItem(ANSICHT_KEY, r.value); zeichne(); }));
+  view.querySelector('#archiv-schalter')?.addEventListener('click', (e) => { zeigeArchiv = !zeigeArchiv; e.currentTarget.classList.toggle('grau', !zeigeArchiv); e.currentTarget.setAttribute('aria-pressed', String(zeigeArchiv)); zeichne(); });
   view.querySelectorAll('[data-nachgefasst]').forEach((b) => b.addEventListener('click', async () => {
     const p = projekte.find((x) => x.id === b.dataset.nachgefasst);
     if (!p) return;
@@ -1312,6 +1353,8 @@ async function renderProjekte() {
   view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
   view.querySelector('#versand-offen')?.addEventListener('click', () => versandSheet());
   view.querySelector('#nachfass-offen')?.addEventListener('click', () => nachfassSheet());
+  view.querySelectorAll('[data-todo]').forEach((b) => b.addEventListener('click', () => aufgabeSheet(todo.find((a) => a.id === b.dataset.todo))));
+  view.querySelectorAll('[data-todo-ok]').forEach((b) => b.addEventListener('click', () => aufgabeAbhaken(todo.find((a) => a.id === b.dataset.todoOk))));
   view.querySelector('#kalender-offen')?.addEventListener('click', async () => {
     try { await kalender.verbinden(); await kalenderAbgleich({ melden: true }); route(); } catch (err) { toast(err.message, 'fehler'); }
   });
@@ -1530,13 +1573,29 @@ const teamZugangMoeglich = () => (werkora.verfuegbar ? gemeinsam() : eigenerTeam
 
 
 /** Schreibt das Baustellenblatt (ohne Preise) für zugeteilte Mitarbeiter bzw. entfernt es. */
+/** Lage der Baustelle fürs Stempeln mit Ortung (gemerkt oder einmal nachgeschlagen). */
+async function baustellenGeo(adresse) {
+  if (!adresse) return null;
+  const g = geoGemerkt(adresse);
+  if (g !== undefined) return g;
+  try { return await geocode(adresse); } catch { return null; }
+}
+
+/** Ortung ein-/ausgeschaltet: alle aktiven Baustellenblätter neu veröffentlichen. */
+async function baustellenNeuVeroeffentlichen() {
+  const alle = await store.list('projekte');
+  for (const p of alle) if ((p.mitarbeiterIds || []).length && p.baustelleAktiv) await veroeffentlicheBaustelle(p);
+}
+
 async function veroeffentlicheBaustelle(p) {
   if (!teamZugangMoeglich()) return p;
   const ids = p.mitarbeiterIds || [];
   try {
     if (ids.length) {
       const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
-      await store.put('baustellen', baustelleAusProjekt(p, kunde, betrieb));
+      const blatt = baustelleAusProjekt(p, kunde, betrieb);
+      if (blatt.ortung && !blatt.geo) blatt.geo = await baustellenGeo(blatt.ort);
+      await store.put('baustellen', blatt);
       if (!p.baustelleAktiv) { p = { ...p, baustelleAktiv: true }; await store.put('projekte', p); }
     } else if (p.baustelleAktiv) {
       await store.remove('baustellen', p.id);
@@ -1905,14 +1964,14 @@ async function renderProjekt(id) {
   view.innerHTML = `
     ${kopf({ rechts: `<button type="button" class="rund" id="menue" aria-label="Mehr">${ICON.mehr}</button>` })}
     <h1 class="h1 h1-detail">${esc(anzeigeTitel(p))}</h1>
-    <span class="status status-${esc(p.status)}">${esc(STATUS[p.status] || p.status)}${p.angebot ? ` · ${esc(p.angebot.nummer)}` : ''}</span>
+    <span class="status status-${esc(p.status)}">${esc(STATUS[p.status] || p.status)}${p.angebot ? ` · ${esc(p.angebot.nummer)}` : ''}</span>${istArchiviert(p) ? ' <span class="marke grau" title="Bezahlte Projekte werden automatisch archiviert">📦 archiviert</span>' : ''}
     ${gemeinsam() && p.geaendertVon ? `<p class="mute klein geaendert-von">Zuletzt geändert von ${esc(p.geaendertVon === meinName() ? 'dir' : p.geaendertVon)} · ${esc(relativesDatum(p.geaendertAm))}</p>` : ''}
 
     <div class="spalten"><div class="spalte-info">
     ${istKundendienst(p) ? kdAbschnitt(p, kunde) : `<h2 class="h2">Beschreibung</h2>
     <p class="text gekuerzt" id="beschreibung">${esc(p.beschreibung)}</p>`}
 
-    ${akteAbschnitt(akteFuerProjekt(akte, id), { kiFotos })}
+    ${akteAbschnitt(akteFuerProjekt(akte, id).filter((e) => !istKontakt(e)), { kiFotos })}
     ${p.ort && !istKundendienst(p) ? `<h2 class="h2">Standort</h2><p class="text">📍 ${esc(p.ort)}</p>` : ''}
 
     <h2 class="h2">Kunde</h2>
@@ -1923,6 +1982,7 @@ async function renderProjekt(id) {
     ${terminAbschnitt(p)}
     ${teamAbschnitt(p)}
     ${istKundendienst(p) ? '' : regieAbschnitt(p)}
+    <div id="wv-box"></div>
     </div><div class="spalte-haupt">
 
     ${p.ergebnis ? `
@@ -2026,7 +2086,7 @@ async function renderProjekt(id) {
 
   const beschr = view.querySelector('#beschreibung');
   beschr?.addEventListener('click', () => beschr.classList.toggle('gekuerzt'));
-  bindeAkte(akteFuerProjekt(akte, id), { projektId: id, kundeId: p.kundeId || '' }, kiFotos);
+  bindeAkte(akteFuerProjekt(akte, id).filter((e) => !istKontakt(e)), { projektId: id, kundeId: p.kundeId || '' }, kiFotos);
   bindeTermine(p);
   view.querySelector('#material')?.addEventListener('click', () => materialSheet(p));
   view.querySelector('#abgleich')?.addEventListener('click', () => abgleichSheet(p));
@@ -2105,6 +2165,7 @@ async function renderProjekt(id) {
   view.querySelector('#felder-bearbeiten')?.addEventListener('click', () => projektFelderDialog(p));
   bindeTeamAbschnitt(p);
   bindeRegie(p, kunde);
+  wiedervorlagenAbschnitt(view.querySelector('#wv-box'), { kundeId: p.kundeId || '', projektId: p.id }).catch((err) => console.warn('Wiedervorlagen:', err.message));
   if (istKundendienst(p)) bindeKd(p, kunde);
   zeichneChatKnopf(p).catch((err) => console.warn('Chat:', err?.message));
   if (chatNachRoute === p.id) { chatNachRoute = null; setTimeout(() => oeffneBueroChat(p), 0); }
@@ -3175,6 +3236,307 @@ function baustelleAbschnitt(p) {
       <button type="button" class="zeile" id="maengel"><span class="aufgabe-icon" aria-hidden="true">⚠</span><span class="zeile-main"><span class="zeile-titel">Mängelliste</span><span class="zeile-sub">${(p.maengel || []).length ? `${offen} offen${ueber ? ` · ${ueber} über der Frist` : ''} · ${(p.maengel || []).length - offen} erledigt` : 'Keine Mängel erfasst'}</span></span><span class="pfeil">›</span></button>
       <button type="button" class="zeile" id="checkliste"><span class="aufgabe-icon" aria-hidden="true">✅</span><span class="zeile-main"><span class="zeile-titel">Baustellenende-Checkliste</span><span class="zeile-sub">${cl.erledigt} von ${cl.gesamt} erledigt</span></span><span class="pfeil">›</span></button>
     </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Kontaktverlauf je Kunde (Logik in kontaktverlauf.js)
+// ---------------------------------------------------------------------------
+const VERLAUF_KURZ = 8;
+const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+async function verlaufAbschnitt(box, kunde, { projekte, akte }) {
+  if (!box) return;
+  const [aufgaben, anfragen] = await Promise.all([store.list('aufgaben').catch(() => []), store.list('anfragen').catch(() => [])]);
+  const heute = heuteIso();
+  const alle = kundenVerlauf({ kundeId: kunde.id, projekte, akte, aufgaben, anfragen, heute });
+  const st = verlaufAbschnitt.stand?.kunde === kunde.id ? verlaufAbschnitt.stand : (verlaufAbschnitt.stand = { kunde: kunde.id, filter: 'alle', alle: false });
+  const titelVon = Object.fromEntries(projekte.map((p) => [p.id, anzeigeTitel(p)]));
+  const zeit = (d) => (String(d).length > 10 && /T\d\d:\d\d/.test(d) ? (d.endsWith('Z') || /[+-]\d\d:\d\d$/.test(d) ? new Date(d).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : d.slice(11, 16)) : '');
+  const zeichne = () => {
+    const gefiltert = verlaufGefiltert(alle, st.filter);
+    const sichtbar = st.alle ? gefiltert : gefiltert.slice(0, VERLAUF_KURZ);
+    const gruppen = verlaufNachMonat(sichtbar, heute);
+    box.innerHTML = `<h2 class="h2">Verlauf <small>${alle.length || ''}</small></h2>
+      <div class="chip-reihe" style="margin-bottom:10px">
+        <button type="button" class="chip" data-kontakt-neu="anruf-rein">📞 Anruf notieren</button>
+        <button type="button" class="chip grau" data-kontakt-neu="besuch">🤝 Gespräch</button>
+        <button type="button" class="chip grau" data-kontakt-neu="">＋ Sonstiges</button>
+      </div>
+      ${alle.length ? `<div class="chips-wrap" style="margin-bottom:8px">${Object.entries(VERLAUF_FILTER).map(([k, t]) => `<button type="button" class="chip ${st.filter === k ? '' : 'grau'} klein-chip" data-vf="${k}">${esc(t)}</button>`).join('')}</div>
+      <div class="verlauf">${gruppen.map((g) => `<div class="verlauf-monat">${g.monat === 'zukunft' ? 'Geplant' : `${MONATE[Number(g.monat.slice(5, 7)) - 1]} ${g.monat.slice(0, 4)}`}</div>
+        ${g.eintraege.map((e) => `<div class="verlauf-eintrag typ-${e.typ}" ${e.typ === 'kontakt' && e.ref ? `data-kontakt="${esc(e.id)}" role="button" tabindex="0"` : e.projektId ? `data-v-projekt="${esc(e.projektId)}" role="button" tabindex="0"` : ''}>
+          <span class="verlauf-icon" aria-hidden="true">${e.icon}</span>
+          <span class="verlauf-inhalt"><span class="verlauf-kopf"><b>${esc(e.titel)}</b><small class="mute">${esc(formatDatum(String(e.datum).slice(0, 10)))}${zeit(e.datum) ? ` ${esc(zeit(e.datum))}` : ''}</small></span>
+          ${e.text ? `<span class="verlauf-text">${esc(e.text)}</span>` : ''}
+          ${e.projektId && titelVon[e.projektId] && !/^Projekt angelegt/.test(e.titel) ? `<span class="mute klein">${esc(titelVon[e.projektId])}</span>` : ''}</span>
+        </div>`).join('')}`).join('')}</div>
+      ${gefiltert.length > VERLAUF_KURZ ? `<button type="button" class="link-btn" id="verlauf-mehr">${st.alle ? 'Weniger anzeigen' : `Alle ${gefiltert.length} Einträge anzeigen`}</button>` : ''}` : '<p class="mute klein">Noch nichts passiert. Telefonate und Absprachen hier festhalten – Angebote, Rechnungen und Termine erscheinen automatisch.</p>'}`;
+    box.querySelectorAll('[data-kontakt-neu]').forEach((b) => b.addEventListener('click', () => kontaktSheet(kunde, null, { art: b.dataset.kontaktNeu, projekte })));
+    box.querySelectorAll('[data-vf]').forEach((b) => b.addEventListener('click', () => { st.filter = b.dataset.vf; zeichne(); }));
+    box.querySelector('#verlauf-mehr')?.addEventListener('click', () => { st.alle = !st.alle; zeichne(); });
+    box.querySelectorAll('[data-kontakt]').forEach((el) => el.addEventListener('click', () => kontaktSheet(kunde, akte.find((a) => a.id === el.dataset.kontakt), { projekte })));
+    box.querySelectorAll('[data-v-projekt]').forEach((el) => el.addEventListener('click', () => geheZu(`#/p/${encodeURIComponent(el.dataset.vProjekt)}`)));
+  };
+  zeichne();
+}
+
+function kontaktSheet(kunde, alt, { art = 'anruf-rein', projekte = [] } = {}) {
+  const jetzt = new Date();
+  const lokal = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const eigene = projekte.filter((p) => p.kundeId === kunde.id && !p._geloescht).sort((a, b) => String(b.geaendertAm || '').localeCompare(String(a.geaendertAm || ''))).slice(0, 30);
+  const gewaehlt = alt?.kontakt?.art || art || 'sonstiges';
+  const s = sheet(`<h3>${alt ? 'Kontakt' : 'Kontakt notieren'} · ${esc(kundenName(kunde))}</h3>
+    <form id="ktf" class="stack">
+      <div class="chips-wrap">${Object.entries(KONTAKT_ARTEN).map(([k, x]) => `<label class="chip-radio"><input type="radio" name="art" value="${k}" ${k === gewaehlt ? 'checked' : ''}><span>${x.icon} ${esc(x.name)}</span></label>`).join('')}</div>
+      <label class="feld"><span>Worum ging es?</span><textarea name="text" rows="4" placeholder="z. B. Will das Angebot bis Freitag, fragt nach Förderung" ${alt ? '' : 'autofocus'}>${esc(alt && alt.text !== KONTAKT_ARTEN[gewaehlt]?.name ? alt.text : '')}</textarea></label>
+      <div class="reihe">
+        <label class="feld"><span>Wann</span><input type="datetime-local" name="am" value="${esc(lokal(alt ? new Date(alt.erstelltAm) : jetzt))}" required></label>
+        ${eigene.length ? `<label class="feld"><span>Projekt (optional)</span><select name="projektId"><option value="">–</option>${eigene.map((p) => `<option value="${esc(p.id)}" ${p.id === alt?.projektId ? 'selected' : ''}>${esc(anzeigeTitel(p))}</option>`).join('')}</select></label>` : ''}
+      </div>
+      ${alt ? '' : '<label class="check"><input type="checkbox" name="wv"> <span>⏰ Danach Wiedervorlage anlegen</span></label>'}
+      <button class="btn block" type="submit">Speichern</button>
+      ${alt ? `<button type="button" class="btn gefahr block" id="kt-weg">Löschen</button><p class="mute klein">Notiert${alt.kontakt?.von ? ` von ${esc(alt.kontakt.von)}` : ''}.</p>` : ''}
+    </form>`);
+  const form = s.querySelector('#ktf');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(form);
+    try {
+      const neu = kontaktEintrag({ id: alt?.id || uid(), kundeId: kunde.id, projektId: d.projektId || '', art: d.art, text: d.text, am: d.am ? new Date(d.am).toISOString() : '', von: alt?.kontakt?.von || meinName() || betrieb.inhaber || '' });
+      await store.put('akte', neu);
+      ansichtVeraltet = true;
+      schliesseSheet();
+      toast('Kontakt gespeichert', 'ok');
+      if (d.wv) {
+        await route({ scroll: window.scrollY });
+        await aufgabeSheet(null, { kundeId: kunde.id, projektId: d.projektId || '', titel: d.art === 'nicht-erreicht' ? `${kundenName(kunde)} nochmal anrufen` : `${kundenName(kunde)}: nachfassen` });
+        return;
+      }
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#kt-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Diesen Kontakt löschen?', { ja: 'Löschen', gefahr: true }))) return;
+    await store.remove('akte', alt.id);
+    ansichtVeraltet = true;
+    schliesseSheet();
+    route({ scroll: window.scrollY });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Aufgaben & Wiedervorlagen (Logik in aufgaben.js)
+// ---------------------------------------------------------------------------
+/** Büro-Konten, denen man Aufgaben zuweisen kann (nur im gemeinsamen Bestand). */
+async function aufgabenPersonen() {
+  if (!gemeinsam() || !teamKonten.verfuegbar) return [];
+  const konten = await teamKonten.konten().catch(() => []);
+  return konten.filter((k) => ['admin', 'buero'].includes(k.rolle)).map((k) => ({ uid: k.uid, name: k.name || k.email || 'Konto' }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+}
+
+async function aufgabeAbhaken(a) {
+  if (!a) return;
+  try {
+    const { erledigt, folge } = aufgabeErledigen(a, { heute: heuteIso(), von: meinName() || betrieb.inhaber || '', neueId: uid });
+    await store.put('aufgaben', erledigt);
+    if (folge) await store.put('aufgaben', folge);
+    ansichtVeraltet = true;
+    toast(folge ? `Erledigt – nächste am ${formatDatum(folge.faellig)}` : 'Erledigt', 'ok');
+    route({ scroll: window.scrollY });
+  } catch (err) { toast(err.message, 'fehler'); }
+}
+
+/** Neue oder bestehende Aufgabe; vorgabe: { kundeId, projektId, titel } für Wiedervorlagen. */
+async function aufgabeSheet(alt = null, vorgabe = {}) {
+  const [personen, kunden, projekte] = await Promise.all([aufgabenPersonen(), store.list('kunden'), store.list('projekte')]);
+  const a = alt || { titel: vorgabe.titel || '', notiz: '', faellig: '', uhrzeit: '', wichtig: false, wiederholung: '', zustaendigUid: '', kundeId: vorgabe.kundeId || '', projektId: vorgabe.projektId || '' };
+  const heute = heuteIso();
+  const kundenAktiv = kunden.filter((k) => !k._geloescht).sort((x, y) => kundenName(x).localeCompare(kundenName(y), 'de'));
+  const projektWahl = (kundeId) => projekte.filter((p) => !p._geloescht && (!kundeId || p.kundeId === kundeId) && (!istArchiviert(p) || p.id === a.projektId))
+    .sort((x, y) => String(y.geaendertAm || '').localeCompare(String(x.geaendertAm || ''))).slice(0, 60);
+  const s = sheet(`<h3>${alt ? 'Aufgabe' : vorgabe.kundeId || vorgabe.projektId ? 'Wiedervorlage' : 'Neue Aufgabe'}</h3>
+    <form id="auf" class="stack">
+      <label class="feld"><span>Was ist zu tun?</span><input name="titel" maxlength="140" required value="${esc(a.titel)}" placeholder="z. B. Kunde zurückrufen wegen Angebot" ${alt ? '' : 'autofocus'}></label>
+      <div class="label">Fällig</div>
+      <div class="chips-wrap">${[['heute', 'Heute'], ['morgen', 'Morgen'], ['woche', 'Nächste Woche'], ['monat', 'In 1 Monat']].map(([k, t]) => `<button type="button" class="chip grau" data-schnell="${k}">${t}</button>`).join('')}</div>
+      <div class="reihe">
+        <label class="feld"><span>Datum</span><input type="date" name="faellig" value="${esc(a.faellig)}"></label>
+        <label class="feld"><span>Uhrzeit (optional)</span><input type="time" name="uhrzeit" value="${esc(a.uhrzeit)}"></label>
+      </div>
+      ${personen.length ? `<label class="feld"><span>Zuständig</span><select name="zustaendigUid"><option value="">– alle / niemand bestimmtes –</option>${personen.map((x) => `<option value="${esc(x.uid)}" ${x.uid === a.zustaendigUid ? 'selected' : ''}>${esc(x.name)}${x.uid === nutzer?.uid ? ' (ich)' : ''}</option>`).join('')}</select></label>` : ''}
+      <label class="feld"><span>Kunde (optional)</span><select name="kundeId"><option value="">–</option>${kundenAktiv.map((k) => `<option value="${esc(k.id)}" ${k.id === a.kundeId ? 'selected' : ''}>${esc(kundenName(k))}</option>`).join('')}</select></label>
+      <label class="feld"><span>Projekt (optional)</span><select name="projektId"></select></label>
+      <label class="feld"><span>Notiz</span><textarea name="notiz" rows="3">${esc(a.notiz)}</textarea></label>
+      <div class="reihe">
+        <label class="feld"><span>Wiederholen</span><select name="wiederholung">${Object.entries(WIEDERHOLUNG).map(([k, t]) => `<option value="${k}" ${k === a.wiederholung ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="check" style="align-self:end;padding-bottom:10px"><input type="checkbox" name="wichtig" ${a.wichtig ? 'checked' : ''}> <span>❗ wichtig</span></label>
+      </div>
+      <button class="btn block" type="submit">${alt ? 'Speichern' : 'Aufgabe anlegen'}</button>
+      ${alt ? `<div class="reihe">
+        <button type="button" class="btn sekundaer" id="auf-status">${a.erledigtAm ? '↺ Wieder öffnen' : '✓ Erledigt'}</button>
+        <button type="button" class="btn gefahr" id="auf-weg">Löschen</button>
+      </div>
+      <p class="mute klein">Angelegt ${esc(formatDatum(String(a.erstelltAm || '').slice(0, 10)))}${a.erstelltVon ? ` von ${esc(a.erstelltVon)}` : ''}${a.erledigtAm ? ` · erledigt ${esc(formatDatum(a.erledigtAm.slice(0, 10)))}${a.erledigtVon ? ` von ${esc(a.erledigtVon)}` : ''}` : ''}</p>` : ''}
+    </form>`);
+  const form = s.querySelector('#auf');
+  const fuelleProjekte = () => {
+    const wahl = form.projektId.value || a.projektId;
+    form.projektId.innerHTML = `<option value="">–</option>${projektWahl(form.kundeId.value).map((p) => `<option value="${esc(p.id)}" ${p.id === wahl ? 'selected' : ''}>${esc(anzeigeTitel(p))}</option>`).join('')}`;
+  };
+  fuelleProjekte();
+  form.kundeId.addEventListener('change', fuelleProjekte);
+  form.projektId.addEventListener('change', () => {
+    const p = projekte.find((x) => x.id === form.projektId.value);
+    if (p?.kundeId && !form.kundeId.value) { form.kundeId.value = p.kundeId; fuelleProjekte(); }
+  });
+  s.querySelectorAll('[data-schnell]').forEach((b) => b.addEventListener('click', () => { form.faellig.value = schnellDatum(b.dataset.schnell, heute); }));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(form);
+    d.zustaendigName = personen.find((x) => x.uid === d.zustaendigUid)?.name || '';
+    try {
+      const neu = aufgabeAusEingabe(d, { id: uid(), von: meinName() || betrieb.inhaber || '', alt });
+      await store.put('aufgaben', neu);
+      ansichtVeraltet = true;
+      // Push an die zuständige Person, wenn jemand anderes sie neu zuweist
+      if (neu.zustaendigUid && neu.zustaendigUid !== nutzer?.uid && neu.zustaendigUid !== alt?.zustaendigUid) {
+        pushMelde('aufgabe', { titel: `✅ Neue Aufgabe von ${meinName() || 'dem Büro'}`, text: [neu.titel, fristText(neu, heute)].filter(Boolean).join(' · '), url: '#/aufgaben', empfaengerUid: neu.zustaendigUid });
+      }
+      schliesseSheet();
+      toast(alt ? 'Gespeichert' : neu.zustaendigName && neu.zustaendigUid !== nutzer?.uid ? `Aufgabe an ${neu.zustaendigName}` : 'Aufgabe angelegt', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#auf-status')?.addEventListener('click', async () => {
+    if (a.erledigtAm) { await store.put('aufgaben', aufgabeWiederOeffnen(a)); ansichtVeraltet = true; schliesseSheet(); route({ scroll: window.scrollY }); } else { schliesseSheet(); aufgabeAbhaken(a); }
+  });
+  s.querySelector('#auf-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Aufgabe löschen?', { ja: 'Löschen', gefahr: true }))) return;
+    await store.remove('aufgaben', a.id);
+    ansichtVeraltet = true;
+    schliesseSheet();
+    route({ scroll: window.scrollY });
+  });
+}
+
+function aufgabeZeile(a, { kunden = [], projekte = [], heute, mitBezug = true } = {}) {
+  const k = mitBezug && a.kundeId ? kunden.find((x) => x.id === a.kundeId) : null;
+  const p = mitBezug && a.projektId ? projekte.find((x) => x.id === a.projektId) : null;
+  const frist = aufgabeFrist(a, heute);
+  return `<div class="zeile aufgabe-zeile ${a.erledigtAm ? 'erledigt' : ''}">
+    <button type="button" class="haken ${frist === 'ueberfaellig' ? 'rot' : ''}" data-a-ok="${esc(a.id)}" aria-label="${a.erledigtAm ? 'Wieder öffnen' : 'Erledigt'}">${a.erledigtAm ? '✓' : ''}</button>
+    <button type="button" class="zeile-link" data-a="${esc(a.id)}"><span class="zeile-main">
+      <span class="zeile-titel">${a.wichtig ? '❗ ' : ''}${esc(a.titel)}${a.wiederholung ? ' <small class="mute">↻</small>' : ''}</span>
+      <span class="zeile-sub">${[a.erledigtAm ? `erledigt ${esc(formatDatum(a.erledigtAm.slice(0, 10)))}${a.erledigtVon ? ` von ${esc(a.erledigtVon)}` : ''}` : a.faellig ? `<span class="${frist === 'ueberfaellig' ? 'text-rot' : ''}">${esc(fristText(a, heute))}</span>` : '', a.zustaendigName ? `👤 ${esc(a.zustaendigName)}` : '', k ? esc(kundenName(k)) : '', p ? esc(anzeigeTitel(p)) : ''].filter(Boolean).join(' · ')}</span>
+    </span></button>
+  </div>`;
+}
+
+function bindeAufgabenZeilen(box, aufgaben) {
+  box.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => aufgabeSheet(aufgaben.find((a) => a.id === b.dataset.a))));
+  box.querySelectorAll('[data-a-ok]').forEach((b) => b.addEventListener('click', async () => {
+    const a = aufgaben.find((x) => x.id === b.dataset.aOk);
+    if (a?.erledigtAm) { await store.put('aufgaben', aufgabeWiederOeffnen(a)); ansichtVeraltet = true; route({ scroll: window.scrollY }); } else aufgabeAbhaken(a);
+  }));
+}
+
+async function renderAufgaben() {
+  const [aufgaben, kunden, projekte] = await Promise.all([store.list('aufgaben'), store.list('kunden'), store.list('projekte')]);
+  const team = gemeinsam();
+  const st = renderAufgaben.stand ||= { wer: team ? 'meine' : 'alle', mitErledigten: false, suche: '' };
+  const heute = heuteIso();
+  const f = { ...st, uid: nutzer?.uid || '', name: meinName() };
+  const gruppen = aufgabenGruppen(aufgaben, heute, f);
+  const z = aufgabenZaehler(aufgaben, heute, { uid: nutzer?.uid || '', name: meinName() });
+  view.innerHTML = `<h1 class="h1">Aufgaben</h1>
+    <p class="mute">To-dos und Wiedervorlagen – fällige stehen auch auf der Startseite.${team ? ' Wird eine Aufgabe jemand anderem zugewiesen, bekommt er eine Push-Nachricht.' : ''}</p>
+    <button type="button" class="btn block" id="aufgabe-neu">＋ Neue Aufgabe</button>
+    <div class="chips-wrap" style="margin-top:14px">
+      ${team ? [['meine', 'Meine'], ['offen', 'Nicht zugewiesen'], ['alle', 'Alle']].map(([k, t]) => `<button type="button" class="chip ${st.wer === k ? '' : 'grau'}" data-wer="${k}">${t}</button>`).join('') : ''}
+      <button type="button" class="chip ${st.mitErledigten ? '' : 'grau'}" id="mit-erledigten">✓ Erledigte zeigen</button>
+    </div>
+    <label class="suche" style="margin:10px 0"><span aria-hidden="true">🔍</span><input type="search" id="auf-suche" placeholder="Aufgaben durchsuchen" value="${esc(st.suche)}"></label>
+    ${z.faellig ? `<p class="klein"><span class="marke ${z.ueberfaellig ? 'rot' : 'warn'}">${z.faellig} fällig${z.ueberfaellig ? `, ${z.ueberfaellig} überfällig` : ''}</span></p>` : ''}
+    <div id="auf-liste">${gruppen.length ? gruppen.map((g) => `<div class="label"><span>${esc(g.titel)}</span><span>${g.aufgaben.length}</span></div>
+      <div class="karte" style="margin-bottom:16px">${g.aufgaben.map((a) => aufgabeZeile(a, { kunden, projekte, heute })).join('')}</div>`).join('') : `<p class="mute" style="text-align:center;margin:28px 0">${st.suche ? 'Nichts gefunden.' : 'Keine offenen Aufgaben. 🎉'}</p>`}</div>`;
+  view.querySelector('#aufgabe-neu').addEventListener('click', () => aufgabeSheet());
+  view.querySelectorAll('[data-wer]').forEach((b) => b.addEventListener('click', () => { st.wer = b.dataset.wer; route(); }));
+  view.querySelector('#mit-erledigten').addEventListener('click', () => { st.mitErledigten = !st.mitErledigten; route(); });
+  const suche = view.querySelector('#auf-suche');
+  suche.addEventListener('change', () => { st.suche = suche.value; route(); });
+  suche.addEventListener('search', () => { st.suche = suche.value; route(); });
+  bindeAufgabenZeilen(view.querySelector('#auf-liste'), aufgaben);
+}
+
+/** Abschnitt „Wiedervorlagen“ in Kundenakte und Projekt. */
+async function wiedervorlagenAbschnitt(box, { kundeId = '', projektId = '' }) {
+  if (!box || mitarbeiterModus) return;
+  const aufgaben = await store.list('aufgaben').catch(() => []);
+  const heute = heuteIso();
+  const offen = aufgabenGruppen(aufgaben, heute, { kundeId: projektId ? '' : kundeId, projektId }).flatMap((g) => g.aufgaben);
+  box.innerHTML = `<h2 class="h2">Wiedervorlagen <small>${offen.length || ''}</small></h2>
+    ${offen.length ? `<div class="karte">${offen.map((a) => aufgabeZeile(a, { heute, mitBezug: false })).join('')}</div>` : ''}
+    <button type="button" class="btn sekundaer block" data-wv-neu style="margin-top:${offen.length ? 10 : 0}px">⏰ Wiedervorlage / Aufgabe</button>`;
+  box.querySelector('[data-wv-neu]').addEventListener('click', () => aufgabeSheet(null, { kundeId, projektId }));
+  bindeAufgabenZeilen(box, aufgaben);
+}
+
+// ---------------------------------------------------------------------------
+// Ausgangsrechnungen (Logik in rechnungsliste.js)
+// ---------------------------------------------------------------------------
+const RE_STAND_MARKE = { offen: ['warn', 'offen'], ueberfaellig: ['rot', 'überfällig'], bezahlt: ['ok', 'bezahlt'], storniert: ['grau', 'storniert'], gutschrift: ['grau', 'Gutschrift'], storno: ['grau', 'Storno'] };
+const RE_ART = { rechnung: 'Rechnung', abschlag: 'Abschlag', gutschrift: 'Gutschrift', storno: 'Storno' };
+
+async function renderAusgangsrechnungen() {
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const st = renderAusgangsrechnungen.stand ||= { stand: 'offen', jahr: '', suche: '' };
+  const heute = heuteIso();
+  const zeichne = () => {
+    const { zeilen, summen, jahre } = ausgangsrechnungen(projekte, kunden, { betrieb, heute, ...st });
+    const liste = view.querySelector('#re-liste');
+    liste.innerHTML = zeilen.length ? `<div class="karte">${zeilen.map((z, i) => {
+      const m = RE_STAND_MARKE[z.stand];
+      const info = z.stand === 'bezahlt' ? (z.bezahltAm ? `bezahlt ${formatDatum(z.bezahltAm)}` : '') : z.stand === 'ueberfaellig' ? `seit ${z.tageUeber} Tag${z.tageUeber === 1 ? '' : 'en'} fällig${z.mahnstufe ? ` · ${z.mahnstufe}. Mahnung` : ''}` : z.stand === 'offen' && z.faelligAm ? `fällig ${formatDatum(z.faelligAm)}` : '';
+      return `<button type="button" class="zeile" data-re="${i}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(RE_ART[z.typ])} ${esc(z.nummer)} · ${esc(z.kunde || 'ohne Kunde')}</span>
+        <span class="zeile-sub">${esc([formatDatum(z.datum), anzeigeTitel(z.projekt), info].filter(Boolean).join(' · '))}</span></span>
+        <span class="beleg-rechts"><span>${esc(formatEuro(z.offen && z.offen !== z.betrag ? z.offen : z.betrag))}</span><span class="marke ${m[0]}">${esc(m[1])}</span></span>
+      </button>`;
+    }).join('')}</div>` : `<p class="mute">${st.suche ? 'Nichts gefunden.' : st.stand === 'offen' ? 'Keine offenen Rechnungen – alles bezahlt.' : 'Keine Rechnungen.'}</p>`;
+    view.querySelector('#re-zahlen').innerHTML = `
+      <div><span class="zahl ${summen.offen ? 'warn' : ''}">${esc(formatEuro(summen.offen))}</span><span>offen (${summen.anzahl.offen})</span></div>
+      <div><span class="zahl ${summen.ueberfaellig ? 'rot' : ''}">${esc(formatEuro(summen.ueberfaellig))}</span><span>überfällig (${summen.anzahl.ueberfaellig})</span></div>
+      <div><span class="zahl">${esc(formatEuro(summen.bezahlt))}</span><span>bezahlt ${esc(st.jahr || '')}</span></div>`;
+    view.querySelectorAll('[data-rf]').forEach((b) => {
+      b.classList.toggle('grau', b.dataset.rf !== st.stand);
+      b.textContent = `${RE_FILTER[b.dataset.rf]} ${summen.anzahl[b.dataset.rf === 'ueberfaellig' ? 'ueberfaellig' : b.dataset.rf] ?? ''}`;
+    });
+    const jahrWahl = view.querySelector('#re-jahr');
+    if (jahrWahl.options.length !== jahre.length + 1) jahrWahl.innerHTML = `<option value="">Alle Jahre</option>${jahre.map((j) => `<option value="${j}" ${st.jahr === j ? 'selected' : ''}>${j}</option>`).join('')}`;
+    liste.querySelectorAll('[data-re]').forEach((b) => b.addEventListener('click', async () => {
+      const z = zeilen[Number(b.dataset.re)];
+      const voll = (await store.get('projekte', z.projekt.id)) || z.projekt;
+      dokumentSheet(voll, z.typ === 'gutschrift' ? 'storno' : z.typ, z.beleg);
+    }));
+    view.querySelector('#re-csv').onclick = async () => {
+      try { await plattform.speichere(new Blob([`\ufeff${rechnungenCsv(zeilen)}`], { type: 'text/csv;charset=utf-8' }), `Ausgangsrechnungen_${st.jahr || 'alle'}_${RE_FILTER[st.stand]}.csv`); } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
+    };
+  };
+  view.innerHTML = `<h1 class="h1">Ausgangsrechnungen</h1>
+    <p class="mute">Alle Rechnungen, Abschlags- und Stornorechnungen aus deinen Projekten. Antippen öffnet die Rechnung – dort senden, als bezahlt markieren oder mahnen.</p>
+    <div class="kennzahlen" id="re-zahlen"></div>
+    <div class="chips-wrap" style="margin:12px 0 8px">${Object.keys(RE_FILTER).map((k) => `<button type="button" class="chip" data-rf="${k}">${esc(RE_FILTER[k])}</button>`).join('')}</div>
+    <div class="reihe" style="align-items:end">
+      <label class="feld"><span>Suche</span><input type="search" id="re-suche" placeholder="Nummer, Kunde, Projekt" value="${esc(st.suche)}"></label>
+      <label class="feld" style="max-width:150px"><span>Jahr</span><select id="re-jahr"></select></label>
+    </div>
+    <div id="re-liste"></div>
+    <button type="button" class="btn sekundaer block" id="re-csv" style="margin-top:14px">⬇ Liste als CSV (Excel, Steuerberater)</button>`;
+  view.querySelectorAll('[data-rf]').forEach((b) => b.addEventListener('click', () => { st.stand = b.dataset.rf; zeichne(); }));
+  view.querySelector('#re-suche').addEventListener('input', (e) => { st.suche = e.target.value; zeichne(); });
+  view.querySelector('#re-jahr').addEventListener('change', (e) => { st.jahr = e.target.value; zeichne(); });
+  zeichne();
 }
 
 // ---------------------------------------------------------------------------
@@ -8217,7 +8579,7 @@ async function renderKunde(id) {
   const vertraege = alleVertraege.filter((v) => v.kundeId === id);
   if (!kunde) throw new Error('Diesen Kunden gibt es nicht mehr.');
   const ueb = kundenUebersicht(id, projekte, betrieb);
-  const eintraege = akteFuerKunde(akte, id, projekte);
+  const eintraege = akteFuerKunde(akte, id, projekte).filter((e) => !istKontakt(e));
   const projektNamen = new Map(ueb.projekte.map((p) => [p.id, anzeigeTitel(p)]));
   const kiFotos = ueb.projekte.flatMap((p) => (p.bilder || []).map((url) => ({ url, projektId: p.id })));
   const adresse = [kunde.strasse, [kunde.plz, kunde.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
@@ -8242,6 +8604,8 @@ async function renderKunde(id) {
       <div><span class="zahl ${ueb.offen ? 'warn' : ''}">${esc(formatEuro(ueb.offen))}</span><span>Offen</span></div>
     </div>
 
+    ${mitarbeiterModus ? '' : '<div id="verlauf-box"></div>'}
+
     <h2 class="h2">Projekte <small>${ueb.projekte.length || ''}</small></h2>
     ${ueb.projekte.length ? `<div class="karte">${ueb.projekte.map((p) => `
       <a class="zeile" href="#/p/${encodeURIComponent(p.id)}">
@@ -8258,6 +8622,8 @@ async function renderKunde(id) {
     <h2 class="h2">Anlagen <small>${(kunde.anlagen || []).length || ''}</small></h2>
     ${(kunde.anlagen || []).length ? `<div class="karte" id="anlagen-liste">${kunde.anlagen.map((a) => anlageZeile(a)).join('')}</div>` : ''}
     <button type="button" class="btn sekundaer block" id="neue-anlage" style="margin-top:12px">＋ Anlage erfassen (Zählerschrank, Wallbox, PV …)</button>
+
+    <div id="wv-box"></div>
 
     ${!mitarbeiterModus ? `<h2 class="h2">Kundenportal</h2>${portalBlock(kunde)}` : ''}
 
@@ -8287,6 +8653,8 @@ async function renderKunde(id) {
   view.querySelectorAll('[data-vertrag]').forEach((b) => b.addEventListener('click', async () => vertragSheet(vertraege.find((v) => v.id === b.dataset.vertrag), await store.list('kunden'))));
   view.querySelector('#neuer-vertrag').addEventListener('click', async () => vertragSheet(null, await store.list('kunden'), { kundeId: id }));
   view.querySelector('#neue-anlage').addEventListener('click', () => anlageSheet(kunde.id, null));
+  wiedervorlagenAbschnitt(view.querySelector('#wv-box'), { kundeId: kunde.id }).catch((err) => console.warn('Wiedervorlagen:', err.message));
+  verlaufAbschnitt(view.querySelector('#verlauf-box'), kunde, { projekte, akte }).catch((err) => console.warn('Verlauf:', err.message));
   view.querySelectorAll('[data-anlage]').forEach((b) => b.addEventListener('click', () => anlageSheet(kunde.id, b.dataset.anlage)));
   view.querySelector('#neues-projekt').addEventListener('click', () => {
     sichereEntwurf({ ...ladeEntwurf(), kundeId: id });
@@ -9488,7 +9856,6 @@ const euro0 = (n) => formatEuro(Number(n) || 0);
 // Jahr, dessen Resturlaub übertragen wird: bis Juni das Vorjahr, danach das laufende
 const uebertragJahr = () => { const h = heuteIso(); return Number(h.slice(0, 4)) - (h.slice(5, 7) <= '06' ? 1 : 0); };
 const tageText = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')} ${Math.abs(n) === 1 ? 'Tag' : 'Tage'}`;
-const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
 /** Mitarbeiter mit Akte: mit Werkora Stammdaten von dort, Akte aus Berger KI (gleiche ID). */
 /** Umstieg: Werkoras Mitarbeiter, Plantafel-Termine und Zeiterfassung nach Berger KI kopieren. */
@@ -9993,6 +10360,10 @@ async function teamZeiten(el, wocheRoh) {
   const zeilen = wochenZeiten({ eintraege, mitarbeiter: ma, freigaben, woche, land: betrieb.bundesland || 'NW' });
   const projektName = Object.fromEntries(projekte.map((p) => [p.id, p.titel]));
   const eigen = zeitQuelle.eigen;
+  // Stempeln mit Ortung: Standort beim Kommen/Gehen gegen die Baustelle prüfen
+  const blaetter = eigen && eintraege.some((e) => e.ortStart || e.ortEnde) ? await store.list('baustellen').catch(() => []) : [];
+  const geoVon = Object.fromEntries(blaetter.map((b) => [b.id, b.geo]));
+  const ortText = (e) => [['Kommen', e.ortStart], ['Gehen', e.ortEnde]].filter(([, o]) => o).map(([w, o]) => `${w}: ${ortKurz(ortPruefung(o, geoVon[e.projektId]))}`).join(', ');
   const uhrzeit = (iso) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
   const { kw, jahr } = kalenderwoche(woche);
   const WT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -10019,7 +10390,7 @@ async function teamZeiten(el, wocheRoh) {
           <span>Zeitkonto <b class="${konto.saldo < 0 ? 'rot' : ''}">${esc(stundenText(konto.saldo, { vorzeichen: true }))}</b> <small class="mute">(${konto.wochen} Wo. freigegeben)</small></span>
         </div>
         ${z.eintraege.length ? `<details class="zk-details"><summary>${z.eintraege.length} Eintr${z.eintraege.length === 1 ? 'ag' : 'äge'}</summary>
-          ${z.eintraege.map((e) => `<${eigen ? `button type="button" data-zeit-id="${esc(e.id)}"` : 'div'} class="zk-eintrag ${e.laeuft ? 'laeuft' : ''}"><span>${esc(formatDatum(e.datum))}${e.laeuft ? '' : e.startzeit ? ` ${esc(e.startzeit)}–${esc(e.endzeit || '')}` : ''}</span><span>${esc([e.laeuft ? `⏱ läuft seit ${uhrzeit(e.startAm)}` : '', projektName[e.projektId], e.taetigkeit, e.beschreibung, e.quelle === 'stempel' ? 'Stempeluhr' : e.quelle === 'mitarbeiter' ? 'vom Mitarbeiter' : ''].filter(Boolean).join(' · ') || '—')}</span><b>${e.laeuft ? '…' : `${esc(formatMenge(Math.round((Number(e.dauerMinuten) || 0) / 60 * 100) / 100))} h`}</b></${eigen ? 'button' : 'div'}>`).join('')}
+          ${z.eintraege.map((e) => `<${eigen ? `button type="button" data-zeit-id="${esc(e.id)}"` : 'div'} class="zk-eintrag ${e.laeuft ? 'laeuft' : ''}"><span>${esc(formatDatum(e.datum))}${e.laeuft ? '' : e.startzeit ? ` ${esc(e.startzeit)}–${esc(e.endzeit || '')}` : ''}</span><span>${esc([e.laeuft ? `⏱ läuft seit ${uhrzeit(e.startAm)}` : '', projektName[e.projektId], e.taetigkeit, e.beschreibung, e.quelle === 'stempel' ? 'Stempeluhr' : e.quelle === 'mitarbeiter' ? 'vom Mitarbeiter' : '', ortText(e)].filter(Boolean).join(' · ') || '—')}</span><b>${e.laeuft ? '…' : `${esc(formatMenge(Math.round((Number(e.dauerMinuten) || 0) / 60 * 100) / 100))} h`}</b></${eigen ? 'button' : 'div'}>`).join('')}
         </details>` : '<p class="mute klein">Keine Zeiten in dieser Woche.</p>'}
         ${z.freigabe ? `<p class="mute klein">Freigegeben am ${esc(formatDatum(z.freigabe.freigegebenAm))}${z.stand === 'geaendert' ? ` – danach wurden Einträge ${eigen ? '' : 'in Werkora '}geändert.` : ''}</p>` : ''}
         <div class="zk-knoepfe">
@@ -10046,12 +10417,35 @@ async function teamZeiten(el, wocheRoh) {
     route();
   }));
   if (!eigen) return;
+  ortungSchalter(el);
   const aktiveMa = ma.filter((m) => !m.ausgeschieden);
   el.querySelector('#zeit-erfassen')?.addEventListener('click', () => zeitSheet(null, { ma: aktiveMa, projekte, woche }));
   el.querySelectorAll('[data-zeit-id]').forEach((b) => b.addEventListener('click', () => {
     const e = eintraege.find((x) => x.id === b.dataset.zeitId);
     if (e) zeitSheet(e, { ma: ma.filter((m) => !m.ausgeschieden || m.id === e.mitarbeiterId), projekte, woche });
   }));
+}
+
+/** Einstellung „Standort beim Stempeln“ (aus = Standard) mit Hinweisen zum Datenschutz. */
+function ortungSchalter(el) {
+  const box = document.createElement('div');
+  box.className = 'karte ortung-einstellung';
+  box.innerHTML = `
+    <label class="check"><input type="checkbox" id="stempel-ortung" ${betrieb.stempelOrtung ? 'checked' : ''}> <span><b>📍 Standort beim Stempeln speichern</b></span></label>
+    <p class="mute klein">Beim Arbeitsbeginn und -ende in der Mitarbeiter-App wird einmalig der Standort gespeichert und mit der Baustelle verglichen (bis ${ORTUNG_RADIUS} m gilt „an der Baustelle“). Dazwischen wird nichts aufgezeichnet. Der Mitarbeiter muss den Standort im Handy freigeben; ohne Freigabe kann er trotzdem stempeln.</p>
+    <details class="klein"><summary>Datenschutz-Hinweise für die Mitarbeiter</summary>
+      <p class="mute klein">Bitte vor dem Einschalten die Mitarbeiter schriftlich informieren (Art. 13 DSGVO) und, falls vorhanden, den Betriebsrat beteiligen (§ 87 Abs. 1 Nr. 6 BetrVG). Vorschlag für den Text:</p>
+      <p class="klein ortung-muster">„Zur Zuordnung der Arbeitszeit zu Baustellen speichert die Mitarbeiter-App beim Ein- und Ausstempeln einmalig den Standort des Handys (Koordinaten und Genauigkeit). Es findet keine laufende Ortung statt. Zweck: Nachweis der Arbeitszeit am Einsatzort und Abrechnung gegenüber Kunden (Art. 6 Abs. 1 lit. b und f DSGVO). Die Standorte sind nur für die Geschäftsleitung und das Büro sichtbar und werden mit den Zeiteinträgen gelöscht. Die Freigabe des Standorts kann jederzeit in den Einstellungen des Handys zurückgenommen werden; das Stempeln bleibt dann möglich.“</p>
+    </details>`;
+  el.appendChild(box);
+  box.querySelector('#stempel-ortung').addEventListener('change', async (ev) => {
+    const an = ev.target.checked;
+    try {
+      await speichereBetrieb({ stempelOrtung: an });
+      await baustellenNeuVeroeffentlichen();
+      toast(an ? 'Standort beim Stempeln eingeschaltet' : 'Standort beim Stempeln ausgeschaltet', 'ok');
+    } catch (err) { ev.target.checked = !an; toast(err.message, 'fehler'); }
+  });
 }
 
 /** Stunden für die Lohnabrechnung: Monatswerte je Mitarbeiter und Exporte fürs Lohnbüro. */
