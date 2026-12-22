@@ -49,6 +49,7 @@ export function inventarAusEingabe(e = {}, alt = {}) {
     return {
       ...basis,
       artikelnummer: text(e.artikelnummer, 60),
+      ean: text(e.ean, 40).replace(/\s+/g, ''),
       einheit: text(e.einheit, 12) || 'Stk.',
       lagerort: text(e.lagerort, 80),
       mindestbestand: optZahl(e.mindestbestand, 'Mindestbestand'),
@@ -65,6 +66,7 @@ export function inventarAusEingabe(e = {}, alt = {}) {
       ...basis,
       inventarnummer: text(e.inventarnummer, 40),
       seriennummer: text(e.seriennummer, 60),
+      ean: text(e.ean, 40).replace(/\s+/g, ''),
       hersteller: text(e.hersteller, 80),
       kaufdatum: iso(e.kaufdatum),
       kaufpreis: optZahl(e.kaufpreis, 'Kaufpreis'),
@@ -196,7 +198,7 @@ export function inventarSuche(liste, q) {
   const w = String(q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
   if (!w.length) return liste;
   return liste.filter((x) => {
-    const t = [x.name, x.artikelnummer, x.inventarnummer, x.seriennummer, x.lagerort, x.hersteller, x.modell, x.fahrerName, x.standort?.name, x.lieferant].filter(Boolean).join(' ').toLowerCase();
+    const t = [x.name, x.artikelnummer, x.ean, x.inventarnummer, x.seriennummer, x.lagerort, x.hersteller, x.modell, x.fahrerName, x.standort?.name, x.lieferant].filter(Boolean).join(' ').toLowerCase();
     return w.every((s) => t.includes(s));
   });
 }

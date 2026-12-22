@@ -37,6 +37,11 @@ service firebase.storage {
     //    Dokument lesen darf (Admin/Büro), erfährt überhaupt den genauen
     //    Storage-Pfad/Download-Token.
     function istEingeloggt() { return request.auth != null; }
+    // Akte-Dokumente (Berger KI, siehe app/js/dokumente.js DOK_TYPEN): Bilder, PDF, Office, Text, Mails, DWG/DXF, ZIP
+    function istAkteDatei() {
+      return request.resource.contentType.matches('image/.*')
+        || request.resource.contentType in ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.oasis.opendocument.text', 'application/vnd.oasis.opendocument.spreadsheet', 'text/plain', 'text/csv', 'message/rfc822', 'application/vnd.ms-outlook', 'application/zip'];
+    }
     function istBildOderPdf() {
       return request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/pdf';
     }
@@ -51,7 +56,7 @@ service firebase.storage {
     match /bergerKi/{uid}/{eintragId}/{dateiname} {
       allow read, delete: if istEingeloggt() && request.auth.uid == uid;
       allow create, update: if istEingeloggt() && request.auth.uid == uid
-        && istBildOderPdf() && request.resource.size < 25 * 1024 * 1024;
+        && istAkteDatei() && request.resource.size < 25 * 1024 * 1024;
     }
     // Gemeinsamer Bestand (bergerKi/gemeinsam/...): Storage kann die Rolle
     // nicht prüfen (siehe oben), daher nur Einzelabruf/Löschen über den
@@ -60,7 +65,7 @@ service firebase.storage {
     match /bergerKi/gemeinsam/{eintragId}/{dateiname} {
       allow get, delete: if istEingeloggt();
       allow create, update: if istEingeloggt()
-        && istBildOderPdf() && request.resource.size < 25 * 1024 * 1024;
+        && istAkteDatei() && request.resource.size < 25 * 1024 * 1024;
     }
 
     // Ausgaben/Belege (Finanzbelege) - Fotos oder gescannte PDFs, siehe

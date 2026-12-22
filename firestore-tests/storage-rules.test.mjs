@@ -90,9 +90,14 @@ await pruefe('S12: Berger KI -> Foto im eigenen Ordner hochladen, lesen und lös
   await assertSucceeds(getBytes(r));
   await assertSucceeds(deleteObject(r));
 });
-await pruefe('S13: Berger KI -> PDF im eigenen Ordner erlaubt, Text-Datei abgelehnt', async () => {
+await pruefe('S13: Berger KI -> PDF, Word, Excel, Mail und Text im eigenen Ordner erlaubt, HTML/Programme abgelehnt', async () => {
   await assertSucceeds(uploadBytes(ref(nutzerStorage, 'bergerKi/irgendein-uid/e2/plan.pdf'), bild, { contentType: 'application/pdf' }));
-  await assertFails(uploadBytes(ref(nutzerStorage, 'bergerKi/irgendein-uid/e3/a.txt'), bild, { contentType: 'text/plain' }));
+  await assertSucceeds(uploadBytes(ref(nutzerStorage, 'bergerKi/irgendein-uid/e4/vertrag.docx'), bild, { contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+  await assertSucceeds(uploadBytes(ref(nutzerStorage, 'bergerKi/irgendein-uid/e5/lv.xlsx'), bild, { contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  await assertSucceeds(uploadBytes(ref(nutzerStorage, 'bergerKi/irgendein-uid/e6/mail.eml'), bild, { contentType: 'message/rfc822' }));
+  await assertSucceeds(uploadBytes(ref(nutzerStorage, 'bergerKi/irgendein-uid/e3/a.txt'), bild, { contentType: 'text/plain' }));
+  await assertFails(uploadBytes(ref(nutzerStorage, 'bergerKi/irgendein-uid/e7/a.html'), bild, { contentType: 'text/html' }));
+  await assertFails(uploadBytes(ref(nutzerStorage, 'bergerKi/irgendein-uid/e8/a.exe'), bild, { contentType: 'application/x-msdownload' }));
 });
 await pruefe('S14: Berger KI -> fremder Ordner: weder lesen, schreiben noch löschen', async () => {
   await assertFails(getBytes(ref(fremdStorage, 'bergerKi/irgendein-uid/e2/plan.pdf')));
@@ -107,7 +112,8 @@ await pruefe('S16: Berger KI gemeinsamer Ordner -> eingeloggt hochladen, über g
   const r = ref(fremdStorage, 'bergerKi/gemeinsam/e1/foto.jpg');
   await assertSucceeds(uploadBytes(ref(nutzerStorage, 'bergerKi/gemeinsam/e1/foto.jpg'), bild, { contentType: 'image/jpeg' }));
   await assertSucceeds(getBytes(r));
-  await assertFails(uploadBytes(ref(nutzerStorage, 'bergerKi/gemeinsam/e2/a.txt'), bild, { contentType: 'text/plain' }));
+  await assertSucceeds(uploadBytes(ref(nutzerStorage, 'bergerKi/gemeinsam/e3/lv.xlsx'), bild, { contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  await assertFails(uploadBytes(ref(nutzerStorage, 'bergerKi/gemeinsam/e2/a.html'), bild, { contentType: 'text/html' }));
   await assertFails(listAll(ref(nutzerStorage, 'bergerKi/gemeinsam')));
   await assertFails(listAll(ref(nutzerStorage, 'bergerKi/gemeinsam/e1')));
   await assertFails(getBytes(ref(gastStorage, 'bergerKi/gemeinsam/e1/foto.jpg')));
