@@ -1249,6 +1249,37 @@ await pruefe('R100: Aufgaben: Büro verwaltet, Mitarbeiter und Kunden haben kein
   await assertSucceeds(deleteDoc(A(buero, 'a1')));
 });
 
+await pruefe('R102: Arbeitsschutz: Mitarbeiter liest eigene Unterweisungen und bestätigt sie bzw. die Gefährdungsbeurteilung einmal je Fassung', async () => {
+  const { query, where } = await import('firebase/firestore');
+  const G = (db, s, id) => doc(db, 'bergerKi', 'gemeinsam', s, id);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await setDoc(G(f, 'unterweisungen', 'u1'), { id: 'u1', titel: 'PSA', inhalt: 'x', version: 2, mitarbeiterIds: ['ma-2'] });
+    await setDoc(G(f, 'unterweisungen', 'u2'), { id: 'u2', titel: 'Leitern', inhalt: 'x', version: 1, mitarbeiterIds: ['ma-3'] });
+    await setDoc(G(f, 'baustellen', 'gb1'), { id: 'gb1', mitarbeiterIds: ['ma-2'], gefaehrdung: { version: 3, punkte: [] } });
+    await setDoc(G(f, 'quittungen', 'u2_v1_ma-3'), { id: 'u2_v1_ma-3', bezug: 'unterweisung', bezugId: 'u2', version: 1, mitarbeiterId: 'ma-3', uid: 'x', am: 'z' });
+  });
+  const ma = bergerDb('mitarbeiter-2');
+  const q = (bezugId, version, d = {}) => ({ id: `${bezugId}_v${version}_ma-2`, bezug: 'unterweisung', bezugId, version, mitarbeiterId: 'ma-2', uid: 'mitarbeiter-2', name: 'Max', am: '2026-12-22T10:00:00.000Z', ...d });
+  await assertSucceeds(getDocs(query(collection(ma, 'bergerKi', 'gemeinsam', 'unterweisungen'), where('mitarbeiterIds', 'array-contains', 'ma-2'))));
+  await assertFails(getDoc(G(ma, 'unterweisungen', 'u2')), 'fremde Unterweisung');
+  await assertFails(setDoc(G(ma, 'unterweisungen', 'u3'), { id: 'u3', titel: 'x', mitarbeiterIds: ['ma-2'] }), 'selbst anlegen');
+  await assertSucceeds(setDoc(G(ma, 'quittungen', 'u1_v2_ma-2'), q('u1', 2, { unterschrift: { bild: 'data:image/png;base64,AAAA', name: 'Max', ort: 'Essen' } })));
+  await assertFails(setDoc(G(ma, 'quittungen', 'u1_v2_ma-2'), q('u1', 2, { name: 'Anders' })), 'überschreiben');
+  await assertFails(deleteDoc(G(ma, 'quittungen', 'u1_v2_ma-2')), 'löschen');
+  await assertFails(setDoc(G(ma, 'quittungen', 'u1_v1_ma-2'), q('u1', 1)), 'alte Fassung');
+  await assertFails(setDoc(G(ma, 'quittungen', 'u2_v1_ma-2'), q('u2', 1)), 'nicht zugeteilt');
+  await assertFails(setDoc(G(ma, 'quittungen', 'u1_v2_ma-3'), q('u1', 2, { id: 'u1_v2_ma-3', mitarbeiterId: 'ma-3' })), 'für Kollegen');
+  await assertFails(setDoc(G(ma, 'quittungen', 'u1_v2_ma-2'), q('u1', 2, { unterschrift: { bild: 'javascript:x' } })), 'kein PNG');
+  await assertSucceeds(setDoc(G(ma, 'quittungen', 'gb1_v3_ma-2'), q('gb1', 3, { bezug: 'gefaehrdung' })));
+  await assertFails(setDoc(G(ma, 'quittungen', 'gb1_v2_ma-2'), q('gb1', 2, { bezug: 'gefaehrdung' })), 'alte Gefährdungsbeurteilung');
+  await assertSucceeds(getDocs(query(collection(ma, 'bergerKi', 'gemeinsam', 'quittungen'), where('mitarbeiterId', '==', 'ma-2'))));
+  await assertFails(getDoc(G(ma, 'quittungen', 'u2_v1_ma-3')), 'fremde Quittung');
+  await assertSucceeds(getDocs(collection(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'quittungen')));
+  await assertSucceeds(setDoc(G(bergerDb('buero-1'), 'unterweisungen', 'u9'), { id: 'u9', titel: 'x', mitarbeiterIds: [] }));
+  await assertFails(getDocs(collection(bergerDb('kunde-1'), 'bergerKi', 'gemeinsam', 'quittungen')), 'Kunde liest nicht');
+});
+
 await pruefe('R101: Zeiten: Mitarbeiter stempelt mit Standort, nur bekannte Standort-Felder', async () => {
   const db = bergerDb('mitarbeiter-2');
   const ref = (id) => doc(db, 'bergerKi', 'gemeinsam', 'zeiten', id);

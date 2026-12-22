@@ -342,6 +342,12 @@ export function baueIndex(pakete, lieferanten) {
 
 const treffer = (e) => ({ ...ausZeile(e.z), lieferantId: e.l.id, lieferant: e.l.name, ek: einkaufspreis(ausZeile(e.z), e.l) });
 
+/** Artikel eines Lieferanten über die Artikelnummer (oder null). */
+export function artikelNachNr(index, lieferantId, nr) {
+  const e = (index || []).find((x) => x.l.id === lieferantId && x.z[0] === nr);
+  return e ? treffer(e) : null;
+}
+
 /** Freie Suche: alle Wörter müssen vorkommen; Artikelnummer/EAN exakt zuerst. */
 export function suche(index, anfrage, { limit = 40 } = {}) {
   const roh = String(anfrage || '').trim();
