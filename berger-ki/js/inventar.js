@@ -1,5 +1,6 @@
 // Inventar: Lagerartikel (Bestand, Zugang/Entnahme), Werkzeug/Geräte (wer hat
-// was, Prüfung fällig) und Fahrzeuge (HU, Inspektion, Fahrer, km-Stand).
+// was, Prüfung fällig) und Fahrzeuge (HU, Inspektion, UVV, Reifen, Leasing,
+// Versicherung, Fahrer, km-Stand, Kosten).
 // Eine Sammlung „inventar“, Feld art. Reine Funktionen, ohne DOM.
 
 export const INVENTAR_ARTEN = [['lager', 'Lager', '📦'], ['werkzeug', 'Werkzeug & Geräte', '🛠'], ['fahrzeug', 'Fahrzeuge', '🚐']];
@@ -87,8 +88,57 @@ export function inventarAusEingabe(e = {}, alt = {}) {
     inspektion: iso(e.inspektion),
     inspektionKm: optZahl(e.inspektionKm, 'Inspektion bei km', { max: 5e6 }),
     versicherung: text(e.versicherung, 80),
+    // Fuhrpark-Fristen: jährliche Prüfung nach DGUV Vorschrift 70 (UVV),
+    // Reifenwechsel, Ende Leasing/Finanzierung, Versicherung (Hauptfälligkeit)
+    uvv: iso(e.uvv),
+    reifen: iso(e.reifen),
+    leasingEnde: iso(e.leasingEnde),
+    leasingRate: optZahl(e.leasingRate, 'Leasingrate', { max: 1e6 }),
+    versicherungBis: iso(e.versicherungBis),
+    kosten: alt.kosten || [],
     verlauf: alt.verlauf || [],
   };
+}
+
+export const KOSTEN_ARTEN = [['tanken', 'Tanken / Laden'], ['werkstatt', 'Werkstatt, Reifen'], ['leasing', 'Leasing / Rate'], ['versicherung', 'Versicherung'], ['steuer', 'Kfz-Steuer'], ['pruefung', 'HU, UVV, Prüfungen'], ['sonstiges', 'Sonstiges (Wäsche, Parken, Maut)']];
+
+/** Kosten am Fahrzeug buchen (netto). Liefert das Fahrzeug mit neuer Kostenliste. */
+export function fahrzeugKosten(x, e = {}, { id = '' } = {}) {
+  if (x.art !== 'fahrzeug') throw new Error('Kosten nur für Fahrzeuge.');
+  const datum = iso(e.datum);
+  if (!datum) throw new Error('Bitte ein Datum angeben.');
+  const betrag = zahl(e.betrag);
+  if (!Number.isFinite(betrag) || betrag <= 0 || betrag > 1e6) throw new Error('Bitte den Betrag (netto) angeben.');
+  const k = {
+    id: String(e.id || id), datum, art: KOSTEN_ARTEN.some(([a]) => a === e.art) ? e.art : 'sonstiges', betrag: cent(betrag),
+    km: optZahl(e.km, 'Kilometerstand', { max: 5e6 }), liter: optZahl(e.liter, 'Liter / kWh', { max: 5000 }), notiz: text(e.notiz, 200),
+  };
+  const kosten = [...(x.kosten || []).filter((a) => a.id !== k.id), k].sort((a, b) => a.datum.localeCompare(b.datum)).slice(-500);
+  const neu = { ...x, kosten };
+  if (k.km !== '' && !(Number(x.km) >= k.km)) neu.km = k.km;
+  return neu;
+}
+
+export function fahrzeugKostenLoeschen(x, kostenId) {
+  return { ...x, kosten: (x.kosten || []).filter((k) => k.id !== kostenId) };
+}
+
+/**
+ * Kostenübersicht eines Fahrzeugs im Zeitraum: Summe je Art, gesamt, je Monat
+ * und je km (gefahrene km aus Fahrtenbuch oder km-Ständen der Kostenbelege).
+ */
+export function fahrzeugKostenUebersicht(x, { von, bis, kmGefahren = null } = {}) {
+  const liste = (x.kosten || []).filter((k) => k.datum >= von && k.datum <= bis);
+  const jeArt = Object.fromEntries(KOSTEN_ARTEN.map(([a]) => [a, 0]));
+  for (const k of liste) jeArt[k.art] = cent((jeArt[k.art] || 0) + Number(k.betrag || 0));
+  const gesamt = cent(liste.reduce((s, k) => s + Number(k.betrag || 0), 0));
+  let km = kmGefahren;
+  if (!(km > 0)) {
+    const staende = liste.map((k) => Number(k.km)).filter((n) => n > 0);
+    km = staende.length > 1 ? Math.max(...staende) - Math.min(...staende) : 0;
+  }
+  const monate = Math.max(1, Math.round(tage(von, bis) / 30.44));
+  return { anzahl: liste.length, jeArt, gesamt, km, jeKm: km > 0 ? Math.round((gesamt / km) * 100) / 100 : null, jeMonat: cent(gesamt / monate) };
 }
 
 const mitVerlauf = (x, eintrag) => ({ ...x, verlauf: [eintrag, ...(x.verlauf || [])].slice(0, MAX_VERLAUF) });
@@ -146,6 +196,8 @@ export function pruefungErledigt(x, { datum, was = 'pruefung', naechste = '', km
     const kmZahl = optZahl(km, 'Kilometerstand', { max: 5e6 });
     const neu = { ...x, ...(kmZahl !== '' ? { km: kmZahl } : {}) };
     if (was === 'hu') neu.hu = iso(naechste) || plusMonate(datum, 24);
+    else if (was === 'uvv') neu.uvv = iso(naechste) || plusMonate(datum, 12);
+    else if (was === 'reifen') neu.reifen = iso(naechste) || plusMonate(datum, 6);
     else neu.inspektion = iso(naechste) || plusMonate(datum, 12);
     return mitVerlauf(neu, { datum, art: was, ...(kmZahl !== '' ? { km: kmZahl } : {}), notiz: text(notiz, 200) });
   }
@@ -172,6 +224,11 @@ export function inventarFaellig(inventar, heute, { tageVorher = HINWEIS_TAGE } =
     if (x.art === 'fahrzeug') {
       termin(x, 'hu', x.hu, `HU ${x.name}`);
       termin(x, 'inspektion', x.inspektion, `Inspektion ${x.name}`);
+      termin(x, 'uvv', x.uvv, `UVV-Prüfung ${x.name}`);
+      termin(x, 'reifen', x.reifen, `Reifenwechsel ${x.name}`);
+      // Leasingende und Versicherung früher melden: Rückgabe bzw. Kündigung vorbereiten
+      if (iso(x.leasingEnde) && tage(heute, x.leasingEnde) <= 90) out.push({ eintrag: x, art: 'leasing', datum: x.leasingEnde, tage: tage(heute, x.leasingEnde), ueberfaellig: tage(heute, x.leasingEnde) < 0, titel: `Leasingende ${x.name}` });
+      if (iso(x.versicherungBis) && tage(heute, x.versicherungBis) <= 60) out.push({ eintrag: x, art: 'versicherung', datum: x.versicherungBis, tage: tage(heute, x.versicherungBis), ueberfaellig: tage(heute, x.versicherungBis) < 0, titel: `Versicherung ${x.name} läuft ab` });
       if (x.inspektionKm && x.km && Number(x.km) >= Number(x.inspektionKm) - 1000) {
         out.push({ eintrag: x, art: 'inspektion', datum: heute, tage: 0, ueberfaellig: Number(x.km) >= Number(x.inspektionKm), titel: `Inspektion ${x.name} (km)` });
       }

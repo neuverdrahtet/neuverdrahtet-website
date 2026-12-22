@@ -329,10 +329,14 @@ export function freigabe(zeile, { woche, uid = '', jetzt = new Date().toISOStrin
   };
 }
 
-/** Zeitkonto: Summe (Ist - Soll) aller freigegebenen Wochen bis einschließlich `bisWoche`. */
-export function zeitkonto(freigaben, mitarbeiterId, { bisWoche = '9999-12-31' } = {}) {
+/** Zeitkonto: Summe (Ist - Soll) aller freigegebenen Wochen bis einschließlich `bisWoche` plus Buchungen. */
+export function zeitkonto(freigaben, mitarbeiterId, { bisWoche = '9999-12-31', buchungen = [] } = {}) {
   const eigene = freigaben.filter((f) => f.mitarbeiterId === mitarbeiterId && f.woche <= bisWoche);
-  return { saldo: eigene.reduce((s, f) => s + (Number(f.ist) - Number(f.soll) || 0), 0), wochen: eigene.length };
+  // Buchungen (Anfangssaldo, ausgezahlte Überstunden, Korrekturen) bis zum Ende der Woche
+  const bisTag = bisWoche >= '9999' ? bisWoche : plusTageIso(bisWoche, 6);
+  const gebucht = (buchungen || []).filter((b) => b && b.datum <= bisTag).reduce((s, b) => s + (Number(b.minuten) || 0), 0);
+  const wochen = eigene.reduce((s, f) => s + (Number(f.ist) - Number(f.soll) || 0), 0);
+  return { saldo: wochen + gebucht, wochen: eigene.length, ausWochen: wochen, gebucht };
 }
 
 /** Minuten als "+3:15 Std." / "−0:30 Std." bzw. "38:00 Std." */

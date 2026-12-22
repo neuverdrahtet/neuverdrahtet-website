@@ -83,11 +83,13 @@ const reiter = (aktiv) => `<nav class="reiter" aria-label="${esc(tx('Bereiche'))
 // Zeiterfassung (nur ohne Werkora; mit Werkora erfassen Mitarbeiter dort)
 // ---------------------------------------------------------------------------
 async function meineZeiten(maId) {
-  const [zeiten, freigaben] = await Promise.all([
+  const [zeiten, freigaben, staende] = await Promise.all([
     store.abfrage('zeiten', 'mitarbeiterId', '==', maId).catch(() => []),
     store.abfrage('freigaben', 'mitarbeiterId', '==', maId).catch(() => []),
+    store.abfrage('urlaubskonten', 'mitarbeiterId', '==', maId).catch(() => []),
   ]);
-  return { zeiten: zeiten.filter((z) => !z._geloescht), freigaben };
+  // Buchungen im Zeitkonto (Anfangssaldo, ausgezahlte Überstunden) kommen mit dem Urlaubsstand vom Büro
+  return { zeiten: zeiten.filter((z) => !z._geloescht), freigaben, buchungen: staende[0]?.zeitBuchungen || [] };
 }
 const gesperrt = (z, freigaben, maId) => freigaben.some((f) => f.id === freigabeId(maId, z.woche || wochenStart(z.datum)));
 const baustellenFuer = (maId) => store.abfrage('baustellen', 'mitarbeiterIds', 'array-contains', maId).catch(() => []);
@@ -202,13 +204,13 @@ async function renderZeiten({ view, nutzer, maId, name, abmelden, wocheRoh }) {
   const woche = /^\d{4}-\d{2}-\d{2}$/.test(wocheRoh || '') ? wochenStart(wocheRoh) : wochenStart(heuteIso());
   view.innerHTML = `${kopfzeile(name)}${reiter('zeiten')}<p class="mute">${esc(tx('Lade …'))}</p>`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
-  const [{ zeiten, freigaben }, baustellen] = await Promise.all([meineZeiten(maId), baustellenFuer(maId)]);
+  const [{ zeiten, freigaben, buchungen }, baustellen] = await Promise.all([meineZeiten(maId), baustellenFuer(maId)]);
   const laufend = zeiten.find((z) => z.laeuft);
   const bis = plusTageIso(woche, 6);
   const inWoche = zeiten.filter((z) => z.datum >= woche && z.datum <= bis).sort((a, b) => `${a.datum}${a.startzeit}`.localeCompare(`${b.datum}${b.startzeit}`));
   const ist = inWoche.reduce((n, z) => n + (Number(z.dauerMinuten) || 0), 0);
   const fw = freigaben.find((f) => f.id === freigabeId(maId, woche));
-  const konto = zeitkonto(freigaben, maId);
+  const konto = zeitkonto(freigaben, maId, { buchungen });
   const { kw, jahr } = kalenderwoche(woche);
   const bName = Object.fromEntries(baustellen.map((b) => [b.id, b.titel]));
   const tage = [...new Set(inWoche.map((z) => z.datum))];
@@ -222,7 +224,7 @@ async function renderZeiten({ view, nutzer, maId, name, abmelden, wocheRoh }) {
     <div class="zk-summen karte" style="padding:12px 14px">
       <span>${esc(tx('Woche'))} <b>${esc(std(ist))}</b></span>
       ${fw ? `<span>${esc(tx('Soll'))} <b>${esc(std(fw.soll))}</b></span><span class="marke ok">${esc(tx('vom Büro freigegeben'))}</span>` : `<span class="marke warn">${esc(tx('noch nicht freigegeben'))}</span>`}
-      ${konto.wochen ? `<span>${esc(tx('Zeitkonto'))} <b class="${konto.saldo < 0 ? 'rot' : ''}">${esc(std(konto.saldo, { vorzeichen: true }))}</b></span>` : ''}
+      ${konto.wochen || konto.gebucht ? `<span>${esc(tx('Zeitkonto'))} <b class="${konto.saldo < 0 ? 'rot' : ''}">${esc(std(konto.saldo, { vorzeichen: true }))}</b></span>` : ''}
     </div>
     ${tage.length ? tage.map((tag) => {
       const liste = inWoche.filter((z) => z.datum === tag);

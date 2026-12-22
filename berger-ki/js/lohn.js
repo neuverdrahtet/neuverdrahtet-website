@@ -16,6 +16,7 @@ export const LOHN_ARTEN = [
   ['sonntag', 'davon Sonntagsarbeit'],
   ['feiertag', 'davon Feiertagsarbeit'],
   ['mehr', 'Mehrstunden (Saldo über Soll)'],
+  ['ausgezahlt', 'Überstunden ausgezahlt (Zeitkonto)'],
   ['urlaub', 'Urlaub'],
   ['krank', 'Krank (Entgeltfortzahlung)'],
   ['feiertagFrei', 'Feiertag (bezahlt frei)'],
@@ -146,6 +147,8 @@ export function lohnMonat({ monat, eintraege = [], mitarbeiter = [], freigaben =
     const anrechenbar = min.arbeit + bezahltFrei;
     const saldo = soll === null ? null : anrechenbar - soll;
     min.mehr = saldo !== null && saldo > 0 ? saldo : 0;
+    // im Zeitkonto als ausgezahlt gebuchte Überstunden dieses Monats
+    min.ausgezahlt = (m.zeitBuchungen || []).filter((b) => b && b.art === 'auszahlung' && String(b.datum).startsWith(`${monat}-`)).reduce((s, b) => s - (Number(b.minuten) || 0), 0);
     // Wochen dieses Monats, die Einträge haben, aber nicht (mehr) freigegeben sind
     const wochen = [...new Set(liste.map((e) => wochenStart(e.datum)))];
     const nichtFrei = wochen.filter((w) => {
@@ -179,13 +182,13 @@ export function lohnUebersichtCsv(lm) {
     'Nacht 20–6 (Std.)', 'Nacht 0–4 (Std.)', 'Sonntag (Std.)', 'Feiertag gearbeitet (Std.)',
     'Urlaub (Tage)', 'Urlaub (Std.)', 'Krank (Tage)', 'Krank (Std.)', 'Feiertag frei (Tage)', 'Feiertag frei (Std.)',
     'Sonderurlaub (Tage)', 'Sonderurlaub (Std.)', 'Berufsschule (Tage)', 'Berufsschule (Std.)', 'Unbezahlt (Tage)',
-    'Saldo (Std.)', 'Mehrstunden (Std.)', 'Nicht freigegebene Wochen'];
+    'Saldo (Std.)', 'Mehrstunden (Std.)', 'Überstunden ausgezahlt (Std.)', 'Nicht freigegebene Wochen'];
   const zeilen = lm.zeilen.map((z) => [
     lm.monat, z.personalnummer, z.name, LOHNART_NAME[z.lohnart] || '', z.lohn === '' ? '' : String(z.lohn).replace('.', ','),
     std(z.soll), std(z.minuten.arbeit), std(z.minuten.nacht), std(z.minuten.nacht0), std(z.minuten.sonntag), std(z.minuten.feiertag),
     tg(z.tage.urlaub), std(z.minuten.urlaub), tg(z.tage.krank), std(z.minuten.krank), tg(z.tage.feiertagFrei), std(z.minuten.feiertagFrei),
     tg(z.tage.sonder), std(z.minuten.sonder), tg(z.tage.schule), std(z.minuten.schule), tg(z.tage.unbezahlt),
-    std(z.saldo), std(z.minuten.mehr), z.offeneWochen.map(dDE).join(', '),
+    std(z.saldo), std(z.minuten.mehr), std(z.minuten.ausgezahlt), z.offeneWochen.map(dDE).join(', '),
   ]);
   return csv([kopf, ...zeilen]);
 }
