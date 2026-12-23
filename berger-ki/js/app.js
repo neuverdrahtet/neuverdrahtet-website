@@ -120,6 +120,9 @@ import { NETZ_TYPEN, erkenneAnlagen, neueNetzanmeldung, netzanmeldungAendern, sc
 import { findeNachCode, istGtin, etiketten, starteScanner, kameraMoeglich } from './scan.js';
 import { DOK_ORDNER, DOK_ACCEPT, dokumentTyp, istBildTyp, dokSymbol, ordnerVorschlag, ordnerVon, nachOrdnern, dokumentAendern, teamDokumente } from './dokumente.js';
 import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, verschiebeKiTermin, tageZwischen, ohneMitarbeiter } from './plantafel.js';
+import { begruessung, datumsZeile, fertigOhneRechnung, geplanteProjekte, tagesEinsaetze, tagesZahlen, stdText, stilleProjekte, begehungsHinweise, ZEITRAEUME as START_ZEITRAEUME, zeitraum as startZeitraum, kennzahlenZeitraum, umsatzMonate, AUFTRAG_FILTER, ANGEBOT_FILTER, auftragsListe } from './start.js';
+import { zeichneKarte } from './karte.js';
+import { ARTIKEL_ARTEN, artVonArtikel, artikelDatensatz, marge as artikelMarge, warengruppen, artikelFilter, artikelAlsPosition, artikelAusKatalog, planerPreise, PLANER_PREISE } from './artikel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
 import { mail } from './mail.js';
 import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes, htmlZuText } from './postfach.js';
@@ -362,15 +365,24 @@ function route({ scroll = 0 } = {}) {
     return;
   }
   const routen = {
-    '': [renderProjekte, 'projekte'],
+    '': [() => renderProjekte('heute'), 'projekte'],
+    uebersicht: [() => { projektBereich = 'laufend'; return renderProjekte('uebersicht'); }, 'uebersicht'],
+    plantafel: [renderPlantafelSeite, 'plantafel'],
+    elektroplanung: [() => renderElektroplanung(teile[1]), ''],
+    auftraege: [() => renderAuftraege('auftrag', teile[1]), 'auftraege'],
+    angebote: [() => renderAuftraege('angebot', teile[1]), 'angebote'],
+    artikel: [() => renderArtikel(teile[1]), 'artikel'],
+    archiv: [() => renderAblage('archiv'), 'archiv'],
+    abgelehnt: [() => renderAblage('abgelehnt'), 'abgelehnt'],
+    einstellungen: [renderEinstellungen, ''],
     neu: [renderNeu, 'neu'],
-    profil: [renderProfil, 'profil'],
+    profil: [() => (teile[1] ? renderMenueGruppe(teile[1]) : renderProfil()), 'profil'],
     firma: [renderFirma, ''],
     sicherheit: [renderSicherheit, ''],
     kunden: [renderKunden, 'kunden'],
     vorlagen: [renderVorlagen, ''],
     auswertung: [renderAuswertung, ''],
-    preise: [renderPreise, ''],
+    preise: [() => renderArtikel(), 'artikel'],
     bausteine: [renderBausteine, ''],
     bausteinrechner: [() => renderBausteinrechner(teile[1]), ''],
     stundensatz: [renderStundensatz, ''],
@@ -451,6 +463,10 @@ function route({ scroll = 0 } = {}) {
     render = () => renderKunde(teile[1]);
   } else if (teile[0] === 'p' && teile[1]) {
     render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : teile[2] === 'bauzeiten' ? () => renderBauzeiten(teile[1]) : teile[2] === 'plaene' ? () => renderPlaene(teile[1]) : teile[2] === 'plan' && teile[3] ? () => renderPlan(teile[1], teile[3]) : teile[2] === 'pruefung' && teile[3] ? () => renderPruefung(teile[1], teile[3]) : teile[2] === 'geraete' && teile[3] ? () => renderGeraetepruefung(teile[1], teile[3]) : teile[2] === 'protokoll' && teile[3] ? () => renderProtokoll(teile[1], teile[3]) : () => renderProjekt(teile[1]);
+  } else if (PLANER_MIT_PROJEKT.has(teile[0]) && !teile[1]) {
+    // Planer ohne Projekt: erst das Projekt wählen
+    plattform.ersetze(`#/elektroplanung/${teile[0]}`);
+    return;
   } else {
     [render, tab] = routen[teile[0] || ''] || routen[''];
   }
@@ -464,7 +480,10 @@ function route({ scroll = 0 } = {}) {
   const aktivTab = tab || (teile[0] === 'k' ? 'kunden' : teile[0] === 'p' ? 'projekte' : teile[0] || '');
   tabbar.querySelectorAll('a').forEach((a) => a.classList.toggle('aktiv', a.dataset.tab === aktivTab));
   window.scrollTo(0, 0);
-  Promise.resolve(render()).then(() => { if (scroll) window.scrollTo(0, scroll); }).catch((err) => {
+  Promise.resolve(render()).then(() => {
+    if (scroll) window.scrollTo(0, scroll);
+    if (nachRouteKlick) { const sel = nachRouteKlick; nachRouteKlick = ''; view.querySelector(sel)?.click(); }
+  }).catch((err) => {
     console.error(err);
     view.innerHTML = `<div class="leer"><p>${esc(err.message || String(err))}</p><a class="btn" href="#/">Zur Übersicht</a></div>`;
   });
@@ -889,60 +908,71 @@ async function belegAlsAnhang(p, art, kunde) {
 // ---------------------------------------------------------------------------
 function menue() {
   return [
-    { titel: 'Kunden & Anfragen', eintraege: [
+    { id: 'arbeit', icon: '🛠', titel: 'Arbeit', eintraege: [
+      { route: 'auftraege', icon: '📋', titel: 'Aufträge', sub: 'Alle Aufträge mit Stand: nicht eingeplant, in Arbeit, fertig, abgerechnet', zaehler: 'auftraege' },
+      { route: 'kundendienst', icon: '🚨', titel: 'Kundendienst & Störungen', kurz: 'Kundendienst', sub: 'Störung aufnehmen, Einsatz planen, Bericht mit Unterschrift, Rechnung vor Ort' },
+      { route: 'plantafel', icon: '🗓', titel: 'Plantafel', sub: 'Wer ist wann wo – Woche je Mitarbeiter, Termine verschieben' },
       !mitarbeiterModus && { route: 'aufgaben', icon: '✅', titel: 'Aufgaben & Wiedervorlagen', kurz: 'Aufgaben', sub: 'To-dos mit Fälligkeit, Zuständigem und Bezug zu Kunde oder Projekt' },
-      mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
+      { route: 'tour', icon: '🧭', titel: 'Tourenplanung', kurz: 'Touren', sub: 'Tagesroute je Mitarbeiter: beste Reihenfolge, Fahrzeiten, Navigation' },
+      { route: 'vertraege', icon: '🔁', titel: 'Wartung & Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
+      { route: 'netzanmeldungen', icon: '⚡', titel: 'Netzanmeldungen', sub: 'Wallbox, PV, Speicher, Wärmepumpe: Netzbetreiber und Marktstammdatenregister' },
+      { route: 'gewaehrleistung', icon: '🛡', titel: 'Gewährleistung & Reklamationen', kurz: 'Gewährleistung', sub: 'Fristen ab Abnahme, Erinnerung vor dem Ende, Reklamationen bearbeiten' },
+      { route: 'subunternehmer', icon: '🤝', titel: 'Subunternehmer', sub: 'Nachunternehmer mit Freistellungsbescheinigung, Nachweisen, Vergaben und Kosten' },
+    ] },
+    { id: 'kunden', icon: '👥', titel: 'Kunden & Post', eintraege: [
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'anlagen', icon: '🔌', titel: 'Anlagen', sub: 'Zählerschrank, Wallbox, PV, Wärmepumpe … je Kunde mit Prüf- und Wartungsfristen' },
+      mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
       mail.verfuegbar && { route: 'serienmail', icon: '📣', titel: 'Serien-Mail', sub: 'Info oder Angebot an ausgewählte Kunden – mit Platzhaltern und Werbe-Einwilligung' },
+      { route: 'zufriedenheit', icon: '⭐', titel: 'Kundenzufriedenheit', kurz: 'Zufriedenheit', sub: 'Umfragen nach dem Auftrag: Sterne je Monat und Monteur, Kritik' },
     ] },
-    { titel: 'Angebote & Kalkulation', eintraege: [
-      { route: 'vorlagen', icon: '★', titel: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
-      { route: 'bausteine', icon: '🧱', titel: 'Leistungsbausteine', sub: 'z. B. Steckdose komplett: Material + Arbeitszeit mit einem Tipp ins Angebot' },
-      { route: 'bausteinrechner', icon: '🧾', titel: 'Bausteinrechner', sub: 'Preis einer Leistung aus Arbeitszeit, Fahrt, Material, Wagnis und Gewinn' },
-      { route: 'stundensatz', icon: '🧮', titel: 'Stundensatz-Rechner', sub: 'Kostendeckender Stundenverrechnungssatz und Materialaufschlag aus deinen Kosten' },
-      { route: 'pv', icon: '☀️', titel: 'PV- und Speicher-Rechner', sub: 'Ertrag, Eigenverbrauch, Autarkie und Amortisation – als Seite im Angebot' },
-      { route: 'leitungsbedarf', icon: '🧵', titel: 'Leitungsbedarf nach Aufmaß', sub: 'Räume, Verbraucher, Zählerschrank, Verteiler, Wallbox → Meter je Leitung, Querschnitte, Stromkreise' },
-      { route: 'spannungsfall', icon: '⚡', titel: 'Spannungsfall-Rechner', sub: 'Querschnitt aus Länge, Strom bzw. Leistung und zulässigem Spannungsfall' },
-      { route: 'preise', icon: '€', titel: 'Eigene Preise', sub: 'Haben bei der Kalkulation Vorrang' },
-      { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
+    { id: 'belege', icon: '🧾', titel: 'Angebote & Rechnungen', eintraege: [
+      { route: 'angebote', icon: '📄', titel: 'Angebote', sub: 'Entwürfe, versendet, angenommen, abgelehnt – mit Summen', zaehler: 'angebote' },
+      { route: 'rechnungen', icon: '📤', titel: 'Rechnungen', sub: 'Alle Rechnungen und Abschläge: offen, überfällig, bezahlt – mit Summen und CSV', zaehler: 'rechnungen' },
+      { route: 'mahnlauf', icon: '⚠️', titel: 'Mahnlauf', sub: 'Fällige Zahlungserinnerungen und Mahnungen prüfen und senden' },
+      { route: 'vorlagen', icon: '★', titel: 'Angebotsvorlagen', kurz: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
       { route: 'textbausteine', icon: '🧩', titel: 'Textbausteine', sub: 'Langtexte für Positionen und den Text vor den Positionen – mit einem Tipp einfügen' },
-      { route: 'texte', icon: '📝', titel: 'Schlusstexte, AGB & Widerruf', sub: 'Texte zur Auswahl und Anlagen für Angebote und Rechnungen' },
+      { route: 'texte', icon: '📝', titel: 'Schlusstexte, AGB & Widerruf', kurz: 'Schlusstexte & AGB', sub: 'Texte zur Auswahl und Anlagen für Angebote und Rechnungen' },
     ] },
-    { titel: 'Aufträge & Baustelle', eintraege: [
-      { route: 'kundendienst', icon: '🛠', titel: 'Kundendienst & Störungen', sub: 'Störung aufnehmen, Einsatz planen, Bericht mit Unterschrift, Rechnung vor Ort' },
-      { route: 'netzanmeldungen', icon: '⚡', titel: 'Netzanmeldungen', sub: 'Wallbox, PV, Speicher, Wärmepumpe: Netzbetreiber und Marktstammdatenregister' },
-      { route: 'gewaehrleistung', icon: '🛡', titel: 'Gewährleistung & Reklamationen', sub: 'Fristen ab Abnahme, Erinnerung vor dem Ende, Reklamationen bearbeiten' },
-      { route: 'vertraege', icon: '📑', titel: 'Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
-      { route: 'subunternehmer', icon: '🤝', titel: 'Subunternehmer', sub: 'Nachunternehmer mit Freistellungsbescheinigung, Nachweisen, Vergaben und Kosten' },
-      { route: 'protokollvorlagen', icon: '📋', titel: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
+    { id: 'planung', icon: '📐', titel: 'Elektroplanung', eintraege: [
+      { route: 'elektroplanung', icon: '📐', titel: 'Planung zum Projekt', kurz: 'Planer', sub: 'Leitungsbedarf, Verteiler, Beleuchtung, Wärmepumpe, KNX, Erdung, Begehung … für ein Projekt' },
+      { route: 'pv', icon: '☀️', titel: 'PV- und Speicher-Rechner', kurz: 'PV & Speicher', sub: 'Ertrag, Eigenverbrauch, Autarkie und Amortisation – als Seite im Angebot' },
+      { route: 'leitungsbedarf', icon: '🧵', titel: 'Leitungsbedarf nach Aufmaß', kurz: 'Leitungsbedarf', sub: 'Räume, Verbraucher, Zählerschrank, Verteiler, Wallbox → Meter je Leitung, Querschnitte, Stromkreise' },
+      { route: 'spannungsfall', icon: '⚡', titel: 'Spannungsfall-Rechner', kurz: 'Spannungsfall', sub: 'Querschnitt aus Länge, Strom bzw. Leistung und zulässigem Spannungsfall' },
     ] },
-    { titel: 'Team & Zeiten', eintraege: [
-      { route: 'team', icon: '👷', titel: 'Team', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge einplanen, Zeiten freigeben' },
-      { route: 'kapazitaet', icon: '📊', titel: 'Kapazität', sub: 'Wer hat wann noch Luft? Verfügbare und verplante Tage je Woche, Auftragsbestand' },
-      { route: 'tour', icon: '🧭', titel: 'Tourenplanung', sub: 'Tagesroute je Mitarbeiter: beste Reihenfolge, Fahrzeiten, Navigation' },
-      { route: 'arbeitsschutz', icon: '🦺', titel: 'Arbeitsschutz', sub: 'Unterweisungen mit Unterschrift, Nachweise, Gefährdungsbeurteilung' },
-      { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
-    ] },
-    { titel: 'Material & Fahrzeuge', eintraege: [
+    { id: 'material', icon: '📦', titel: 'Material & Leistungen', eintraege: [
+      { route: 'artikel', icon: '🔩', titel: 'Material & Leistungen', kurz: 'Artikel & Leistungen', sub: 'Eigener Artikelstamm: Einkauf, Aufschlag, Verkaufspreis, Leistungen mit Zeit' },
+      { route: 'bausteine', icon: '🧱', titel: 'Leistungsbausteine', kurz: 'Bausteine', sub: 'z. B. Steckdose komplett: Material + Arbeitszeit mit einem Tipp ins Angebot' },
+      { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', kurz: 'Großhandel', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
       { route: 'inventar', icon: '📦', titel: 'Lager, Werkzeug & Fahrzeuge', kurz: 'Lager & Fahrzeuge', sub: 'Bestand, Entnahmen fürs Projekt, wer hat welches Gerät, Prüfungen, HU' },
-      { route: 'materialauszug', icon: '🧮', titel: 'Materialauszug', sub: 'Material aller anstehenden Aufträge zusammen – Lager abziehen, je Großhändler bestellen' },
       { route: 'bestellungen', icon: '🚚', titel: 'Bestellungen', sub: 'Beim Großhandel bestellen, Liefertermin, Wareneingang und Teillieferungen ins Lager' },
+      { route: 'materialauszug', icon: '🧮', titel: 'Materialauszug', sub: 'Material aller anstehenden Aufträge zusammen – Lager abziehen, je Großhändler bestellen' },
+    ] },
+    { id: 'team', icon: '👷', titel: 'Team & Zeit', eintraege: [
+      { route: 'team', icon: '👷', titel: 'Team & Zeiten', kurz: 'Team & Zeiten', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge einplanen, Zeiten freigeben' },
+      { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
+      { route: 'kapazitaet', icon: '📊', titel: 'Kapazität', sub: 'Wer hat wann noch Luft? Verfügbare und verplante Tage je Woche, Auftragsbestand' },
+      { route: 'arbeitsschutz', icon: '🦺', titel: 'Arbeitsschutz', sub: 'Unterweisungen mit Unterschrift, Nachweise, Gefährdungsbeurteilung' },
       { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
     ] },
-    { titel: 'Finanzen & Buchhaltung', eintraege: [
-      { route: 'rechnungen', icon: '📤', titel: 'Ausgangsrechnungen', sub: 'Alle Rechnungen und Abschläge: offen, überfällig, bezahlt – mit Summen und CSV' },
+    { id: 'finanzen', icon: '💶', titel: 'Finanzen', eintraege: [
       { route: 'eingang', icon: '🧾', titel: 'Eingangsrechnungen', sub: 'Lieferantenrechnungen per Foto oder PDF mit KI erfassen, Projekten zuordnen' },
       { route: 'kasse', icon: '💶', titel: 'Kassenbuch', sub: 'Barkasse: Einnahmen und Ausgaben, Kassensturz, Monats-PDF und DATEV' },
       { route: 'bank', icon: '🏦', titel: 'Zahlungsabgleich', sub: 'Kontoauszug laden, Zahlungen Rechnungen zuordnen und als bezahlt buchen' },
       { route: 'liquiditaet', icon: '📈', titel: 'Liquiditätsvorschau', kurz: 'Liquidität', sub: 'Kontostand der nächsten Wochen aus offenen Rechnungen, Eingangsrechnungen, Verträgen und festen Kosten' },
-      { route: 'zufriedenheit', icon: '📝', titel: 'Kundenzufriedenheit', sub: 'Umfragen nach dem Auftrag: Sterne je Monat und Monteur, Kritik' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, Angebotsquote, Anfragen nach Herkunft, Kalkulation vs. Ist' },
-      { route: 'automatik', icon: '✉️', titel: 'Automatik: Versand & Buchhaltung', kurz: 'Automatik', sub: `Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}, Angebote nachfassen` },
       { route: 'datev', icon: '📤', titel: 'DATEV-Export', sub: 'Ausgangs- und Eingangsrechnungen als Buchungsstapel fürs Steuerbüro' },
+      { route: 'automatik', icon: '✉️', titel: 'Automatik: Versand & Buchhaltung', kurz: 'Automatik', sub: `Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}, Angebote nachfassen` },
+      { route: 'stundensatz', icon: '🧮', titel: 'Stundensatz-Rechner', kurz: 'Stundensatz', sub: 'Kostendeckender Stundenverrechnungssatz und Materialaufschlag aus deinen Kosten' },
+      { route: 'bausteinrechner', icon: '🧾', titel: 'Bausteinrechner', sub: 'Preis einer Leistung aus Arbeitszeit, Fahrt, Material, Wagnis und Gewinn' },
+    ] },
+    { id: 'ablage', icon: '🗂', titel: 'Ablage', eintraege: [
+      { route: 'archiv', icon: '📦', titel: 'Archiv', sub: 'Bezahlte Projekte – mit Rechnung, Fotos und Dokumenten' },
+      { route: 'abgelehnt', icon: '✕', titel: 'Abgelehnte Angebote', kurz: 'Abgelehnt', sub: 'Getrennt von den laufenden Projekten, jederzeit wieder aufnehmbar' },
+      { route: 'protokollvorlagen', icon: '📋', titel: 'Protokolle & Formulare', kurz: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
       { route: 'gobd', icon: '📘', titel: 'GoBD-Verfahrensdokumentation', kurz: 'GoBD-Dokumentation', sub: 'Für Finanzamt und Steuerbüro als PDF' },
     ] },
-    { titel: 'Einstellungen', eintraege: [
+    { id: 'einstellungen', icon: '⚙', titel: 'Einstellungen', eintraege: [
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
       { route: 'sicherheit', icon: '🔐', titel: 'Sicherheit', sub: 'Zwei-Faktor-Anmeldung mit Authenticator-App' },
       eigeneKonten() && rolle?.role === 'admin' && { route: 'benutzer', icon: '🔑', titel: 'Benutzer & Rollen', kurz: 'Benutzer', sub: 'Wer Berger KI nutzen darf, Einladungen, Verbindungen' },
@@ -1000,22 +1030,45 @@ function zeigeGruppen() {
 }
 tabbar.addEventListener('click', (e) => {
   const k = e.target.closest('[data-gruppe]');
-  if (k) { e.preventDefault(); klappeGruppe(k.dataset.gruppe); }
+  if (k) { e.preventDefault(); klappeGruppe(k.dataset.gruppe); return; }
+  if (e.target.closest('[data-nav-suche]')) { e.preventDefault(); sucheSheet(); return; }
+  if (e.target.closest('[data-neu-wahl]')) { e.preventDefault(); neuWahlSheet(); }
 });
 
-/** Tableiste (Handy: Übersicht, Kunden, ＋, Menü) bzw. Seitenleiste mit allen Bereichen (PC). */
+/** Tableiste (Handy: Heute, Kunden, ＋, Menü) bzw. Seitenleiste mit Suche, Heute, Übersicht und den Bereichen (PC). */
+// Zähler in der Seitenleiste (offene Angebote, überfällige Rechnungen, fertige Aufträge)
+const navZaehler = { angebote: 0, rechnungen: 0, auftraege: 0 };
+function setzeNavZaehler(projekte, geplant = new Set()) {
+  const heute = heuteIso();
+  navZaehler.angebote = projekte.filter((p) => !p._geloescht && p.status === 'versendet' && p.angebot).length;
+  navZaehler.rechnungen = offenePosten(projekte.filter((p) => !p._geloescht), heute).filter((o) => o.ueberfaellig > 0).length;
+  navZaehler.auftraege = projekte.filter((p) => fertigOhneRechnung(p, heute, { geplant })).length;
+  zeigeNavZaehler();
+}
+function zeigeNavZaehler() {
+  document.querySelectorAll('[data-nav-zaehler]').forEach((el) => {
+    const n = navZaehler[el.dataset.navZaehler] || 0;
+    el.hidden = !n;
+    el.textContent = n > 99 ? '99+' : String(n);
+  });
+}
 function baueNavigation() {
-  const gruppen = menue();
+  const gruppen = menue().filter((g) => g.id !== 'einstellungen');
   const sig = JSON.stringify(gruppen.map((g) => g.eintraege.map((e) => e.route)));
   if (sig === navSignatur) return;
   navSignatur = sig;
+  const zaehler = (e) => (e.route === 'postfach' ? ZAEHLER : e.zaehler ? `<span class="zaehler zaehler-leise" data-nav-zaehler="${e.zaehler}" hidden></span>` : '');
   tabbar.innerHTML = `
-    <a href="#/" data-tab="projekte"><span class="tab-icon">▦</span><span>Übersicht</span></a>
-    <a href="#/kunden" data-tab="kunden"><span class="tab-icon">👤</span><span>Kunden</span></a>
-    <a href="#/neu" data-tab="neu" class="tab-neu" aria-label="Neue Kalkulation"><span class="tab-plus">＋</span></a>
-    ${gruppen.map((g) => ({ ...g, eintraege: g.eintraege.filter((e) => e.route !== 'kunden') })).filter((g) => g.eintraege.length).map((g) => `<button type="button" class="tab-gruppe nur-breit" data-gruppe="${esc(g.titel)}" aria-expanded="true">${esc(g.titel)}<span class="gruppe-pfeil" aria-hidden="true">▾</span></button>${g.eintraege.map((e) => `<a href="#/${e.route}" data-tab="${e.route}" data-in-gruppe="${esc(g.titel)}" class="nur-breit"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span>${e.route === 'postfach' ? ZAEHLER : ''}</a>`).join('')}`).join('')}
+    <button type="button" class="tab-suche nur-breit" data-nav-suche><span aria-hidden="true">🔍</span><span>Suchen …</span><kbd>Strg K</kbd></button>
+    <a href="#/" data-tab="projekte"><span class="tab-icon">☀︎</span><span>Heute</span></a>
+    <a href="#/uebersicht" data-tab="uebersicht" class="nur-breit"><span class="tab-icon">▦</span><span>Übersicht</span></a>
+    <a href="#/kunden" data-tab="kunden" class="nur-schmal"><span class="tab-icon">👤</span><span>Kunden</span></a>
+    <a href="#/neu" data-tab="neu" class="tab-neu" data-neu-wahl aria-label="Neu anlegen"><span class="tab-plus">＋</span></a>
+    ${gruppen.map((g) => `<button type="button" class="tab-gruppe nur-breit" data-gruppe="${esc(g.titel)}" aria-expanded="true"><span>${esc(g.titel)}</span><span class="gruppe-pfeil" aria-hidden="true">▾</span></button>${g.eintraege.map((e) => `<a href="#/${e.route}" data-tab="${e.route}" data-in-gruppe="${esc(g.titel)}" class="nur-breit tab-unter"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span>${zaehler(e)}</a>`).join('')}`).join('')}
+    <a href="#/einstellungen" data-tab="einstellungen" class="nur-breit tab-einst"><span class="tab-icon">⚙</span><span>Einstellungen</span></a>
     <a href="#/profil" data-tab="profil" class="tab-menue"><span class="tab-icon">☰</span><span>Menü</span>${menue().some((g) => g.eintraege.some((e) => e.route === 'postfach')) ? '<span class="zaehler nur-schmal" data-pf-zaehler hidden></span>' : ''}</a>`;
   zeigeGruppen();
+  zeigeNavZaehler();
 }
 
 function geheZu(hash) {
@@ -1203,13 +1256,18 @@ let suchText = '';
 // Projektliste: laufende, Archiv (bezahlt) oder Abgelehnte - je ein eigener Bereich
 let projektBereich = 'laufend';
 let sucheFokussieren = false;
+// Nach dem Seitenwechsel einen Knopf auslösen (z. B. „＋ Neuer Kunde“ aus der Auswahl „Neu anlegen“)
+let nachRouteKlick = '';
 let eigeneDatenGeprueft = null;
 
 const istArchiviert = (p) => p.status === 'bezahlt';
 const istAbgelehnt = (p) => p.status === 'abgelehnt';
 const bereichVon = (p) => (istArchiviert(p) ? 'archiv' : istAbgelehnt(p) ? 'abgelehnt' : 'laufend');
 
-async function renderProjekte() {
+let startModus = 'heute';
+async function renderProjekte(modus = startModus) {
+  startModus = modus;
+  const heuteModus = modus === 'heute';
   const vertraege = await vertraegeBeimStart();
   if (vertraege.neu.length) toast(`${vertraege.neu.length} Vertragsrechnung${vertraege.neu.length === 1 ? '' : 'en'} automatisch erstellt: ${vertraege.neu.map((p) => p.rechnung.nummer).join(', ')}`, 'ok');
   const vHinweis = vertraege.hinweis;
@@ -1220,6 +1278,14 @@ async function renderProjekte() {
   const [projekte, preise, kunden, inventar] = await Promise.all([store.list('projekte'), store.list('preise'), store.list('kunden'), store.list('inventar').catch(() => [])]);
   projekte.sort((a, b) => (b.geaendertAm || '').localeCompare(a.geaendertAm || ''));
   const kundenById = Object.fromEntries(kunden.map((k) => [k.id, k]));
+  const [tafTermine, team, zeitenAlle] = await Promise.all([
+    tafel.termine().catch(() => []), tafel.mitarbeiter().catch(() => []),
+    heuteModus ? zeitQuelle.liste().catch(() => []) : Promise.resolve([]),
+  ]);
+  const eintraegeAlle = plantafelEintraege({ termine: tafTermine, kiProjekte: projekte, kiKunden: kunden });
+  const einsaetzeHeute = tagesEinsaetze({ eintraege: eintraegeAlle, mitarbeiter: team, heute: heuteIso() });
+  const geplant = geplanteProjekte(eintraegeAlle, heuteIso());
+  setzeNavZaehler(projekte, geplant);
 
   const schritte = [
     { titel: 'Betrieb einrichten', erledigt: betriebVollstaendig(betrieb), href: '#/firma' },
@@ -1264,6 +1330,17 @@ async function renderProjekte() {
   for (const f of umfrageAn ? [] : bewertungFaellig(projekte, { heute: heuteIso(), link: betrieb.bewertungLink })) {
     aufgaben.push({ art: 'bewertung', projekt: f.projekt, titel: 'Um Bewertung bitten', sub: `bezahlt ${f.tage ? `vor ${f.tage} Tag${f.tage === 1 ? '' : 'en'}` : 'heute'}` });
   }
+  if (!mitarbeiterModus) {
+    for (const b of begehungsHinweise(projekte, heuteIso())) {
+      aufgaben.push(b.art === 'befunde'
+        ? { art: 'begehung', projekt: b.projekt, href: `#/altbau/${encodeURIComponent(b.projekt.id)}`, titel: `${b.anzahl} neue${b.anzahl === 1 ? 'r' : ''} Befund${b.anzahl === 1 ? '' : 'e'} aus der Begehung`, sub: `abgehakt von ${b.von}` }
+        : { art: 'begehung', projekt: b.projekt, href: `#/altbau/${encodeURIComponent(b.projekt.id)}`, titel: 'Begehung ohne Sanierungsangebot', sub: `${b.anzahl} Befund${b.anzahl === 1 ? '' : 'e'} · Angebot daraus erstellen` });
+    }
+    for (const x of stilleProjekte(projekte, heuteIso(), 30).slice(0, 5)) {
+      aufgaben.push({ art: 'still', projekt: x.projekt, titel: `Seit ${x.tage} Tagen still`, sub: STATUS[x.projekt.status] || '' });
+    }
+  }
+  if (heuteModus) for (let i = aufgaben.length - 1; i >= 0; i--) if (aufgaben[i].art === 'termin') aufgaben.splice(i, 1);
   const ueberfaelligIds = new Set(aufgaben.filter((a) => a.art === 'mahnen').map((a) => a.projekt.id));
   const termineBald = naechsteTermine(projekte);
   const versandOffen = offeneVersaende(projekte);
@@ -1309,26 +1386,12 @@ async function renderProjekte() {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨' };
-  const kachel = (titel, wert, sub, warn = false) => `<div class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</div>`;
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤' };
+  const kachel = (titel, wert, sub, warn = false, href = '') => `<${href ? `a href="${href}"` : 'div'} class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</${href ? 'a' : 'div'}>`;
 
-  view.innerHTML = `
-    <h1 class="h1">Übersicht</h1>
-    ${DEMO_MODUS ? '<p class="hinweis-band">Demo-Modus: Daten werden nur in diesem Browser gespeichert.</p>' : ''}
-    ${eigeneDaten ? `<div class="hinweis-band uebernahme">Du hast noch eigene Daten aus der Zeit vor dem gemeinsamen Bestand (${eigeneDaten.projekte} Projekte, ${eigeneDaten.kunden} Kunden). Sie sind für die anderen nicht sichtbar. <button type="button" class="btn klein" id="uebernehmen">In den gemeinsamen Bestand übernehmen</button></div>` : ''}
-    ${projekte.length ? `<div class="kacheln">
-      ${kachel('Offene Forderungen', formatEuro(kz.offen), kz.ueberfaellig ? `davon ${formatEuro(kz.ueberfaellig)} überfällig` : `${kz.offenAnzahl} Rechnung${kz.offenAnzahl === 1 ? '' : 'en'}`, kz.ueberfaellig > 0)}
-      ${kachel('Auftragsbestand', formatEuro(kz.auftragsbestand), `${kz.auftraege} Auftr${kz.auftraege === 1 ? 'ag' : 'äge'} · netto`)}
-      ${kachel('Offene Angebote', formatEuro(kz.angeboteOffen), `${kz.angeboteOffenAnzahl} Angebot${kz.angeboteOffenAnzahl === 1 ? '' : 'e'} · netto`)}
-      ${kz.einbehalte ? kachel('Einbehalte', formatEuro(kz.einbehalte), 'noch auszuzahlen') : kachel('Annahmequote', kz.quote === null ? '–' : `${kz.quote} %`, 'angenommene Angebote')}
-    </div>` : ''}
-    <div class="uebersicht-kopf">
-    <div id="web-anfragen"></div>
-    <div id="portal-post"></div>
-    <div id="chat-post"></div>
-    <div id="anfragen"></div>
-    ${aufgaben.length || vHinweis || vAnpassungen.length || versandOffen.length || nachfassOffen.length || mahnOffen.length || kalOffen || invFaellig.length || anlFaellig.length || asHinweise.length || azHinweise.length || todoFaellig.length ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length}</span></div>
+  const brauchtAnzahl = aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length;
+  const brauchtHtml = `${aufgaben.length || vHinweis || vAnpassungen.length || versandOffen.length || nachfassOffen.length || mahnOffen.length || kalOffen || invFaellig.length || anlFaellig.length || asHinweise.length || azHinweise.length || todoFaellig.length ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${brauchtAnzahl}</span></div>
       <div class="karte" style="margin-bottom:22px">
         ${kalOffen ? '<div class="zeile aufgabe aufgabe-kalender"><button type="button" class="zeile-link" id="kalender-offen"><span class="aufgabe-icon" aria-hidden="true">🗓</span><span class="zeile-main"><span class="zeile-titel">Termine in den Google-Kalender übertragen</span><span class="zeile-sub">Termine wurden geändert · Google-Verbindung abgelaufen</span></span></button><span class="pfeil">›</span></div>' : ''}
         ${versandOffen.length ? `<div class="zeile aufgabe aufgabe-versand"><button type="button" class="zeile-link" id="versand-offen"><span class="aufgabe-icon" aria-hidden="true">✉️</span><span class="zeile-main"><span class="zeile-titel">${versandOffen.length} Rechnung${versandOffen.length === 1 ? '' : 'en'} per E-Mail senden</span><span class="zeile-sub">${esc(versandOffen.map((x) => x.beleg.nummer).slice(0, 4).join(', '))} · Google-Verbindung fehlte</span></span></button><span class="pfeil">›</span></div>` : ''}
@@ -1344,7 +1407,7 @@ async function renderProjekte() {
         ${vHinweis ? `<div class="zeile aufgabe aufgabe-vertrag"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${vHinweis.anzahlFaellig} Vertragsrechnung${vHinweis.anzahlFaellig === 1 ? '' : 'en'} fällig</span><span class="zeile-sub">${esc(vHinweis.faellig.map((x) => x.v.titel).slice(0, 3).join(', '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${aufgaben.slice(0, 8).map((a) => `
           <div class="zeile aufgabe aufgabe-${esc(a.art)}">
-            <a class="zeile-link" href="#/p/${encodeURIComponent(a.projekt.id)}">
+            <a class="zeile-link" href="${a.href || `#/p/${encodeURIComponent(a.projekt.id)}`}">
               <span class="aufgabe-icon" aria-hidden="true">${AUFGABE_ICON[a.art] || '•'}</span>
               <span class="zeile-main"><span class="zeile-titel">${esc(a.titel)}${a.betrag ? ` · ${esc(formatEuro(a.betrag))}` : ''}</span>
               <span class="zeile-sub">${esc(kundenName(kundenById[a.projekt.kundeId]) || anzeigeTitel(a.projekt))}${a.sub ? ` · ${esc(a.sub)}` : ''}</span></span>
@@ -1352,19 +1415,20 @@ async function renderProjekte() {
             ${a.art === 'nachfassen' ? `<button type="button" class="btn sekundaer klein-btn" data-nachgefasst="${esc(a.projekt.id)}" title="Heute nachgefasst">✓ Erledigt</button>`
     : a.art === 'bewertung' ? `<button type="button" class="btn sekundaer klein-btn" data-bewertung="${esc(a.projekt.id)}">⭐ Anfragen</button>`
       : a.art === 'erinnerung' ? `<button type="button" class="btn sekundaer klein-btn" data-erinnern="${esc(a.projekt.id)}" data-termin="${esc(a.termin.id)}">🔔 Senden</button>`
-      : a.art === 'umfrage' || a.art === 'kritik' ? `<button type="button" class="btn sekundaer klein-btn" data-umfrage="${esc(a.projekt.id)}">${a.art === 'kritik' ? 'Ansehen' : '📝 Senden'}</button>` : '<span class="pfeil">›</span>'}
+      : a.art === 'umfrage' || a.art === 'kritik' ? `<button type="button" class="btn sekundaer klein-btn" data-umfrage="${esc(a.projekt.id)}">${a.art === 'kritik' ? 'Ansehen' : '📝 Senden'}</button>`
+      : a.art === 'still' ? `<button type="button" class="btn sekundaer klein-btn" data-still="${esc(a.projekt.id)}" title="In 30 Tagen wieder erinnern">⏰ Später</button>` : '<span class="pfeil">›</span>'}
           </div>`).join('')}
         ${aufgaben.length > 8 ? `<p class="mute klein" style="margin:8px 12px">… und ${aufgaben.length - 8} weitere</p>` : ''}
-      </div></div>` : ''}
-    ${termineBald.length ? `<div>
+      </div></div>` : ''}`;
+  const termineHtml = `${termineBald.length ? `<div>
       <div class="label"><span>📅 Nächste Termine</span><span><button type="button" class="rund klein-rund" id="alle-ics" aria-label="Alle in den Kalender">⤓</button></span></div>
       <div class="karte" style="margin-bottom:22px">${termineBald.slice(0, 6).map((t) => `
         <a class="zeile" href="#/p/${encodeURIComponent(t.projekt.id)}">
           <span class="termin-datum"><b>${esc(formatDatum(t.datum).slice(0, 2))}</b><span>${esc(MONAT_KURZ[Number(t.datum.slice(5, 7)) - 1])}</span></span>
           <span class="zeile-main"><span class="zeile-titel">${esc(t.titel)}${t.von ? ` · ${esc(t.von)}${t.bis ? `–${esc(t.bis)}` : ''}` : ''}</span><span class="zeile-sub">${esc(anzeigeTitel(t.projekt))}${t.projekt.ort ? ` · ${esc(t.projekt.ort)}` : ''}</span></span>
           <span class="pfeil">›</span>
-        </a>`).join('')}</div></div>` : ''}
-    ${zeigeOnboarding ? `<div>
+        </a>`).join('')}</div></div>` : ''}`;
+  const onboardingHtml = `${zeigeOnboarding ? `<div>
       <div class="label"><span>Erste Schritte</span><span>${erledigt}/${schritte.length}<button type="button" class="rund klein-rund" id="onb-zu" aria-label="Ausblenden">✕</button></span></div>
       <div class="karte" style="margin-bottom:26px">
         ${schritte.map((s) => `
@@ -1373,10 +1437,8 @@ async function renderProjekte() {
             <span class="zeile-main"><span class="zeile-titel">${esc(s.titel)}</span>${s.erledigt || !s.sub ? '' : `<span class="zeile-sub">${esc(s.sub)}</span>`}</span>
             ${s.erledigt ? '' : '<span class="pfeil">›</span>'}
           </a>`).join('')}
-      </div></div>` : ''}
-    </div>
-    <section class="plantafel-bereich" id="plantafel" aria-label="Plantafel"></section>
-    ${projekte.length === 0 ? `
+      </div></div>` : ''}`;
+  const projekteHtml = `${projekte.length === 0 ? `
       <div class="leer">
         <div class="leer-icon">📐</div>
         <p>Noch keine Projekte.<br>Beschreibe deinen ersten Auftrag – die KI kalkuliert ihn.</p>
@@ -1393,6 +1455,98 @@ async function renderProjekte() {
         ${projekte.some(istAbgelehnt) ? `<button type="button" class="chip ${projektBereich === 'abgelehnt' ? '' : 'grau'}" data-bereich="abgelehnt" aria-pressed="${projektBereich === 'abgelehnt'}">✕ Abgelehnt ${projekte.filter(istAbgelehnt).length}</button>` : ''}
       </div>
       <div id="projekt-bereich"></div>`}`;
+  const hinweiseHtml = `${DEMO_MODUS ? '<p class="hinweis-band">Demo-Modus: Daten werden nur in diesem Browser gespeichert.</p>' : ''}
+    ${eigeneDaten ? `<div class="hinweis-band uebernahme">Du hast noch eigene Daten aus der Zeit vor dem gemeinsamen Bestand (${eigeneDaten.projekte} Projekte, ${eigeneDaten.kunden} Kunden). Sie sind für die anderen nicht sichtbar. <button type="button" class="btn klein" id="uebernehmen">In den gemeinsamen Bestand übernehmen</button></div>` : ''}`;
+  if (heuteModus) {
+    const tz = tagesZahlen({ projekte, einsaetze: einsaetzeHeute, zeiten: zeitenAlle, mitarbeiter: team, heute: heuteIso(), laufMinuten, geplant });
+    const vorname = String(betrieb.inhaber || '').trim().split(/\s+/)[0] || '';
+    const angeboteOffen = projekte.filter((p) => !p._geloescht && p.status === 'versendet' && p.angebot)
+      .sort((a, b) => String(b.angebot.datum || '').localeCompare(String(a.angebot.datum || '')));
+    const postenOffen = offenePosten(projekte.filter((p) => !p._geloescht), heuteIso());
+    const tageSeit = (d) => Math.max(0, Math.round((new Date(`${heuteIso()}T12:00:00Z`) - new Date(`${String(d).slice(0, 10)}T12:00:00Z`)) / 864e5));
+    const teamAktiv = team.filter((m) => !m.ausgeschieden);
+    view.innerHTML = `
+    <div class="start-kopf">
+      <div><h1 class="h1">${esc(begruessung(new Date().getHours()))}${vorname ? `, ${esc(vorname)}` : ''}</h1>
+        <p class="mute start-datum">${esc(datumsZeile(heuteIso()))} · ${brauchtAnzahl ? `<b>${brauchtAnzahl} ${brauchtAnzahl === 1 ? 'Sache wartet' : 'Sachen warten'} auf dich</b>` : 'nichts Dringendes offen'}</p></div>
+      <div class="start-aktionen">
+        <button type="button" class="btn sekundaer" data-neu="auftrag">Neuer Auftrag</button>
+        <button type="button" class="btn" data-neu="angebot">Neues Angebot</button>
+        <button type="button" class="rund" data-neu-wahl aria-label="Weitere: mit KI kalkulieren, Störung, Begehung, Kunde">⋯</button>
+      </div>
+    </div>
+    ${hinweiseHtml}
+    <div class="kacheln start-zahlen">
+      ${kachel('Heute abrechenbar', formatEuro(tz.abrechenbar), tz.abrechenbarAnzahl ? `${tz.abrechenbarAnzahl} Auftr${tz.abrechenbarAnzahl === 1 ? 'ag' : 'äge'} fertig, ohne Rechnung` : 'Fertige Aufträge erscheinen hier', false, '#/auftraege/fertig')}
+      ${kachel('Termine heute', tz.termine ? `${tz.erledigt}/${tz.termine}` : '0', tz.termine ? 'erledigt' : 'Heute ist nichts eingeplant', false, '#/plantafel')}
+      ${kachel('Eingeplant', stdText(tz.geplantMin), tz.eingeplant ? `${tz.eingeplant} Mitarbeiter heute` : teamAktiv.length ? 'Niemand eingeplant' : 'Team unter Mitarbeiter anlegen', false, '#/plantafel')}
+      ${kachel('Erfasste Zeit', stdText(tz.erfasstMin), tz.laufen ? `${tz.laufen} Stempeluhr${tz.laufen === 1 ? ' läuft' : 'en laufen'}` : 'heute gebucht', false, '#/team')}
+    </div>
+    <div class="start-raster">
+      <div class="start-haupt">
+        ${brauchtHtml || `<div><div class="label"><span>Braucht dich</span></div><div class="karte leer-karte" style="margin-bottom:22px"><p class="mute">Nichts offen – alles erledigt. ✓</p></div></div>`}
+        <section class="baustelle-heute" aria-label="Heute auf der Baustelle">
+          <div class="label"><span>Heute auf der Baustelle${einsaetzeHeute.length ? ` <small>${einsaetzeHeute.length}</small>` : ''}</span>
+            <span class="label-rechts">${teamAktiv.length > 1 ? `<select id="bh-wer" class="klein-select" aria-label="Mitarbeiter wählen"><option value="">Alle Mitarbeiter</option>${teamAktiv.map((m) => `<option value="${esc(m.id)}">${esc(m.name || 'Mitarbeiter')}</option>`).join('')}</select>` : ''}<a href="#/plantafel">Plantafel ›</a></span></div>
+          <div class="karte bh-karte"><div id="heute-karte"></div><div id="bh-liste"></div></div>
+        </section>
+        ${onboardingHtml}
+      </div>
+      <aside class="start-seite">
+        <a class="karte zeile alle-projekte nur-schmal-block" href="#/uebersicht"><span class="menue-icon" aria-hidden="true">▦</span><span class="zeile-main"><span class="zeile-titel">Alle Projekte und Kennzahlen</span><span class="zeile-sub">${projekte.filter((p) => !p._geloescht && !p.archiviert).length} Projekte · Umsatz · Forderungen</span></span><span class="pfeil">›</span></a>
+        <div id="web-anfragen"></div>
+        <div id="portal-post"></div>
+        <div id="chat-post"></div>
+        <div id="anfragen"></div>
+        <div>
+          <div class="label"><span>Offene Angebote${angeboteOffen.length ? ` <small>${angeboteOffen.length}</small>` : ''}</span><a href="#/angebote">Alle anzeigen</a></div>
+          <div class="karte" style="margin-bottom:22px">${angeboteOffen.length ? angeboteOffen.slice(0, 4).map((p) => `
+            <a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="zeile-main"><span class="zeile-titel ellipsis">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc([kundenName(kundenById[p.kundeId]), p.angebot.nummer, p.angebot.datum ? `seit ${tageSeit(p.angebot.datum)} Tagen` : ''].filter(Boolean).join(' · '))}</span></span><span class="betrag">${esc(formatEuro(summen(p.angebot.positionen || p.ergebnis?.positionen || [], steuerFuer(betrieb, p)).netto))}</span></a>`).join('')
+            : '<div class="leer-karte"><p class="mute">Keine offenen Angebote</p><button type="button" class="btn sekundaer" data-neu="angebot">📄 Angebot erstellen</button></div>'}</div>
+        </div>
+        <div>
+          <div class="label"><span>Offene Rechnungen${postenOffen.length ? ` <small>${postenOffen.length}</small>` : ''}</span><a href="#/rechnungen">Alle anzeigen</a></div>
+          <div class="karte" style="margin-bottom:22px">${postenOffen.length ? postenOffen.slice(0, 4).map((o) => `
+            <a class="zeile" href="#/p/${encodeURIComponent(o.projekt.id)}"><span class="zeile-main"><span class="zeile-titel ellipsis">${esc(`${o.art === 'abschlag' ? 'Abschlag' : 'Rechnung'} ${o.beleg.nummer || ''}`)}</span><span class="zeile-sub ${o.ueberfaellig ? 'rot' : ''}">${esc([kundenName(kundenById[o.projekt.kundeId]) || anzeigeTitel(o.projekt), o.ueberfaellig ? `überfällig seit ${o.ueberfaellig} Tag${o.ueberfaellig === 1 ? '' : 'en'}` : o.beleg.faelligAm ? `fällig ${formatDatum(o.beleg.faelligAm)}` : ''].filter(Boolean).join(' · '))}</span></span><span class="betrag">${esc(formatEuro(o.betrag))}</span></a>`).join('')
+            : `<div class="leer-karte"><p class="mute">Keine offenen Rechnungen</p>${tz.abrechenbarAnzahl ? '<a class="btn sekundaer" href="#/auftraege/fertig">🧾 Fertige Aufträge abrechnen</a>' : ''}</div>`}</div>
+        </div>
+        ${termineHtml}
+      </aside>
+    </div>`;
+  } else {
+    const zArt = START_ZEITRAEUME.some(([k]) => k === localStorage.getItem('kk-zeitraum')) ? localStorage.getItem('kk-zeitraum') : 'monat';
+    const zr = startZeitraum(zArt, heuteIso());
+    const kzz = kennzahlenZeitraum(projekte, { ...zr, heute: heuteIso() });
+    const monate = zArt === 'monat' ? [] : umsatzMonate(projekte, zr);
+    const maxM = Math.max(1, ...monate.map((m) => m.netto));
+    let aus = null;
+    try { aus = team.some((m) => !m.ausgeschieden) ? kapazitaetWochen({ mitarbeiter: team, eintraege: eintraegeAlle, start: heuteIso(), wochen: 1, land: betrieb.bundesland || 'NW' })[0]?.summe : null; } catch { aus = null; }
+    view.innerHTML = `
+    <div class="start-kopf">
+      <div><h1 class="h1">Übersicht</h1><p class="mute start-datum">Kennzahlen für ${esc(zr.titel)} · offene Beträge und Bestand zum heutigen Tag</p></div>
+      <div class="segment zeitraum-wahl" role="radiogroup" aria-label="Zeitraum">${START_ZEITRAEUME.map(([k, t]) => `<label><input type="radio" name="zeitraum" value="${k}" ${k === zArt ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+    </div>
+    ${hinweiseHtml}
+    <div class="kacheln kacheln-5">
+      ${kachel(`Umsatz ${zr.titel}`, formatEuro(kzz.umsatz), kzz.rechnungen ? `${kzz.rechnungen} Rechnung${kzz.rechnungen === 1 ? '' : 'en'} · netto` : 'Erscheint nach der ersten Rechnung', false, '#/rechnungen')}
+      ${kachel('Offene Forderungen', formatEuro(kzz.offen), kzz.ueberfaellig ? `davon ${formatEuro(kzz.ueberfaellig)} überfällig` : kzz.offenAnzahl ? `${kzz.offenAnzahl} Rechnung${kzz.offenAnzahl === 1 ? '' : 'en'}` : 'alle Rechnungen bezahlt', kzz.ueberfaellig > 0, '#/rechnungen')}
+      ${kachel('Auftragsbestand', formatEuro(kzz.auftragsbestand), kzz.auftraege ? `${kzz.auftraege} Auftr${kzz.auftraege === 1 ? 'ag' : 'äge'} · netto` : 'Erscheint nach dem ersten Auftrag', false, '#/auftraege')}
+      ${kachel('Offene Angebote', formatEuro(kzz.angeboteOffen), kzz.angeboteOffenAnzahl ? `${kzz.angeboteOffenAnzahl} Angebot${kzz.angeboteOffenAnzahl === 1 ? '' : 'e'} · netto` : 'Erscheint nach dem ersten Angebot', false, '#/angebote')}
+      ${kachel('Auslastung diese Woche', aus?.auslastung == null ? '–' : `${aus.auslastung} %`, aus?.auslastung == null ? 'Erscheint, sobald dein Team angelegt ist' : `${String(aus.geplant).replace('.', ',')} von ${String(aus.verfuegbar).replace('.', ',')} Personentagen verplant`, false, '#/kapazitaet')}
+    </div>
+    <div class="uebersicht-zeile">
+      ${monate.length ? `<div class="karte umsatz-karte"><div class="label"><span>Umsatz je Monat</span><span>netto</span></div>
+        <div class="umsatz-balken" role="img" aria-label="Umsatz je Monat">${monate.map((m) => `<div class="ub-spalte" title="${esc(`${m.monat}: ${formatEuro(m.netto)}`)}"><span class="ub-balken" style="height:${Math.round((m.netto / maxM) * 100)}%"></span><span class="ub-monat">${esc(MONAT_KURZ[Number(m.monat.slice(5, 7)) - 1])}</span></div>`).join('')}</div></div>` : ''}
+      <div class="karte angebote-zr"><div class="label"><span>Angebote ${esc(zr.titel)}</span><a href="#/angebote">Alle</a></div>
+        <div class="zr-werte">
+          <div><b>${kzz.angebote}</b><span>erstellt</span></div>
+          <div><b>${esc(formatEuro(kzz.angebotsvolumen))}</b><span>Volumen netto</span></div>
+          <div><b>${kzz.quote === null ? '–' : `${kzz.quote} %`}</b><span>Annahmequote (ohne offene)</span></div>
+          <div><b>${esc(formatEuro(kzz.gewonnen))}</b><span>gewonnen netto</span></div>
+        </div></div>
+    </div>
+    ${projekteHtml}`;
+  }
 
   const projektKarte = (p) => {
     const sum = p.ergebnis ? summen(p.ergebnis.positionen, steuerFuer(betrieb, p)) : null;
@@ -1510,6 +1664,15 @@ async function renderProjekte() {
     if (p) umfrageSheet(p);
   }));
   view.querySelector('#alle-ics')?.addEventListener('click', () => ladeKalender(termineBald, 'Termine.ics'));
+  view.querySelectorAll('[data-still]').forEach((b) => b.addEventListener('click', async () => {
+    const p = projekte.find((x) => x.id === b.dataset.still);
+    if (!p) return;
+    try { await speichereProjekt({ ...p }); toast('In 30 Tagen erinnere ich dich wieder.', 'ok'); renderProjekte(); } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  view.querySelectorAll('[data-neu]').forEach((b) => b.addEventListener('click', () => auftragNeuSheet(b.dataset.neu)));
+  view.querySelectorAll('.start-aktionen [data-neu-wahl]').forEach((b) => b.addEventListener('click', () => neuWahlSheet()));
+  view.querySelectorAll('input[name="zeitraum"]').forEach((r) => r.addEventListener('change', () => { localStorage.setItem('kk-zeitraum', r.value); renderProjekte(); }));
+  if (heuteModus) baustelleHeute(view, { einsaetze: einsaetzeHeute, projekte });
   view.querySelector('#versand-offen')?.addEventListener('click', () => versandSheet());
   view.querySelector('#nachfass-offen')?.addEventListener('click', () => nachfassSheet());
   view.querySelectorAll('[data-todo]').forEach((b) => b.addEventListener('click', () => aufgabeSheet(todo.find((a) => a.id === b.dataset.todo))));
@@ -1533,6 +1696,58 @@ async function renderProjekte() {
     localStorage.setItem(ONBOARDING_KEY, '1');
     renderProjekte();
   });
+}
+
+/** „Heute auf der Baustelle“: Karte mit den Einsätzen des Tages und Liste darunter, Filter je Mitarbeiter. */
+function baustelleHeute(host, { einsaetze, projekte }) {
+  const kartenEl = host.querySelector('#heute-karte');
+  const listeEl = host.querySelector('#bh-liste');
+  const wer = host.querySelector('#bh-wer');
+  if (!kartenEl || !listeEl) return;
+  const pById = Object.fromEntries(projekte.map((p) => [p.id, p]));
+  const adresse = (e) => e.ort || pById[e.kiProjektId]?.ort || '';
+  const firma = [betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const heimat = () => { const g = firma ? geoGemerkt(firma) : null; return g ? { lat: g.lat, lng: g.lng, z: 10 } : undefined; };
+  const punkte = () => {
+    const id = wer?.value || '';
+    return einsaetze.filter((e) => !id || e.mitarbeiterIds.includes(id)).map((e, i) => {
+      const g = adresse(e) ? geoGemerkt(adresse(e)) : null;
+      return {
+        e, nr: i + 1, lat: g?.lat, lng: g?.lng, titel: e.titel,
+        sub: [e.zeit ? `${e.zeit} Uhr` : '', e.kunde, adresse(e), e.team.map((t) => t.name).join(', ')].filter(Boolean).join(' · '),
+        farbe: e.team[0]?.farbe || '', href: e.kiProjektId ? `#/p/${encodeURIComponent(e.kiProjektId)}` : '#/plantafel',
+      };
+    });
+  };
+  let karte = null;
+  const zeichneListe = (liste) => {
+    listeEl.innerHTML = liste.length ? liste.map((x) => `
+      <a class="zeile bh-zeile" href="${esc(x.href)}" data-bh="${x.nr - 1}">
+        <span class="bh-nr" style="--f:${esc(x.farbe || 'var(--akzent)')}">${x.nr}</span>
+        <span class="zeile-main"><span class="zeile-titel">${x.e.zeit ? `${esc(x.e.zeit)} · ` : ''}${esc(x.titel)}</span><span class="zeile-sub">${esc([x.e.kunde, adresse(x.e)].filter(Boolean).join(' · ') || 'ohne Adresse')}${adresse(x.e) && !Number.isFinite(x.lat) && geoGemerkt(adresse(x.e)) === null ? ' · Adresse nicht gefunden' : ''}</span></span>
+        <span class="bh-team">${x.e.team.map((t) => `<span class="bh-person"><span class="ma-punkt" style="background:${esc(t.farbe || '#94a3b8')}"></span>${esc(String(t.name).split(' ')[0])}</span>`).join('') || '<span class="mute klein">nicht zugeteilt</span>'}</span>
+      </a>`).join('')
+      : `<p class="mute bh-leer">${einsaetze.length ? 'Für diesen Mitarbeiter ist heute nichts eingeplant.' : 'Heute ist nichts eingeplant.'} <a href="#/plantafel">Zur Plantafel ›</a></p>`;
+  };
+  const neu = () => {
+    const liste = punkte();
+    zeichneListe(liste);
+    if (!karte) karte = zeichneKarte(kartenEl, { punkte: liste, hoehe: 320, leer: heimat() });
+    else karte.setze(liste);
+  };
+  neu();
+  wer?.addEventListener('change', neu);
+  // Adressen ohne Koordinaten nacheinander suchen (OpenStreetMap, höchstens 1 je Sekunde, danach auf dem Gerät gemerkt)
+  const offen = [...new Set([firma, ...einsaetze.map(adresse)].filter((a) => a && geoGemerkt(a) === undefined))].slice(0, 12);
+  if (!offen.length) return;
+  (async () => {
+    for (const a of offen) {
+      try { await geocode(a); } catch { break; }
+      if (!kartenEl.isConnected) return;
+      if (a === firma && !einsaetze.length) { karte = null; kartenEl.innerHTML = ''; }
+      neu();
+    }
+  })();
 }
 
 /** Board: Karten per Ziehen (Maus) in eine andere Spalte verschieben. */
@@ -1562,6 +1777,410 @@ function bindeBoard(bereich, projekte) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Neu anlegen (＋): Auswahl, Angebot selbst erstellen, Auftrag direkt
+// ---------------------------------------------------------------------------
+function neuWahlSheet() {
+  const s = sheet(`<h3>Was möchtest du anlegen?</h3>
+    <div class="neu-wahl">
+      <button type="button" data-w="angebot"><span class="nw-icon">📄</span><b>Angebot selbst erstellen</b><span>Positionen aus Material & Leistungen, Bausteinen oder frei eingeben</span></button>
+      <button type="button" data-w="ki"><span class="nw-icon">✨</span><b>Mit KI kalkulieren</b><span>Auftrag beschreiben, Fotos machen – die KI rechnet Zeit und Material</span></button>
+      <button type="button" data-w="auftrag"><span class="nw-icon">🔧</span><b>Auftrag direkt</b><span>Ohne Angebot: Kunde, Termin und Team – danach Zeiten buchen und abrechnen</span></button>
+      <button type="button" data-w="stoerung"><span class="nw-icon">🚨</span><b>Störung aufnehmen</b><span>Kundendienst mit Dringlichkeit und Einsatz</span></button>
+      <button type="button" data-w="begehung"><span class="nw-icon">🏚️</span><b>Begehung starten</b><span>Altbau prüfen, Befunde in der Mitarbeiter-App, Sanierungsangebot</span></button>
+      <button type="button" data-w="planung"><span class="nw-icon">📐</span><b>Elektroplanung</b><span>Leitungsbedarf, Verteiler, Wärmepumpe, KNX … für ein Projekt</span></button>
+      <button type="button" data-w="kunde"><span class="nw-icon">👤</span><b>Kunde anlegen</b><span>Neue Kundenakte</span></button>
+      <button type="button" data-w="aufgabe"><span class="nw-icon">✅</span><b>Aufgabe</b><span>To-do mit Fälligkeit und Zuständigem</span></button>
+    </div>`);
+  s.querySelectorAll('[data-w]').forEach((b) => b.addEventListener('click', async () => {
+    const w = b.dataset.w;
+    schliesseSheet();
+    if (w === 'angebot' || w === 'auftrag') auftragNeuSheet(w);
+    else if (w === 'ki') geheZu('#/neu');
+    else if (w === 'stoerung') kdNeuSheet((await store.list('kunden')).filter((k) => !k._geloescht));
+    else if (w === 'begehung') geheZu('#/elektroplanung/altbau');
+    else if (w === 'planung') geheZu('#/elektroplanung');
+    else if (w === 'kunde') { nachRouteKlick = '#neu'; geheZu('#/kunden'); }
+    else if (w === 'aufgabe') { nachRouteKlick = '#aufgabe-neu'; geheZu('#/aufgaben'); }
+  }));
+}
+
+/** Angebot ohne KI oder Auftrag ohne Angebot anlegen und das Projekt öffnen. */
+async function auftragNeuSheet(art = 'angebot', { danach = null } = {}) {
+  const auftrag = art === 'auftrag';
+  const kunden = (await store.list('kunden')).filter((k) => !k._geloescht);
+  let ma = [];
+  if (auftrag) { try { ma = (await tafel.mitarbeiter()).filter((m) => !m.ausgeschieden); } catch { /* ohne Team */ } }
+  const namen = kunden.map((k) => ({ k, n: `${kundenName(k)}${k.ort ? ` (${k.ort})` : ''}` })).sort((a, b) => a.n.localeCompare(b.n, 'de'));
+  const s = sheet(`<h3>${auftrag ? '🔧 Neuer Auftrag' : '📄 Neues Angebot'}</h3>
+    <p class="mute klein" style="margin-top:-6px">${auftrag ? 'Ohne Angebot direkt loslegen: Termin und Team eintragen, dann Zeiten und Material buchen und abrechnen.' : 'Ohne KI: Positionen selbst eintragen oder aus Material & Leistungen und Bausteinen wählen.'}</p>
+    <form id="anf" class="stack">
+      <label class="feld"><span>Kunde</span><input name="kunde" list="anf-kunden" autocomplete="off" placeholder="Name eingeben …" ${auftrag ? 'required' : ''}><datalist id="anf-kunden">${namen.map((x) => `<option value="${esc(x.n)}">`).join('')}</datalist></label>
+      <div id="anf-neukunde" hidden>
+        <p class="mute klein">Neuer Kunde – wird in der Kundenliste angelegt.</p>
+        <div class="reihe"><label class="feld"><span>Telefon</span><input name="kTelefon" type="tel"></label><label class="feld"><span>E-Mail</span><input name="kEmail" type="email"></label></div>
+        <label class="feld"><span>Straße</span><input name="kStrasse"></label>
+        <div class="reihe"><label class="feld"><span>PLZ</span><input name="kPlz" inputmode="numeric" maxlength="5"></label><label class="feld"><span>Ort</span><input name="kOrt"></label></div>
+      </div>
+      <label class="feld"><span>${auftrag ? 'Was ist zu tun?' : 'Betreff'}</span><input name="titel" required placeholder="z. B. Unterverteilung im Keller erneuern"></label>
+      <label class="feld"><span>Adresse der Baustelle</span><input name="ort" placeholder="leer = Adresse des Kunden"></label>
+      ${auftrag ? `<div class="reihe"><label class="feld"><span>Termin (optional)</span><input type="date" name="datum"></label><label class="feld"><span>Uhrzeit</span><input type="time" name="von"></label></div>
+      ${ma.length ? `<div class="label">Wer macht es?</div><div class="chips-wrap">${ma.map((m) => `<label class="chip-radio"><input type="checkbox" name="ma_${esc(m.id)}"><span>${esc(m.name)}</span></label>`).join('')}</div>` : ''}` : ''}
+      <button class="btn block" type="submit">${auftrag ? 'Auftrag anlegen' : 'Angebot anlegen und Positionen eintragen'}</button>
+      ${auftrag ? '' : '<button type="button" class="text-knopf" id="anf-ki" style="margin-top:4px">Lieber mit KI kalkulieren ›</button>'}
+    </form>`);
+  const form = s.querySelector('#anf');
+  const gefunden = () => namen.find((x) => x.n === form.kunde.value.trim())?.k || kunden.find((k) => kundenName(k).toLowerCase() === form.kunde.value.trim().toLowerCase()) || null;
+  const pruefeKunde = () => { s.querySelector('#anf-neukunde').hidden = !form.kunde.value.trim() || !!gefunden(); };
+  form.kunde.addEventListener('input', pruefeKunde);
+  form.kunde.addEventListener('change', pruefeKunde);
+  s.querySelector('#anf-ki')?.addEventListener('click', () => { schliesseSheet(); geheZu('#/neu'); });
+  setTimeout(() => form.kunde.focus(), 50);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(form);
+    const knopf = form.querySelector('button[type="submit"]');
+    knopf.disabled = true;
+    try {
+      let k = gefunden();
+      const name = String(d.kunde || '').trim();
+      if (!k && name) {
+        if (name.length < 2) throw new Error('Bitte den Namen des Kunden eingeben.');
+        const teile = name.split(/\s+/);
+        const firma = /\b(gmbh|ag|kg|ohg|gbr|ug|e\.?\s?k\.?|hausverwaltung|verwaltung|immobilien)\b/i.test(name);
+        k = await speichereKunde({ id: uid(), ...(firma ? { firma: name } : { vorname: teile.length > 1 ? teile.slice(0, -1).join(' ') : '', nachname: teile.at(-1) }), telefon: d.kTelefon || '', email: d.kEmail || '', strasse: d.kStrasse || '', plz: d.kPlz || '', ort: d.kOrt || '', erstelltAm: new Date().toISOString() });
+      }
+      const titel = String(d.titel || '').trim();
+      if (!titel) throw new Error(auftrag ? 'Bitte eintragen, was zu tun ist.' : 'Bitte einen Betreff eingeben.');
+      const ort = String(d.ort || '').trim() || (k ? [k.strasse, [k.plz, k.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '');
+      const id = uid();
+      const t = auftrag && d.datum ? termin({ id: uid(), datum: d.datum, von: d.von || '', titel }) : null;
+      const maIds = Object.entries(d).filter(([key, v]) => key.startsWith('ma_') && v).map(([key]) => key.slice(3));
+      const p = {
+        ...neuesProjekt({ id, beschreibung: titel, ort }),
+        titel, kundeId: k?.id || '',
+        status: auftrag ? 'angenommen' : 'kalkuliert',
+        ergebnis: { betreff: titel, einleitung: '', positionen: [] },
+        ...(auftrag ? { direktAuftrag: true, termine: t ? [t] : [], mitarbeiterIds: maIds } : { selbstErstellt: true }),
+      };
+      await speichereProjekt(p);
+      if (auftrag && maIds.length && t && teamZugangMoeglich()) pushMelde('einplanung', { titel: `🔧 Auftrag: ${k ? kundenName(k) : titel}`, text: [`${formatDatum(t.datum)} ${t.von}`.trim(), ort].filter(Boolean).join(' · '), url: '#/', mitarbeiterIds: maIds });
+      schliesseSheet();
+      toast(auftrag ? 'Auftrag angelegt' : 'Angebot angelegt – jetzt Positionen eintragen', 'ok');
+      if (danach) danach(p); else geheZu(`#/p/${encodeURIComponent(p.id)}`);
+    } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Suche über alles (Strg+K): Seiten, Kunden, Projekte
+// ---------------------------------------------------------------------------
+async function sucheSheet() {
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const seiten = menue().flatMap((g) => g.eintraege.map((e) => ({ ...e, gruppe: g.titel })))
+    .concat([{ route: '', icon: '☀︎', titel: 'Heute', sub: 'Startseite', gruppe: '' }, { route: 'uebersicht', icon: '▦', titel: 'Übersicht', sub: 'Kennzahlen und Projekte', gruppe: '' }]);
+  const kById = Object.fromEntries(kunden.map((k) => [k.id, k]));
+  const s = sheet(`<label class="suche gross-suche"><span aria-hidden="true">🔍</span><input id="gs" type="search" placeholder="Kunde, Projekt, Nummer, Ort oder Seite …" autocomplete="off" aria-label="Suchen"></label>
+    <div id="gs-treffer" class="gs-treffer"></div>`);
+  const feld = s.querySelector('#gs');
+  const host = s.querySelector('#gs-treffer');
+  const norm = (t) => String(t || '').toLowerCase();
+  const zeichne = () => {
+    const q = feld.value.trim();
+    if (!q) {
+      const zuletzt = projekte.filter((p) => !p._geloescht).sort((a, b) => String(b.geaendertAm || '').localeCompare(String(a.geaendertAm || ''))).slice(0, 6);
+      host.innerHTML = zuletzt.length ? `<div class="label">Zuletzt bearbeitet</div><div class="karte">${zuletzt.map((p) => `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc([kundenName(kById[p.kundeId]), STATUS[p.status]].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : '<p class="mute">Tippe, um zu suchen.</p>';
+      return;
+    }
+    const tr = suche(q, { projekte: projekte.filter((p) => !p._geloescht), kunden: kunden.filter((k) => !k._geloescht) });
+    const sTreffer = seiten.filter((x) => norm(`${x.titel} ${x.kurz || ''} ${x.sub} ${x.gruppe}`).includes(norm(q))).slice(0, 5);
+    host.innerHTML = [
+      sTreffer.length ? `<div class="label">Seiten</div><div class="karte">${sTreffer.map((x) => `<a class="zeile" href="#/${x.route}"><span class="menue-icon" aria-hidden="true">${x.icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub">${esc(x.gruppe || x.sub)}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : '',
+      tr.kunden.length ? `<div class="label">Kunden</div><div class="karte">${tr.kunden.slice(0, 6).map((k) => `<a class="zeile" href="#/k/${encodeURIComponent(k.id)}"><span class="zeile-main"><span class="zeile-titel">👤 ${esc(kundenName(k))}</span><span class="zeile-sub">${esc([k.ort, k.telefon, k.email].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : '',
+      tr.projekte.length ? `<div class="label">Projekte</div><div class="karte">${tr.projekte.slice(0, 8).map((p) => `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc([kundenName(kById[p.kundeId]), p.angebot?.nummer, p.rechnung?.nummer, STATUS[p.status]].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : '',
+    ].join('') || `<p class="mute" style="text-align:center;margin:18px 0">Nichts gefunden für „${esc(q)}“.</p>`;
+  };
+  feld.addEventListener('input', zeichne);
+  feld.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const a = host.querySelector('a'); if (a) { e.preventDefault(); a.click(); } } });
+  host.addEventListener('click', (e) => { if (e.target.closest('a')) schliesseSheet(); });
+  zeichne();
+  setTimeout(() => feld.focus(), 30);
+}
+
+// ---------------------------------------------------------------------------
+// Plantafel als eigene Seite
+// ---------------------------------------------------------------------------
+async function renderPlantafelSeite() {
+  view.innerHTML = `<div class="start-kopf"><div><h1 class="h1">Plantafel</h1><p class="mute start-datum">Wer ist wann wo – Woche je Mitarbeiter</p></div>
+    <div class="start-aktionen"><a class="btn sekundaer" href="#/tour">🧭 Touren</a><a class="btn sekundaer" href="#/kapazitaet">📊 Kapazität</a><button type="button" class="btn" data-neu="auftrag">＋ Auftrag einplanen</button></div></div>
+    <section class="plantafel-bereich" id="plantafel" aria-label="Plantafel"></section>`;
+  view.querySelector('[data-neu]').addEventListener('click', () => auftragNeuSheet('auftrag'));
+  await zeichnePlantafel(view.querySelector('#plantafel')).catch((err) => { console.error(err); });
+}
+
+// ---------------------------------------------------------------------------
+// Elektroplanung ohne offenes Projekt: Planer und Projekt wählen
+// ---------------------------------------------------------------------------
+const PLANER = [
+  ['planung', '📐', 'Alle Planer zum Projekt', 'Übersicht mit Stand je Teil'],
+  ['leitungsbedarf', '🧵', 'Leitungsbedarf und Stromkreise', 'Räume, Verbraucher, Querschnitte'],
+  ['verteilerplan', '⚡', 'Verteiler und Zählerschrank', 'Belegung, Stromkreisliste, Stückliste'],
+  ['leistungsbilanz', '🔌', 'Leistungsbilanz Hausanschluss', 'Gleichzeitigkeit, Anschlusswert'],
+  ['beleuchtung', '💡', 'Beleuchtung (Lux)', 'Leuchten je Raum'],
+  ['rauchmelder', '🚨', 'Rauchwarnmelder', 'Pflichträume und Anzahl'],
+  ['datennetz', '🌐', 'Datennetz', 'Patchfeld, Switch, Portplan'],
+  ['waermepumpe', '♨️', 'Wärmepumpe', 'Heizlast, Gerät, Elektroanschluss'],
+  ['klima', '❄️', 'Klimaanlage', 'Kühllast, Split/Multisplit'],
+  ['erdung', '🌍', 'Erdungsanlage', 'Fundament-/Ringerder nach DIN 18014'],
+  ['ueberspannung', '🛡️', 'Überspannungsschutz', 'Typ 1/2/3, PV, Wallbox, Daten'],
+  ['notstrom', '🔋', 'Notstrom / Ersatzstrom', 'Kreise, Überbrückung, Umschaltung'],
+  ['knx', '🏠', 'KNX / Smart Home', 'Aktoren, Linien, Gruppenadressen'],
+  ['altbau', '🏚️', 'Altbau-Begehung', 'Befunde, Sanierungsangebot, Bericht'],
+  ['wirtschaftlichkeit', '💶', 'Wirtschaftlichkeit', 'PV, Wärmepumpe, Wallbox, Klima'],
+  ['ausstattung', '📏', 'Ausstattungswert', 'RAL-RG 678'],
+  ['raumbuch', '📋', 'Raumbuch für die Baustelle', 'Abhaken je Raum'],
+];
+const PLANER_OHNE_PROJEKT = new Set(['leitungsbedarf', 'verteilerplan', 'leistungsbilanz']);
+const PLANER_MIT_PROJEKT = new Set(PLANER.map(([k]) => k).filter((k) => !PLANER_OHNE_PROJEKT.has(k)));
+
+async function renderElektroplanung(planerKey = '') {
+  const planer = PLANER.find(([k]) => k === planerKey) || null;
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const kById = Object.fromEntries(kunden.map((k) => [k.id, k]));
+  const liste = projekte.filter((p) => !p._geloescht && !p.archiviert && p.status !== 'abgelehnt')
+    .sort((a, b) => String(b.geaendertAm || '').localeCompare(String(a.geaendertAm || '')));
+  const st = renderElektroplanung.st ||= { suche: '' };
+  view.innerHTML = `${kopf({ zurueck: planer ? '#/elektroplanung' : '#/' })}
+    <h1 class="h1">${planer ? `${planer[1]} ${esc(planer[2])}` : 'Elektroplanung'}</h1>
+    <p class="mute" style="margin-top:-12px">${planer ? 'Für welches Projekt?' : 'Planer wählen – danach das Projekt. Alles baut auf dem Leitungsbedarf auf und landet auf Wunsch im Angebot und in der Projektmappe.'}</p>
+    ${planer ? '' : `<div class="planer-kacheln">${PLANER.filter(([k]) => k !== 'planung').map(([k, icon, titel, sub]) => `<a class="planer-kachel" href="#/elektroplanung/${k}"><span class="pk-icon" aria-hidden="true">${icon}</span><b>${esc(titel)}</b><span>${esc(sub)}</span></a>`).join('')}</div>
+      <h2 class="h2">Oder erst das Projekt wählen</h2>`}
+    <label class="suche"><span aria-hidden="true">🔍</span><input id="ep-suche" type="search" placeholder="Projekt oder Kunde suchen …" value="${esc(st.suche)}" autocomplete="off" aria-label="Projekt suchen"></label>
+    <div class="karte" id="ep-liste" style="margin-top:10px"></div>
+    <div class="reihe" style="margin-top:12px">${planer && PLANER_OHNE_PROJEKT.has(planer[0]) ? `<a class="btn sekundaer" href="#/${planer[0]}">Ohne Projekt rechnen</a>` : ''}<button type="button" class="btn sekundaer" data-ep-neu="angebot">＋ Neues Projekt (Angebot)</button><button type="button" class="btn sekundaer" data-ep-neu="auftrag">＋ Neuer Auftrag</button></div>`;
+  const ziel = (p) => `#/${planer ? planer[0] : 'planung'}/${encodeURIComponent(p.id)}`;
+  const host = view.querySelector('#ep-liste');
+  const zeichne = () => {
+    const q = st.suche.trim();
+    const treffer = q ? suche(q, { projekte: liste, kunden }).projekte : liste;
+    host.innerHTML = treffer.slice(0, 15).map((p) => `<a class="zeile" href="${ziel(p)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc([kundenName(kById[p.kundeId]), p.ort, STATUS[p.status]].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`).join('')
+      || `<p class="mute" style="padding:14px">${q ? `Kein Projekt zu „${esc(q)}“.` : 'Noch keine Projekte – lege unten eins an.'}</p>`;
+  };
+  zeichne();
+  const feld = view.querySelector('#ep-suche');
+  feld.addEventListener('input', () => { st.suche = feld.value; zeichne(); });
+  view.querySelectorAll('[data-ep-neu]').forEach((b) => b.addEventListener('click', () => auftragNeuSheet(b.dataset.epNeu, { danach: (p) => geheZu(ziel(p)) })));
+}
+
+// ---------------------------------------------------------------------------
+// Aufträge und Angebote als Liste mit Filtern
+// ---------------------------------------------------------------------------
+async function renderAuftraege(art = 'auftrag', filterRoh = '') {
+  const angebot = art === 'angebot';
+  const [projekte, kunden, zeiten, tafTermine] = await Promise.all([store.list('projekte'), store.list('kunden'), angebot ? Promise.resolve([]) : zeitQuelle.liste().catch(() => []), tafel.termine().catch(() => [])]);
+  const einsaetze = plantafelEintraege({ termine: tafTermine, kiProjekte: projekte, kiKunden: kunden });
+  const geplant = geplanteProjekte(einsaetze, heuteIso());
+  const kById = Object.fromEntries(kunden.map((k) => [k.id, k]));
+  const st = renderAuftraege[art] ||= { suche: '' };
+  const filterListe = angebot ? ANGEBOT_FILTER : AUFTRAG_FILTER;
+  const filter = filterListe.some(([k]) => k === filterRoh) ? filterRoh : '';
+  const zeitenProjekte = new Set(zeiten.filter((z) => z.projektId).map((z) => z.projektId));
+  setzeNavZaehler(projekte, geplant);
+  const STAND_MARKE = { 'nicht-eingeplant': 'warn', eingeplant: '', 'in-arbeit': 'ok', fertig: 'warn', abgerechnet: '', bezahlt: 'ok', entwurf: '', versendet: '', angenommen: 'ok', abgelehnt: 'rot' };
+  const STAND_TEXT = Object.fromEntries([...AUFTRAG_FILTER, ...ANGEBOT_FILTER]);
+  STAND_TEXT.fertig = 'Fertig, nicht abgerechnet';
+  STAND_TEXT.abgerechnet = 'Abgerechnet';
+  view.innerHTML = `<div class="start-kopf"><div><h1 class="h1">${angebot ? 'Angebote' : 'Aufträge'}</h1><p class="mute start-datum" id="al-summe"></p></div>
+    <div class="start-aktionen">${angebot ? '<button type="button" class="btn sekundaer" data-al-neu="ki">✨ Mit KI</button><button type="button" class="btn" data-al-neu="angebot">＋ Neues Angebot</button>' : '<a class="btn sekundaer" href="#/plantafel">🗓 Plantafel</a><button type="button" class="btn" data-al-neu="auftrag">＋ Neuer Auftrag</button>'}</div></div>
+    <div class="chips-wrap al-filter" id="al-filter"></div>
+    <label class="suche" style="margin:10px 0 12px"><span aria-hidden="true">🔍</span><input id="al-suche" type="search" placeholder="Suchen: Kunde, Ort, Nummer …" value="${esc(st.suche)}" autocomplete="off" aria-label="${angebot ? 'Angebote' : 'Aufträge'} durchsuchen"></label>
+    <div id="al-liste"></div>`;
+  const zeichne = () => {
+    const r = auftragsListe(projekte, { art, filter, heute: heuteIso(), zeitenProjekte, geplant, einsaetze, suche: st.suche, kundenName: (p) => kundenName(kById[p.kundeId]) });
+    view.querySelector('#al-filter').innerHTML = filterListe.map(([k, t]) => `<a class="chip ${r.filter === k ? '' : 'grau'}" href="#/${angebot ? 'angebote' : 'auftraege'}/${k}" aria-current="${r.filter === k}">${esc(t)}${r.zaehler[k] ? ` <small>${r.zaehler[k]}</small>` : ''}</a>`).join('');
+    view.querySelector('#al-summe').textContent = `${r.zeilen.length} ${angebot ? (r.zeilen.length === 1 ? 'Angebot' : 'Angebote') : (r.zeilen.length === 1 ? 'Auftrag' : 'Aufträge')} · ${formatEuro(r.summe)} netto`;
+    view.querySelector('#al-liste').innerHTML = r.zeilen.length ? `<div class="karte al-tabelle">
+      <div class="al-kopf nur-breit-block"><span>${angebot ? 'Angebot' : 'Auftrag'}</span><span>Kunde</span><span>${angebot ? 'Datum' : 'Nächster Termin'}</span><span>Stand</span><span class="al-betrag">Netto</span></div>
+      ${r.zeilen.map((z) => {
+        const p = z.projekt;
+        const kunde = kundenName(kById[p.kundeId]);
+        const t = z.termin ? `${formatDatum(z.termin.datum)}${z.termin.von ? ` ${z.termin.von}` : ''}` : '';
+        return `<a class="al-zeile" href="#/p/${encodeURIComponent(p.id)}">
+          <span class="al-titel"><b>${esc(anzeigeTitel(p))}</b><small>${esc([angebot ? p.angebot?.nummer : p.rechnung?.nummer || p.angebot?.nummer, p.ort].filter(Boolean).join(' · '))}</small></span>
+          <span class="al-kunde">${esc(kunde || '–')}</span>
+          <span class="al-termin">${esc(angebot ? (z.datum ? formatDatum(z.datum) : '–') : t || '–')}</span>
+          <span class="al-stand"><span class="marke ${STAND_MARKE[z.stand] || ''}">${esc(STAND_TEXT[z.stand] || z.stand)}</span></span>
+          <span class="al-betrag">${esc(formatEuro(z.netto))}</span>
+        </a>`;
+      }).join('')}</div>`
+      : `<div class="leer"><p>${st.suche.trim() ? `Nichts gefunden für „${esc(st.suche.trim())}“.` : angebot ? 'Keine Angebote in diesem Stand.' : 'Keine Aufträge in diesem Stand.'}</p></div>`;
+  };
+  zeichne();
+  const feld = view.querySelector('#al-suche');
+  feld.addEventListener('input', () => { st.suche = feld.value; zeichne(); });
+  view.querySelectorAll('[data-al-neu]').forEach((b) => b.addEventListener('click', () => (b.dataset.alNeu === 'ki' ? geheZu('#/neu') : auftragNeuSheet(b.dataset.alNeu))));
+}
+
+/** Archiv und abgelehnte Angebote: Übersicht mit dem passenden Bereich öffnen. */
+function renderAblage(bereich) {
+  projektBereich = bereich;
+  return renderProjekte('uebersicht');
+}
+
+// ---------------------------------------------------------------------------
+// Einstellungen und Menü (Handy: Bereiche als Kacheln)
+// ---------------------------------------------------------------------------
+function menueGruppeHtml(g) {
+  return `<div class="karte menue-karte" style="margin-bottom:22px">${g.eintraege.map((e) => `<a class="zeile" href="#/${e.route}"><span class="menue-icon" aria-hidden="true">${e.icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(e.titel)}</span><span class="zeile-sub">${esc(e.sub)}</span></span>${e.route === 'postfach' ? ZAEHLER : e.zaehler ? `<span class="zaehler zaehler-leise" data-nav-zaehler="${e.zaehler}" hidden></span>` : ''}<span class="pfeil">›</span></a>`).join('')}</div>`;
+}
+
+function renderEinstellungen() {
+  const g = menue().find((x) => x.id === 'einstellungen');
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Einstellungen</h1>${menueGruppeHtml(g)}
+    <a class="btn sekundaer block" href="#/profil">Konto, Export und Abmelden ›</a>`;
+  zeigeNavZaehler();
+}
+
+function renderMenueGruppe(id) {
+  const g = menue().find((x) => x.id === id);
+  if (!g) { geheZu('#/profil'); return; }
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">${g.icon} ${esc(g.titel)}</h1>${menueGruppeHtml(g)}`;
+  zeigeNavZaehler();
+  postfachZaehler();
+}
+
+// ---------------------------------------------------------------------------
+// Material & Leistungen (Artikelstamm, Logik in artikel.js)
+// ---------------------------------------------------------------------------
+async function renderArtikel(reiter = '') {
+  const alle = (await store.list('preise')).filter((a) => !a._geloescht);
+  const st = renderArtikel.st ||= { art: '', gruppe: '', suche: '' };
+  const tab = ['material', 'leistung', 'planer'].includes(reiter) ? reiter : 'alle';
+  st.art = tab === 'material' || tab === 'leistung' ? tab : '';
+  const gruppen = warengruppen(alle);
+  const pp = planerPreise(betrieb);
+  const zahl = { alle: alle.length, material: alle.filter((a) => artVonArtikel(a) === 'material').length, leistung: alle.filter((a) => artVonArtikel(a) === 'leistung').length, planer: pp.length };
+  view.innerHTML = `<div class="start-kopf"><div><h1 class="h1">Material & Leistungen</h1><p class="mute start-datum">Dein Artikelstamm. Die KI und alle Planer nehmen diese Preise zuerst; im Angebot mit einem Tipp einfügen.</p></div>
+    <div class="start-aktionen"><a class="btn sekundaer" href="#/grosshandel">🏬 Aus dem Großhandel</a><button type="button" class="btn sekundaer" data-neu-art="leistung">＋ Leistung</button><button type="button" class="btn" data-neu-art="material">＋ Material</button></div></div>
+    <div class="reiter" role="tablist">${[['alle', 'Alle'], ['material', 'Material'], ['leistung', 'Leistungen'], ['planer', 'Aus den Planern']].map(([k, t]) => `<a role="tab" href="#/artikel${k === 'alle' ? '' : `/${k}`}" class="${k === tab ? 'aktiv' : ''}" aria-selected="${k === tab}">${t} <small>${zahl[k]}</small></a>`).join('')}</div>
+    ${tab === 'planer' ? `<p class="mute klein">Preise, die du in den Stücklisten der Planer eingetragen hast. Hier änderst du sie für alle Projekte; eine 0 löscht den Preis.</p>
+      <div id="pp-liste">${PLANER_PREISE.filter(([k]) => pp.some((x) => x.schluessel === k)).map(([k, name]) => `<div class="label"><span>${esc(name)}</span></div><div class="karte">${pp.filter((x) => x.schluessel === k).map((x) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(x.bezeichnung)}</span></span><input class="pp-preis" type="number" min="0" step="0.01" inputmode="decimal" value="${x.preis}" data-pp="${esc(k)}" data-bez="${esc(x.bezeichnung)}" aria-label="Preis ${esc(x.bezeichnung)}"> €</div>`).join('')}</div>`).join('') || '<p class="mute">Noch keine Preise aus Planern – sie entstehen, wenn du in einer Stückliste Preise einträgst.</p>'}</div>`
+    : `<div class="artikel-filter"><label class="suche"><span aria-hidden="true">🔍</span><input id="ar-suche" type="search" placeholder="Bezeichnung, Artikelnummer, Hersteller …" value="${esc(st.suche)}" autocomplete="off" aria-label="Artikel suchen"></label>
+      ${gruppen.length ? `<select id="ar-gruppe" aria-label="Warengruppe"><option value="">Alle Warengruppen</option>${gruppen.map((g) => `<option ${st.gruppe === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}<option value="-" ${st.gruppe === '-' ? 'selected' : ''}>ohne Warengruppe</option></select>` : ''}</div>
+      <div id="ar-liste"></div>
+      ${PREISLISTE_KNOPF}`}`;
+  if (tab === 'planer') {
+    view.querySelectorAll('[data-pp]').forEach((i) => i.addEventListener('change', async () => {
+      const k = i.dataset.pp;
+      const neu = { ...(betrieb[k] || {}) };
+      const wert = Number(String(i.value).replace(',', '.')) || 0;
+      if (wert > 0) neu[i.dataset.bez] = wert; else delete neu[i.dataset.bez];
+      try { await speichereBetrieb({ [k]: neu }); toast('Preis gespeichert', 'ok'); } catch (err) { toast(err.message, 'fehler'); }
+    }));
+  } else {
+    bindePreisliste(view, 'preise');
+    const host = view.querySelector('#ar-liste');
+    const zeichne = () => {
+      const liste = artikelFilter(alle, st);
+      host.innerHTML = liste.length ? `<div class="karte al-tabelle artikel-tabelle">
+        <div class="al-kopf nur-breit-block"><span>Bezeichnung</span><span>Art.-Nr. / Hersteller</span><span>Warengruppe</span><span class="al-betrag">EK</span><span class="al-betrag">VK netto</span></div>
+        ${liste.map((a) => `<button type="button" class="al-zeile" data-id="${esc(a.id)}">
+          <span class="al-titel"><b>${artVonArtikel(a) === 'leistung' ? '🛠 ' : ''}${esc(a.bezeichnung)}</b><small>${esc([a.einheit, artVonArtikel(a) === 'leistung' && a.minuten ? `${a.minuten} Min.` : ''].filter(Boolean).join(' · '))}</small></span>
+          <span class="al-kunde">${esc([a.artikelnummer, a.hersteller].filter(Boolean).join(' · ') || '–')}</span>
+          <span class="al-termin">${esc(a.warengruppe || '–')}</span>
+          <span class="al-betrag mute">${a.ek > 0 ? esc(formatEuro(a.ek)) : '–'}</span>
+          <span class="al-betrag"><b>${esc(formatEuro(a.preis))}</b>${artikelMarge(a) !== null ? `<small>${String(artikelMarge(a)).replace('.', ',')} % Spanne</small>` : ''}</span>
+        </button>`).join('')}</div>`
+        : `<div class="leer"><p>${st.suche || st.gruppe ? 'Nichts gefunden.' : 'Noch keine Artikel. Lege Material oder Leistungen an, übernimm Artikel aus dem Großhandel oder lies eine Preisliste mit der KI ein.'}</p></div>`;
+      host.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => artikelSheet(alle.find((x) => x.id === b.dataset.id))));
+    };
+    zeichne();
+    const feld = view.querySelector('#ar-suche');
+    feld.addEventListener('input', () => { st.suche = feld.value; zeichne(); });
+    view.querySelector('#ar-gruppe')?.addEventListener('change', (e) => { st.gruppe = e.target.value; zeichne(); });
+  }
+  view.querySelectorAll('[data-neu-art]').forEach((b) => b.addEventListener('click', () => artikelSheet(null, b.dataset.neuArt)));
+}
+
+function artikelSheet(a, neueArt = 'material') {
+  const art = a ? artVonArtikel(a) : neueArt;
+  const fest = a ? a.preisFest !== false : art === 'leistung';
+  const s = sheet(`<h3>${a ? 'Artikel bearbeiten' : art === 'leistung' ? 'Neue Leistung' : 'Neues Material'}</h3>
+    <form id="arf" class="stack">
+      <div class="segment" role="radiogroup" aria-label="Art">${ARTIKEL_ARTEN.map(([k, t]) => `<label><input type="radio" name="art" value="${k}" ${k === art ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+      <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" value="${esc(a?.bezeichnung || '')}" required placeholder="${art === 'leistung' ? 'z. B. Zählerschrank setzen und anschließen' : 'z. B. NYM-J 3×1,5 mm²'}"></label>
+      <label class="feld"><span>Beschreibung (Langtext im Angebot)</span><textarea name="beschreibung" rows="2">${esc(a?.beschreibung || '')}</textarea></label>
+      <div class="reihe"><label class="feld"><span>Einheit</span><input name="einheit" value="${esc(a?.einheit || (art === 'leistung' ? 'Std.' : 'Stk.'))}"></label><label class="feld"><span>Warengruppe</span><input name="warengruppe" value="${esc(a?.warengruppe || '')}" placeholder="z. B. Kabel, Schalter, Verteiler"></label></div>
+      <div data-nur="material" ${art === 'material' ? '' : 'hidden'}>
+        <div class="reihe"><label class="feld"><span>Artikelnummer</span><input name="artikelnummer" value="${esc(a?.artikelnummer || '')}"></label><label class="feld"><span>Hersteller</span><input name="hersteller" value="${esc(a?.hersteller || '')}"></label></div>
+        <label class="feld"><span>Lieferant</span><input name="lieferant" value="${esc(a?.lieferant || '')}"></label>
+        <div class="reihe"><label class="feld"><span>Einkaufspreis netto (€)</span><input name="ek" type="number" step="any" min="0" inputmode="decimal" value="${esc(a?.ek || '')}"></label><label class="feld"><span>Aufschlag (%)</span><input name="aufschlag" type="number" step="any" inputmode="decimal" value="${esc(a?.aufschlag ?? '')}" placeholder="${esc(String(betrieb.materialaufschlag ?? 0))} (Firmenwert)"></label></div>
+      </div>
+      <div data-nur="leistung" ${art === 'leistung' ? '' : 'hidden'}>
+        <div class="reihe"><label class="feld"><span>Zeit (Minuten)</span><input name="minuten" type="number" min="0" step="1" inputmode="numeric" value="${esc(a?.minuten || '')}"></label><label class="feld"><span>Stundensatz (€)</span><input name="stundensatz" type="number" step="any" min="0" inputmode="decimal" value="${esc(a?.stundensatz ?? '')}" placeholder="${esc(String(betrieb.stundensatz ?? 0))} (Firmenwert)"></label></div>
+      </div>
+      <label class="check"><input type="checkbox" name="preisFest" ${fest ? 'checked' : ''}> <span>Fester Verkaufspreis (sonst aus <span data-nur="material" ${art === 'material' ? '' : 'hidden'}>Einkauf + Aufschlag</span><span data-nur="leistung" ${art === 'leistung' ? '' : 'hidden'}>Zeit × Stundensatz</span>)</span></label>
+      <label class="feld" id="arf-preis"><span>Verkaufspreis netto (€)</span><input name="preis" type="number" step="any" min="0" inputmode="decimal" value="${esc(a?.preis ?? '')}"></label>
+      <p class="mute klein" id="arf-vk"></p>
+      <button class="btn block" type="submit">Speichern</button>
+      ${a ? '<button type="button" class="btn gefahr block" id="arf-weg" style="margin-top:8px">Löschen</button>' : ''}
+    </form>`);
+  const form = s.querySelector('#arf');
+  const opt = { stundensatz: Number(betrieb.stundensatz) || 0, aufschlag: Number(betrieb.materialaufschlag) || 0 };
+  const vorschau = () => {
+    const d = formularDaten(form);
+    const artJetzt = form.art.value;
+    s.querySelectorAll('[data-nur]').forEach((el) => { el.hidden = el.dataset.nur !== artJetzt; });
+    const istFest = form.preisFest.checked;
+    s.querySelector('#arf-preis').hidden = !istFest;
+    let text = '';
+    if (!istFest) { try { text = `Verkaufspreis: ${formatEuro(artikelDatensatz({ ...d, preisFest: false }, { id: 'x', alt: a || {}, ...opt }).preis)} netto`; } catch (err) { text = err.message; } }
+    s.querySelector('#arf-vk').textContent = text;
+  };
+  form.addEventListener('input', vorschau);
+  form.addEventListener('change', vorschau);
+  vorschau();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const d = formularDaten(form);
+      const neu = artikelDatensatz({ ...d, preisFest: form.preisFest.checked }, { id: uid(), alt: a || {}, ...opt });
+      await store.put('preise', neu);
+      schliesseSheet();
+      toast('Gespeichert', 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#arf-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`„${a.bezeichnung}“ löschen?`, { ja: 'Löschen' }))) return;
+    await store.remove('preise', a.id);
+    schliesseSheet();
+    route();
+  });
+}
+
+/** Auswahl aus Material & Leistungen (z. B. für eine Angebotsposition). */
+async function artikelAuswahlSheet({ vorschlag = '', onWahl }) {
+  const alle = (await store.list('preise')).filter((a) => !a._geloescht);
+  const st = { art: '', gruppe: '', suche: vorschlag };
+  const s = sheet(`<h3>Aus Material & Leistungen</h3>
+    <div class="segment segment-3" role="radiogroup" aria-label="Art"><label><input type="radio" name="aw-art" value="" checked><span>Alle</span></label>${ARTIKEL_ARTEN.map(([k, t]) => `<label><input type="radio" name="aw-art" value="${k}"><span>${t}</span></label>`).join('')}</div>
+    <label class="suche" style="margin:10px 0"><span aria-hidden="true">🔍</span><input id="aw-suche" type="search" value="${esc(vorschlag)}" placeholder="Suchen …" autocomplete="off" aria-label="Artikel suchen"></label>
+    <div class="karte" id="aw-liste"></div>
+    <a class="text-knopf" href="#/artikel" style="display:inline-block;margin-top:10px">Artikelstamm bearbeiten ›</a>`);
+  const host = s.querySelector('#aw-liste');
+  const zeichne = () => {
+    let liste = artikelFilter(alle, st);
+    if (!liste.length && st.suche && !st.art) liste = artikelFilter(alle, { ...st, suche: '' }).slice(0, 0);
+    host.innerHTML = liste.slice(0, 40).map((a) => `<button type="button" class="zeile" data-id="${esc(a.id)}"><span class="zeile-main"><span class="zeile-titel">${artVonArtikel(a) === 'leistung' ? '🛠 ' : ''}${esc(a.bezeichnung)}</span><span class="zeile-sub">${esc([a.einheit, a.artikelnummer, a.warengruppe].filter(Boolean).join(' · '))}</span></span><span class="betrag">${esc(formatEuro(a.preis))}</span></button>`).join('')
+      || `<p class="mute" style="padding:14px">${alle.length ? 'Nichts gefunden.' : 'Noch keine Artikel angelegt.'}</p>`;
+    host.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => { const a = alle.find((x) => x.id === b.dataset.id); schliesseSheet(); onWahl(a); }));
+  };
+  s.querySelector('#aw-suche').addEventListener('input', (e) => { st.suche = e.target.value; zeichne(); });
+  s.querySelectorAll('[name="aw-art"]').forEach((r) => r.addEventListener('change', () => { st.art = r.value; zeichne(); }));
+  zeichne();
+}
+
 // Strg+K (bzw. ⌘K) oder „/“: Suche öffnen – von jeder Seite aus
 document.addEventListener('keydown', (e) => {
   if (!nutzer) return;
@@ -1569,10 +2188,8 @@ document.addEventListener('keydown', (e) => {
   const strgK = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k';
   if (!strgK && !(e.key === '/' && !tippt)) return;
   e.preventDefault();
-  const feld = view.querySelector('#suche');
-  if (feld) { feld.focus(); feld.select(); return; }
-  sucheFokussieren = true;
-  if ((plattform.pfad().replace(/^#\/?/, '') || '') === '') route(); else geheZu('#/');
+  if (document.getElementById('gs')) return;
+  sucheSheet();
 });
 
 // ---------------------------------------------------------------------------
@@ -11893,7 +12510,7 @@ function bearbeitePosition(p, index, vorbelegt = null) {
   const s = sheet(`
     <h3>${vorhanden ? 'Position bearbeiten' : 'Neue Position'}</h3>
     ${pos.artikelnummer ? `<p class="mute klein" style="margin-top:-8px">🏬 ${esc(pos.lieferant || 'Großhandel')} · Art.-Nr. ${esc(pos.artikelnummer)}${pos.ek ? ` · EK ${esc(formatEuro(pos.ek))}/${esc(pos.einheit)} · Aufschlag ${esc(formatMenge(betrieb.materialaufschlag || 0))} %` : ''}</p>` : ''}
-    <button type="button" class="btn sekundaer block" id="aus-katalog" style="margin-bottom:12px">🔎 Artikel aus dem Großhandelskatalog</button>
+    <div class="reihe pos-quellen" style="margin-bottom:12px"><button type="button" class="btn sekundaer" id="aus-artikel">📦 Aus Material & Leistungen</button><button type="button" class="btn sekundaer" id="aus-katalog">🔎 Großhandelskatalog</button></div>
     <form id="f">
       <label class="feld"><span>Bereich</span><select name="art">${POSITIONS_ARTEN.map((a) => `<option value="${a.id}" ${a.id === pos.art ? 'selected' : ''}>${esc(a.kurz)}</option>`).join('')}</select></label>
       ${hatGliederung(p.ergebnis.positionen) ? `<label class="feld"><span>Titel (Gliederung)</span><input name="abschnitt" list="pos-titel" maxlength="80" value="${esc(vorhanden ? abschnittVon(pos) : abschnittVon(p.ergebnis.positionen.at(-1)))}" placeholder="ohne Titel: Weitere Leistungen"></label>
@@ -11987,6 +12604,13 @@ function bearbeitePosition(p, index, vorbelegt = null) {
   });
   s.querySelector('#aufmass')?.addEventListener('click', () => aufmassSheet(p, index));
   s.querySelector('#tb-pos').addEventListener('click', (e) => tbAuswahl(e.currentTarget, s.querySelector('[name="beschreibung"]'), 'position', p));
+  s.querySelector('#aus-artikel').addEventListener('click', () => {
+    const d = formularDaten(s.querySelector('#f'));
+    artikelAuswahlSheet({
+      vorschlag: vorhanden ? '' : d.bezeichnung || '',
+      onWahl: (a) => bearbeitePosition(p, index, { ...d, ...artikelAlsPosition(a, { menge: Number(d.menge) || 1 }), beschreibung: d.beschreibung || a.beschreibung || '' }),
+    });
+  });
   s.querySelector('#aus-katalog').addEventListener('click', () => {
     // Eingegebenes nicht verlieren: Menge und Text der Position bleiben
     const d = formularDaten(s.querySelector('#f'));
@@ -12775,7 +13399,18 @@ async function renderGrosshandel() {
       clearTimeout(t);
       t = setTimeout(() => {
         const tr = katalogSuche(index, feld.value, { limit: 30 });
-        view.querySelector('#gt').innerHTML = feld.value.trim() ? (tr.map((a) => trefferZeile(a, { knopf: false })).join('') || '<p class="mute" style="padding:12px">Nichts gefunden.</p>') : '';
+        const box = view.querySelector('#gt');
+        box.innerHTML = feld.value.trim() ? (tr.map((a, i) => trefferZeile(a, { knopf: false }).replace('</div>', '') + `<button type="button" class="btn sekundaer klein-btn" data-uebernehmen="${i}" title="In Material & Leistungen übernehmen">＋ Übernehmen</button></div>`).join('') || '<p class="mute" style="padding:12px">Nichts gefunden.</p>') : '';
+        box.querySelectorAll('[data-uebernehmen]').forEach((b) => b.addEventListener('click', async () => {
+          const k = tr[Number(b.dataset.uebernehmen)];
+          try {
+            const vorhanden = (await store.list('preise')).find((x) => x.artikelnummer && x.artikelnummer === k.nr && (x.lieferant || '') === (k.lieferant || ''));
+            await store.put('preise', { ...artikelAusKatalog(k, { id: vorhanden?.id || uid(), firmaAufschlag: betrieb.materialaufschlag }), ...(vorhanden ? { id: vorhanden.id, warengruppe: vorhanden.warengruppe || '' } : {}) });
+            b.disabled = true;
+            b.textContent = '✓ Übernommen';
+            toast(vorhanden ? 'In Material & Leistungen aktualisiert' : 'In Material & Leistungen übernommen', 'ok');
+          } catch (err) { toast(err.message, 'fehler'); }
+        }));
       }, 150);
     });
   }
@@ -14334,11 +14969,7 @@ async function renderProfil() {
     </div>
     <div class="label">KI-Kalkulationen</div>
     <div class="kontingent" id="kontingent" style="margin-bottom:22px"><span class="mute">Lade Kontingent …</span></div>
-    ${menue().map((g) => `
-    <button type="button" class="label menue-gruppe" data-gruppe="${esc(g.titel)}" aria-expanded="true">${esc(g.titel)}<span class="gruppe-pfeil" aria-hidden="true">▾</span></button>
-    <div class="karte menue-karte" data-in-gruppe="${esc(g.titel)}" style="margin-bottom:22px">
-      ${g.eintraege.map((e) => `<a class="zeile" href="#/${e.route}"><span class="menue-icon" aria-hidden="true">${e.icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(e.titel)}</span><span class="zeile-sub">${esc(e.sub)}</span></span>${e.route === 'postfach' ? ZAEHLER : ''}<span class="pfeil">›</span></a>`).join('')}
-    </div>`).join('')}
+    <div class="menue-kacheln"><a class="menue-kachel" href="#/uebersicht"><span class="mk-icon" aria-hidden="true">▦</span><b>Übersicht</b><span class="mk-sub">Alle Projekte · Umsatz · Forderungen</span></a>${menue().map((g) => `<a class="menue-kachel" href="#/profil/${g.id}"><span class="mk-icon" aria-hidden="true">${g.icon}</span><b>${esc(g.titel)}</b><span class="mk-sub">${esc(g.eintraege.slice(0, 3).map((e) => e.kurz || e.titel).join(' · '))}${g.eintraege.length > 3 ? ' …' : ''}</span>${g.eintraege.some((e) => e.route === 'postfach') ? ZAEHLER : ''}</a>`).join('')}</div>
     ${gemeinsam() ? '<p class="hinweis-band" style="margin:0 0 18px">👥 Gemeinsamer Datenbestand: Alle Admin- und Büro-Konten sehen und bearbeiten dieselben Projekte, Kunden und Belege. Rechnungsnummern werden fortlaufend für alle vergeben.</p>' : ''}
     <div class="label">Konto</div>
     <div class="karte">

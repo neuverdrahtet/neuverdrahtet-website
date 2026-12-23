@@ -1224,3 +1224,189 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .pl-zeile input { min-width: 0; padding-left: 10px; padding-right: 6px; }
 .pl-zeile .feld span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-zeile .check { margin: 0 0 10px; }
+
+/* ---------------------------------------------------------------------------
+   Seitenleiste: Suche, Heute/Übersicht, Gruppen, Zähler, Einstellungen
+   --------------------------------------------------------------------------- */
+.tabbar .tab-suche, .tabbar .tab-einst { display: none; }
+.tabbar button.tab-neu { border: 0; font: inherit; cursor: pointer; }
+.zaehler-leise { background: var(--linie); color: var(--text); }
+@media (min-width: 1100px) {
+  body.angemeldet .tabbar .nur-schmal { display: none; }
+  body.angemeldet .tabbar::before { padding-bottom: 14px; }
+  body.angemeldet .tabbar .tab-suche {
+    order: -1; display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; margin: 0 0 10px; padding: 0 10px 0 12px; flex: none;
+    border: 1px solid var(--linie); border-radius: 12px; background: var(--bg); color: var(--mute); font: inherit; font-size: 14px; cursor: pointer; text-align: left;
+  }
+  body.angemeldet .tabbar .tab-suche:hover { border-color: var(--mute); color: var(--text); }
+  body.angemeldet .tabbar .tab-suche span:nth-child(2) { flex: 1; }
+  body.angemeldet .tabbar .tab-suche kbd { font: inherit; font-size: 11px; padding: 2px 6px; border-radius: 6px; background: var(--karte); box-shadow: inset 0 0 0 1px var(--linie); }
+  body.angemeldet .tabbar .tab-neu { order: -1; }
+  body.angemeldet .tabbar .tab-neu::after { content: 'Neu anlegen'; }
+  body.angemeldet .tabbar .tab-unter { font-size: 14.5px; color: var(--text); opacity: .86; }
+  body.angemeldet .tabbar .tab-unter.aktiv { opacity: 1; }
+  body.angemeldet .tabbar .tab-unter .tab-icon { font-size: 15px; }
+  body.angemeldet .tabbar .tab-gruppe { border: 0; background: none; font-family: inherit; cursor: pointer; flex: none; }
+  body.angemeldet .tabbar .tab-einst { display: flex; margin-top: auto; border-top: 1px solid var(--linie); border-radius: 0 0 12px 12px; padding-top: 4px; height: 46px; }
+  body.angemeldet .tabbar .tab-menue { margin-top: 0; }
+  body.angemeldet .tabbar .tab-einst ~ .tab-menue { font-size: 13.5px; height: 38px; color: var(--mute); }
+}
+
+/* Menü auf dem Handy: Bereiche als Kacheln */
+.menue-kacheln { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 6px 0 22px; }
+.menue-kachel { position: relative; display: flex; flex-direction: column; gap: 4px; min-height: 112px; padding: 14px; border-radius: var(--radius); background: var(--karte); box-shadow: var(--schatten); color: var(--text); text-decoration: none; }
+.menue-kachel .mk-icon { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: var(--akzent-hell); color: var(--akzent); font-size: 19px; margin-bottom: 4px; }
+.menue-kachel b { font-size: 15px; line-height: 1.25; }
+.menue-kachel .mk-sub { color: var(--mute); font-size: 12.5px; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.menue-kachel .zaehler { position: absolute; top: 12px; right: 12px; }
+@media (min-width: 760px) { .menue-kacheln { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* ---------------------------------------------------------------------------
+   Startseite „Heute“ und „Übersicht“
+   --------------------------------------------------------------------------- */
+.start-kopf { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; margin-bottom: 16px; }
+.start-kopf .h1 { margin-bottom: 2px; }
+.start-datum { margin: 0; font-size: 14.5px; }
+.start-datum b { color: var(--text); font-weight: 650; }
+.start-aktionen { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.start-aktionen .btn { width: auto; padding-left: 16px; padding-right: 16px; min-height: 44px; }
+.start-aktionen .rund { width: 44px; height: 44px; font-size: 20px; }
+a.kachel { color: inherit; text-decoration: none; transition: box-shadow .15s; }
+a.kachel:hover { box-shadow: 0 0 0 1.5px var(--akzent), var(--schatten); }
+.start-zahlen .kachel b { font-size: 22px; }
+.start-raster { display: grid; gap: 0 26px; }
+.start-raster > * { min-width: 0; }
+.label small { font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: var(--linie); color: var(--text); letter-spacing: 0; }
+.label a { text-transform: none; letter-spacing: 0; font-size: 13.5px; font-weight: 600; text-decoration: none; }
+.label-rechts { display: flex; align-items: center; gap: 12px; }
+.klein-select { font: inherit; font-size: 13px; text-transform: none; letter-spacing: 0; padding: 5px 8px; border-radius: 9px; border: 1px solid var(--linie); background: var(--karte); color: var(--text); max-width: 170px; }
+.leer-karte { padding: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.leer-karte .mute { margin: 0; }
+.leer-karte .btn { width: auto; }
+@media (min-width: 1000px) {
+  .start-raster { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); align-items: start; }
+}
+
+/* Heute auf der Baustelle */
+.baustelle-heute { margin-bottom: 22px; }
+.bh-karte { overflow: hidden; padding: 0; }
+.bh-karte .bh-zeile { gap: 12px; padding: 12px 16px; border-top: 1px solid var(--linie); }
+.bh-karte .bh-zeile:first-child { border-top: 0; }
+.bh-nr { width: 26px; height: 26px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--f, var(--akzent)); color: #fff; font-size: 12.5px; font-weight: 750; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0,0,0,.25); }
+.bh-team { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: flex-end; max-width: 45%; font-size: 13px; }
+.bh-person { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.bh-leer { padding: 14px 16px; margin: 0; }
+
+/* Karte (eigene OSM-Kachelkarte, karte.js) */
+.karte-flaeche { position: relative; overflow: hidden; background: #e8eee9; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.karte-flaeche:active { cursor: grabbing; }
+.kf-ebene { position: absolute; inset: 0; }
+.kf-kachel { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; -webkit-user-drag: none; }
+.kf-marker { position: absolute; z-index: 2; width: 30px; height: 30px; transform: translate(-50%, -100%); padding: 0; border: 0; background: none; cursor: pointer; }
+.kf-marker::before { content: ''; position: absolute; inset: 0; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--f, var(--akzent)); box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.35); }
+.kf-marker span { position: relative; display: grid; place-items: center; height: 100%; color: #fff; font-size: 12.5px; font-weight: 750; }
+.kf-marker.an { z-index: 3; transform: translate(-50%, -100%) scale(1.18); }
+.kf-info { position: absolute; z-index: 4; left: 10px; right: 10px; bottom: 10px; max-width: 360px; padding: 10px 12px; border-radius: 12px; background: var(--karte); box-shadow: 0 6px 20px rgba(0,0,0,.18); font-size: 14px; }
+.kf-info[hidden] { display: none; }
+.kf-info b { display: block; }
+.kf-info span { color: var(--mute); font-size: 13px; }
+.kf-zoom { position: absolute; z-index: 4; top: 10px; right: 10px; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+.kf-zoom button { width: 34px; height: 34px; border: 0; background: var(--karte); color: var(--text); font: inherit; font-size: 18px; cursor: pointer; }
+.kf-zoom button + button { border-top: 1px solid var(--linie); }
+.kf-quelle { position: absolute; z-index: 4; right: 0; bottom: 0; padding: 1px 6px; font-size: 10.5px; background: rgba(255,255,255,.8); color: var(--mute); border-top-left-radius: 6px; }
+.kf-quelle a { color: inherit; }
+.kf-leer { position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: 99px; background: rgba(255,255,255,.92); color: var(--mute); font-size: 13.5px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+
+/* Übersicht */
+.zeitraum-wahl { grid-template-columns: repeat(4, auto); margin: 0; }
+.zeitraum-wahl span { padding: 7px 14px; }
+.segment-3 { grid-template-columns: repeat(3, 1fr); }
+.kacheln-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kacheln-5 .kachel:last-child { grid-column: 1 / -1; }
+@media (min-width: 1000px) {
+  .kacheln-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .kacheln-5 .kachel:last-child { grid-column: auto; }
+}
+.uebersicht-zeile { display: grid; gap: 14px; margin-bottom: 8px; }
+.uebersicht-zeile .karte { padding: 4px 16px 16px; margin: 0; }
+.uebersicht-zeile .label { margin-left: 0; margin-right: 0; }
+@media (min-width: 1000px) { .uebersicht-zeile { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .uebersicht-zeile > :only-child { grid-column: 1 / -1; } }
+.umsatz-balken { display: flex; align-items: flex-end; gap: 6px; height: 150px; }
+.ub-spalte { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; }
+.ub-balken { display: block; width: 100%; max-width: 42px; min-height: 3px; border-radius: 6px 6px 2px 2px; background: var(--akzent); }
+.ub-monat { font-size: 11.5px; color: var(--mute); }
+.zr-werte { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.zr-werte div { display: flex; flex-direction: column; }
+.zr-werte b { font-size: 19px; font-variant-numeric: tabular-nums; }
+.zr-werte span { color: var(--mute); font-size: 12.5px; }
+
+/* ＋ Neu anlegen */
+.neu-wahl { display: grid; gap: 8px; margin-bottom: 6px; }
+.neu-wahl button { display: grid; grid-template-columns: 44px 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; text-align: left; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--karte); box-shadow: var(--schatten); font: inherit; color: var(--text); cursor: pointer; }
+.neu-wahl button:hover { box-shadow: 0 0 0 1.5px var(--akzent), var(--schatten); }
+.nw-icon { grid-row: 1 / 3; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--akzent-hell); font-size: 21px; }
+.neu-wahl b { font-size: 15px; }
+.neu-wahl button > span:last-child { color: var(--mute); font-size: 13px; line-height: 1.35; }
+@media (min-width: 760px) { .neu-wahl { grid-template-columns: 1fr 1fr; } }
+.text-knopf { border: 0; background: none; padding: 0; font: inherit; font-size: 14px; color: var(--akzent); font-weight: 600; cursor: pointer; text-decoration: none; }
+
+/* Suche (Strg+K) */
+.gross-suche { margin: 6px 0 4px; }
+.gross-suche input { font-size: 17px; }
+.gs-treffer { min-height: 120px; }
+
+/* Aufträge, Angebote, Artikel: Liste mit Spalten */
+.al-filter { margin: 2px 0 4px; }
+.al-filter .chip small { font-weight: 700; opacity: .75; margin-left: 4px; }
+.al-tabelle { padding: 0; overflow: hidden; }
+.al-zeile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; width: 100%; padding: 12px 16px; border: 0; border-top: 1px solid var(--linie); background: none; color: var(--text); text-decoration: none; font: inherit; text-align: left; cursor: pointer; }
+.al-tabelle > .al-zeile:first-child, .al-kopf + .al-zeile { border-top: 0; }
+.al-zeile:hover { background: rgba(15, 92, 87, .04); }
+.al-titel { display: flex; flex-direction: column; min-width: 0; }
+.al-titel b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-titel small, .al-betrag small { color: var(--mute); font-size: 12.5px; }
+.al-kunde, .al-termin { color: var(--mute); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-betrag { text-align: right; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; align-items: flex-end; }
+.al-zeile > .al-kunde { grid-column: 1; }
+.al-zeile > .al-termin { display: none; }
+.al-zeile > .al-stand { grid-column: 2; grid-row: 2; justify-self: end; }
+.artikel-tabelle .al-zeile > .al-betrag.mute { display: none; }
+.al-zeile > .al-betrag { grid-column: 2; grid-row: 1; }
+.al-kopf { padding: 10px 16px; border-bottom: 1px solid var(--linie); color: var(--mute); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+@media (min-width: 1000px) {
+  .al-zeile, .al-kopf.nur-breit-block { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr) 120px; gap: 14px; align-items: center; }
+  .al-zeile > * { grid-column: auto !important; grid-row: auto !important; }
+  .al-zeile > .al-termin { display: block; }
+  .al-zeile > .al-stand { justify-self: start; }
+  .artikel-tabelle .al-zeile > .al-betrag.mute { display: flex; }
+  .al-kopf .al-betrag { display: block; }
+}
+.artikel-filter { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+.artikel-filter .suche { flex: 1; margin: 0; }
+.artikel-filter select { font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--linie); background: var(--karte); max-width: 46%; }
+.reiter a small { font-weight: 700; opacity: .7; margin-left: 3px; }
+.pp-preis { width: 100px; text-align: right; font: inherit; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--linie); margin-right: 4px; }
+.pos-quellen .btn { padding-left: 8px; padding-right: 8px; font-size: 14px; }
+
+/* Elektroplanung: Planer-Kacheln */
+.planer-kacheln { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 4px 0 8px; }
+.planer-kachel { display: flex; flex-direction: column; gap: 3px; padding: 14px; border-radius: var(--radius); background: var(--karte); box-shadow: var(--schatten); color: var(--text); text-decoration: none; }
+.planer-kachel:hover { box-shadow: 0 0 0 1.5px var(--akzent), var(--schatten); }
+.pk-icon { font-size: 22px; margin-bottom: 4px; }
+.planer-kachel b { font-size: 14.5px; line-height: 1.25; }
+.planer-kachel span:last-child { color: var(--mute); font-size: 12.5px; line-height: 1.35; }
+@media (min-width: 760px) { .planer-kacheln { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1300px) { .planer-kacheln { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 759px) {
+  .start-aktionen { width: 100%; flex-wrap: nowrap; }
+  .start-aktionen .btn { flex: 1; min-width: 0; padding-left: 10px; padding-right: 10px; white-space: nowrap; }
+  .start-aktionen .rund { flex: none; }
+  .baustelle-heute .label { flex-wrap: wrap; gap: 6px 10px; }
+  .baustelle-heute .label > span:first-child { white-space: nowrap; }
+  .baustelle-heute .label-rechts { margin-left: auto; }
+  .zeitraum-wahl { width: 100%; grid-template-columns: repeat(4, 1fr); }
+  .zeitraum-wahl span { padding: 7px 4px; }
+}
+.alle-projekte { margin-bottom: 22px; }
+@media (min-width: 1100px) { body.angemeldet .nur-schmal-block { display: none; } }
+.al-filter .chip { font-size: 14px; padding: 7px 13px; }
