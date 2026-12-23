@@ -2243,3 +2243,67 @@ export async function verteilerPdf({ projekt, pr, betrieb, kunde }) {
   });
   return { blob: await fertig(doc, betrieb), dateiname: `Verteiler_${dateiTeil(pr.anlage || anzeigeTitel(projekt)).slice(0, 40)}_${pr.datum || ''}.pdf` };
 }
+
+/** Leitungsbedarf nach Aufmaß: Summen je Leitung, Zuleitungen, Räume, Stromkreise. */
+export async function leitungsbedarfPdf({ projekt, r, betrieb, kunde, preise = {} }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await mitEingebettetenSchriften(doc);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  const p = projekt || { ergebnis: { betreff: 'Leitungsbedarf' } };
+  const e = r.eingabe;
+  let y = baustellenKopf(doc, { titel: 'Leitungsbedarf', projekt: p, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Stand', formatDatum(new Date().toISOString().slice(0, 10))], ['Verschnitt', `${String(e.verschnitt).replace('.', ',')} %`]] });
+  const tab = (opts) => {
+    doc.autoTable({
+      margin: { left: RAND, right: RAND, bottom: 28 }, theme: 'plain',
+      styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 1.5, bottom: 1.5, left: 1.5, right: 1.5 } },
+      headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+      didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+      // Kopf und Fuß wie die Spalten ausrichten
+      didParseCell: (d) => { if (d.section !== 'body') { const h = opts.columnStyles?.[d.column.index]?.halign; if (h) d.cell.styles.halign = h; } },
+      ...opts,
+    });
+    return doc.lastAutoTable.finalY + 7;
+  };
+  const mitPreis = r.summen.some((s) => Number(preise[s.key]) > 0);
+  y = tab({
+    startY: y,
+    head: [['Leitung', 'gerechnet', 'inkl. Verschnitt', ...(mitPreis ? ['€/m', 'Betrag'] : [])]],
+    body: r.summen.map((s) => [s.key, `${formatMenge(s.meter)} m`, `${s.mitVerschnitt} m`, ...(mitPreis ? [Number(preise[s.key]) > 0 ? formatEuro(Number(preise[s.key])) : '', Number(preise[s.key]) > 0 ? formatEuro(Math.round(s.mitVerschnitt * preise[s.key] * 100) / 100) : ''] : [])]),
+    foot: [['Gesamt', '', `${r.gesamtMeter} m`, ...(mitPreis ? ['', formatEuro(Math.round(r.summen.reduce((n, s) => n + s.mitVerschnitt * (Number(preise[s.key]) || 0), 0) * 100) / 100)] : [])]],
+    footStyles: { fontStyle: 'bold', fillColor: [243, 244, 246], textColor: 0 },
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+  });
+  if (r.strecken.length) {
+    y = tab({
+      startY: y,
+      head: [['Zuleitung', 'Leitung', 'Länge', 'Absicherung', 'Spannungsfall']],
+      body: r.strecken.map((s) => [s.name, s.key, `${formatMenge(s.meter)} m`, `${s.absicherung} A`, `${String(s.prozent).replace('.', ',')} % (max. ${String(s.grenze).replace('.', ',')} %)`]),
+      columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+    });
+  }
+  if (r.raeume.length) {
+    y = tab({
+      startY: y,
+      head: [['Raum', 'Verteiler', 'Weg', 'Kreise', 'Leitungen']],
+      body: r.raeume.map((x) => [x.name, x.verteiler, `${formatMenge(x.weg)} m`, String(x.stromkreise), Object.entries(x.leitungen).map(([k, m]) => `${k}: ${formatMenge(m)} m`).join('\n')]),
+      columnStyles: { 0: { cellWidth: 32 }, 1: { cellWidth: 28 }, 2: { cellWidth: 16, halign: 'right' }, 3: { cellWidth: 14, halign: 'right' } },
+    });
+  }
+  const kreise = Object.entries(r.stromkreise).map(([n, k]) => `${n}: ${k}`).join(' · ');
+  const zeilen = [
+    kreise ? `Stromkreise: ${kreise} (gesamt ${r.stromkreiseGesamt})` : '',
+    `Dosen: ${r.dosen.geraete} Geräte-/Schalterdosen, ${r.dosen.abzweig} Abzweigdosen`,
+    ...r.hinweise,
+    'Annahmen: Installationszone 30 cm unter der Decke, Steckdosen auf 30 cm, Schalter auf 105 cm, Reserve im Verteiler je Leitungsende. Richtwerte zur Kalkulation – Strombelastbarkeit, Häufung und Verlegeart nach DIN VDE 0298-4 sowie die Vorgaben des Netzbetreibers sind gesondert zu prüfen.',
+  ].filter(Boolean);
+  if (y > 250) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 20; }
+  doc.setFontSize(8.5).setTextColor(...grau);
+  for (const z of zeilen) {
+    const t = doc.splitTextToSize(z, BREITE);
+    if (y + t.length * 4 > 268) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 20; }
+    doc.text(t, RAND, y);
+    y += t.length * 4 + 1.5;
+  }
+  return { blob: await fertig(doc, betrieb), dateiname: `Leitungsbedarf_${dateiTeil(anzeigeTitel(p)).slice(0, 40)}.pdf` };
+}
