@@ -357,6 +357,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     : istRechnung
     ? 'vielen Dank für Ihren Auftrag. Für die ausgeführten Leistungen berechnen wir Ihnen:'
     : e.einleitung || 'vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen folgende Leistungen an:'];
+  // Vertragsrechnung: Hinweis auf eine vereinbarte Preisanpassung
+  if (istRechnung && !istStorno && !istGutschrift && projekt.vertragId && e.einleitung && !en) anschreiben.push('', e.einleitung);
   if (projekt.ort) anschreiben.push('', `${tt('Ausführungsort', 'Site address')}: ${projekt.ort}`);
   const zeilen = doc.splitTextToSize(anschreiben.join('\n'), BREITE);
   doc.text(zeilen, RAND, y);

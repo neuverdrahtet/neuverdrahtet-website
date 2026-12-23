@@ -39,6 +39,7 @@ import { ZAHLUNGSPLAN_VORLAGEN, zahlungsplan, planAusVorlage, ratenStand, naechs
 import { NACHFASS_MODI, NACHFASS_TEXT_STANDARD, nachfassEinstellungen, nachfassFaellig, nachfassMail, mitNachfassung, nachfassStand } from './nachfassen.js';
 import { basisNummer, versionVon, versionsNummer, kannNeueVersion, neueAngebotsversion, projektMitVersion, versionsVergleich } from './angebotsversionen.js';
 import { projektMengenAbgleich, mitMengenBasis } from './mengenabgleich.js';
+import { vorlagePosition, vorlageKopf, vorlageMitPosition, vorlageOhnePosition, vorlageVerschieben, vorlagePreisVorschlaege, vorlagePreiseAnwenden } from './vorlagen.js';
 import { MAHNLAUF_MODI, mahnlaufEinstellungen, mahnsperre, mahnlaufFaellig, mahnlaufListe, mahnlaufGesperrt, mahnlaufMail, mahnlaufStand } from './mahnlauf.js';
 import { links, terminLinks, rechnungLinks, portale, umfrageLinks } from './links.js';
 import { TERMIN_ERINNERUNG_MODI, terminErinnerungModus, terminErinnerungenFaellig, terminErinnerungText, terminZeitText, telefonRoh } from './kundeninfo.js';
@@ -76,7 +77,7 @@ import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsData
 import { plattform } from './plattform.js';
 import { tafelTermin, mitarbeiterDatensatz, freieFarbe, MA_FARBEN, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso, zeitDatensatz, laufMinuten, zeitenFuerStundennachweis, einladungsCode, normalisiereCode, codeAnzeige, EINLADUNG_TAGE, nettoMinuten, BUNDESLAENDER, mitarbeiterAkte, abwesenheit, urlaubskonto, monatsStunden, VERTRAGSARTEN, LOHNARTEN, ABWESENHEITEN } from './team.js';
 import { KASSE_ARTEN, STUECKELUNG, kassenBuchung, stornoBuchung, kassensturz, kassenVerlauf, kassenBestand, kassenMonat, kassenCsv, negativeTage, abgeschlossenBis, stornierteIds, zaehlSumme } from './kassenbuch.js';
-import { INTERVALLE, ABRECHNUNG, vertrag, naechstePeriode, faelligePerioden, periodenText, vertragAbrechnen, vertragsWert, vertragsUebersicht, EINPLAN_STANDARD, faelligeWartungen, naechsteWartung, wartungsTerminDaten, mitWartungstermin, wartungsMail } from './vertraege.js';
+import { INTERVALLE, ABRECHNUNG, vertrag, naechstePeriode, faelligePerioden, periodenText, vertragAbrechnen, vertragsWert, vertragsUebersicht, EINPLAN_STANDARD, faelligeWartungen, naechsteWartung, wartungsTerminDaten, mitWartungstermin, wartungsMail, ANPASSUNG_ARTEN, naechsteAnpassung, anpassungsMail } from './vertraege.js';
 import {
   SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
   schlusstextFuerBeleg, schlusstextIdFuerBeleg, rechtstexte, anhangVorschlag, anhangSeiten,
@@ -1162,6 +1163,7 @@ async function renderProjekte() {
   const vertraege = await vertraegeBeimStart();
   if (vertraege.neu.length) toast(`${vertraege.neu.length} Vertragsrechnung${vertraege.neu.length === 1 ? '' : 'en'} automatisch erstellt: ${vertraege.neu.map((p) => p.rechnung.nummer).join(', ')}`, 'ok');
   const vHinweis = vertraege.hinweis;
+  const vAnpassungen = vertraege.anpassungen || [];
   if (uebernahmeHinweis) { toast(uebernahmeHinweis, 'ok'); uebernahmeHinweis = null; }
   if (gemeinsam() && eigeneDatenGeprueft === null) eigeneDatenGeprueft = (await persoenlicheDaten().catch(() => null)) || false;
   const eigeneDaten = eigeneDatenGeprueft;
@@ -1275,8 +1277,8 @@ async function renderProjekte() {
     <div id="portal-post"></div>
     <div id="chat-post"></div>
     <div id="anfragen"></div>
-    ${aufgaben.length || vHinweis || versandOffen.length || nachfassOffen.length || mahnOffen.length || kalOffen || invFaellig.length || anlFaellig.length || asHinweise.length || azHinweise.length || todoFaellig.length ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length}</span></div>
+    ${aufgaben.length || vHinweis || vAnpassungen.length || versandOffen.length || nachfassOffen.length || mahnOffen.length || kalOffen || invFaellig.length || anlFaellig.length || asHinweise.length || azHinweise.length || todoFaellig.length ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length}</span></div>
       <div class="karte" style="margin-bottom:22px">
         ${kalOffen ? '<div class="zeile aufgabe aufgabe-kalender"><button type="button" class="zeile-link" id="kalender-offen"><span class="aufgabe-icon" aria-hidden="true">🗓</span><span class="zeile-main"><span class="zeile-titel">Termine in den Google-Kalender übertragen</span><span class="zeile-sub">Termine wurden geändert · Google-Verbindung abgelaufen</span></span></button><span class="pfeil">›</span></div>' : ''}
         ${versandOffen.length ? `<div class="zeile aufgabe aufgabe-versand"><button type="button" class="zeile-link" id="versand-offen"><span class="aufgabe-icon" aria-hidden="true">✉️</span><span class="zeile-main"><span class="zeile-titel">${versandOffen.length} Rechnung${versandOffen.length === 1 ? '' : 'en'} per E-Mail senden</span><span class="zeile-sub">${esc(versandOffen.map((x) => x.beleg.nummer).slice(0, 4).join(', '))} · Google-Verbindung fehlte</span></span></button><span class="pfeil">›</span></div>` : ''}
@@ -1288,6 +1290,7 @@ async function renderProjekte() {
         ${asHinweise.length ? `<div class="zeile aufgabe aufgabe-arbeitsschutz"><a class="zeile-link" href="${esc(asHinweise.length === 1 ? asHinweise[0].route : '#/arbeitsschutz')}"><span class="aufgabe-icon" aria-hidden="true">🦺</span><span class="zeile-main"><span class="zeile-titel">${asHinweise.length === 1 ? esc(asHinweise[0].titel) : `Arbeitsschutz: ${asHinweise.length} Punkte`}</span><span class="zeile-sub">${esc(asHinweise.length === 1 ? asHinweise[0].sub : asHinweise.slice(0, 2).map((h) => h.titel).join(' · '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${azHinweise.length ? `<div class="zeile aufgabe aufgabe-arbzg"><a class="zeile-link" href="${esc(azHinweise.length === 1 ? azHinweise[0].route : '#/team/zeiten')}"><span class="aufgabe-icon" aria-hidden="true">⏱</span><span class="zeile-main"><span class="zeile-titel">${azHinweise.length === 1 ? esc(azHinweise[0].titel) : `Arbeitszeitgesetz: ${azHinweise.length} Mitarbeiter mit Verstößen`}</span><span class="zeile-sub">${esc(azHinweise.length === 1 ? azHinweise[0].sub : azHinweise.map((h) => h.titel.split(':')[0]).join(', '))} · letzte 14 Tage</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${anlFaellig.length ? `<div class="zeile aufgabe aufgabe-anlage"><a class="zeile-link" href="#/anlagen"><span class="aufgabe-icon" aria-hidden="true">🔌</span><span class="zeile-main"><span class="zeile-titel">${anlFaellig.length === 1 ? `${esc(anlageName(anlFaellig[0].anlage))}: Prüfung/Wartung ${anlFaellig[0].status === 'ueberfaellig' ? 'überfällig' : 'fällig'}` : `${anlFaellig.length} Anlagen: Prüfung/Wartung fällig`}</span><span class="zeile-sub">${esc(anlFaellig.slice(0, 3).map((x) => `${kundenName(x.kunde)} ${formatDatum(x.naechste)}`).join(' · '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
+        ${vAnpassungen.length ? `<div class="zeile aufgabe aufgabe-anpassung"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📈</span><span class="zeile-main"><span class="zeile-titel">${vAnpassungen.length === 1 ? `Preisanpassung ${esc(vAnpassungen[0].v.titel)} am ${esc(formatDatum(vAnpassungen[0].n.datum))}` : `${vAnpassungen.length} Preisanpassungen stehen an`}</span><span class="zeile-sub">Kunde${vAnpassungen.length === 1 ? '' : 'n'} noch nicht informiert – im Vertrag ankündigen</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${vHinweis ? `<div class="zeile aufgabe aufgabe-vertrag"><a class="zeile-link" href="#/vertraege"><span class="aufgabe-icon" aria-hidden="true">📑</span><span class="zeile-main"><span class="zeile-titel">${vHinweis.anzahlFaellig} Vertragsrechnung${vHinweis.anzahlFaellig === 1 ? '' : 'en'} fällig</span><span class="zeile-sub">${esc(vHinweis.faellig.map((x) => x.v.titel).slice(0, 3).join(', '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${aufgaben.slice(0, 8).map((a) => `
           <div class="zeile aufgabe aufgabe-${esc(a.art)}">
@@ -8803,37 +8806,146 @@ function protokollvorlageEditor(modell, alt = null) {
 }
 
 async function renderVorlagen() {
+  const id = decodeURIComponent(plattform.pfad().replace(/^#\/?/, '').split('/')[1] || '');
+  if (id) return renderVorlage(id);
   const vorlagen = (await store.list('vorlagen')).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   view.innerHTML = `
     ${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Vorlagen</h1>
-    <p class="mute">Im Projekt über „…“ → „★ Als Vorlage speichern“ anlegen. Neue Projekte dann unter „Neu“ → „📋 Aus Vorlage“.</p>
+    <p class="mute">Im Projekt über „…“ → „★ Als Vorlage speichern“ anlegen. Neue Projekte dann unter „Neu“ → „📋 Aus Vorlage“. Tippe auf eine Vorlage, um Positionen und Preise zu bearbeiten.</p>
     <div class="karte">${vorlagen.map((v) => `
-      <button type="button" class="zeile" data-v="${esc(v.id)}">
-        <span class="zeile-main"><span class="zeile-titel">${esc(v.name)}</span><span class="zeile-sub">${v.positionen.length} Positionen · ${esc(formatEuro(summen(v.positionen, betrieb).netto))} netto</span></span>
+      <a class="zeile" href="#/vorlagen/${encodeURIComponent(v.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(v.name)}</span><span class="zeile-sub">${v.positionen.length} Positionen · ${esc(formatEuro(summen(v.positionen, betrieb).netto))} netto${v.preiseAktualisiertAm ? ` · Preise vom ${esc(formatDatum(v.preiseAktualisiertAm.slice(0, 10)))}` : ''}</span></span>
         <span class="pfeil">›</span>
-      </button>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine Vorlagen.</p>'}</div>`;
-  view.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => {
-    const v = vorlagen.find((x) => x.id === b.dataset.v);
-    const s = sheet(`
-      <h3>${esc(v.name)}</h3>
-      <div class="karte" style="margin-bottom:12px">${v.positionen.map((ps) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(ps.bezeichnung)}</span><span class="zeile-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}</span></span></div>`).join('')}</div>
-      <form id="vf"><label class="feld"><span>Name</span><input name="name" value="${esc(v.name)}" required></label>
-      <button class="btn block" type="submit">Umbenennen</button></form>
-      <button type="button" class="btn gefahr block" id="del" style="margin-top:10px">Vorlage löschen</button>`);
-    s.querySelector('#vf').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      await store.put('vorlagen', { ...v, name: formularDaten(e.target).name || v.name });
-      route();
-    });
-    s.querySelector('#del').addEventListener('click', async () => {
-      if (!(await bestaetigen('Vorlage löschen?', { ja: 'Löschen' }))) return;
-      await store.remove('vorlagen', v.id);
-      route();
-    });
-  }));
+      </a>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine Vorlagen.</p>'}</div>`;
 }
 
+const VORLAGE_ARTEN = [['arbeit', 'Arbeit'], ['material', 'Material'], ['sonstiges', 'Sonstiges']];
+
+async function renderVorlage(id) {
+  let v = await store.get('vorlagen', id);
+  if (!v) { toast('Vorlage nicht gefunden.', 'fehler'); geheZu('#/vorlagen'); return; }
+  const speichern = async (neu, meldung) => { v = neu; await store.put('vorlagen', v); if (meldung) toast(meldung, 'ok'); zeichne(); };
+  const zeichne = () => {
+    const sm = summen(v.positionen, betrieb);
+    view.innerHTML = `
+      ${kopf({ zurueck: '#/vorlagen' })}
+      <h1 class="h1">${esc(v.name)}</h1>
+      <form id="vlf" class="karte">
+        <label class="feld"><span>Name der Vorlage</span><input name="name" value="${esc(v.name)}" required></label>
+        <label class="feld"><span>Betreff im Angebot</span><input name="betreff" value="${esc(v.betreff || '')}"></label>
+        <label class="feld"><span>Einleitung (optional)</span><textarea name="einleitung" rows="2">${esc(v.einleitung || '')}</textarea></label>
+        <button class="btn sekundaer block" type="submit">Name und Texte speichern</button>
+      </form>
+      <div class="label"><span>Positionen</span><span>${esc(formatEuro(sm.netto))} netto</span></div>
+      <div class="karte">${v.positionen.map((ps, i) => `
+        <div class="zeile vl-pos">
+          <button type="button" class="zeile-main vl-pos-text" data-vl-pos="${i}"><span class="zeile-titel">${esc(ps.bezeichnung)}</span>
+            <span class="zeile-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit || '')} × ${esc(formatEuro(ps.einzelpreis))}${ps.artikelnummer ? ` · 🏬 ${esc(ps.artikelnummer)}` : ''} · ${esc((VORLAGE_ARTEN.find(([k]) => k === (ps.art || 'material')) || [, ''])[1])}</span></button>
+          <span class="vl-pfeile"><button type="button" class="rund klein-rund" data-vl-hoch="${i}" aria-label="nach oben" ${i ? '' : 'disabled'}>↑</button><button type="button" class="rund klein-rund" data-vl-runter="${i}" aria-label="nach unten" ${i < v.positionen.length - 1 ? '' : 'disabled'}>↓</button></span>
+        </div>`).join('')}</div>
+      <div class="stack" style="margin-top:10px">
+        <button type="button" class="btn sekundaer block" id="vl-neu">＋ Position</button>
+        <button type="button" class="btn sekundaer block" id="vl-preise">🔄 Preise auf den aktuellen Stand bringen</button>
+        <button type="button" class="btn block" id="vl-projekt">📋 Neues Projekt aus dieser Vorlage</button>
+        <button type="button" class="btn gefahr block" id="vl-del">Vorlage löschen</button>
+      </div>
+      <p class="mute klein">${v.preiseAktualisiertAm ? `Preise zuletzt aktualisiert am ${esc(formatDatum(v.preiseAktualisiertAm.slice(0, 10)))}. ` : ''}Änderungen gelten für neue Projekte aus dieser Vorlage; bestehende Angebote bleiben, wie sie sind.</p>`;
+    view.querySelector('#vlf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await speichern({ ...vorlageKopf(v, formularDaten(e.target)), geaendertAm: new Date().toISOString() }, 'Vorlage gespeichert'); } catch (err) { toast(err.message, 'fehler'); }
+    });
+    view.querySelectorAll('[data-vl-pos]').forEach((b) => b.addEventListener('click', () => vorlagePositionSheet(Number(b.dataset.vlPos))));
+    view.querySelectorAll('[data-vl-hoch]').forEach((b) => b.addEventListener('click', () => speichern(vorlageVerschieben(v, Number(b.dataset.vlHoch), -1))));
+    view.querySelectorAll('[data-vl-runter]').forEach((b) => b.addEventListener('click', () => speichern(vorlageVerschieben(v, Number(b.dataset.vlRunter), 1))));
+    view.querySelector('#vl-neu').addEventListener('click', () => vorlagePositionSheet(null));
+    view.querySelector('#vl-preise').addEventListener('click', () => vorlagePreiseSheet());
+    view.querySelector('#vl-projekt').addEventListener('click', async () => {
+      const p = projektAusVorlage(v, { id: uid() });
+      await speichereProjekt(p);
+      toast('Projekt aus Vorlage erstellt – Kunde und Ort im Projekt ergänzen', 'ok');
+      geheZu(`#/p/${p.id}`);
+    });
+    view.querySelector('#vl-del').addEventListener('click', async () => {
+      if (!(await bestaetigen(`Vorlage „${v.name}“ löschen?`, { ja: 'Löschen' }))) return;
+      await store.remove('vorlagen', v.id);
+      geheZu('#/vorlagen');
+    });
+  };
+  const vorlagePositionSheet = (index) => {
+    const ps = index === null ? { art: 'material', menge: 1, einheit: 'Stk.', einzelpreis: 0 } : v.positionen[index];
+    const zahlText = (n) => String(n ?? '').replace('.', ',');
+    const s = sheet(`
+      <h3>${index === null ? 'Neue Position' : 'Position bearbeiten'}</h3>
+      <form id="vpf">
+        <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" value="${esc(ps.bezeichnung || '')}" required></label>
+        <label class="feld"><span>Beschreibung (optional)</span><textarea name="beschreibung" rows="2">${esc(ps.beschreibung || '')}</textarea></label>
+        <div class="reihe">
+          <label class="feld"><span>Menge</span><input name="menge" inputmode="decimal" value="${esc(zahlText(ps.menge))}" required></label>
+          <label class="feld"><span>Einheit</span><input name="einheit" value="${esc(ps.einheit || '')}"></label>
+        </div>
+        <div class="reihe">
+          <label class="feld"><span>Einzelpreis netto</span><input name="einzelpreis" inputmode="decimal" value="${esc(zahlText(ps.einzelpreis))}" required></label>
+          <label class="feld"><span>Art</span><select name="art">${VORLAGE_ARTEN.map(([k, t]) => `<option value="${k}" ${k === (ps.art || 'material') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        </div>
+        ${ps.artikelnummer ? `<p class="mute klein">🏬 Katalogartikel ${esc(ps.artikelnummer)}${ps.lieferant ? ` (${esc(ps.lieferant)})` : ''} – „Preise aktualisieren“ holt den aktuellen Einkaufspreis.</p>` : ''}
+        <button class="btn block" type="submit">Übernehmen</button>
+      </form>
+      ${index === null ? '' : '<button type="button" class="btn gefahr block" id="vp-del" style="margin-top:10px">Position entfernen</button>'}`);
+    s.querySelector('#vpf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const pos = vorlagePosition(formularDaten(e.target), index === null ? {} : ps);
+        await speichern(vorlageMitPosition(v, index, pos), index === null ? 'Position hinzugefügt' : 'Position geändert');
+        schliesseSheet();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#vp-del')?.addEventListener('click', async () => {
+      try { await speichern(vorlageOhnePosition(v, index), 'Position entfernt'); schliesseSheet(); } catch (err) { toast(err.message, 'fehler'); }
+    });
+  };
+  const vorlagePreiseSheet = async () => {
+    const [{ index }, eigenePreise] = await Promise.all([katalogDaten().catch(() => ({ index: [] })), store.list('preise').catch(() => [])]);
+    const aufschlag = Number(betrieb.materialaufschlag) || 0;
+    const vorschlaege = vorlagePreisVorschlaege(v, {
+      stundensatz: Number(betrieb.stundensatz) || 0, aufschlag, eigenePreise,
+      artikel: (pos) => artikelFuerMaterial(index, { artikelNr: pos.artikelnummer, lieferantId: pos.lieferantId, lieferant: pos.lieferant }),
+    });
+    const pm = (x) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${formatEuro(Math.abs(x))}`;
+    if (!vorschlaege.length) {
+      sheet(`<h3>Preise aktuell</h3><p>Alle Preise entsprechen schon deinem Stundensatz (${esc(formatEuro(Number(betrieb.stundensatz) || 0))}), deinen eigenen Preisen und – bei Katalogartikeln – dem aktuellen Einkaufspreis + ${esc(formatMenge(aufschlag))} % Aufschlag.</p>
+        <p class="mute klein">Positionen ohne Artikelnummer, eigenen Preis oder Stunden-Einheit prüft die App nicht; ihre Preise änderst du direkt an der Position.</p>`);
+      return;
+    }
+    const s = sheet(`
+      <h3>Preise aktualisieren</h3>
+      <p class="mute" style="margin-top:-8px">Vorschläge aus Stundensatz, eigenen Preisen und Großhandelskatalog (EK + ${esc(formatMenge(aufschlag))} % Materialaufschlag). Abwählen, was bleiben soll.</p>
+      <div class="karte" id="vp-liste">${vorschlaege.map((x) => `
+        <label class="zeile check-zeile"><input type="checkbox" data-vp="${x.index}" checked>
+          <span class="zeile-main"><span class="zeile-titel">${esc(x.bezeichnung)}</span><span class="zeile-sub">${esc(formatEuro(x.alt))} → <b>${esc(formatEuro(x.neu))}</b> je ${esc(x.einheit || 'Einheit')} · ${esc(x.grund)}</span></span>
+          <b class="${x.diff < 0 ? 'rot' : ''}">${esc(pm(x.diff))}</b></label>`).join('')}</div>
+      <p class="klein" id="vp-summe"></p>
+      <button type="button" class="btn block" id="vp-ok"></button>`);
+    const auswahl = () => new Set([...s.querySelectorAll('[data-vp]:checked')].map((c) => Number(c.dataset.vp)));
+    const aktualisiere = () => {
+      const a = auswahl();
+      const neuSumme = summen(vorlagePreiseAnwenden(v, vorschlaege, { auswahl: a }).vorlage.positionen, betrieb).netto;
+      const alt = summen(v.positionen, betrieb).netto;
+      s.querySelector('#vp-summe').innerHTML = `Vorlage netto ${esc(formatEuro(alt))} → <b>${esc(formatEuro(neuSumme))}</b> (${esc(pm(Math.round((neuSumme - alt) * 100) / 100))})`;
+      const btn = s.querySelector('#vp-ok');
+      btn.textContent = `${a.size} Preis${a.size === 1 ? '' : 'e'} übernehmen`;
+      btn.disabled = !a.size;
+    };
+    s.querySelectorAll('[data-vp]').forEach((c) => c.addEventListener('change', aktualisiere));
+    s.querySelector('#vp-ok').addEventListener('click', async () => {
+      const r = vorlagePreiseAnwenden(v, vorschlaege, { auswahl: auswahl() });
+      await speichern(r.vorlage, `${r.anzahl} Preis${r.anzahl === 1 ? '' : 'e'} aktualisiert`);
+      schliesseSheet();
+    });
+    aktualisiere();
+  };
+  zeichne();
+}
 // ---------------------------------------------------------------------------
 // Materialliste
 // ---------------------------------------------------------------------------
@@ -13846,8 +13958,11 @@ async function vertraegeBeimStart() {
   if (vertraege.some((v) => faelligeWartungen(v, heute).length)) {
     try { geplant = await planeWartungen(); } catch (err) { console.error(err); toast(`Wartungen einplanen: ${err.message}`, 'fehler'); }
   }
-  const ueb = vertragsUebersicht(await store.list('vertraege'), betrieb, heute);
-  return { hinweis: ueb.anzahlFaellig ? ueb : null, neu, geplant };
+  const stand = await store.list('vertraege');
+  const ueb = vertragsUebersicht(stand, betrieb, heute);
+  // Preisanpassung in den nächsten 6 Wochen, Kunde noch nicht informiert
+  const anpassungen = stand.map((v) => ({ v, n: naechsteAnpassung(v, betrieb, heute) })).filter((x) => x.n && x.n.tage <= 42 && !x.n.informiert);
+  return { hinweis: ueb.anzahlFaellig ? ueb : null, neu, geplant, anpassungen };
 }
 
 let wartungsLauf = null;
@@ -15914,6 +16029,60 @@ function vertragPosZeile(p = {}) {
   </div>`;
 }
 
+/** Hinweis auf die nächste Preisanpassung mit Knopf „Kunden informieren“. */
+function vertragAnpassungBlock(v) {
+  const n = naechsteAnpassung(v, betrieb, heuteIso());
+  if (!n) return '';
+  const pm = (x) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${formatEuro(Math.abs(x))}`;
+  return `<div class="karte v-anp-karte">
+    <b>📈 Preisanpassung am ${esc(formatDatum(n.datum))}</b>${n.tage <= 42 && !n.informiert ? ' <span class="badge warn">bald</span>' : ''}
+    <p class="klein" style="margin:4px 0">Je Rechnung ${esc(formatEuro(n.nettoAlt))} → <b>${esc(formatEuro(n.nettoNeu))}</b> netto (${esc(pm(n.diff))})</p>
+    <p class="mute klein" style="margin:0 0 8px">${n.informiert ? `Kunde informiert am ${esc(formatDatum(n.informiert.slice(0, 10)))}.` : 'Kündige die Anpassung rechtzeitig an, wie im Vertrag vereinbart.'}</p>
+    <button type="button" class="btn sekundaer block" id="v-anp-mail">✉️ ${n.informiert ? 'Erneut ankündigen' : 'Kunden per E-Mail informieren'}</button>
+  </div>`;
+}
+
+async function vertragAnpassungMitteilen(v, kunden, btn) {
+  const n = naechsteAnpassung(v, betrieb, heuteIso());
+  if (!n) return;
+  const kunde = kunden.find((k) => k.id === v.kundeId) || (await store.get('kunden', v.kundeId)) || {};
+  const m = anpassungsMail({ v, kunde, betrieb, anpassung: n });
+  const merken = async () => {
+    const aktuell = (await store.get('vertraege', v.id)) || v;
+    await store.put('vertraege', { ...aktuell, anpassungInformiert: { ...(aktuell.anpassungInformiert || {}), [n.datum]: new Date().toISOString() } });
+  };
+  if (!kunde.email) {
+    try { await navigator.clipboard.writeText(`${m.betreff}\n\n${m.text}`); } catch { /* ohne Zwischenablage */ }
+    toast('Beim Kunden ist keine E-Mail-Adresse hinterlegt – Text in die Zwischenablage kopiert', 'fehler');
+    return;
+  }
+  const s = sheet(`
+    <h3>Preisanpassung ankündigen</h3>
+    <form id="anpf">
+      <label class="feld"><span>An</span><input name="an" value="${esc(kunde.email)}" required></label>
+      <label class="feld"><span>Betreff</span><input name="betreff" value="${esc(m.betreff)}" required></label>
+      <label class="feld"><span>Text</span><textarea name="text" rows="12">${esc(m.text)}</textarea></label>
+      <button class="btn block" type="submit">${mail.verfuegbar ? 'Senden' : 'Im Mailprogramm öffnen'}</button>
+    </form>`);
+  s.querySelector('#anpf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const knopf = e.target.querySelector('button');
+    knopf.disabled = true;
+    try {
+      if (mail.verfuegbar) {
+        if (!mail.bereit()) await mail.verbinden();
+        await sendeMail({ an: d.an, betreff: d.betreff, text: d.text, antwortAn: betrieb.email || '' });
+      } else window.location.href = `mailto:${encodeURIComponent(d.an)}?subject=${encodeURIComponent(d.betreff)}&body=${encodeURIComponent(d.text)}`;
+      await merken();
+      toast(mail.verfuegbar ? 'Ankündigung gesendet' : 'Mailprogramm geöffnet – als informiert vermerkt', 'ok');
+      schliesseSheet();
+      route();
+    } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
+  });
+  if (btn) btn.blur();
+}
+
 function vertragSheet(v, kunden, { kundeId = '', vorgabe = {} } = {}) {
   const neu = !v;
   const d = v || { intervall: 'jaehrlich', abrechnung: 'voraus', start: heuteIso(), positionen: [{}], kundeId, auto: false, ...vorgabe };
@@ -15936,6 +16105,14 @@ function vertragSheet(v, kunden, { kundeId = '', vorgabe = {} } = {}) {
       <div class="label">Positionen je Rechnung (netto)</div>
       <div id="v-posliste">${d.positionen.map(vertragPosZeile).join('')}</div>
       <button type="button" class="btn sekundaer" id="v-pos-neu" style="margin:6px 0 12px">＋ Position</button>
+      <details class="v-anpassung" ${d.preisanpassung ? 'open' : ''}><summary>Preisanpassung${d.preisanpassung ? `: ${esc(String(d.preisanpassung.prozent).replace('.', ','))} % ${d.preisanpassung.art === 'einmalig' ? 'einmalig' : 'jährlich'} ab ${esc(formatDatum(d.preisanpassung.ab))}` : ' (optional)'}</summary>
+        <div class="reihe">
+          <label class="feld"><span>Anpassung %</span><input name="anpProzent" inputmode="decimal" value="${esc(d.preisanpassung ? String(d.preisanpassung.prozent).replace('.', ',') : '')}" placeholder="z. B. 3"></label>
+          <label class="feld"><span>ab</span><input type="date" name="anpAb" value="${esc(d.preisanpassung?.ab || '')}"></label>
+        </div>
+        <label class="feld"><span>Wie oft</span><select name="anpArt">${Object.entries(ANPASSUNG_ARTEN).map(([k, t]) => `<option value="${k}" ${k === (d.preisanpassung?.art || 'jaehrlich') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+        <p class="mute klein">Die Positionen oben bleiben die Ausgangspreise; ab dem Stichtag rechnet jede Rechnung mit den angepassten Preisen (maßgeblich ist der Beginn des Leistungszeitraums). Nur nutzen, wenn eine Preisanpassung im Vertrag vereinbart ist – keine Rechtsberatung.</p>
+      </details>
       <label class="zeile check-zeile"><input type="checkbox" name="auto" ${d.auto ? 'checked' : ''}><span class="zeile-main"><span class="zeile-titel">Rechnungen automatisch erstellen</span><span class="zeile-sub">Beim Öffnen der App, sobald ein Zeitraum fällig ist. Sonst erinnert die Übersicht daran.</span></span></label>
       <label class="zeile check-zeile"><input type="checkbox" name="einplanAn" id="v-einplan" ${ep.an ? 'checked' : ''}><span class="zeile-main"><span class="zeile-titel">Wartungstermine automatisch einplanen</span><span class="zeile-sub">Legt je Zeitraum einen Termin in der ${esc(tafel.name)} an, rechtzeitig vor dem Wunschtermin.</span></span></label>
       <div id="v-einplan-felder" ${ep.an ? '' : 'hidden'}>
@@ -15953,6 +16130,7 @@ function vertragSheet(v, kunden, { kundeId = '', vorgabe = {} } = {}) {
     </form>
     ${!neu ? `
       <p class="mute klein" style="margin-top:10px">${esc(vertragStatusText(v))}${fest ? ' · Beginn und Intervall sind nach der ersten Rechnung fest.' : ''}</p>
+      ${vertragAnpassungBlock(v)}
       ${(v.rechnungen || []).length ? `<div class="label">Bisherige Rechnungen</div><div class="karte">${v.rechnungen.slice().reverse().map((r) => `
         <a class="zeile" href="#/p/${encodeURIComponent(r.projektId)}"><span class="zeile-main"><span class="zeile-titel">${esc(r.nummer)} · ${esc(periodenText(r))}</span><span class="zeile-sub">vom ${esc(formatDatum(r.datum))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
       ${(v.wartungstermine || []).length ? `<div class="label">Eingeplante Wartungen</div><div class="karte" id="v-wartungen">${v.wartungstermine.slice(-6).reverse().map((t) => `
@@ -15985,6 +16163,7 @@ function vertragSheet(v, kunden, { kundeId = '', vorgabe = {} } = {}) {
       const gespeichert = vertrag({
         ...(v || {}), id: v?.id || uid(), titel: f.titel.value, kundeId: f.kundeId.value, intervall: fest ? v.intervall : f.intervall.value,
         abrechnung: f.abrechnung.value, start: fest ? v.start : f.start.value, ende: f.ende.value, auto: f.auto.checked, notiz: f.notiz.value, positionen,
+        preisanpassung: { prozent: f.anpProzent.value, ab: f.anpAb.value, art: f.anpArt.value },
         einplanen: {
           an: f.einplanAn.checked, versatzTage: f.versatzTage.value, vorlaufTage: f.vorlaufTage.value, uhrzeit: f.uhrzeit.value || '08:00',
           mitarbeiterIds: [...f.querySelectorAll('input[name="ma"]:checked')].map((c) => c.value), kundeInformieren: f.kundeInformieren.checked,
@@ -15997,6 +16176,7 @@ function vertragSheet(v, kunden, { kundeId = '', vorgabe = {} } = {}) {
       route();
     } catch (err) { toast(err.message, 'fehler'); }
   });
+  s.querySelector('#v-anp-mail')?.addEventListener('click', async (e) => vertragAnpassungMitteilen(v, kunden, e.currentTarget));
   s.querySelector('#v-pause')?.addEventListener('click', async () => {
     await store.put('vertraege', { ...v, aktiv: !v.aktiv });
     toast(v.aktiv ? 'Vertrag pausiert' : 'Vertrag läuft wieder', 'ok');
