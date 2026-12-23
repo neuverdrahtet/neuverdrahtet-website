@@ -120,7 +120,7 @@ import { NETZ_TYPEN, erkenneAnlagen, neueNetzanmeldung, netzanmeldungAendern, sc
 import { findeNachCode, istGtin, etiketten, starteScanner, kameraMoeglich } from './scan.js';
 import { DOK_ORDNER, DOK_ACCEPT, dokumentTyp, istBildTyp, dokSymbol, ordnerVorschlag, ordnerVon, nachOrdnern, dokumentAendern, teamDokumente } from './dokumente.js';
 import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, verschiebeKiTermin, tageZwischen, ohneMitarbeiter } from './plantafel.js';
-import { begruessung, datumsZeile, fertigOhneRechnung, geplanteProjekte, tagesEinsaetze, tagesZahlen, stdText, stilleProjekte, begehungsHinweise, ZEITRAEUME as START_ZEITRAEUME, zeitraum as startZeitraum, kennzahlenZeitraum, umsatzMonate, AUFTRAG_FILTER, ANGEBOT_FILTER, auftragsListe } from './start.js';
+import { begruessung, datumsZeile, fertigOhneRechnung, geplanteProjekte, tagesEinsaetze, tagesZahlen, stdText, stilleProjekte, begehungsHinweise, ZEITRAEUME as START_ZEITRAEUME, zeitraum as startZeitraum, kennzahlenZeitraum, umsatzMonate, AUFTRAG_FILTER, ANGEBOT_FILTER, auftragsListe, wochenStreifen, naechsterEinsatz, teamHeute, faelligeEingaenge, bestellungenBald, fristenVorschau, tageText as inTagenText } from './start.js';
 import { zeichneKarte } from './karte.js';
 import { ARTIKEL_ARTEN, artVonArtikel, artikelDatensatz, marge as artikelMarge, warengruppen, artikelFilter, artikelAlsPosition, artikelAusKatalog, planerPreise, PLANER_PREISE } from './artikel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
@@ -1465,6 +1465,47 @@ async function renderProjekte(modus = startModus) {
     const postenOffen = offenePosten(projekte.filter((p) => !p._geloescht), heuteIso());
     const tageSeit = (d) => Math.max(0, Math.round((new Date(`${heuteIso()}T12:00:00Z`) - new Date(`${String(d).slice(0, 10)}T12:00:00Z`)) / 864e5));
     const teamAktiv = team.filter((m) => !m.ausgeschieden);
+    // Woche, Team heute, Eingang & Bestellungen, Fristen (Büro-Ansicht)
+    const buero = !mitarbeiterModus;
+    const [akten, belege, bestellungen, vertraegeListe] = buero ? await Promise.all([
+      store.list('mitarbeiter').catch(() => []), store.list('belege').catch(() => []), store.list('bestellungen').catch(() => []), store.list('vertraege').catch(() => []),
+    ]) : [[], [], [], []];
+    const woche = wochenStreifen({ eintraege: eintraegeAlle, mitarbeiter: team, akten, heute: heuteIso(), land: betrieb.bundesland || 'NW' });
+    const teamH = teamHeute({ mitarbeiter: team, akten, einsaetze: einsaetzeHeute, heute: heuteIso() });
+    const eingaenge = buero ? faelligeEingaenge(belege, heuteIso()) : [];
+    const bestBald = buero ? bestellungenBald(bestellUebersicht(bestellungen, heuteIso(), { nurOffen: true }), heuteIso()) : [];
+    const fristen = buero ? fristenVorschau(startFristen({ projekte, kunden, kundenById, inventar, vertraege: vertraegeListe }), heuteIso()) : [];
+    const wochenHtml = `<section class="woche-streifen" aria-label="Nächste 7 Tage">
+      <div class="label"><span>Nächste 7 Tage</span><a href="#/plantafel">Plantafel ›</a></div>
+      <div class="ws-tage">${woche.map((d) => `<a class="ws-tag${d.heute ? ' ist-heute' : ''}${d.wochenende || d.feiertag ? ' ist-frei' : ''}${d.anzahl ? '' : ' ist-leer'}" href="#/plantafel" title="${esc([formatDatum(d.datum), d.feiertag, d.anzahl ? `${d.anzahl} ${d.anzahl === 1 ? 'Einsatz' : 'Einsätze'}: ${d.einsaetze.map((e) => e.titel).slice(0, 4).join(', ')}` : 'nichts eingeplant', d.abwesend ? `${d.abwesend} abwesend` : ''].filter(Boolean).join(' · '))}">
+        <span class="ws-wt">${d.heute ? 'Heute' : esc(d.wochentag)}</span><b class="ws-nr">${d.tag}.</b>
+        <span class="ws-anz">${d.feiertag ? esc(d.feiertag) : d.anzahl ? `${d.anzahl} ${d.anzahl === 1 ? 'Einsatz' : 'Einsätze'}` : d.wochenende ? 'Wochenende' : 'frei'}</span>
+        <span class="ws-punkte">${d.team.slice(0, 6).map((t) => `<span class="ma-punkt" style="background:${esc(t.farbe || '#94a3b8')}" title="${esc(t.name)}"></span>`).join('')}${d.team.length > 6 ? `<small>+${d.team.length - 6}</small>` : ''}</span>
+        ${d.abwesend ? `<span class="ws-abw" title="abwesend">🌴 ${d.abwesend}</span>` : ''}
+      </a>`).join('')}</div>
+    </section>`;
+    const ABW_ICON = { urlaub: '🌴', krank: '🤒', schule: '🎓', sonder: '📅', unbezahlt: '⏸' };
+    const person = (m, zusatz = '', klasse = '') => `<span class="th-person ${klasse}"><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span>${esc(String(m.name || 'Mitarbeiter').split(' ')[0])}${zusatz ? ` <small>${esc(zusatz)}</small>` : ''}</span>`;
+    const teamHtml = buero && teamAktiv.length ? `<div class="team-heute">
+      ${teamH.arbeitstag || teamH.eingeplant.length ? `
+      ${teamH.eingeplant.length ? `<div class="th-gruppe"><span class="th-label">Im Einsatz</span>${teamH.eingeplant.map((m) => person(m)).join('')}</div>` : ''}
+      ${teamH.frei.length ? `<div class="th-gruppe"><span class="th-label">Noch frei</span>${teamH.frei.map((m) => person(m, '', 'th-frei')).join('')}<a class="text-knopf" href="#/plantafel">einplanen ›</a></div>` : ''}` : '<div class="th-gruppe"><span class="th-label">Wochenende</span><span class="mute klein">niemand eingeplant</span></div>'}
+      ${teamH.abwesend.length ? `<div class="th-gruppe"><span class="th-label">Abwesend</span>${teamH.abwesend.map((x) => person(x.m, `${ABW_ICON[x.art] || ''} ${x.label}${x.halb ? ' (½ Tag)' : x.bis > heuteIso() ? ` bis ${formatDatum(x.bis).slice(0, 6)}` : ''}`, 'th-weg')).join('')}</div>` : ''}
+    </div>` : '';
+    const nae = einsaetzeHeute.length ? null : naechsterEinsatz(eintraegeAlle, heuteIso());
+    const eingangHtml = eingaenge.length || bestBald.length ? `<div>
+      <div class="label"><span>Eingang & Bestellungen${eingaenge.length + bestBald.length ? ` <small>${eingaenge.length + bestBald.length}</small>` : ''}</span><a href="#/eingang">Alle anzeigen</a></div>
+      <div class="karte" style="margin-bottom:22px">
+        ${eingaenge.slice(0, 4).map((x) => `<a class="zeile" href="#/eingang"><span class="aufgabe-icon" aria-hidden="true">🧾</span><span class="zeile-main"><span class="zeile-titel ellipsis">${esc(x.b.lieferant || 'Eingangsrechnung')}${x.b.rechnungsnummer ? ` · ${esc(x.b.rechnungsnummer)}` : ''}</span><span class="zeile-sub ${x.ueberfaellig ? 'rot' : ''}">${esc(x.ueberfaellig ? `zahlen – überfällig ${inTagenText(x.tage)}` : `zahlen bis ${formatDatum(x.b.faelligAm)} (${inTagenText(x.tage)})`)}</span></span><span class="betrag">${esc(formatEuro(Number(x.b.brutto) || 0))}</span></a>`).join('')}
+        ${eingaenge.length > 4 ? `<a class="zeile" href="#/eingang"><span class="zeile-main"><span class="zeile-titel">${eingaenge.length - 4} weitere Rechnungen fällig</span></span><span class="pfeil">›</span></a>` : ''}
+        ${bestBald.slice(0, 4).map((x) => `<a class="zeile" href="#/bestellungen"><span class="aufgabe-icon" aria-hidden="true">📦</span><span class="zeile-main"><span class="zeile-titel ellipsis">${esc(x.b.lieferant || 'Bestellung')}${x.b.nummer ? ` · ${esc(x.b.nummer)}` : ''}</span><span class="zeile-sub ${x.grund === 'verzug' ? 'rot' : ''}">${esc(x.grund === 'entwurf' ? 'noch nicht bestellt' : x.grund === 'verzug' ? `Lieferung überfällig seit ${formatDatum(x.b.liefertermin)}` : `Lieferung ${inTagenText(Math.round((Date.parse(x.b.liefertermin) - Date.parse(heuteIso())) / 864e5))} erwartet`)}</span></span><span class="pfeil">›</span></a>`).join('')}
+      </div></div>` : '';
+    const fristenHtml = buero ? `<div>
+      <div class="label"><span>Fristen · 14 Tage${fristen.length ? ` <small>${fristen.length}</small>` : ''}</span></div>
+      <div class="karte fristen-karte" style="margin-bottom:22px">${fristen.length ? fristen.slice(0, 6).map((f) => `<a class="zeile" href="${esc(f.href)}"><span class="frist-datum ${f.ueberfaellig ? 'rot' : f.tage <= 3 ? 'warn' : ''}"><b>${esc(formatDatum(f.datum).slice(0, 2))}</b><small>${esc(MONAT_KURZ[Number(f.datum.slice(5, 7)) - 1])}</small></span><span class="zeile-main"><span class="zeile-titel ellipsis">${esc(`${f.icon || ''} ${f.titel}`.trim())}</span><span class="zeile-sub ${f.ueberfaellig ? 'rot' : ''}">${esc([f.sub, f.ueberfaellig ? `überfällig ${inTagenText(f.tage)}` : inTagenText(f.tage)].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`).join('')
+        + (fristen.length > 6 ? `<p class="mute klein fristen-mehr">+ ${fristen.length - 6} weitere</p>` : '')
+        : '<div class="leer-karte"><p class="mute">Keine Wartungen, Prüfungen oder Fahrzeugtermine in den nächsten 14 Tagen.</p></div>'}</div>
+    </div>` : '';
     view.innerHTML = `
     <div class="start-kopf">
       <div><h1 class="h1">${esc(begruessung(new Date().getHours()))}${vorname ? `, ${esc(vorname)}` : ''}</h1>
@@ -1488,8 +1529,9 @@ async function renderProjekte(modus = startModus) {
         <section class="baustelle-heute" aria-label="Heute auf der Baustelle">
           <div class="label"><span>Heute auf der Baustelle${einsaetzeHeute.length ? ` <small>${einsaetzeHeute.length}</small>` : ''}</span>
             <span class="label-rechts">${teamAktiv.length > 1 ? `<select id="bh-wer" class="klein-select" aria-label="Mitarbeiter wählen"><option value="">Alle Mitarbeiter</option>${teamAktiv.map((m) => `<option value="${esc(m.id)}">${esc(m.name || 'Mitarbeiter')}</option>`).join('')}</select>` : ''}<a href="#/plantafel">Plantafel ›</a></span></div>
-          <div class="karte bh-karte"><div id="heute-karte"></div><div id="bh-liste"></div></div>
+          <div class="karte bh-karte"><div id="heute-karte"></div><div id="bh-liste"></div>${teamHtml}</div>
         </section>
+        ${wochenHtml}
         ${onboardingHtml}
       </div>
       <aside class="start-seite">
@@ -1510,6 +1552,8 @@ async function renderProjekte(modus = startModus) {
             <a class="zeile" href="#/p/${encodeURIComponent(o.projekt.id)}"><span class="zeile-main"><span class="zeile-titel ellipsis">${esc(`${o.art === 'abschlag' ? 'Abschlag' : 'Rechnung'} ${o.beleg.nummer || ''}`)}</span><span class="zeile-sub ${o.ueberfaellig ? 'rot' : ''}">${esc([kundenName(kundenById[o.projekt.kundeId]) || anzeigeTitel(o.projekt), o.ueberfaellig ? `überfällig seit ${o.ueberfaellig} Tag${o.ueberfaellig === 1 ? '' : 'en'}` : o.beleg.faelligAm ? `fällig ${formatDatum(o.beleg.faelligAm)}` : ''].filter(Boolean).join(' · '))}</span></span><span class="betrag">${esc(formatEuro(o.betrag))}</span></a>`).join('')
             : `<div class="leer-karte"><p class="mute">Keine offenen Rechnungen</p>${tz.abrechenbarAnzahl ? '<a class="btn sekundaer" href="#/auftraege/fertig">🧾 Fertige Aufträge abrechnen</a>' : ''}</div>`}</div>
         </div>
+        ${eingangHtml}
+        ${fristenHtml}
         ${termineHtml}
       </aside>
     </div>`;
@@ -1672,7 +1716,7 @@ async function renderProjekte(modus = startModus) {
   view.querySelectorAll('[data-neu]').forEach((b) => b.addEventListener('click', () => auftragNeuSheet(b.dataset.neu)));
   view.querySelectorAll('.start-aktionen [data-neu-wahl]').forEach((b) => b.addEventListener('click', () => neuWahlSheet()));
   view.querySelectorAll('input[name="zeitraum"]').forEach((r) => r.addEventListener('change', () => { localStorage.setItem('kk-zeitraum', r.value); renderProjekte(); }));
-  if (heuteModus) baustelleHeute(view, { einsaetze: einsaetzeHeute, projekte });
+  if (heuteModus) baustelleHeute(view, { einsaetze: einsaetzeHeute, projekte, naechster: einsaetzeHeute.length ? null : naechsterEinsatz(eintraegeAlle, heuteIso()) });
   view.querySelector('#versand-offen')?.addEventListener('click', () => versandSheet());
   view.querySelector('#nachfass-offen')?.addEventListener('click', () => nachfassSheet());
   view.querySelectorAll('[data-todo]').forEach((b) => b.addEventListener('click', () => aufgabeSheet(todo.find((a) => a.id === b.dataset.todo))));
@@ -1699,7 +1743,33 @@ async function renderProjekte(modus = startModus) {
 }
 
 /** „Heute auf der Baustelle“: Karte mit den Einsätzen des Tages und Liste darunter, Filter je Mitarbeiter. */
-function baustelleHeute(host, { einsaetze, projekte }) {
+/** Fristen aus Prüfungen, Wartungen, Geräteprüfungen, Anlagen, Fahrzeugen/Werkzeug und Wartungsverträgen. */
+function startFristen({ projekte, kunden, kundenById, inventar, vertraege }) {
+  const heute = heuteIso();
+  const tage = 14;
+  const wer = (p) => kundenName(kundenById[p.kundeId]) || anzeigeTitel(p);
+  const liste = [];
+  try {
+    for (const f of faelligePruefungen(projekte, { heute, tage })) liste.push({ datum: f.pr.naechste, icon: '🔌', titel: 'Wiederholungsprüfung', sub: [wer(f.projekt), f.pr.anlage].filter(Boolean).join(' · '), href: `#/p/${encodeURIComponent(f.projekt.id)}` });
+    for (const f of faelligeProtokolle(projekte, { heute, tage })) {
+      if (f.geplant && f.geplant.datum >= heute) continue;
+      liste.push({ datum: f.naechste, icon: '🔁', titel: f.folge?.label || 'Wartung', sub: [wer(f.projekt), f.objekt].filter(Boolean).join(' · '), href: `#/p/${encodeURIComponent(f.projekt.id)}` });
+    }
+    for (const f of faelligeGeraetepruefungen(projekte, { heute, tage })) liste.push({ datum: f.naechste, icon: '🏷', titel: 'Geräteprüfung', sub: [wer(f.projekt), f.gp.bereich].filter(Boolean).join(' · '), href: `#/p/${encodeURIComponent(f.projekt.id)}` });
+    for (const x of anlagenUebersicht(kunden, heute)) if (x.naechste) liste.push({ datum: x.naechste, icon: '⚙️', titel: `${anlageName(x.anlage)}: Prüfung/Wartung`, sub: kundenName(x.kunde), href: '#/anlagen', schluessel: `anl|${x.anlage.id}` });
+    for (const f of inventarFaellig(inventar, heute, { tageVorher: tage })) {
+      if (['nachbestellen', 'auffuellen'].includes(f.art)) continue;
+      liste.push({ datum: f.datum, icon: f.eintrag?.art === 'fahrzeug' ? '🚐' : '🧰', titel: f.titel, sub: '', href: '#/inventar', schluessel: `inv|${f.eintrag?.id}|${f.art}` });
+    }
+    for (const v of vertraege.filter((x) => !x._geloescht)) {
+      const w = naechsteWartung(v);
+      if (w?.datum) liste.push({ datum: w.datum, icon: '🔧', titel: `Wartung einplanen: ${v.titel}`, sub: kundenName(kundenById[v.kundeId]) || '', href: '#/vertraege', schluessel: `vtr|${v.id}` });
+    }
+  } catch (err) { console.warn('Fristen:', err.message); }
+  return liste;
+}
+
+function baustelleHeute(host, { einsaetze, projekte, naechster = null }) {
   const kartenEl = host.querySelector('#heute-karte');
   const listeEl = host.querySelector('#bh-liste');
   const wer = host.querySelector('#bh-wer');
@@ -1727,7 +1797,7 @@ function baustelleHeute(host, { einsaetze, projekte }) {
         <span class="zeile-main"><span class="zeile-titel">${x.e.zeit ? `${esc(x.e.zeit)} · ` : ''}${esc(x.titel)}</span><span class="zeile-sub">${esc([x.e.kunde, adresse(x.e)].filter(Boolean).join(' · ') || 'ohne Adresse')}${adresse(x.e) && !Number.isFinite(x.lat) && geoGemerkt(adresse(x.e)) === null ? ' · Adresse nicht gefunden' : ''}</span></span>
         <span class="bh-team">${x.e.team.map((t) => `<span class="bh-person"><span class="ma-punkt" style="background:${esc(t.farbe || '#94a3b8')}"></span>${esc(String(t.name).split(' ')[0])}</span>`).join('') || '<span class="mute klein">nicht zugeteilt</span>'}</span>
       </a>`).join('')
-      : `<p class="mute bh-leer">${einsaetze.length ? 'Für diesen Mitarbeiter ist heute nichts eingeplant.' : 'Heute ist nichts eingeplant.'} <a href="#/plantafel">Zur Plantafel ›</a></p>`;
+      : `<p class="mute bh-leer">${einsaetze.length ? 'Für diesen Mitarbeiter ist heute nichts eingeplant.' : 'Heute ist nichts eingeplant.'}${!einsaetze.length && naechster ? ` Nächster Einsatz: <a href="${esc(naechster.kiProjektId ? `#/p/${encodeURIComponent(naechster.kiProjektId)}` : '#/plantafel')}"><b>${esc(`${new Date(`${naechster.von}T12:00:00Z`).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' })}${naechster.zeit ? `, ${naechster.zeit}` : ''} · ${naechster.titel || 'Termin'}`)}</b></a>.` : ''} <a href="#/plantafel">Zur Plantafel ›</a></p>`;
   };
   const neu = () => {
     const liste = punkte();

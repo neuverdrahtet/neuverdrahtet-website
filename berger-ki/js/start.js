@@ -1,7 +1,7 @@
 // Startseite „Heute“, „Übersicht“ (Kennzahlen je Zeitraum) und Auftragsliste.
 // Reine Logik ohne DOM – in Node testbar (tests/start.test.mjs).
 import { alleRechnungsbelege, offenePosten, summen, auftragsPositionen, rundeCent } from './logik.js';
-import { plusTageIso, kalenderwoche, isoTag } from './team.js';
+import { plusTageIso, kalenderwoche, isoTag, feiertage, ABWESENHEITEN } from './team.js';
 import { tagesStunden } from './kapazitaet.js';
 
 const lebt = (x) => x && !x._geloescht;
@@ -235,4 +235,97 @@ export function auftragsListe(projekte = [], { art = 'auftrag', filter = '', heu
     })
     .sort((a, b) => (a.termin?.datum || '9999').localeCompare(b.termin?.datum || '9999') || String(b.projekt.geaendertAm || '').localeCompare(String(a.projekt.geaendertAm || '')));
   return { zeilen, zaehler, filter: f, summe: rundeCent(zeilen.reduce((n, z) => n + z.netto, 0)) };
+}
+
+// ---------------------------------------------------------------------------
+// Woche, Team heute, Eingang & Bestellungen, Fristen
+// ---------------------------------------------------------------------------
+const WT_KURZ = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const wochentag = (d) => new Date(`${d}T12:00:00Z`).getUTCDay();
+const tageBis = (heute, d) => Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${heute}T12:00:00Z`)) / 86400000);
+const istIso = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
+const aktivMa = (m) => m && !m.ausgeschieden && !m._geloescht;
+
+/** Abwesenheiten (Urlaub, krank …) aus den Mitarbeiterakten an einem Tag, je Mitarbeiter-ID. */
+export function abwesendAm(akten = [], datum) {
+  const out = new Map();
+  for (const a of akten || []) {
+    if (!a || a._geloescht) continue;
+    const x = (a.abwesenheiten || []).find((w) => w.von <= datum && (w.bis || w.von) >= datum);
+    if (x) out.set(a.id, { art: x.art, label: (ABWESENHEITEN.find(([k]) => k === x.art) || [x.art, x.art])[1], bis: x.bis || x.von, halb: !!x.halb });
+  }
+  return out;
+}
+
+/** Nächste Tage ab heute mit Einsätzen, Team und Abwesenheiten je Tag. */
+export function wochenStreifen({ eintraege = [], mitarbeiter = [], akten = [], heute, tage = 7, land = 'NW' }) {
+  const ft = new Map();
+  for (const j of new Set([heute.slice(0, 4), plusTageIso(heute, tage).slice(0, 4)])) for (const [d, n] of feiertage(Number(j), land || 'NW')) ft.set(d, n);
+  const team = mitarbeiter.filter(aktivMa);
+  return Array.from({ length: tage }, (_, i) => {
+    const datum = plusTageIso(heute, i);
+    const wt = wochentag(datum);
+    const einsaetze = tagesEinsaetze({ eintraege, mitarbeiter, heute: datum });
+    const leute = new Map();
+    for (const e of einsaetze) for (const t of e.team) leute.set(t.id, t);
+    const abw = abwesendAm(akten, datum);
+    return {
+      datum, tag: Number(datum.slice(8, 10)), wochentag: WT_KURZ[wt], heute: i === 0, wochenende: wt === 0 || wt === 6,
+      feiertag: ft.get(datum) || '', einsaetze, anzahl: einsaetze.length, team: [...leute.values()],
+      abwesend: team.filter((m) => abw.has(m.id)).length,
+    };
+  });
+}
+
+/** Erster Einsatz nach heute (für den Hinweis, wenn heute nichts ansteht). */
+export function naechsterEinsatz(eintraege = [], heute) {
+  return eintraege.filter((e) => e.von > heute).sort((a, b) => `${a.von}${a.zeit || '99'}`.localeCompare(`${b.von}${b.zeit || '99'}`))[0] || null;
+}
+
+/** Wer ist heute eingeplant, wer frei, wer abwesend. */
+export function teamHeute({ mitarbeiter = [], akten = [], einsaetze = [], heute }) {
+  const abw = abwesendAm(akten, heute);
+  const eingeplantIds = new Set(einsaetze.flatMap((e) => e.mitarbeiterIds || []));
+  const team = mitarbeiter.filter(aktivMa).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de'));
+  const abwesend = team.filter((m) => abw.has(m.id)).map((m) => ({ m, ...abw.get(m.id) }));
+  return {
+    abwesend,
+    eingeplant: team.filter((m) => eingeplantIds.has(m.id) && !(abw.has(m.id) && !abw.get(m.id).halb)),
+    frei: team.filter((m) => !eingeplantIds.has(m.id) && !abw.has(m.id)),
+    arbeitstag: ![0, 6].includes(wochentag(heute)),
+  };
+}
+
+/** Offene Eingangsrechnungen, die überfällig sind oder in den nächsten Tagen fällig werden. */
+export function faelligeEingaenge(belege = [], heute, tage = 7) {
+  return (belege || []).filter((b) => b && !b._geloescht && b.status !== 'bezahlt' && istIso(b.faelligAm) && tageBis(heute, b.faelligAm) <= tage)
+    .map((b) => ({ b, tage: tageBis(heute, b.faelligAm), ueberfaellig: b.faelligAm < heute }))
+    .sort((x, y) => x.b.faelligAm.localeCompare(y.b.faelligAm));
+}
+
+/**
+ * Bestellungen, um die man sich kümmern muss: noch nicht abgeschickt (Entwurf),
+ * Lieferung überfällig oder in den nächsten Tagen erwartet. Erwartet: Ausgabe von bestellUebersicht.
+ */
+export function bestellungenBald(uebersicht = [], heute, tage = 3) {
+  return uebersicht.filter((x) => x.status === 'entwurf' || (x.offen && istIso(x.b.liefertermin) && tageBis(heute, x.b.liefertermin) <= tage))
+    .map((x) => ({ ...x, grund: x.status === 'entwurf' ? 'entwurf' : x.verzug ? 'verzug' : 'kommt' }))
+    .sort((a, b) => ({ verzug: 0, kommt: 1, entwurf: 2 })[a.grund] - ({ verzug: 0, kommt: 1, entwurf: 2 })[b.grund] || String(a.b.liefertermin || '9').localeCompare(String(b.b.liefertermin || '9')));
+}
+
+/** Fristen aus verschiedenen Quellen ({datum, titel, sub, href, icon, schluessel}) für die nächsten Tage. */
+export function fristenVorschau(eintraege = [], heute, tage = 14) {
+  const gesehen = new Set();
+  return eintraege.filter((f) => f && istIso(f.datum) && tageBis(heute, f.datum) <= tage)
+    .filter((f) => { const k = f.schluessel || `${f.datum}|${f.titel}|${f.sub || ''}`; if (gesehen.has(k)) return false; gesehen.add(k); return true; })
+    .map((f) => ({ ...f, tage: tageBis(heute, f.datum), ueberfaellig: f.datum < heute }))
+    .sort((a, b) => a.datum.localeCompare(b.datum) || String(a.titel).localeCompare(String(b.titel), 'de'));
+}
+
+/** „heute“, „morgen“, „in 3 Tagen“, „seit 2 Tagen“. */
+export function tageText(t) {
+  if (t === 0) return 'heute';
+  if (t === 1) return 'morgen';
+  if (t === -1) return 'seit gestern';
+  return t < 0 ? `seit ${-t} Tagen` : `in ${t} Tagen`;
 }
