@@ -93,6 +93,9 @@ import { raumbuch, hakeRaumbuch } from './raumbuch.js';
 import { AUSSTATTUNGSWERTE, ausstattung, ausstattungAnwenden, rauchmelder, mitRwmPositionen, RWM_ARTIKEL } from './raumplanung.js';
 import { LEUCHTE_STANDARD, beleuchtungsplan, beleuchtungInLb, mitBlPositionen } from './beleuchtung.js';
 import { DN_STANDARD, dnOptionen, datennetz, mitDnPositionen } from './datennetz.js';
+import { BAUSTANDARDS, NORMAUSSEN, VORLAUF, BAUARTEN, GEBIETE, AUFSTELLUNG, normAussenAusPlz, wpEingabe, waermepumpe, wpMaterial, mitWpPositionen, mitVerbraucher, wpProtokollWerte } from './waermepumpe.js';
+import { KAELTEMITTEL } from './protokolle.js';
+import { RICHTUNGEN, SONNENSCHUTZ, INNEN, klimaEingabe, klima, klimaMaterial, mitKlimaPositionen, klimaRaeumeAusLb, klimaProtokollWerte } from './klima.js';
 import { VERBRAUCHER as LBIL_VERBRAUCHER, HAK_SICHERUNGEN, leistungsbilanz, lbilVorschlag } from './leistungsbilanz.js';
 import { verteilerPlan, verteilerAnsicht, zaehlerschrankAnsicht, schaltplan as vpSchaltplan, alsSvg, alsPruefStromkreise, artikelPreis, mitVpPositionen } from './verteilerplaner.js';
 import { GESCHOSSE, STANDARD as LB_STANDARD, RAUM_VORLAGEN, leitungsbedarf, leitungsPreis, lbPositionen, mitLbPositionen, lbVorschlaegeAnwenden, SF_ENDE } from './leitungsbedarf.js';
@@ -376,6 +379,8 @@ function route({ scroll = 0 } = {}) {
     rauchmelder: [() => renderRauchmelder(teile[1]), ''],
     beleuchtung: [() => renderBeleuchtung(teile[1]), ''],
     datennetz: [() => renderDatennetz(teile[1]), ''],
+    waermepumpe: [() => renderWaermepumpe(teile[1]), ''],
+    klima: [() => renderKlima(teile[1]), ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
@@ -4314,10 +4319,12 @@ async function renderPlanung(projektId) {
       ${zeile(`#/leitungsbedarf/${id}`, '🧵', 'Leitungsbedarf und Stromkreise prüfen', hat ? `${lb.raeume.length} Räume · ${p.leitungsbedarf.gesamtMeter || 0} m` : 'Räume, Verteiler, Wallbox eintragen')}
       ${zeile(`#/ausstattung/${id}`, '📏', 'Ausstattungswert', aus ? `${aus.name}${aus.unter ? ` · ${aus.unter} Räume darunter` : ' · erfüllt'}` : '', hat)}
       ${zeile(`#/verteilerplan/${id}`, '⚡', 'Verteiler und Zählerschrank', p.verteilerplan ? 'gespeichert' : 'noch nicht gespeichert', hat)}
-      ${zeile(`#/leistungsbilanz/${id}`, '🔌', 'Leistungsbilanz Hausanschluss', p.leistungsbilanz ? `${String(p.leistungsbilanz.strom).replace('.', ',')} A` : 'noch nicht gerechnet', hat || !!p.pvRechnung)}
+      ${zeile(`#/leistungsbilanz/${id}`, '🔌', 'Leistungsbilanz Hausanschluss', p.leistungsbilanz ? `${String(p.leistungsbilanz.strom).replace('.', ',')} A` : 'noch nicht gerechnet', hat || !!p.pvRechnung || !!p.waermepumpe || !!p.klima)}
       ${zeile(`#/beleuchtung/${id}`, '💡', 'Beleuchtung (Lux)', p.beleuchtung ? `${p.beleuchtung.summe || 0} Leuchten` : 'Leuchten je Raum rechnen', hat)}
       ${zeile(`#/rauchmelder/${id}`, '🚨', 'Rauchwarnmelder', p.rauchmelder ? `${p.rauchmelder.anzahl || 0} Melder${p.rauchmelder.anlageId ? ' · Anlage angelegt' : ''}` : 'Pflichträume und Anzahl', hat)}
       ${zeile(`#/datennetz/${id}`, '🌐', 'Datennetz', p.datennetz ? `${p.datennetz.ports || 0} Ports · ${p.datennetz.schrank || ''} HE` : 'Patchfeld, Switch, Portplan', hat)}
+      ${zeile(`#/waermepumpe/${id}`, '♨️', 'Wärmepumpe', p.waermepumpe?.nenn ? `${p.waermepumpe.nenn} kW · Heizlast ${String(p.waermepumpe.heizlast).replace('.', ',')} kW` : 'Heizlast, Gerät, Elektroanschluss, Schall')}
+      ${zeile(`#/klima/${id}`, '❄️', 'Klimaanlage', p.klima?.geraete ? `${p.klima.geraete} Innengeräte · ${String(p.klima.kw).replace('.', ',')} kW` : 'Kühllast, Split/Multisplit, Leitungen')}
       ${zeile(`#/raumbuch/${id}`, '📋', 'Raumbuch für die Baustelle', rb ? `${rb.erledigt}/${rb.gesamt} erledigt` : '', hat)}
       ${zeile(`#/p/${id}/plaene`, '📐', 'Pläne und Installationsplan', `${(p.plaene || []).length} Pläne`)}
     </div>
@@ -4450,7 +4457,7 @@ async function renderBeleuchtung(projektId) {
     box.querySelectorAll('[data-bl]').forEach((i) => i.addEventListener('change', () => {
       const r = (st.raeume[i.dataset.bl] ||= {});
       r[i.dataset.f] = i.type === 'checkbox' ? i.checked : i.value.trim();
-      rechne();
+      neuZeichnen(rechne);
     }));
   };
   view.innerHTML = `
@@ -4546,10 +4553,10 @@ async function renderDatennetz(projektId) {
     f.addEventListener('change', () => {
       const d = formularDaten(f);
       st.optionen = { ...st.optionen, ...d, apJeGeschoss: f.apJeGeschoss.checked, poe: f.poe.checked };
-      zeichne();
+      neuZeichnen(zeichne);
     });
     view.querySelectorAll('[data-dn-name]').forEach((i) => i.addEventListener('change', () => { st.namen[i.dataset.dnName] = i.value.trim(); }));
-    view.querySelectorAll('[data-dn-preis]').forEach((i) => i.addEventListener('change', () => { st.preise[i.dataset.dnPreis] = i.value.trim(); zeichne(); }));
+    view.querySelectorAll('[data-dn-preis]').forEach((i) => i.addEventListener('change', () => { st.preise[i.dataset.dnPreis] = i.value.trim(); neuZeichnen(zeichne); }));
     const speichern = async () => {
       const a = await ladeProjekt(p.id);
       const namen = Object.fromEntries(Object.entries(st.namen).filter(([, v]) => v));
@@ -4569,6 +4576,259 @@ async function renderDatennetz(projektId) {
       const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
       const plan2 = datennetz(p.leitungsbedarf.eingabe, st.optionen, { namen: st.namen });
       pdfSheet({ titel: 'Datennetz', untertitel: `${plan2.belegt} Ports`, kunde, erzeuge: async () => (await import('./pdf.js')).datennetzPdf({ projekt: p, plan: plan2, betrieb, kunde }) });
+    });
+  };
+  zeichne();
+}
+
+// ---- Wärmepumpen- und Klimaanlagenplaner ----
+/** Nach einer Änderung neu zeichnen und den Fokus auf das Feld legen, das gerade angetippt wurde. */
+const FOKUS_ATTR = ['data-kl', 'data-bl', 'data-f', 'data-kl-preis', 'data-dn-name', 'data-dn-preis', 'name'];
+function neuZeichnen(fn) {
+  setTimeout(() => {
+    const a = document.activeElement;
+    let sel = null;
+    if (a && a !== document.body && view.contains(a)) sel = a.id ? `#${CSS.escape(a.id)}` : FOKUS_ATTR.filter((x) => a.hasAttribute(x)).map((x) => `[${x}="${CSS.escape(a.getAttribute(x))}"]`).join('') || null;
+    fn();
+    if (sel) view.querySelector(sel)?.focus();
+  }, 0);
+}
+const planOpt = (obj, sel, name = (v) => v.name) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${String(k) === String(sel) ? 'selected' : ''}>${esc(name(v))}</option>`).join('');
+function planStueckliste(material, preise, attr) {
+  const summe = material.filter((m) => m.art !== 'arbeit').reduce((n, m) => n + m.menge * planPreisZahl(preise[m.bezeichnung]), 0);
+  return `<div class="karte">${material.map((m) => `<div class="zeile lb-summe"><span class="zeile-main"><span class="zeile-titel">${esc(m.bezeichnung)}</span></span><b>${formatMenge(m.menge)} ${esc(m.einheit)}</b>${m.art === 'arbeit' ? '<span class="lb-preis mute klein">Stundensatz</span>' : `<label class="lb-preis"><input inputmode="decimal" ${attr}="${esc(m.bezeichnung)}" value="${planF2(preise[m.bezeichnung] ?? '')}" placeholder="€" aria-label="Preis ${esc(m.bezeichnung)}"></label>`}</div>`).join('')}
+    ${summe ? `<p class="zahl-status" style="padding:8px 12px"><span>Material</span><b>${esc(formatEuro(Math.round(summe * 100) / 100))}</b></p>` : ''}</div>`;
+}
+async function planAnlage(p, { key, typ, bezeichnung, leistung, notiz }) {
+  const k = await store.get('kunden', p.kundeId);
+  const a = await ladeProjekt(p.id);
+  const altId = a[key]?.anlageId;
+  const alt = (k.anlagen || []).find((x) => x.id === altId) || {};
+  const anl = anlageAusEingabe({ typ, bezeichnung, standort: anzeigeTitel(p).slice(0, 80), inbetrieb: alt.inbetrieb || heuteIso(), intervall: 12, leistung, notiz, hersteller: alt.hersteller, modell: alt.modell, seriennummer: alt.seriennummer }, { id: altId || uid(), alt });
+  await speichereKunde(mitAnlage(k, anl));
+  await speichereProjekt({ ...a, [key]: { ...(a[key] || {}), anlageId: anl.id } });
+  toast(`Anlage beim Kunden ${altId ? 'aktualisiert' : 'angelegt'} – nächste Wartung ${formatDatum(anl.naechste)}`, 'ok');
+  return anl.id;
+}
+async function planInLeistungsbilanz(p, v) {
+  const a = await ladeProjekt(p.id);
+  const basis = a.leistungsbilanz?.eingabe || { ...lbilVorschlag(a), hak: betrieb.lbilVorgaben?.hak || 63 };
+  const eingabe = mitVerbraucher(basis, v);
+  const e = leistungsbilanz(eingabe);
+  await speichereProjekt({ ...a, leistungsbilanz: { ...(a.leistungsbilanz || {}), eingabe, strom: e.strom, summe: e.summe, am: new Date().toISOString() } });
+  toast(`In der Leistungsbilanz: ${String(e.summe).replace('.', ',')} kW gleichzeitig, ${String(e.strom).replace('.', ',')} A`, 'ok');
+}
+
+async function renderWaermepumpe(projektId) {
+  const p = await ladeProjekt(projektId).catch(() => null);
+  if (!p) { view.innerHTML = `${kopf({ zurueck: '#/' })}<p class="mute">Projekt nicht gefunden.</p>`; return; }
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const eigenePreise = await store.list('preise').catch(() => []);
+  const lbR = p.leitungsbedarf?.eingabe?.raeume || [];
+  const st = structuredClone(p.waermepumpe?.eingabe || { normAussen: normAussenAusPlz(kunde?.plz || betrieb.plz), personen: 4, ...(betrieb.wpVorgaben || {}) });
+  const preise = {};
+  let w = null;
+  let stkSig = '';
+  const id = encodeURIComponent(p.id);
+  const e0 = wpEingabe(st);
+  view.innerHTML = `
+    ${kopf({ zurueck: `#/planung/${id}` })}
+    <h1 class="h1">Wärmepumpe</h1>
+    <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))} · überschlägige Auslegung und Elektroanschluss</p>
+    <form id="wpf" class="karte vs-gruppe">
+      <div class="label">Heizlast</div>
+      <label class="feld"><span>Ermitteln aus</span><select name="methode"><option value="flaeche" ${e0.methode === 'flaeche' ? 'selected' : ''}>Wohnfläche und Baujahr</option><option value="verbrauch" ${e0.methode === 'verbrauch' ? 'selected' : ''}>bisherigem Verbrauch</option></select></label>
+      <div class="reihe"><label class="feld"><span>Beheizte Fläche (m²)</span><input name="flaeche" inputmode="decimal" value="${planF2(st.flaeche || '')}" placeholder="${lbR.length ? 'aus Räumen' : 'm²'}"></label><label class="feld"><span>Normaußentemp.</span><select name="normAussen">${NORMAUSSEN.map((t) => `<option value="${t}" ${t === e0.normAussen ? 'selected' : ''}>${t} °C</option>`).join('')}</select></label></div>
+      <label class="feld" data-wp-zeige="flaeche"><span>Baustandard</span><select name="baustandard">${planOpt(BAUSTANDARDS, e0.baustandard, (v) => `${v.name} (${v.w} W/m²)`)}</select></label>
+      <div class="reihe" data-wp-zeige="verbrauch"><label class="feld"><span>Jahresverbrauch</span><input name="verbrauch" inputmode="decimal" value="${planF2(st.verbrauch || '')}" placeholder="Mittel 3 Jahre"></label><label class="feld"><span>Einheit</span><select name="energietraeger"><option value="gas" ${e0.energietraeger === 'gas' ? 'selected' : ''}>kWh Gas</option><option value="oel" ${e0.energietraeger === 'oel' ? 'selected' : ''}>Liter Heizöl</option><option value="strom" ${e0.energietraeger === 'strom' ? 'selected' : ''}>kWh Strom</option></select></label></div>
+      <label class="check" data-wp-zeige="verbrauch"><input type="checkbox" name="wwImVerbrauch" ${e0.wwImVerbrauch ? 'checked' : ''}> <span>Warmwasser war im Verbrauch enthalten</span></label>
+      <div class="reihe"><label class="feld"><span>Personen (Warmwasser)</span><input name="personen" inputmode="numeric" value="${e0.personen}"></label><label class="feld"><span>Zuschlag (kW)</span><input name="zuschlag" inputmode="decimal" value="${planF2(st.zuschlag || '')}" placeholder="z. B. Pool"></label></div>
+      <div class="label" style="margin-top:6px">Anlage</div>
+      <div class="reihe"><label class="feld"><span>Bauart</span><select name="bauart">${planOpt(BAUARTEN, e0.bauart, (v) => v)}</select></label><label class="feld"><span>Heizflächen</span><select name="vorlauf">${planOpt(VORLAUF, e0.vorlauf)}</select></label></div>
+      <div class="reihe"><label class="feld"><span>Sperrzeit (h/Tag)</span><input name="sperrzeit" inputmode="decimal" value="${planF2(st.sperrzeit || '')}" placeholder="0"></label><label class="feld"><span>Zählung</span><select name="zaehler"><option value="gemeinsam" ${e0.zaehler === 'gemeinsam' ? 'selected' : ''}>über Haushaltszähler</option><option value="eigen" ${e0.zaehler === 'eigen' ? 'selected' : ''}>eigener WP-Zähler</option></select></label></div>
+      <label class="feld"><span>Zuleitung Verteiler → Wärmepumpe (m)</span><input name="leitungLaenge" inputmode="decimal" value="${planF2(e0.leitungLaenge)}"></label>
+      <label class="check"><input type="checkbox" name="geraet" ${e0.geraet === 'ja' ? 'checked' : ''}> <span>Wärmepumpe und Speicher mit anbieten (sonst nur Elektroanschluss)</span></label>
+      <div class="label" style="margin-top:6px">Schall (Außengerät)</div>
+      <div class="reihe"><label class="feld"><span>Schallleistung L<sub>WA</sub> dB(A)</span><input name="lwa" inputmode="decimal" value="${planF2(st.lwa || '')}" placeholder="Datenblatt"></label><label class="feld"><span>Abstand Nachbar (m)</span><input name="abstand" inputmode="decimal" value="${planF2(st.abstand || '')}"></label></div>
+      <div class="reihe"><label class="feld"><span>Aufstellung</span><select name="aufstellung">${planOpt(AUFSTELLUNG, e0.aufstellung)}</select></label><label class="feld"><span>Gebiet</span><select name="gebiet">${planOpt(GEBIETE, e0.gebiet)}</select></label></div>
+    </form>
+    <div id="wp-erg"></div>
+    <div class="label" style="margin-top:12px">Stückliste</div>
+    <div id="wp-stk"></div>
+    <button type="button" class="btn block" id="wp-angebot">➕ Ins Angebot</button>
+    <button type="button" class="btn sekundaer block" id="wp-lbil" style="margin-top:8px">🔌 In die Leistungsbilanz übernehmen</button>
+    ${p.kundeId ? '<button type="button" class="btn sekundaer block" id="wp-anlage" style="margin-top:8px">♨️ Als Anlage beim Kunden (jährliche Wartung)</button>' : ''}
+    <button type="button" class="btn sekundaer block" id="wp-protokoll" style="margin-top:8px">📋 Inbetriebnahmeprotokoll anlegen</button>
+    <button type="button" class="btn sekundaer block" id="wp-speichern" style="margin-top:8px">Speichern</button>
+    <button type="button" class="btn sekundaer block" id="wp-pdf" style="margin-top:8px">📄 Auslegung für den Kunden (PDF)</button>
+    <p class="mute klein">Überschlägig: spezifische Heizlast nach Baustandard (bei −12 °C) bzw. Verbrauch ÷ 2000 Vollbenutzungsstunden, Warmwasser 0,25 kW je Person. Luft/Wasser-Leistung ca. 2 %/K unter A2, Auslegung monoenergetisch mit Bivalenzpunkt um −5 °C. Ersetzt keine raumweise Heizlastberechnung nach DIN EN 12831 und keine Herstellerauslegung.</p>`;
+  const f = view.querySelector('#wpf');
+  const zeigeFelder = () => view.querySelectorAll('[data-wp-zeige]').forEach((x) => { x.style.display = x.dataset.wpZeige === f.methode.value ? '' : 'none'; });
+  const lies = () => {
+    const d = formularDaten(f);
+    Object.assign(st, d, { wwImVerbrauch: f.wwImVerbrauch.checked, geraet: f.geraet.checked ? 'ja' : 'nein' });
+  };
+  const rechne = () => {
+    w = waermepumpe(st, { raeume: lbR });
+    const material = wpMaterial(w);
+    for (const m of material) if (preise[m.bezeichnung] === undefined && m.art !== 'arbeit') { const pr = artikelPreis(m.bezeichnung, { gespeichert: betrieb.wpPreise || {}, preise: eigenePreise }); if (pr) preise[m.bezeichnung] = pr; }
+    const d = (v) => String(v).replace('.', ',');
+    const el = w.elektro;
+    view.querySelector('#wp-erg').innerHTML = !w.nenn ? `<p class="hinweis-band">${esc(w.hinweise[0] || 'Bitte Fläche oder Verbrauch eintragen.')}</p>` : `
+      <div class="kennzahlen pv-zahlen" style="margin-top:12px">
+        <div><span class="zahl">${d(w.heizlast)}</span><span>kW Heizlast</span></div>
+        <div><span class="zahl">${w.nenn} kW</span><span>Wärmepumpe</span></div>
+        <div><span class="zahl">${w.heizstab ? `${w.heizstab} kW` : '–'}</span><span>Heizstab</span></div>
+      </div>
+      <div class="karte vs-gruppe" style="margin-top:10px">
+        <p class="klein">${esc(w.herleitung)} = <b>${d(w.heizlast)} kW</b>${w.flaeche ? ` (${w.spez} W/m²)` : ''}; + Warmwasser ${d(w.wwKw)} kW${w.eingabe.zuschlag ? ` + Zuschlag ${d(w.eingabe.zuschlag)} kW` : ''}${w.sperrFaktor > 1 ? ` × Sperrzeit ${d(w.sperrFaktor)}` : ''} = <b>${d(w.bedarf)} kW</b></p>
+        <p class="klein">${esc(w.bauartName)} ${w.nenn} kW${w.eingabe.bauart !== 'sole' ? ' (bei A2/W35)' : ''} · Bivalenzpunkt <b>${d(w.biv)} °C</b> · bei ${w.eingabe.normAussen} °C ca. ${d(w.beiNat)} kW (${w.deckung} %)${w.heizstab ? `, Rest Heizstab ${w.heizstab} kW` : ''}</p>
+        <p class="klein">Pufferspeicher ${w.puffer} l · Warmwasserspeicher ${w.wwSpeicher} l · JAZ ca. ${d(w.jaz)} · Wärme ${w.waermeJahr.toLocaleString('de-DE')} kWh/a → Strom ca. <b>${w.stromJahr.toLocaleString('de-DE')} kWh/a</b></p>
+        <p class="klein">Elektro: Verdichter max. ${d(el.pVerdichter)} kW (${d(el.iVerdichter)} A) → C${el.sichV}, NYM-J 5×${d(el.qV)}${el.heizstab ? ` · Heizstab ${el.heizstab} kW (${d(el.iStab)} A) → B${el.sichS}, NYM-J 5×${d(el.qS)}` : ''} · zusammen ${d(el.pElektrisch)} kW</p>
+        ${w.schall ? `<p class="klein ${w.schall.ok === false ? 'rot' : ''}">Schall: L<sub>WA</sub> ${d(w.schall.lwa)} dB(A) ${esc(AUFSTELLUNG[w.eingabe.aufstellung].name)} → nachts ${w.schall.grenze} dB(A) ab ca. <b>${d(w.schall.noetig)} m</b>${w.schall.beiAbstand !== null ? ` · bei ${d(w.eingabe.abstand)} m ca. ${d(w.schall.beiAbstand)} dB(A) ${w.schall.ok ? '✓' : '✗'}` : ''}</p>` : ''}
+      </div>
+      ${w.raeume.length ? `<div class="label" style="margin-top:12px">Heizlast je Raum (überschlägig)</div><div class="karte">${w.raeume.map((r) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(r.name)}</span><span class="zeile-sub">${d(r.flaeche)} m² · ${r.ti} °C</span></span><b>${r.w} W</b></div>`).join('')}</div>` : ''}
+      ${w.hinweise.map((h) => `<p class="hinweis-band">${esc(h)}</p>`).join('')}`;
+    const sig = JSON.stringify([material.map((m) => [m.bezeichnung, m.menge]), preise]);
+    if (sig !== stkSig) {
+      stkSig = sig;
+      view.querySelector('#wp-stk').innerHTML = planStueckliste(material, preise, 'data-wp-preis');
+      view.querySelectorAll('[data-wp-preis]').forEach((i) => i.addEventListener('change', () => { preise[i.dataset.wpPreis] = i.value.trim(); rechne(); }));
+    }
+    view.querySelector('#wp-angebot').disabled = !w.nenn;
+  };
+  f.addEventListener('input', () => { lies(); zeigeFelder(); rechne(); });
+  f.addEventListener('change', () => { lies(); zeigeFelder(); rechne(); });
+  const speichern = async () => {
+    const a = await ladeProjekt(p.id);
+    await speichereProjekt({ ...a, waermepumpe: { ...(a.waermepumpe || {}), eingabe: wpEingabe(st), nenn: w.nenn, heizlast: w.heizlast, heizstab: w.heizstab, pElektrisch: w.elektro.pElektrisch, am: new Date().toISOString() } });
+    const pz = Object.fromEntries(Object.entries(preise).map(([k, v]) => [k, planPreisZahl(v)]).filter(([, v]) => v > 0));
+    await speichereBetrieb({ wpPreise: { ...(betrieb.wpPreise || {}), ...pz } });
+    return pz;
+  };
+  view.querySelector('#wp-angebot').addEventListener('click', async () => {
+    const pz = await speichern();
+    await planInsAngebot(p, (pos) => mitWpPositionen(pos, w, { preise: pz, stundensatz: Number(betrieb.stundensatz) || 0, id: () => uid() }));
+    toast('Wärmepumpe im Angebot', 'ok');
+    geheZu(`#/p/${id}`);
+  });
+  view.querySelector('#wp-lbil').addEventListener('click', async () => {
+    await speichern();
+    await planInLeistungsbilanz(p, { id: 'wp', typ: 'waermepumpe', name: `Wärmepumpe ${w.nenn} kW${w.heizstab ? ` + Heizstab ${w.heizstab} kW` : ''}`, anzahl: 1, kw: w.elektro.pElektrisch, g: 1, phasen: 3 });
+  });
+  view.querySelector('#wp-anlage')?.addEventListener('click', async () => {
+    await speichern();
+    await planAnlage(p, { key: 'waermepumpe', typ: 'waermepumpe', bezeichnung: `${w.bauartName}-Wärmepumpe ${w.nenn} kW`, leistung: `${w.nenn} kW`, notiz: `Heizlast ca. ${String(w.heizlast).replace('.', ',')} kW, Heizstab ${w.heizstab} kW, Puffer ${w.puffer} l, Warmwasser ${w.wwSpeicher} l.\nWartung jährlich nach Herstellerangabe.` });
+  });
+  view.querySelector('#wp-protokoll').addEventListener('click', async () => {
+    await speichern();
+    protokollAnlegen(p, 'waermepumpe', { vorlage: 'waermepumpe', werte: wpProtokollWerte(w) });
+  });
+  view.querySelector('#wp-speichern').addEventListener('click', async () => { await speichern(); toast('Gespeichert', 'ok'); });
+  view.querySelector('#wp-pdf').addEventListener('click', () => {
+    pdfSheet({ titel: 'Wärmepumpe', untertitel: `${w.nenn} kW`, kunde, erzeuge: async () => (await import('./pdf.js')).waermepumpePdf({ projekt: p, w, material: wpMaterial(w), betrieb, kunde }) });
+  });
+  zeigeFelder();
+  rechne();
+}
+
+async function renderKlima(projektId) {
+  const p = await ladeProjekt(projektId).catch(() => null);
+  if (!p) { view.innerHTML = `${kopf({ zurueck: '#/' })}<p class="mute">Projekt nicht gefunden.</p>`; return; }
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const eigenePreise = await store.list('preise').catch(() => []);
+  const st = structuredClone(p.klima?.eingabe || { raeume: klimaRaeumeAusLb(p.leitungsbedarf?.eingabe), system: 'auto', kaeltemittel: 'R32' });
+  const preise = {};
+  let k = null;
+  const id = encodeURIComponent(p.id);
+  const zeichne = () => {
+    k = klima(st);
+    const d = (v) => String(v).replace('.', ',');
+    const material = klimaMaterial(k);
+    for (const m of material) if (preise[m.bezeichnung] === undefined && m.art !== 'arbeit') { const pr = artikelPreis(m.bezeichnung, { gespeichert: betrieb.klimaPreise || {}, preise: eigenePreise }); if (pr) preise[m.bezeichnung] = pr; }
+    const sel = (i, f, obj, v) => `<select data-kl="${i}" data-f="${f}">${planOpt(obj, v)}</select>`;
+    view.innerHTML = `
+      ${kopf({ zurueck: `#/planung/${id}` })}
+      <h1 class="h1">Klimaanlage</h1>
+      <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))} · Kühllast überschlägig, Geräte, Leitungen, Elektro</p>
+      <div class="karte vs-gruppe">
+        <div class="reihe"><label class="feld"><span>System</span><select id="kl-system"><option value="auto" ${st.system === 'auto' ? 'selected' : ''}>automatisch</option><option value="single" ${st.system === 'single' ? 'selected' : ''}>Single-Split je Raum</option><option value="multi" ${st.system === 'multi' ? 'selected' : ''}>Multisplit</option></select></label>
+        <label class="feld"><span>Kältemittel</span><select id="kl-km">${Object.keys(KAELTEMITTEL).map((x) => `<option ${x === k.eingabe.kaeltemittel ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
+        <div class="reihe"><label class="feld"><span>Zuleitung Verteiler → Außengerät (m)</span><input id="kl-zul" inputmode="decimal" value="${planF2(k.eingabe.zuleitung)}"></label></div>
+        <label class="check"><input type="checkbox" id="kl-geraet" ${k.eingabe.geraet === 'ja' ? 'checked' : ''}> <span>Geräte mit anbieten (sonst nur Montage und Material)</span></label>
+      </div>
+      ${k.raeume.map((r, i) => `<div class="karte vs-gruppe bl-raum">
+        <div class="reihe"><label class="feld"><span>Raum</span><input data-kl="${i}" data-f="name" value="${esc(r.name)}" maxlength="40"></label><label class="feld lb-klein"><span>m²</span><input data-kl="${i}" data-f="flaeche" inputmode="decimal" value="${planF2(r.flaeche || '')}"></label><button type="button" class="btn sekundaer klein" data-kl-weg="${i}" aria-label="Raum entfernen" style="align-self:end">✕</button></div>
+        <div class="reihe"><label class="feld lb-klein"><span>Fenster m²</span><input data-kl="${i}" data-f="fenster" inputmode="decimal" value="${planF2(r.fenster || '')}"></label><label class="feld"><span>Richtung</span>${sel(i, 'richtung', RICHTUNGEN, r.richtung)}</label><label class="feld"><span>Sonnenschutz</span>${sel(i, 'sonnenschutz', SONNENSCHUTZ, r.sonnenschutz)}</label></div>
+        <div class="reihe"><label class="feld lb-klein"><span>Personen</span><input data-kl="${i}" data-f="personen" inputmode="numeric" value="${r.personen}"></label><label class="feld lb-klein"><span>Geräte W</span><input data-kl="${i}" data-f="geraete" inputmode="numeric" value="${r.geraete}"></label><label class="feld lb-klein"><span>Leitung m</span><input data-kl="${i}" data-f="leitung" inputmode="decimal" value="${planF2(r.leitung)}"></label></div>
+        <div class="reihe"><label class="check"><input type="checkbox" data-kl="${i}" data-f="dach" ${r.dach ? 'checked' : ''}> <span>unter dem Dach</span></label><label class="check"><input type="checkbox" data-kl="${i}" data-f="pumpe" ${r.pumpe ? 'checked' : ''}> <span>Kondensatpumpe</span></label></div>
+        <div class="zeile" style="padding:0"><span class="zeile-main"><span class="zeile-sub">Kühllast ${r.last.w} W (${r.last.wProM2} W/m²): Fläche ${r.last.grund}, Sonne ${r.last.sonne}, Personen ${r.last.personen}, Geräte ${r.last.geraete}</span></span>
+          <label class="feld lb-klein"><span>Innengerät</span><select data-kl="${i}" data-f="innenKw"><option value="0">auto (${d(r.auto)} kW)</option>${INNEN.map((g) => `<option value="${g.kw}" ${r.innenKw === g.kw ? 'selected' : ''}>${d(g.kw)} kW</option>`).join('')}</select></label></div>
+        ${r.zuKlein ? '<p class="rot klein">Innengerät kleiner als die Kühllast</p>' : ''}
+      </div>`).join('')}
+      <button type="button" class="btn sekundaer block" id="kl-neu">+ Raum</button>
+      ${p.leitungsbedarf?.eingabe?.raeume?.length ? '<button type="button" class="btn sekundaer block" id="kl-lb" style="margin-top:8px">Räume aus dem Leitungsbedarf holen</button>' : ''}
+      ${k.raeume.length ? `<div class="kennzahlen pv-zahlen" style="margin-top:12px">
+        <div><span class="zahl">${d(Math.round(k.summeLast / 100) / 10)}</span><span>kW Kühllast</span></div>
+        <div><span class="zahl">${k.aussen.length}</span><span>Außengerät${k.aussen.length === 1 ? '' : 'e'}</span></div>
+        <div><span class="zahl">${d(k.pElektrisch)}</span><span>kW elektrisch</span></div>
+      </div>
+      <div class="karte">${k.aussen.map((a) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(a.art)}</span><span class="zeile-sub">${esc(k.raeume.filter((r) => a.raeume.includes(r.id)).map((r) => `${r.name} ${d(r.innen)} kW (${r.rohr})`).join(' · '))}<br>Füllung ca. ${d(a.fuellung)} kg ${esc(k.eingabe.kaeltemittel)}${a.nachfuellen ? ` (davon ${d(a.nachfuellen)} kg nachfüllen)` : ''}${a.co2 ? ` = ${d(a.co2.t)} t CO₂-Äq.` : ''} · ${a.phasen === 3 ? '400' : '230'} V ${d(a.strom)} A → C${a.sicherung}, NYM-J ${a.phasen === 3 ? 5 : 3}×${d(a.q)}</span></span></div>`).join('')}</div>
+      ${k.hinweise.map((h) => `<p class="hinweis-band">${esc(h)}</p>`).join('')}
+      <div class="label" style="margin-top:12px">Stückliste</div>
+      ${planStueckliste(material, preise, 'data-kl-preis')}
+      <button type="button" class="btn block" id="kl-angebot">➕ Ins Angebot</button>
+      <button type="button" class="btn sekundaer block" id="kl-lbil" style="margin-top:8px">🔌 In die Leistungsbilanz übernehmen</button>
+      ${p.kundeId ? '<button type="button" class="btn sekundaer block" id="kl-anlage" style="margin-top:8px">❄️ Als Anlage beim Kunden (jährliche Wartung)</button>' : ''}
+      <button type="button" class="btn sekundaer block" id="kl-protokoll" style="margin-top:8px">📋 Inbetriebnahme- und Dichtheitsprotokoll anlegen</button>
+      <button type="button" class="btn sekundaer block" id="kl-speichern" style="margin-top:8px">Speichern</button>
+      <button type="button" class="btn sekundaer block" id="kl-pdf" style="margin-top:8px">📄 Klimaplanung für den Kunden (PDF)</button>` : '<p class="mute">Noch keine Räume – „+ Raum“ tippen.</p>'}
+      <p class="mute klein">Kühllast überschlägig: Fläche 30 W/m² (unter dem Dach 50), Fenster je Himmelsrichtung mit Sonnenschutz-Faktor, 100 W je Person, Geräte. Innengerät mit 10 % Reserve. Ersetzt keine Kühllastberechnung nach VDI 2078 und keine Herstellerauslegung (Leitungslängen, Höhenunterschied, Kombinationen).</p>`;
+    const set = (i, f, v) => { st.raeume = k.eingabe.raeume.map((x, j) => (j === i ? { ...x, [f]: v } : x)); };
+    view.querySelectorAll('[data-kl]').forEach((el) => el.addEventListener('change', () => { set(Number(el.dataset.kl), el.dataset.f, el.type === 'checkbox' ? el.checked : el.value.trim()); neuZeichnen(zeichne); }));
+    view.querySelectorAll('[data-kl-weg]').forEach((b) => b.addEventListener('click', () => { st.raeume = k.eingabe.raeume.filter((_, j) => j !== Number(b.dataset.klWeg)); zeichne(); }));
+    view.querySelector('#kl-neu').addEventListener('click', () => { st.raeume = [...k.eingabe.raeume, { id: uid(), name: `Raum ${k.raeume.length + 1}`, flaeche: 20, fenster: 3 }]; zeichne(); });
+    view.querySelector('#kl-lb')?.addEventListener('click', () => {
+      const da = new Set(k.eingabe.raeume.map((r) => r.id));
+      const neu = klimaRaeumeAusLb(p.leitungsbedarf.eingabe).filter((r) => !da.has(r.id));
+      st.raeume = [...k.eingabe.raeume, ...neu].slice(0, 12);
+      toast(neu.length ? `${neu.length} Räume übernommen` : 'Keine weiteren Wohn-/Schlafräume gefunden');
+      zeichne();
+    });
+    view.querySelector('#kl-system').addEventListener('change', (e) => { st.system = e.target.value; zeichne(); });
+    view.querySelector('#kl-km').addEventListener('change', (e) => { st.kaeltemittel = e.target.value; zeichne(); });
+    view.querySelector('#kl-zul').addEventListener('change', (e) => { st.zuleitung = e.target.value; neuZeichnen(zeichne); });
+    view.querySelector('#kl-geraet').addEventListener('change', (e) => { st.geraet = e.target.checked ? 'ja' : 'nein'; zeichne(); });
+    view.querySelectorAll('[data-kl-preis]').forEach((i) => i.addEventListener('change', () => { preise[i.dataset.klPreis] = i.value.trim(); neuZeichnen(zeichne); }));
+    if (!k.raeume.length) return;
+    const speichern = async () => {
+      const a = await ladeProjekt(p.id);
+      await speichereProjekt({ ...a, klima: { ...(a.klima || {}), eingabe: klimaEingabe(st), geraete: k.raeume.length, kw: Math.round(k.aussen.reduce((s, x) => s + x.kw, 0) * 10) / 10, pElektrisch: k.pElektrisch, am: new Date().toISOString() } });
+      const pz = Object.fromEntries(Object.entries(preise).map(([x, v]) => [x, planPreisZahl(v)]).filter(([, v]) => v > 0));
+      await speichereBetrieb({ klimaPreise: { ...(betrieb.klimaPreise || {}), ...pz } });
+      return pz;
+    };
+    view.querySelector('#kl-angebot').addEventListener('click', async () => {
+      const pz = await speichern();
+      await planInsAngebot(p, (pos) => mitKlimaPositionen(pos, k, { preise: pz, stundensatz: Number(betrieb.stundensatz) || 0, id: () => uid() }));
+      toast('Klimaanlage im Angebot', 'ok');
+      geheZu(`#/p/${id}`);
+    });
+    view.querySelector('#kl-lbil').addEventListener('click', async () => {
+      await speichern();
+      await planInLeistungsbilanz(p, { id: 'klima', typ: 'klima', name: `Klimaanlage (${k.aussen.length} Außengerät${k.aussen.length === 1 ? '' : 'e'})`, anzahl: 1, kw: k.pElektrisch, g: 1, phasen: k.pElektrisch > 4.6 ? 3 : 1 });
+    });
+    view.querySelector('#kl-anlage')?.addEventListener('click', async () => {
+      await speichern();
+      await planAnlage(p, { key: 'klima', typ: 'klima', bezeichnung: `${k.system === 'multi' ? 'Multisplit' : 'Split'}-Klimaanlage ${k.raeume.length} Innengerät${k.raeume.length === 1 ? '' : 'e'}`, leistung: `${String(Math.round(k.aussen.reduce((s, x) => s + x.kw, 0) * 10) / 10).replace('.', ',')} kW`, notiz: `${k.raeume.map((r) => `${r.name}: ${String(r.innen).replace('.', ',')} kW`).join(', ')}\nKältemittel ${k.eingabe.kaeltemittel}, ca. ${String(k.fuellung).replace('.', ',')} kg. Wartung jährlich; Dichtheitskontrolle nach F-Gase-Verordnung, falls erforderlich.` });
+    });
+    view.querySelector('#kl-protokoll').addEventListener('click', async () => {
+      await speichern();
+      protokollAnlegen(p, 'klima', { vorlage: 'klima', werte: klimaProtokollWerte(k) });
+    });
+    view.querySelector('#kl-speichern').addEventListener('click', async () => { await speichern(); toast('Gespeichert', 'ok'); });
+    view.querySelector('#kl-pdf').addEventListener('click', () => {
+      pdfSheet({ titel: 'Klimaanlage', untertitel: `${k.raeume.length} Räume`, kunde, erzeuge: async () => (await import('./pdf.js')).klimaPdf({ projekt: p, k, material: klimaMaterial(k), betrieb, kunde }) });
     });
   };
   zeichne();
@@ -8863,6 +9123,8 @@ async function projektmappeSheet(p) {
         else if (art === 'datennetz') r = await pdf.datennetzPdf({ projekt: p, plan: datennetz(p.leitungsbedarf?.eingabe || {}, p.datennetz.optionen || {}, { namen: p.datennetz.namen || {} }), betrieb, kunde });
         else if (art === 'ausstattung') r = await pdf.ausstattungPdf({ projekt: p, a: ausstattung(p.leitungsbedarf.eingabe), betrieb, kunde });
         else if (art === 'raumbuch') r = await pdf.raumbuchPdf({ projekt: p, rb: raumbuch(p), betrieb, kunde });
+        else if (art === 'waermepumpe') { const w = waermepumpe(p.waermepumpe.eingabe || {}, { raeume: p.leitungsbedarf?.eingabe?.raeume || [] }); r = await pdf.waermepumpePdf({ projekt: p, w, material: wpMaterial(w), betrieb, kunde }); }
+        else if (art === 'klima') { const k = klima(p.klima.eingabe || {}); r = await pdf.klimaPdf({ projekt: p, k, material: klimaMaterial(k), betrieb, kunde }); }
         if (r?.blob) liste.push({ titel: ['pruefung', 'geraete', 'protokoll'].includes(art) ? [t.titel, t.sub].filter(Boolean).join(' · ').replace(/ · (abgeschlossen|noch offen)$/, '') : t.titel, blob: r.blob });
       }
       const fotoDaten = an.has('fotos') ? await Promise.all(fotos.filter((f) => fotoIds.has(f.id)).map(async (f) => ({ bild: await bildVon(f, 1400), text: f.text || '' }))) : [];

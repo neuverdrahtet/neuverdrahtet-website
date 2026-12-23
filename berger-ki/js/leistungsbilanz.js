@@ -118,10 +118,12 @@ export function leistungsbilanz(eingabe) {
 }
 
 /** Vorschlag aus Leitungsbedarf und PV-Rechner. */
-export function lbilVorschlag({ leitungsbedarf, pvRechnung } = {}) {
+export function lbilVorschlag({ leitungsbedarf, pvRechnung, waermepumpe, klima } = {}) {
   const lb = leitungsbedarf?.eingabe || {};
   const verbraucher = [];
   for (const w of lb.wallboxen || []) verbraucher.push({ id: `wb:${w.id}`, typ: 'wallbox', name: w.name || 'Wallbox', anzahl: 1, kw: Number(w.leistung) === 22 ? 22 : 11, g: 1, phasen: 3 });
+  if (zahl(waermepumpe?.pElektrisch) > 0) verbraucher.push({ id: 'wp', typ: 'waermepumpe', name: `Wärmepumpe ${waermepumpe.nenn || ''} kW (mit Heizstab)`.replace('  ', ' '), anzahl: 1, kw: zahl(waermepumpe.pElektrisch), g: 1, phasen: 3 });
+  if (zahl(klima?.pElektrisch) > 0) verbraucher.push({ id: 'klima', typ: 'klima', name: 'Klimaanlage', anzahl: 1, kw: zahl(klima.pElektrisch), g: 1, phasen: zahl(klima.pElektrisch) > 4.6 ? 3 : 1 });
   const pv = pvRechnung?.eingabe || {};
   if (zahl(pv.speicher) > 0) verbraucher.push({ id: 'speicher', typ: 'speicher', name: 'Batteriespeicher (Netzladung)', anzahl: 1, kw: Math.min(10, Math.round(zahl(pv.speicher) / 2 * 10) / 10), g: 0, phasen: 3 });
   return { wohnungen: 1, dle: false, hak: 63, verbraucher, pvKwp: zahl(pv.kwp) || '', wrKva: '' };
