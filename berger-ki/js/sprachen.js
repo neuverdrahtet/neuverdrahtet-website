@@ -221,6 +221,8 @@ const ZEILEN = [
   ['{text} – wird gesendet, sobald wieder Netz da ist', '{text} – will be sent once there is signal again', '{text} – zostanie wysłane, gdy wróci zasięg', '{text} – se trimite când revine semnalul', '{text} – bağlantı gelince gönderilecek', '{text} — отправится, когда снова будет сеть', '{text} — надішлеться, коли знову буде мережа', '{text} – poslat će se kad opet bude signala'],
   ['Abgehakt', 'Ticked', 'Odhaczone', 'Bifat', 'İşaretlendi', 'Отмечено', 'Позначено', 'Označeno'],
   ['Haken entfernt', 'Tick removed', 'Usunięto zaznaczenie', 'Bifă eliminată', 'İşaret kaldırıldı', 'Отметка снята', 'Позначку знято', 'Oznaka uklonjena'],
+  ['Raumbuch', 'Room schedule', 'Książka pomieszczeń', 'Fișa camerelor', 'Oda listesi', 'Ведомость помещений', 'Відомість приміщень', 'Popis prostorija'],
+  ['{erledigt} von {gesamt} erledigt', '{erledigt} of {gesamt} done', '{erledigt} z {gesamt} gotowe', '{erledigt} din {gesamt} gata', '{gesamt} içinden {erledigt} tamam', '{erledigt} из {gesamt} готово', '{erledigt} з {gesamt} готово', '{erledigt} od {gesamt} gotovo'],
   ['Als erledigt gemeldet', 'Reported as done', 'Zgłoszono jako zrobione', 'Raportat ca rezolvat', 'Tamamlandı olarak bildirildi', 'Отмечено как готово', 'Позначено як виконане', 'Prijavljeno kao gotovo'],
   ['Ans Büro senden', 'Send to the office', 'Wyślij do biura', 'Trimite la birou', 'Ofise gönder', 'Отправить в офис', 'Надіслати в офіс', 'Pošalji u ured'],
   ['Was wurde gemacht?', 'What was done?', 'Co zostało zrobione?', 'Ce s-a făcut?', 'Ne yapıldı?', 'Что было сделано?', 'Що було зроблено?', 'Što je napravljeno?'],

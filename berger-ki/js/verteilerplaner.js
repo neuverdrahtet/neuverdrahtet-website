@@ -48,12 +48,12 @@ export function planOptionen(o = {}) {
     zaehler: Math.round(z(o.zaehler, OPTIONEN.zaehler, 1, 6)),
     wallboxZaehler: !!o.wallboxZaehler,
     rfz: o.rfz === undefined ? OPTIONEN.rfz : !!o.rfz,
-    lichtIn: Number(o.lichtIn) === 10 ? 10 : 16,
+    lichtIn: Number(o.lichtIn) === 10 ? 10 : Number(o.lichtIn) === 16 ? 16 : null, // null = aus dem Leitungsbedarf
   };
 }
 
 /** Stromkreise aus dem Leitungsbedarf; `ort` ist '' (Zählerschrank) oder die Verteiler-ID. */
-export function stromkreiseAus(eingabe, { namen = {}, lichtIn = 16 } = {}) {
+export function stromkreiseAus(eingabe, { namen = {}, lichtIn = null } = {}) {
   const e = lbEingabe(eingabe);
   const lb = leitungsbedarf(e);
   const kreise = [];
@@ -62,9 +62,9 @@ export function stromkreiseAus(eingabe, { namen = {}, lichtIn = 16 } = {}) {
   for (const x of e.raeume) {
     const ort = x.verteilerId || '';
     const kL = x.licht || x.schalter || x.rollladen;
-    if (kL) add({ id: `${x.id}:licht`, ort, raum: x.name, art: 'licht', bezeichnung: `${x.name} Licht${x.rollladen ? '/Rollläden' : ''}`, pole: 1, in: lichtIn, leitung: 'NYM-J 3x1,5', fi: true });
+    if (kL) add({ id: `${x.id}:licht`, ort, raum: x.name, art: 'licht', bezeichnung: `${x.name} Licht${x.rollladen ? '/Rollläden' : ''}`, pole: 1, in: lichtIn || e.lichtIn, leitung: `NYM-J 3x${q(x.lichtQ || '1.5')}`, fi: true });
     const kS = x.steckdosen ? Math.ceil(x.steckdosen / e.maxSteckdosen) : 0;
-    for (let i = 1; i <= kS; i++) add({ id: `${x.id}:sd${i}`, ort, raum: x.name, art: 'steckdosen', bezeichnung: `${x.name} Steckdosen${kS > 1 ? ` ${i}` : ''}`, pole: 1, in: 16, leitung: `NYM-J 3x${sQ}`, fi: true });
+    for (let i = 1; i <= kS; i++) add({ id: `${x.id}:sd${i}`, ort, raum: x.name, art: 'steckdosen', bezeichnung: `${x.name} Steckdosen${kS > 1 ? ` ${i}` : ''}`, pole: 1, in: 16, leitung: `NYM-J 3x${x.sdQ ? q(x.sdQ) : sQ}`, fi: true });
     for (let i = 1; i <= x.herd; i++) add({ id: `${x.id}:herd${i}`, ort, raum: x.name, art: 'herd', bezeichnung: `${x.name} Herd${x.herd > 1 ? ` ${i}` : ''}`, pole: 3, in: 16, leitung: 'NYM-J 5x2,5', fi: true });
     const nm = (GERAETE_NAMEN.find(([re]) => re.test(x.name)) || [null, []])[1];
     for (let i = 1; i <= x.geraete; i++) add({ id: `${x.id}:g${i}`, ort, raum: x.name, art: 'geraet', bezeichnung: `${x.name} ${nm[i - 1] || `Gerät ${i}`}`, pole: 1, in: 16, leitung: 'NYM-J 3x2,5', fi: true });

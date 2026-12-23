@@ -440,6 +440,14 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
       return `<label class="check zeile"><input type="checkbox" data-check="${esc(c.id)}" ${an ? 'checked' : ''}> <span>${esc(c.text)}</span></label>`;
     }).join('')}</div>
 
+    ${(b.raumbuch || []).length ? (() => {
+      const alle = b.raumbuch.flatMap((r) => r.punkte);
+      const istAn = (pt) => (pt.id in checkOffen ? checkOffen[pt.id] : pt.erledigt);
+      return `<h2 class="h2">${esc(tx('Raumbuch'))} <small>${esc(tx('{erledigt} von {gesamt} erledigt', { erledigt: alle.filter(istAn).length, gesamt: alle.length }))}</small></h2>
+      ${b.raumbuch.map((r) => `<details class="karte rb-raum"${r.punkte.every(istAn) ? '' : ' open'}><summary class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(r.name)}</span><span class="zeile-sub">${esc([r.geschoss, r.verteiler].filter(Boolean).join(' · '))}</span></span><b>${r.punkte.filter(istAn).length}/${r.punkte.length}</b></summary>
+        ${r.punkte.map((pt) => `<label class="check zeile"><input type="checkbox" data-check="${esc(pt.id)}" ${istAn(pt) ? 'checked' : ''}> <span>${esc(pt.text)}${pt.details ? `<br><small class="mute">${esc(pt.details)}</small>` : ''}</span></label>`).join('')}</details>`).join('')}`;
+    })() : ''}
+
     <h2 class="h2">${esc(tx('Mängel'))} <small>${maengelOffen.length || ''}</small></h2>
     ${maengelOffen.length ? `<div class="karte">${maengelOffen.map((m) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(m.text)}</span><span class="zeile-sub">${esc([m.ort, m.frist ? tx('bis {datum}', { datum: formatDatum(m.frist) }) : ''].filter(Boolean).join(' · '))}</span></span>
       ${erledigtGemeldet.has(m.id) ? `<span class="mute klein">✓ ${esc(tx('gemeldet'))}</span>` : `<button type="button" class="btn klein sekundaer" data-erledigt="${esc(m.id)}">${esc(tx('Erledigt'))}</button>`}</div>`).join('')}</div>` : `<p class="mute">${esc(tx('Keine offenen Mängel.'))}</p>`}
@@ -692,7 +700,7 @@ function meldungKurz(m, b) {
   if (m.art === 'tagebuch') return `${formatDatum(d.datum)}: ${d.arbeiten}`;
   if (m.art === 'mangel' || m.art === 'notiz') return d.text;
   if (m.art === 'mangelErledigt') return (b.maengel || []).find((x) => x.id === d.mangelId)?.text || tx('Mangel');
-  if (m.art === 'check') return `${(b.checkliste || []).find((c) => c.id === d.punktId)?.text || d.punktId}: ${d.an ? tx('erledigt') : tx('offen')}`;
+  if (m.art === 'check') return `${(b.checkliste || []).find((c) => c.id === d.punktId)?.text || (b.raumbuch || []).flatMap((r) => r.punkte.map((pt) => ({ ...pt, text: `${r.name}: ${pt.text}` }))).find((pt) => pt.id === d.punktId)?.text || d.punktId}: ${d.an ? tx('erledigt') : tx('offen')}`;
   if (m.art === 'foto') return d.name;
   if (m.art === 'regie') return `${formatDatum(d.datum)}: ${zahl(regieStunden(d))} ${tx('Std.')}${(d.material || []).length ? ` · ${tx('{n} Material', { n: d.material.length })}` : ''} ✍`;
   return '';

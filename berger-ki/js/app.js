@@ -63,7 +63,7 @@ import { gliederungVorschlag, gliederungAnwenden, titelListe, titelUmbenennen, t
 import { KD_PRIO, KD_STATUS, kdEinstellungen, kundendienstAuftrag, istKundendienst, kdStatus, kdUebersicht, mitKdZusatz } from './kundendienst.js';
 import { BESTELL_STATUS, bestellPosition, neueBestellung, naechsteBestellNummer, positionenAusMaterial, nachbestellVorschlag, bestellStatus, bestellSumme, alsBestellt, stornieren as bestellungStornieren, restAbschliessen, wareneingang, bestellUebersicht, bestellMail, offeneMenge } from './bestellungen.js';
 import { ANLAGEN_TYPEN, EREIGNIS_ARTEN, anlageAusEingabe, anlageName, ereignisEintragen, ereignisEntfernen, anlageVerlauf, anlageFaellig, garantieStatus, anlagenUebersicht, mitAnlage, ohneAnlage } from './anlagen.js';
-import { PIN_ARTEN, MAX_PLAENE, neuerPlan, pinSetzen, pinAendern, pinEntfernen, pinsGefiltert, planStand, planLegende } from './plaene.js';
+import { PIN_ARTEN, SYMBOLE, MAX_PLAENE, neuerPlan, pinSetzen, pinAendern, pinEntfernen, pinsGefiltert, planStand, planLegende, elektroZaehlung, lbAusPlaenen } from './plaene.js';
 import { SERIEN_ARTEN, WERBUNG_STATUS, PLATZHALTER, MAX_EMPFAENGER, PAUSE_MS, empfaenger as serienEmpfaenger, serienMail, pruefeSerie, serienProtokoll, unbekanntePlatzhalter } from './serienmail.js';
 import { NACHWEIS_ARTEN, VERGABE_STATUS, BAUABZUG_SATZ, BAUABZUG_BAGATELLE, subDatensatz, freistellungStatus, subWarnungen, bauabzug, vergabe as vergabeDatensatz, vergabenStand, subUebersicht } from './subunternehmer.js';
 import { kapazitaetWochen, auftragsBestand, reichweite } from './kapazitaet.js';
@@ -88,8 +88,11 @@ import {
 import { tourStopps, optimiereReihenfolge, zeitplan, mapsLinks, adresseVon, minuten as tourMinuten, fahrt as tourFahrt } from './tour.js';
 import { anfahrtZonen, anfahrtPreis, mitAnfahrt } from './anfahrt.js';
 import { AUSRICHTUNGEN, pvRechnung } from './pv.js';
+import { GRUPPIERUNG, schalterprogramm, mitSpPositionen } from './schalterprogramm.js';
+import { raumbuch, hakeRaumbuch } from './raumbuch.js';
+import { VERBRAUCHER as LBIL_VERBRAUCHER, HAK_SICHERUNGEN, leistungsbilanz, lbilVorschlag } from './leistungsbilanz.js';
 import { verteilerPlan, verteilerAnsicht, zaehlerschrankAnsicht, schaltplan as vpSchaltplan, alsSvg, alsPruefStromkreise, artikelPreis, mitVpPositionen } from './verteilerplaner.js';
-import { GESCHOSSE, STANDARD as LB_STANDARD, RAUM_VORLAGEN, leitungsbedarf, leitungsPreis, lbPositionen, mitLbPositionen } from './leitungsbedarf.js';
+import { GESCHOSSE, STANDARD as LB_STANDARD, RAUM_VORLAGEN, leitungsbedarf, leitungsPreis, lbPositionen, mitLbPositionen, lbVorschlaegeAnwenden, SF_ENDE } from './leitungsbedarf.js';
 import { auszugProjekte, materialAuszug, auszugBestellgruppen } from './materialauszug.js';
 import { BAUSTEIN_ORTE, PLATZHALTER as TB_PLATZHALTER, textbaustein, mitTextbaustein, ohneTextbaustein, bausteineFuer, mitPlatzhaltern, textEinfuegen } from './textbausteine.js';
 import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
@@ -363,6 +366,8 @@ function route({ scroll = 0 } = {}) {
     pv: [() => renderPv(teile[1]), ''],
     leitungsbedarf: [() => renderLeitungsbedarf(teile[1]), ''],
     verteilerplan: [() => renderVerteilerplan(teile[1]), ''],
+    leistungsbilanz: [() => renderLeistungsbilanz(teile[1]), ''],
+    raumbuch: [() => renderRaumbuch(teile[1]), ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
@@ -2182,6 +2187,8 @@ async function renderProjekt(id) {
       ${mengenZeile(p)}
       ${!p.gaeb && (p.pvRechnung || steuerArt === 'pv' || pos.some((x) => /photovoltaik|pv-anlage|wechselrichter|\bkwp\b|solarmodul/i.test(`${x.bezeichnung} ${x.beschreibung || ''}`))) ? `<a class="btn sekundaer block" href="#/pv/${esc(p.id)}" style="margin-top:10px">☀️ PV-Wirtschaftlichkeit${p.pvRechnung ? ' (im Angebot)' : ' berechnen'}</a>` : ''}
       ${!p.gaeb && p.leitungsbedarf ? `<a class="btn sekundaer block" href="#/verteilerplan/${encodeURIComponent(p.id)}" style="margin-top:10px">⚡ Verteiler und Zählerschrank planen</a>` : ''}
+      ${!p.gaeb && p.leitungsbedarf?.eingabe?.raeume?.length ? (() => { const rbk = raumbuch(p); return `<a class="btn sekundaer block" href="#/raumbuch/${encodeURIComponent(p.id)}" style="margin-top:10px">📋 Raumbuch für die Baustelle (${rbk.erledigt}/${rbk.gesamt})</a>`; })() : ''}
+      ${!p.gaeb && (p.leitungsbedarf || p.pvRechnung || p.leistungsbilanz) ? `<a class="btn sekundaer block" href="#/leistungsbilanz/${encodeURIComponent(p.id)}" style="margin-top:10px">🔌 Leistungsbilanz Hausanschluss${p.leistungsbilanz ? ` (${esc(String(p.leistungsbilanz.strom).replace('.', ','))} A)` : ''}</a>` : ''}
       ${!p.gaeb && !p.rechnung ? `<a class="btn sekundaer block" href="#/leitungsbedarf/${encodeURIComponent(p.id)}" style="margin-top:10px">🧵 Leitungsbedarf nach Aufmaß${p.leitungsbedarf ? ` (${esc(String(p.leitungsbedarf.gesamtMeter || ''))} m)` : ''}</a>` : ''}
       ${!p.gaeb && !p.rechnung && pos.length ? `<button type="button" class="btn sekundaer block" id="anfahrt-zonen" style="margin-top:10px">🚗 Anfahrt${pos.some((x) => x.kdZusatz === 'anfahrt') ? ` (${esc(formatEuro(pos.find((x) => x.kdZusatz === 'anfahrt').einzelpreis))})` : ' nach Entfernung'}</button>` : ''}
       ${!p.gaeb && !p.rechnung && kabelPositionen(pos).length ? `<button type="button" class="btn sekundaer block" id="metallzuschlag" style="margin-top:10px">⚡ Metallzuschlag für ${kabelPositionen(pos).length} Kabel${pos.some((x) => x.metallzuschlagFuer) ? ' (neu berechnen)' : ''}</button>` : ''}
@@ -3985,7 +3992,7 @@ async function renderVerteilerplan(projektId) {
     <details class="mehr-felder karte" style="margin-top:12px"><summary>Einstellungen</summary>
       <form id="vpf">
         <div class="reihe"><label class="feld"><span>Kreise je FI</span><input name="maxJeFi" inputmode="numeric" value="${o.maxJeFi}"></label><label class="feld"><span>Mindestens FI je Verteiler</span><input name="minFi" inputmode="numeric" value="${o.minFi}"></label></div>
-        <div class="reihe"><label class="feld"><span>FI-Typ</span><select name="fiTyp">${['A', 'F', 'B'].map((t) => `<option ${o.fiTyp === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label class="feld"><span>Licht</span><select name="lichtIn"><option value="16" ${o.lichtIn === 16 ? 'selected' : ''}>B16</option><option value="10" ${o.lichtIn === 10 ? 'selected' : ''}>B10</option></select></label></div>
+        <div class="reihe"><label class="feld"><span>FI-Typ</span><select name="fiTyp">${['A', 'F', 'B'].map((t) => `<option ${o.fiTyp === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label class="feld"><span>Licht</span><select name="lichtIn"><option value="">wie Leitungsbedarf</option><option value="16" ${o.lichtIn === 16 ? 'selected' : ''}>B16</option><option value="10" ${o.lichtIn === 10 ? 'selected' : ''}>B10</option></select></label></div>
         <div class="reihe"><label class="feld"><span>TE je Reihe</span><select name="teReihe">${[12, 14, 18, 24].map((t) => `<option ${o.teReihe === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label class="feld"><span>Reserve (%)</span><input name="reserve" inputmode="numeric" value="${f2(o.reserve)}"></label></div>
         <label class="feld"><span>Zählerplätze (Haushalt)</span><input name="zaehler" inputmode="numeric" value="${o.zaehler}"></label>
         ${check('fiLs', 'FI/LS-Schalter je Stromkreis statt FI-Gruppen')}
@@ -4086,6 +4093,7 @@ async function renderLeitungsbedarf(projektId) {
         <div class="reihe">${vonWahl(`raeume.${i}.verteilerId`, x.verteilerId, 'Versorgt von')}${zahlFeld(`raeume.${i}.entfernung`, 'Weg Verteiler → Raum', x.entfernung, { einheit: 'm' })}</div>
         <div class="reihe">${zahlFeld(`raeume.${i}.laenge`, 'Länge', x.laenge, { einheit: 'm' })}${zahlFeld(`raeume.${i}.breite`, 'Breite', x.breite, { einheit: 'm' })}${zahlFeld(`raeume.${i}.hoehe`, 'Höhe', x.hoehe, { einheit: 'm', ph: f2(st.raumhoehe) })}</div>
         <div class="lb-zahlen">${ZAHLEN.map(([k, t]) => zahlFeld(`raeume.${i}.${k}`, t, x[k] || '', { ph: '0', klein: true })).join('')}</div>
+        <div class="reihe"><label class="feld"><span>Steckdosenleitung</span><select name="raeume.${i}.sdQ"><option value="">wie Annahmen</option>${['1.5', '2.5', '4'].map((q) => `<option value="${q}" ${String(x.sdQ || '') === q ? 'selected' : ''}>NYM-J 3x${q.replace('.', ',')}</option>`).join('')}</select></label><label class="feld"><span>Lichtleitung</span><select name="raeume.${i}.lichtQ">${['1.5', '2.5'].map((q) => `<option value="${q}" ${String(x.lichtQ || '1.5') === q ? 'selected' : ''}>NYM-J 3x${q.replace('.', ',')}</option>`).join('')}</select></label></div>
         <div class="reihe"><button type="button" class="link-btn" data-lb-kopie="${i}">Raum kopieren</button><button type="button" class="link-btn gefahr-text" data-lb-del="raeume.${i}">Raum entfernen</button></div>
       </details>`).join('')}
       <div class="lb-vorlagen">${Object.keys(RAUM_VORLAGEN).map((n) => `<button type="button" class="chip" data-lb-raumneu="${esc(n)}">＋ ${esc(n)}</button>`).join('')}<button type="button" class="chip grau" data-lb-raumneu="">＋ leer</button></div>
@@ -4100,6 +4108,7 @@ async function renderLeitungsbedarf(projektId) {
         <div class="reihe">${zahlFeld('geschosshoehe', 'Geschosshöhe', st.geschosshoehe, { einheit: 'm, inkl. Decke' })}${zahlFeld('raumhoehe', 'Raumhöhe', st.raumhoehe, { einheit: 'm' })}</div>
         <div class="reihe">${zahlFeld('reserve', 'Reserve im Verteiler', st.reserve, { einheit: 'm je Ende' })}${zahlFeld('verschnitt', 'Verschnitt', st.verschnitt, { einheit: '%' })}</div>
         <div class="reihe">${zahlFeld('maxSteckdosen', 'Steckdosen je Stromkreis', st.maxSteckdosen)}<label class="feld"><span>Steckdosenleitung</span><select name="steckdosenQ"><option value="1.5" ${String(st.steckdosenQ) !== '2.5' ? 'selected' : ''}>NYM-J 3x1,5</option><option value="2.5" ${String(st.steckdosenQ) === '2.5' ? 'selected' : ''}>NYM-J 3x2,5</option></select></label></div>
+        <div class="reihe"><label class="feld"><span>Licht-Absicherung</span><select name="lichtIn"><option value="16" ${Number(st.lichtIn || 16) === 16 ? 'selected' : ''}>B16</option><option value="10" ${Number(st.lichtIn) === 10 ? 'selected' : ''}>B10</option></select></label>${zahlFeld('zNetz', 'Schleifenimpedanz Hausanschluss', st.zNetz ?? 0.3, { einheit: 'Ω' })}</div>
         ${zahlFeld('verlegezeit', 'Verlegezeit für Arbeitsposition', st.verlegezeit, { einheit: 'min je m, 0 = keine', ph: '0' })}
       </details>
     </form>
@@ -4125,6 +4134,11 @@ async function renderLeitungsbedarf(projektId) {
     try { r = leitungsbedarf(st); } catch (err) { r = null; box.innerHTML = `<p class="mute">${esc(err.message)}</p>`; return; }
     for (const s of r.summen) if (st.preise[s.key] === undefined) { const pr = leitungsPreis(s.key, { leitungsPreise: betrieb.leitungsPreise || {}, preise: eigenePreise }); if (pr) st.preise[s.key] = pr; }
     const betrag = r.summen.reduce((n, s) => n + s.mitVerschnitt * (Number(String(st.preise[s.key] ?? '').replace(',', '.')) || 0), 0);
+    st.spPreise ||= {};
+    const sp = schalterprogramm(st, { serie: st.serie, gruppierung: st.gruppierung });
+    for (const x of sp) if (st.spPreise[x.bezeichnung] === undefined) { const pr = artikelPreis(x.bezeichnung, { gespeichert: betrieb.schalterPreise || {}, preise: eigenePreise }); if (pr) st.spPreise[x.bezeichnung] = pr; }
+    const spZahlen = () => Object.fromEntries(Object.entries(st.spPreise).map(([k, v]) => [k, Number(String(v).replace(',', '.')) || 0]));
+    const spSumme = sp.reduce((n, x) => n + x.menge * (spZahlen()[x.bezeichnung] || 0), 0);
     r.raeume.forEach((x, i) => { const el = view.querySelector(`[data-lb-raumsumme="${i}"]`); if (el) el.textContent = `· ${x.stromkreise} Kreis${x.stromkreise === 1 ? '' : 'e'} · ${formatMenge(Object.values(x.leitungen).reduce((a, b) => a + b, 0))} m`; });
     box.innerHTML = `
       <div class="label">Leitungen inkl. ${f2(r.eingabe.verschnitt)} % Verschnitt</div>
@@ -4132,6 +4146,13 @@ async function renderLeitungsbedarf(projektId) {
         <b>${s.mitVerschnitt} m</b><label class="lb-preis"><input inputmode="decimal" data-lb-preis="${esc(s.key)}" value="${f2(st.preise[s.key] ?? '')}" placeholder="€/m" aria-label="Preis je Meter ${esc(s.key)}"></label></div>`).join('')}
         <p class="zahl-status" style="padding:8px 12px"><span>Gesamt ${r.gesamtMeter} m${betrag ? '' : ' · Preise je Meter eintragen'}</span><b>${betrag ? esc(formatEuro(Math.round(betrag * 100) / 100)) : ''}</b></p></div>
       ${r.strecken.length ? `<div class="label" style="margin-top:12px">Zuleitungen und Querschnitte</div><div class="karte">${r.strecken.map((x) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(x.name)}</span><span class="zeile-sub">${esc(formatMenge(x.meter))} m · ${x.absicherung} A · Spannungsfall ${f2(x.prozent)} % (max. ${f2(x.grenze)} %)</span></span><b class="${x.prozent > x.grenze ? 'rot' : ''}">${esc(x.key)}</b></div>`).join('')}</div>` : ''}
+      ${r.endstromkreise.length ? `<div class="label" style="margin-top:12px">Stromkreise prüfen</div>
+      <div class="karte" id="lb-pruefung">${r.endstromkreise.filter((k) => !k.ok).map((k) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">⚠️ ${esc(k.name)}</span><span class="zeile-sub">${esc(formatMenge(k.laenge))} m mit ${f2(k.q)} mm² · ΔU ${f2(k.du)} % (max. ${SF_ENDE} %) · Zs ${f2(k.zs)} Ω (max. ${f2(k.zsMax)} Ω) · zulässig ca. ${k.maxLaenge} m</span></span><b class="rot">${k.vorschlagQ ? `${f2(k.vorschlagQ)} mm²` : k.grund}</b></div>`).join('')}
+        <p class="zahl-status" style="padding:8px 12px"><span>${r.endstromkreise.filter((k) => k.ok).length} von ${r.endstromkreise.length} Stromkreisen in Ordnung</span><b>${r.endstromkreise.every((k) => k.ok) ? '✓' : ''}</b></p>
+        <details class="lb-alle"><summary class="mute klein">Alle Stromkreise</summary>${r.endstromkreise.map((k) => `<p class="mute klein" style="margin:2px 12px">${k.ok ? '✓' : '⚠️'} ${esc(k.name)}: ${esc(formatMenge(k.laenge))} m, ${f2(k.q)} mm², ΔU ${f2(k.du)} %, Zs ${f2(k.zs)} Ω</p>`).join('')}</details>
+      </div>
+      ${r.endstromkreise.some((k) => !k.ok && k.vorschlagQ && ['steckdosen', 'licht'].includes(k.art)) ? '<button type="button" class="btn sekundaer block" id="lb-vorschlaege" style="margin-top:8px">Vorgeschlagene Querschnitte übernehmen</button>' : ''}
+      <p class="mute klein">Spannungsfall beim Nennstrom des Schutzorgans ab Zähler (DIN 18015-1), Schleifenimpedanz mit warmem Leiter gegen U0/Ia (B: Ia = 5 × In). Die Schleifenimpedanz am Hausanschluss nennt der Netzbetreiber.</p>` : ''}
       <div class="kennzahlen pv-zahlen" style="margin-top:12px">
         <div><span class="zahl">${r.stromkreiseGesamt}</span><span>Stromkreise</span></div>
         <div><span class="zahl">${r.dosen.geraete}</span><span>Gerätedosen</span></div>
@@ -4140,6 +4161,13 @@ async function renderLeitungsbedarf(projektId) {
       <div class="karte vs-ergebnis">${Object.entries(r.stromkreise).map(([n, k]) => `<p class="zahl-status"><span>Stromkreise ${esc(n)}</span><b>${k}</b></p>`).join('')}
         ${r.arbeitStunden ? `<p class="zahl-status"><span>Verlegezeit</span><b>${esc(formatMenge(r.arbeitStunden))} Std.</b></p>` : ''}</div>
       ${r.hinweise.map((h) => `<p class="hinweis-band" style="margin:8px 0">${esc(h)}</p>`).join('')}
+      <div class="label" style="margin-top:14px">Schalterprogramm</div>
+      <div class="karte vs-gruppe">
+        <div class="reihe"><label class="feld"><span>Serie und Farbe</span><input id="sp-serie" value="${esc(st.serie || '')}" maxlength="60" placeholder="z. B. Serie, reinweiß glänzend"></label><label class="feld"><span>Steckdosen</span><select id="sp-gruppierung">${Object.entries(GRUPPIERUNG).map(([k, g]) => `<option value="${k}" ${(st.gruppierung || 'paarweise') === k ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label></div>
+        ${sp.map((x) => `<div class="zeile lb-summe"><span class="zeile-main"><span class="zeile-titel">${esc(x.bezeichnung)}</span><span class="zeile-sub">${esc(x.gruppe)}</span></span><b>${x.menge}×</b><label class="lb-preis"><input inputmode="decimal" data-sp-preis="${esc(x.bezeichnung)}" value="${f2(st.spPreise[x.bezeichnung] ?? '')}" placeholder="€/Stk." aria-label="Preis ${esc(x.bezeichnung)}"></label></div>`).join('') || '<p class="mute klein">Keine Steckdosen, Schalter oder Datendosen eingetragen.</p>'}
+        ${spSumme ? `<p class="zahl-status" style="padding:8px 0 0"><span>Schalterprogramm</span><b>${esc(formatEuro(Math.round(spSumme * 100) / 100))}</b></p>` : ''}
+      </div>
+      ${p && sp.length ? `<button type="button" class="btn sekundaer block" id="sp-angebot" style="margin-top:8px">${(p.ergebnis?.positionen || []).some((x) => x.spAus) ? '🔄 Schalterprogramm im Angebot aktualisieren' : '➕ Schalterprogramm ins Angebot'}</button>` : ''}
       ${p ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="lb-dosen" checked> <span>Dosen mit ins Angebot</span></label>
         <button type="button" class="btn block" id="lb-angebot">${(p.ergebnis?.positionen || []).some((x) => x.lbAus) ? '🔄 Im Angebot aktualisieren' : '➕ Ins Angebot übernehmen'}</button>
         <button type="button" class="btn sekundaer block" id="lb-speichern" style="margin-top:8px">Aufmaß im Projekt speichern</button>` : '<p class="mute klein">Aus einem Projekt geöffnet, kannst du das Ergebnis direkt ins Angebot übernehmen.</p>'}
@@ -4147,6 +4175,23 @@ async function renderLeitungsbedarf(projektId) {
       <button type="button" class="btn sekundaer block" id="lb-verteiler" style="margin-top:8px">⚡ Verteiler und Zählerschrank planen</button>
       <p class="mute klein">Richtwerte zur Kalkulation: Installationszone 30 cm unter der Decke, Steckdosen auf 30 cm, Schalter auf 105 cm, Reserve je Leitungsende im Verteiler. Querschnitte nach Mindestquerschnitt und Spannungsfall (Hauptleitung 0,5 %, Unterverteiler 1 %, Wallbox 3 % ab Zähler); Strombelastbarkeit, Häufung und Verlegeart nach DIN VDE 0298-4 sowie Herstellerangaben gesondert prüfen.</p>`;
     box.querySelectorAll('[data-lb-preis]').forEach((i) => i.addEventListener('change', () => { st.preise[i.dataset.lbPreis] = i.value.trim(); rechne(); }));
+    box.querySelector('#sp-serie').addEventListener('change', (ev) => { st.serie = ev.target.value.trim(); rechne(); });
+    box.querySelector('#sp-gruppierung').addEventListener('change', (ev) => { st.gruppierung = ev.target.value; rechne(); });
+    box.querySelectorAll('[data-sp-preis]').forEach((i) => i.addEventListener('change', () => { st.spPreise[i.dataset.spPreis] = i.value.trim(); rechne(); }));
+    box.querySelector('#sp-angebot')?.addEventListener('click', async () => {
+      const preise = spZahlen();
+      await speichereBetrieb({ schalterPreise: { ...(betrieb.schalterPreise || {}), ...Object.fromEntries(Object.entries(preise).filter(([, v]) => v > 0)) } });
+      await speichern(null, (aktuell) => ({ ergebnis: { ...aktuell.ergebnis, positionen: mitSpPositionen(aktuell.ergebnis?.positionen || [], sp, { preise, id: () => uid() }) } }));
+      const ohne = sp.filter((x) => !(preise[x.bezeichnung] > 0)).length;
+      toast(`${sp.length} Positionen Schalterprogramm im Angebot${ohne ? ` – ${ohne} noch ohne Preis` : ''}`, 'ok');
+      geheZu(`#/p/${encodeURIComponent(p.id)}`);
+    });
+    box.querySelector('#lb-vorschlaege')?.addEventListener('click', () => {
+      const neu = lbVorschlaegeAnwenden(st, r);
+      st.raeume = neu.raeume;
+      zeichne();
+      toast('Querschnitte übernommen – Meter und Prüfung sind neu gerechnet', 'ok');
+    });
     box.querySelector('#lb-pdf')?.addEventListener('click', async () => {
       const kunde = p?.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
       pdfSheet({ titel: 'Leitungsbedarf', untertitel: `${r.gesamtMeter} m Leitung`, kunde, erzeuge: async () => (await import('./pdf.js')).leitungsbedarfPdf({ projekt: p, r, betrieb, kunde, preise: preisZahlen() }) });
@@ -4171,7 +4216,7 @@ async function renderLeitungsbedarf(projektId) {
     const aktuell = await ladeProjekt(p.id);
     const { preise, ...eingabe } = st;
     await speichereProjekt({ ...aktuell, leitungsbedarf: { eingabe: structuredClone({ ...eingabe, preise }), gesamtMeter: r?.gesamtMeter || 0, am: new Date().toISOString() }, ...extra(aktuell) });
-    await speichereBetrieb({ lbVorgaben: Object.fromEntries(['geschosshoehe', 'raumhoehe', 'reserve', 'verschnitt', 'maxSteckdosen', 'steckdosenQ', 'verlegezeit'].map((k) => [k, st[k]])) });
+    await speichereBetrieb({ lbVorgaben: Object.fromEntries(['geschosshoehe', 'raumhoehe', 'reserve', 'verschnitt', 'maxSteckdosen', 'steckdosenQ', 'verlegezeit', 'lichtIn', 'zNetz'].map((k) => [k, st[k]])) });
     lbEntwuerfe.delete(schl);
     if (meldung) { toast(meldung, 'ok'); route(); }
   };
@@ -4214,6 +4259,125 @@ async function renderLeitungsbedarf(projektId) {
       if (liste === 'verteiler') { for (const x of st.raeume) if (x.verteilerId === weg.id) x.verteilerId = ''; for (const w of st.wallboxen) if (w.von === weg.id) w.von = ''; }
       zeichne();
     }));
+  };
+  zeichne();
+}
+
+async function renderRaumbuch(projektId) {
+  const p = await ladeProjekt(projektId).catch(() => null);
+  if (!p) { view.innerHTML = `${kopf({ zurueck: '#/' })}<p class="mute">Projekt nicht gefunden.</p>`; return; }
+  const rb = raumbuch(p);
+  view.innerHTML = `
+    ${kopf({ zurueck: `#/p/${encodeURIComponent(p.id)}` })}
+    <h1 class="h1">Raumbuch</h1>
+    <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))} · ${rb.erledigt} von ${rb.gesamt} Punkten erledigt</p>
+    ${rb.raeume.length ? `${!p.verteilerplan ? `<p class="hinweis-band">Stromkreise und FI erscheinen, sobald der Verteilerplan gespeichert ist. <a href="#/verteilerplan/${encodeURIComponent(p.id)}">Verteiler planen</a></p>` : ''}
+    ${rb.raeume.map((r) => `<details class="karte rb-raum" open><summary class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(r.name)}</span><span class="zeile-sub">${esc([r.geschoss, r.verteiler].filter(Boolean).join(' · '))}</span></span><b>${r.erledigt}/${r.punkte.length}</b></summary>
+      ${r.punkte.map((pt) => `<label class="check zeile"><input type="checkbox" data-rb="${esc(pt.id)}" ${pt.erledigt ? 'checked' : ''}> <span><b>${pt.anzahl > 1 ? `${pt.anzahl} × ` : ''}${esc(pt.text)}</b><br><small class="mute">${esc([pt.hoehe, pt.stromkreis, pt.leitung, pt.hinweis].filter(Boolean).join(' · '))}${pt.am ? ` · erledigt ${esc(formatDatum(pt.am))}` : ''}</small></span></label>`).join('')}
+    </details>`).join('')}
+    <button type="button" class="btn block" id="rb-pdf" style="margin-top:12px">📄 Raumbuch als PDF</button>
+    <p class="mute klein">Höhen bis Dosenmitte über Fertigfußboden, übliche Werte nach den Installationszonen der DIN 18015-3; Abweichungen nach Absprache mit dem Kunden. Die Monteure haken in der Mitarbeiter-App ab, sobald sie dem Projekt zugeordnet sind.</p>`
+    : `<p class="mute">Das Raumbuch entsteht aus dem Leitungsbedarf. Trage dort Räume mit Steckdosen, Licht und Schaltern ein.</p><a class="btn block" href="#/leitungsbedarf/${encodeURIComponent(p.id)}">🧵 Zum Leitungsbedarf</a>`}`;
+  view.querySelectorAll('[data-rb]').forEach((el) => el.addEventListener('change', async () => {
+    try {
+      const aktuell = await ladeProjekt(p.id);
+      await speichereProjekt(hakeRaumbuch(aktuell, el.dataset.rb, el.checked));
+      renderRaumbuch(p.id);
+    } catch (err) { el.checked = !el.checked; if (err.code !== 'konflikt') toast(err.message, 'fehler'); }
+  }));
+  view.querySelector('#rb-pdf')?.addEventListener('click', async () => {
+    const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+    pdfSheet({ titel: 'Raumbuch', untertitel: anzeigeTitel(p), kunde, erzeuge: async () => (await import('./pdf.js')).raumbuchPdf({ projekt: p, rb, betrieb, kunde }) });
+  });
+}
+
+async function renderLeistungsbilanz(projektId) {
+  const p = projektId ? await ladeProjekt(projektId).catch(() => null) : null;
+  const st = structuredClone(p?.leistungsbilanz?.eingabe || { ...lbilVorschlag(p || {}), hak: betrieb.lbilVorgaben?.hak || 63 });
+  st.verbraucher ||= [];
+  const f2 = (v) => esc(String(v ?? '').replace('.', ','));
+  const de = (n) => String(n).replace('.', ',');
+  const zahlFeld = (name, label, wert, einheit = '', ph = '') => `<label class="feld"><span>${label}${einheit ? ` (${einheit})` : ''}</span><input name="${name}" inputmode="decimal" value="${f2(wert)}" placeholder="${esc(ph)}"></label>`;
+  const zeichne = () => {
+    view.innerHTML = `
+    ${kopf({ zurueck: p ? `#/p/${encodeURIComponent(p.id)}` : '#/profil' })}
+    <h1 class="h1">Leistungsbilanz Hausanschluss</h1>
+    <p class="mute" style="margin-top:-12px">${p ? esc(anzeigeTitel(p)) : 'Gleichzeitige Leistung und Hausanschlusssicherung'}</p>
+    <form id="lbilf">
+      <div class="karte vs-gruppe">
+        <div class="reihe">${zahlFeld('wohnungen', 'Wohnungen', st.wohnungen ?? 1)}<label class="feld"><span>Hausanschlusssicherung</span><select name="hak">${HAK_SICHERUNGEN.map((h) => `<option value="${h}" ${Number(st.hak || 63) === h ? 'selected' : ''}>${h} A</option>`).join('')}</select></label></div>
+        <label class="check"><input type="checkbox" name="dle" ${st.dle ? 'checked' : ''}> <span>Warmwasser mit Durchlauferhitzer</span></label>
+        <div class="reihe">${zahlFeld('pvKwp', 'PV-Anlage', st.pvKwp, 'kWp', '0 = ohne')}${zahlFeld('wrKva', 'Wechselrichter', st.wrKva, 'kVA', 'leer = wie kWp')}</div>
+      </div>
+      <div class="label" style="margin-top:12px">Große Verbraucher</div>
+      ${st.verbraucher.map((v, i) => `<div class="karte vs-gruppe" data-lbil-v="${i}">
+        <div class="reihe"><label class="feld"><span>Art</span><select name="verbraucher.${i}.typ">${Object.entries(LBIL_VERBRAUCHER).map(([k, x]) => `<option value="${k}" ${v.typ === k ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><label class="feld"><span>Bezeichnung</span><input name="verbraucher.${i}.name" value="${esc(v.name || '')}" maxlength="60"></label></div>
+        <div class="reihe">${zahlFeld(`verbraucher.${i}.anzahl`, 'Anzahl', v.anzahl ?? 1)}${zahlFeld(`verbraucher.${i}.kw`, 'Leistung je Stück', v.kw, 'kW')}${zahlFeld(`verbraucher.${i}.g`, 'Gleichzeitigkeit', v.g ?? 1, '0–1')}</div>
+        <div class="reihe"><label class="feld"><span>Anschluss</span><select name="verbraucher.${i}.phasen"><option value="3" ${Number(v.phasen) !== 1 ? 'selected' : ''}>dreiphasig</option><option value="1" ${Number(v.phasen) === 1 ? 'selected' : ''}>einphasig</option></select></label><button type="button" class="btn sekundaer" data-lbil-weg="${i}" style="align-self:end">Entfernen</button></div>
+      </div>`).join('')}
+      <div class="chips">${Object.entries(LBIL_VERBRAUCHER).map(([k, x]) => `<button type="button" class="chip" data-lbil-neu="${k}">+ ${esc(x.name)}</button>`).join('')}</div>
+      <div class="karte vs-gruppe" style="margin-top:10px">
+        <label class="check"><input type="checkbox" name="lastmanagement" ${st.lastmanagement ? 'checked' : ''}> <span>Lastmanagement für die Wallboxen</span></label>
+        ${zahlFeld('lmGrenze', 'Grenze alle Wallboxen zusammen', st.lmGrenze, 'kW')}
+      </div>
+    </form>
+    <div id="lbil-ergebnis"></div>
+    ${p ? '<button type="button" class="btn block" id="lbil-speichern" style="margin-top:12px">Speichern</button>' : ''}
+    <button type="button" class="btn sekundaer block" id="lbil-pdf" style="margin-top:8px">📄 PDF</button>
+    <p class="mute klein">Richtwerte für Wohnungen in Anlehnung an DIN 18015-1, große Verbraucher mit eigenem Gleichzeitigkeitsfaktor, Strom bei 400 V und cos φ 0,95. Die verbindliche Bemessung des Hausanschlusses legt der Netzbetreiber fest. Keine Rechtsberatung.</p>`;
+    binde();
+    rechne();
+  };
+  let r = null;
+  const lies = () => {
+    for (const el of view.querySelector('#lbilf').elements) {
+      if (!el.name) continue;
+      const t = el.name.split('.');
+      const wert = el.type === 'checkbox' ? el.checked : el.value;
+      let ziel = st;
+      for (let k = 0; k < t.length - 1; k++) ziel = ziel[t[k]] ||= {};
+      ziel[t[t.length - 1]] = wert;
+    }
+  };
+  const rechne = () => {
+    r = leistungsbilanz(st);
+    const box = view.querySelector('#lbil-ergebnis');
+    const farbe = r.auslastung > 100 ? 'rot' : r.auslastung > 85 ? 'gelb' : 'gruen';
+    box.innerHTML = `
+      <h2 class="h2">Ergebnis</h2>
+      <div class="kennzahlen pv-zahlen">
+        <div><span class="zahl">${de(r.summe)}</span><span>kW gleichzeitig</span></div>
+        <div><span class="zahl">${de(r.strom)} A</span><span>je Außenleiter</span></div>
+        <div><span class="zahl ${farbe}">${r.auslastung} %</span><span>von ${r.eingabe.hak} A</span></div>
+      </div>
+      <div class="karte">${r.zeilen.map((z) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(z.name)}</span><span class="zeile-sub">${z.installiert !== null ? `${de(z.installiert)} kW installiert · g = ${de(z.g)}` : esc(z.hinweis || '')}</span></span><b>${de(z.kw)} kW</b></div>`).join('')}
+        <p class="zahl-status" style="padding:8px 12px"><span>${r.auslastung > 100 ? `Reicht nicht – mindestens ${r.empfehlung ? `${r.empfehlung} A` : 'Sonderanschluss'}` : 'Hausanschlusssicherung reicht'}</span><b>${r.auslastung > 100 ? '⚠️' : '✓'}</b></p>
+        ${r.pvEinspeisung ? `<p class="zahl-status" style="padding:0 12px 8px"><span>Einspeisung PV ${de(r.pvEinspeisung)} kVA</span><b>${de(r.iPv)} A</b></p>` : ''}
+      </div>
+      ${r.hinweise.map((h) => `<p class="hinweis-band">${esc(h)}</p>`).join('')}`;
+  };
+  const binde = () => {
+    const form = view.querySelector('#lbilf');
+    form.addEventListener('input', () => { lies(); rechne(); });
+    form.addEventListener('change', (ev) => {
+      lies();
+      const m = ev.target.name?.match(/^verbraucher\.(\d+)\.typ$/);
+      if (m) { const v = st.verbraucher[Number(m[1])]; const d = LBIL_VERBRAUCHER[v.typ]; Object.assign(v, { name: d.name, kw: d.kw, g: d.g }); zeichne(); return; }
+      rechne();
+    });
+    form.addEventListener('submit', (e) => e.preventDefault());
+    view.querySelectorAll('[data-lbil-neu]').forEach((b) => b.addEventListener('click', () => { lies(); const d = LBIL_VERBRAUCHER[b.dataset.lbilNeu]; st.verbraucher.push({ id: uid(), typ: b.dataset.lbilNeu, name: d.name, anzahl: 1, kw: d.kw, g: d.g, phasen: 3 }); zeichne(); }));
+    view.querySelectorAll('[data-lbil-weg]').forEach((b) => b.addEventListener('click', () => { lies(); st.verbraucher.splice(Number(b.dataset.lbilWeg), 1); zeichne(); }));
+    view.querySelector('#lbil-speichern')?.addEventListener('click', async () => {
+      const aktuell = await ladeProjekt(p.id);
+      await speichereProjekt({ ...aktuell, leistungsbilanz: { eingabe: structuredClone(st), summe: r.summe, strom: r.strom, am: new Date().toISOString() } });
+      await speichereBetrieb({ lbilVorgaben: { hak: Number(st.hak) || 63 } });
+      toast('Leistungsbilanz gespeichert', 'ok');
+    });
+    view.querySelector('#lbil-pdf').addEventListener('click', async () => {
+      const kunde = p?.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+      pdfSheet({ titel: 'Leistungsbilanz', untertitel: p ? anzeigeTitel(p) : '', kunde, erzeuge: async () => (await import('./pdf.js')).leistungsbilanzPdf({ projekt: p, ergebnis: r, betrieb, kunde }) });
+    });
   };
   zeichne();
 }
@@ -6442,7 +6606,10 @@ async function renderPlan(id, planId) {
   let modus = '';
   let verschiebePin = '';
   let letzteArt = 'mangel';
+  let letztesSymbol = 'steckdose2';
+  let letzterRaum = '';
   let kette = Promise.resolve();
+  const raumListe = () => [...new Set([...(p.leitungsbedarf?.eingabe?.raeume || []).map((r) => r.name), ...(p.plaene || []).flatMap((q) => (q.pins || []).map((x) => x.raum))].filter(Boolean))];
   const aendere = (fn) => {
     kette = kette.then(async () => {
       const frisch = await ladeProjekt(p.id);
@@ -6488,9 +6655,15 @@ async function renderPlan(id, planId) {
       ${modus === 'verschieben' ? `<p class="hinweis-band klein">Tippe auf die neue Stelle für Nr. ${esc(String(pl.pins.find((x) => x.id === verschiebePin)?.nr || ''))} – <button type="button" class="link-btn" id="plan-abbruch">abbrechen</button></p>` : ''}
       <div class="plan-rahmen ${modus ? 'setzen' : ''}"><div class="plan-flaeche" style="width:${zoom * 100}%">
         <img src="${esc(pl.url)}" alt="${esc(pl.titel)}" draggable="false">
-        ${sichtbar.map((x) => `<button type="button" class="plan-pin ${x.status === 'erledigt' ? 'erledigt' : ''}" data-pin="${esc(x.id)}" style="left:${x.x * 100}%;top:${x.y * 100}%;background:${x.status === 'erledigt' ? '#8a8a8a' : PIN_ARTEN[x.art].farbe}" aria-label="${esc(`${x.nr}: ${x.titel}`)}">${x.status === 'erledigt' ? '✓' : x.nr}</button>`).join('')}
+        ${sichtbar.map((x) => x.kurz ? `<button type="button" class="plan-pin plan-sym" data-pin="${esc(x.id)}" style="left:${x.x * 100}%;top:${x.y * 100}%" aria-label="${esc(`${x.nr}: ${x.titel}${x.raum ? `, ${x.raum}` : ''}`)}">${esc(x.kurz)}</button>` : `<button type="button" class="plan-pin ${x.status === 'erledigt' ? 'erledigt' : ''}" data-pin="${esc(x.id)}" style="left:${x.x * 100}%;top:${x.y * 100}%;background:${x.status === 'erledigt' ? '#8a8a8a' : PIN_ARTEN[x.art].farbe}" aria-label="${esc(`${x.nr}: ${x.titel}`)}">${x.status === 'erledigt' ? '✓' : x.nr}</button>`).join('')}
       </div></div>
-      ${alle.length ? `<div class="karte" id="plan-liste" style="margin-top:12px">${sichtbar.map((x) => `<button type="button" class="zeile" data-pin="${esc(x.id)}"><span class="plan-nr" style="background:${x.status === 'erledigt' ? '#8a8a8a' : PIN_ARTEN[x.art].farbe}">${x.nr}</span><span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub">${esc([PIN_ARTEN[x.art].name, x.status === 'offen' ? (x.mangel?.frist ? `offen bis ${formatDatum(x.mangel.frist)}` : 'offen') : x.status === 'erledigt' ? 'erledigt' : x.status === 'fehlt' ? 'nicht mehr in der Mängelliste' : '', x.mangel?.ort, (x.fotoId || x.mangel?.fotoId) ? '📷' : ''].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></button>`).join('') || '<p class="mute klein" style="padding:12px">Nichts für diesen Filter.</p>'}</div>` : '<p class="mute klein" style="margin-top:10px">Noch keine Markierungen. Tippe auf „＋ Markierung“ und dann auf die Stelle im Plan.</p>'}
+      ${alle.length ? `<div class="karte" id="plan-liste" style="margin-top:12px">${sichtbar.map((x) => `<button type="button" class="zeile" data-pin="${esc(x.id)}"><span class="plan-nr" style="background:${x.status === 'erledigt' ? '#8a8a8a' : PIN_ARTEN[x.art].farbe}">${x.nr}</span><span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub">${esc([x.kurz ? `${x.kurz} · ${x.raum || 'ohne Raum'}` : PIN_ARTEN[x.art].name, x.status === 'offen' ? (x.mangel?.frist ? `offen bis ${formatDatum(x.mangel.frist)}` : 'offen') : x.status === 'erledigt' ? 'erledigt' : x.status === 'fehlt' ? 'nicht mehr in der Mängelliste' : '', x.mangel?.ort, (x.fotoId || x.mangel?.fotoId) ? '📷' : ''].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></button>`).join('') || '<p class="mute klein" style="padding:12px">Nichts für diesen Filter.</p>'}</div>` : '<p class="mute klein" style="margin-top:10px">Noch keine Markierungen. Tippe auf „＋ Markierung“ und dann auf die Stelle im Plan.</p>'}
+      ${(() => {
+        const z = elektroZaehlung(p.plaene || []);
+        if (!z.length) return '';
+        return `<div class="label" style="margin-top:14px">Elektro-Symbole je Raum (alle Pläne)</div><div class="karte">${z.map((r) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(r.raum)}</span><span class="zeile-sub">${esc(Object.entries(r.symbole).map(([k, n]) => `${n} × ${SYMBOLE[k].name}`).join(', '))}</span></span></div>`).join('')}</div>
+        <button type="button" class="btn sekundaer block" id="plan-lb" style="margin-top:8px">🧵 Zählung in den Leitungsbedarf übernehmen</button>`;
+      })()}
       <button type="button" class="btn sekundaer block" id="plan-pdf" style="margin-top:12px">📄 Plan mit Markierungen als PDF</button>`;
     if (pos) { const r = view.querySelector('.plan-rahmen'); r.scrollLeft = pos[0]; r.scrollTop = pos[1]; }
     view.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => { filterArt = b.dataset.filter; zeichne(); }));
@@ -6521,6 +6694,17 @@ async function renderPlan(id, planId) {
       neuSheet(x, y);
     });
     view.querySelector('#plan-menue').addEventListener('click', planMenue);
+    view.querySelector('#plan-lb')?.addEventListener('click', async () => {
+      const frisch = await ladeProjekt(p.id);
+      const basis = frisch.leitungsbedarf?.eingabe || { ...LB_STANDARD, ...(betrieb.lbVorgaben || {}), zaehlerschrank: { geschoss: 0, hakEntfernung: '', hakAbsicherung: 63 }, verteiler: [], raeume: [], wallboxen: [] };
+      const r = lbAusPlaenen(basis, frisch.plaene || [], { neueId: uid });
+      const lb = { ...(frisch.leitungsbedarf || {}), eingabe: r.eingabe, am: new Date().toISOString() };
+      try { lb.gesamtMeter = leitungsbedarf(r.eingabe).gesamtMeter; } catch { /* Räume ohne Entfernung */ }
+      await speichereProjekt({ ...frisch, leitungsbedarf: lb });
+      lbEntwuerfe.delete(p.id);
+      toast(`${r.aktualisiert} Räume aktualisiert, ${r.angelegt} neu angelegt${r.ohneRaum ? ` – ${r.ohneRaum} Symbole ohne Raum nicht gezählt` : ''}. Bitte Entfernungen prüfen.`, 'ok');
+      geheZu(`#/leitungsbedarf/${encodeURIComponent(p.id)}`);
+    });
     view.querySelector('#plan-pdf').addEventListener('click', () => {
       const pl2 = plan();
       pdfSheet({
@@ -6547,6 +6731,10 @@ async function renderPlan(id, planId) {
     const s = sheet(`<h3>Neue Markierung</h3>
       <form id="pnf" class="stack">
         <div class="chips-wrap">${Object.entries(PIN_ARTEN).map(([k, a]) => `<label class="chip-radio"><input type="radio" name="art" value="${k}" ${k === letzteArt ? 'checked' : ''}><span><span class="plan-punkt" style="background:${a.farbe}"></span>${esc(a.name)}</span></label>`).join('')}</div>
+        <div id="pnf-elektro">
+          <div class="chips-wrap">${Object.entries(SYMBOLE).map(([k, sy]) => `<label class="chip-radio"><input type="radio" name="symbol" value="${k}" ${k === letztesSymbol ? 'checked' : ''}><span><b>${esc(sy.kurz)}</b> ${esc(sy.name)}</span></label>`).join('')}<label class="chip-radio"><input type="radio" name="symbol" value=""><span>ohne Symbol</span></label></div>
+          <label class="feld"><span>Raum</span><input name="raum" list="pnf-raeume" maxlength="60" value="${esc(letzterRaum)}" placeholder="z. B. Wohnzimmer"><datalist id="pnf-raeume">${raumListe().map((r) => `<option value="${esc(r)}">`).join('')}</datalist></label>
+        </div>
         <label class="feld"><span id="pnf-label">Beschreibung</span><input name="text" maxlength="300" id="pnf-text"></label>
         <div id="pnf-mangel">${mangelFelder()}</div>
         <label class="feld"><span>Foto (optional)</span><input type="file" name="foto" accept="image/*" capture="environment"></label>
@@ -6556,10 +6744,13 @@ async function renderPlan(id, planId) {
     const umschalten = () => {
       const art = formularDaten(form).art;
       s.querySelector('#pnf-mangel').hidden = art !== 'mangel';
+      s.querySelector('#pnf-elektro').hidden = art !== 'elektro';
       const plh = { mangel: 'z. B. Abdeckrahmen fehlt', notiz: 'z. B. Wand aus Beton, nicht schlitzen', elektro: 'z. B. Steckdose 2-fach, 30 cm', foto: 'Beschreibung (optional)' };
       s.querySelector('#pnf-text').placeholder = plh[art] || '';
-      s.querySelector('#pnf-text').required = art !== 'foto';
+      s.querySelector('#pnf-text').required = art !== 'foto' && !(art === 'elektro' && formularDaten(form).symbol);
+      if (art === 'elektro') s.querySelector('#pnf-text').placeholder = 'Zusatz (optional), z. B. über Arbeitsplatte';
     };
+    form.querySelectorAll('[name="symbol"]').forEach((r) => r.addEventListener('change', umschalten));
     form.querySelectorAll('[name="art"]').forEach((r) => r.addEventListener('change', umschalten));
     umschalten();
     form.addEventListener('submit', async (e) => {
@@ -6571,6 +6762,8 @@ async function renderPlan(id, planId) {
       knopf.disabled = true;
       try {
         letzteArt = d.art;
+        const sym = d.art === 'elektro' ? (d.symbol || '') : '';
+        if (sym) { letztesSymbol = sym; letzterRaum = String(d.raum || '').trim(); }
         const pinId = uid();
         const m = d.art === 'mangel' ? { ...mangel({ id: uid(), text: d.text, ort: d.ort, frist: d.frist, zustaendig: d.zustaendig }), planId, pinId } : null;
         let fotoId = '';
@@ -6578,10 +6771,10 @@ async function renderPlan(id, planId) {
         if (m && fotoId) m.fotoId = fotoId;
         const von = nutzer?.displayName || nutzer?.email || '';
         // erst prüfen (wirft bei fehlendem Text), dann speichern
-        pinSetzen(plan(), { id: pinId, x, y, art: d.art, text: m ? '' : d.text, mangelId: m?.id || '', fotoId: m ? '' : fotoId, von });
+        pinSetzen(plan(), { id: pinId, x, y, art: d.art, text: m ? '' : d.text, mangelId: m?.id || '', fotoId: m ? '' : fotoId, von, symbol: sym, raum: d.raum });
         schliesseSheet();
         await aendere((alt) => {
-          const neu = mitPlan(alt, (q) => pinSetzen(q, { id: pinId, x, y, art: d.art, text: m ? '' : d.text, mangelId: m?.id || '', fotoId: m ? '' : fotoId, von }));
+          const neu = mitPlan(alt, (q) => pinSetzen(q, { id: pinId, x, y, art: d.art, text: m ? '' : d.text, mangelId: m?.id || '', fotoId: m ? '' : fotoId, von, symbol: sym, raum: d.raum }));
           return m ? { ...neu, maengel: [...(neu.maengel || []), m] } : neu;
         });
         toast(m ? 'Mangel markiert – steht auch in der Mängelliste' : 'Markierung gespeichert', 'ok');
@@ -6600,7 +6793,8 @@ async function renderPlan(id, planId) {
       ${x.status === 'fehlt' ? '<p class="hinweis-band warn klein">Dieser Mangel wurde aus der Mängelliste gelöscht.</p>' : ''}
       ${foto?.url ? `<img src="${esc(foto.url)}" alt="Foto" class="akte-bild" id="pp-foto">` : ''}
       <form id="ppf" class="stack">
-        <label class="feld"><span>${x.art === 'mangel' ? 'Mangel / Restarbeit' : 'Beschreibung'}</span><input name="text" maxlength="300" value="${esc(m ? m.text : x.text)}" ${x.art === 'foto' ? '' : 'required'}></label>
+        ${x.symbol ? `<div class="reihe"><label class="feld"><span>Symbol</span><select name="symbol">${Object.entries(SYMBOLE).map(([k, sy]) => `<option value="${k}" ${k === x.symbol ? 'selected' : ''}>${esc(`${sy.kurz} ${sy.name}`)}</option>`).join('')}</select></label><label class="feld"><span>Raum</span><input name="raum" list="pp-raeume" maxlength="60" value="${esc(x.raum || '')}"><datalist id="pp-raeume">${raumListe().map((r) => `<option value="${esc(r)}">`).join('')}</datalist></label></div>` : ''}
+        <label class="feld"><span>${x.art === 'mangel' ? 'Mangel / Restarbeit' : x.symbol ? 'Zusatz' : 'Beschreibung'}</span><input name="text" maxlength="300" value="${esc(m ? m.text : x.text)}" ${x.art === 'foto' || x.symbol ? '' : 'required'}></label>
         ${m ? mangelFelder(m) : ''}
         <label class="feld"><span>${foto ? 'Foto ersetzen' : 'Foto hinzufügen'}</span><input type="file" name="foto" accept="image/*" capture="environment"></label>
         <button class="btn block" type="submit">Speichern</button>
@@ -6621,7 +6815,7 @@ async function renderPlan(id, planId) {
         if (file) { toast('Foto wird gespeichert …'); neuFoto = await fotoHochladen(file, `${pl.titel} ${d.text || PIN_ARTEN[x.art].name}`); }
         schliesseSheet();
         await aendere((alt) => {
-          let neu = mitPlan(alt, (q) => pinAendern(q, pinId, m ? {} : { text: d.text, ...(neuFoto ? { fotoId: neuFoto } : {}) }));
+          let neu = mitPlan(alt, (q) => pinAendern(q, pinId, m ? {} : { text: d.text, ...(x.symbol ? { symbol: d.symbol, raum: d.raum } : {}), ...(neuFoto ? { fotoId: neuFoto } : {}) }));
           if (m) neu = { ...neu, maengel: (neu.maengel || []).map((y) => (y.id === m.id ? { ...y, text: String(d.text).trim(), ort: String(d.ort || '').trim(), frist: d.frist || '', zustaendig: String(d.zustaendig || '').trim(), ...(neuFoto ? { fotoId: neuFoto } : {}) } : y)) };
           return neu;
         });

@@ -8,6 +8,7 @@ import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
 import { regiebericht } from './regie.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
+import { raumbuchFuerBaustelle, hakeRaumbuch, PRAEFIX as RB_PRAEFIX } from './raumbuch.js';
 export const MELDUNG_ARTEN = {
   tagebuch: 'Bautagebuch',
   mangel: 'Mangel',
@@ -54,6 +55,7 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     termine: (p.termine || []).map((t) => ({ id: t.id, datum: t.datum, von: t.von || '', bis: t.bis || '', titel: t.titel || '', notiz: t.notiz || '' })),
     leistungen: positionen,
     checkliste: checklistePunkte(p, betrieb).map((c) => ({ id: c.id, text: c.text, erledigt: c.erledigt })),
+    raumbuch: raumbuchFuerBaustelle(p),
     tagebuch: (p.tagebuch || []).slice(-30).map((e) => ({ id: e.id, datum: e.datum, arbeiten: e.arbeiten, besonderheiten: e.besonderheiten || '', anwesend: e.anwesend || '' })),
     maengel: (p.maengel || []).map((m) => ({ id: m.id, text: m.text, ort: m.ort || '', frist: m.frist || '', status: m.status })),
     // Bauzeitenplan: wer wann was macht (ohne Notizen des Büros)
@@ -121,7 +123,7 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
       } else if (m.art === 'mangelErledigt') {
         p = { ...p, maengel: (p.maengel || []).map((x) => (x.id === m.daten.mangelId && x.status !== 'erledigt' ? { ...x, status: 'erledigt', erledigtAm: String(m.am).slice(0, 10) } : x)) };
       } else if (m.art === 'check') {
-        p = hakeCheckliste(p, m.daten.punktId, m.daten.an, new Date(m.am));
+        p = String(m.daten.punktId).startsWith(RB_PRAEFIX) ? hakeRaumbuch(p, m.daten.punktId, m.daten.an, new Date(m.am)) : hakeCheckliste(p, m.daten.punktId, m.daten.an, new Date(m.am));
       } else if (m.art === 'foto') {
         akte.push(akteEintrag({
           id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: m.daten.notiz ? `${m.daten.name} – ${m.daten.notiz}` : `${m.daten.name}${von}`,
