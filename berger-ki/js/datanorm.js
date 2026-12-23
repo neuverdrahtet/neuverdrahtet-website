@@ -472,3 +472,74 @@ export function bestellCsv(gruppe) {
   const q = (s) => (/[;"\n]/.test(String(s)) ? `"${String(s).replace(/"/g, '""')}"` : String(s));
   return ['Artikelnummer;Menge;Einheit;Bezeichnung', ...gruppe.zeilen.map((z) => [z.nr, menge(z.menge), z.einheit, z.text].map(q).join(';'))].join('\r\n');
 }
+
+// ---------------------------------------------------------------------------
+// Preisvergleich zwischen Großhändlern (gleiche EAN in mehreren Katalogen)
+// ---------------------------------------------------------------------------
+const gueltigeEan = (ean) => /^\d{8,14}$/.test(String(ean || '').trim());
+
+/** Alle Angebote zu einer EAN, günstigster EK zuerst. */
+export function angeboteZuEan(index, ean) {
+  if (!gueltigeEan(ean)) return [];
+  const e = String(ean).trim();
+  return (index || []).filter((x) => String(x.z[7] || '').trim() === e).map(treffer)
+    .filter((a) => a.ek > 0).sort((a, b) => a.ek - b.ek);
+}
+
+/**
+ * Vergleich der Katalog-Materialpositionen eines Projekts: je Position der
+ * aktuelle und der günstigste Großhändler, dazu Summen je Großhändler für die
+ * Artikel, die alle führen ("Komplett bei …").
+ */
+export function preisvergleich(positionen = [], index = []) {
+  const zeilen = [];
+  for (const [i, pos] of positionen.entries()) {
+    if (!pos.artikelnummer || !(Number(pos.menge) > 0)) continue;
+    const aktuell = artikelFuerMaterial(index, { artikelNr: pos.artikelnummer, lieferantId: pos.lieferantId, lieferant: pos.lieferant });
+    if (!aktuell || !gueltigeEan(aktuell.ean)) continue;
+    const angebote = angeboteZuEan(index, aktuell.ean);
+    if (angebote.length < 2) continue;
+    const best = angebote[0];
+    const menge = Number(pos.menge);
+    zeilen.push({
+      index: i, id: pos.id, bezeichnung: pos.bezeichnung, menge, einheit: pos.einheit, ean: aktuell.ean,
+      aktuell: { lieferantId: aktuell.lieferantId, lieferant: aktuell.lieferant, nr: aktuell.nr, ek: aktuell.ek },
+      guenstigster: { lieferantId: best.lieferantId, lieferant: best.lieferant, nr: best.nr, ek: best.ek },
+      angebote: angebote.map((a) => ({ lieferantId: a.lieferantId, lieferant: a.lieferant, nr: a.nr, ek: a.ek })),
+      ersparnis: runde(Math.max(0, (aktuell.ek - best.ek) * menge), 2),
+    });
+  }
+  // Summen je Großhändler über die Artikel, die er führt
+  const lieferanten = new Map();
+  for (const z of zeilen) {
+    for (const a of z.angebote) {
+      if (!lieferanten.has(a.lieferantId)) lieferanten.set(a.lieferantId, { lieferantId: a.lieferantId, lieferant: a.lieferant, summe: 0, anzahl: 0 });
+      const l = lieferanten.get(a.lieferantId);
+      l.summe += a.ek * z.menge;
+      l.anzahl += 1;
+    }
+  }
+  const proLieferant = [...lieferanten.values()].map((l) => ({ ...l, summe: runde(l.summe, 2), komplett: l.anzahl === zeilen.length }))
+    .sort((a, b) => Number(b.komplett) - Number(a.komplett) || a.summe - b.summe);
+  const aktuellSumme = runde(zeilen.reduce((n, z) => n + z.aktuell.ek * z.menge, 0), 2);
+  const gemischt = runde(zeilen.reduce((n, z) => n + z.guenstigster.ek * z.menge, 0), 2);
+  return { zeilen, proLieferant, aktuellSumme, gemischt, ersparnis: runde(aktuellSumme - gemischt, 2), komplettBester: proLieferant.find((l) => l.komplett) || null };
+}
+
+/**
+ * Positionen auf andere Großhändler umstellen. `wahl` = Map(id → lieferantId)
+ * oder "guenstigster" für alle. Mit `aufschlag` wird der VK neu berechnet.
+ */
+export function aufLieferantUmstellen(positionen, vergleich, { wahl = 'guenstigster', aufschlag = null } = {}) {
+  const nachId = new Map(vergleich.zeilen.map((z) => [z.id, z]));
+  let anzahl = 0;
+  const neu = positionen.map((pos) => {
+    const z = nachId.get(pos.id);
+    if (!z) return pos;
+    const ziel = wahl === 'guenstigster' ? z.guenstigster : z.angebote.find((a) => a.lieferantId === (wahl instanceof Map ? wahl.get(pos.id) : wahl));
+    if (!ziel || ziel.lieferantId === z.aktuell.lieferantId) return pos;
+    anzahl += 1;
+    return { ...pos, lieferantId: ziel.lieferantId, lieferant: ziel.lieferant, artikelnummer: ziel.nr, ek: ziel.ek, ...(aufschlag !== null ? { einzelpreis: verkaufspreis(ziel.ek, aufschlag) } : {}) };
+  });
+  return { positionen: neu, anzahl };
+}

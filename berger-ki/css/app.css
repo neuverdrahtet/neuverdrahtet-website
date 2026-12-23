@@ -1170,3 +1170,25 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .vl-pos-text { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; }
 .vl-pfeile { display: flex; gap: 4px; }
 .vl-pfeile button[disabled] { opacity: .35; }
+.mz-zeile { display: flex; align-items: center; gap: 8px; }
+.mz-zeile .zeile-main { flex: 1; min-width: 0; }
+.mz-cu { display: flex; align-items: center; gap: 4px; width: 7.5em; }
+.mz-cu input { min-width: 0; flex: 1; padding: 6px 8px; }
+.mz-cu small { color: var(--mute, #6b7280); font-size: .75em; }
+.sf-ueber td { color: #b91c1c; }
+.kd-hinweis p { margin: 0 0 10px; }
+.kd-hinweis .reihe .btn { flex: 1; }
+.kd-text { margin: 10px 0 0; font-size: .9em; }
+.sammel-hinweis { margin-top: 10px; }
+.pv-knopf { width: 100%; text-align: left; }
+.pv-zeile { padding: 10px 0; border-bottom: 1px solid var(--linie, #e5e7eb); }
+.pv-zeile:last-child { border-bottom: 0; }
+.pv-angebot { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; }
+.pv-angebot span { flex: 1; }
+.pv-angebot b.ok { color: #047857; }
+.pv-knopf { width: 100%; text-align: left; }
+.pv-zeile { padding: 10px 0; border-bottom: 1px solid var(--linie, #e5e7eb); }
+.pv-zeile:last-child { border-bottom: 0; }
+.pv-angebot { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; }
+.pv-angebot span { flex: 1; }
+.pv-angebot b.ok { color: #047857; }
