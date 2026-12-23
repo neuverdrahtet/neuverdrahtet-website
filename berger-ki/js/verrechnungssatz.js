@@ -35,6 +35,27 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const grenzen = { monteure: [0, 200], lohn: [0, 500], wochenstunden: [1, 80], arbeitstage: [1, 7], urlaub: [0, 100], feiertage: [0, 30], krank: [0, 200],
   unproduktiv: [0, 90], lohnnebenkosten: [0, 150], inhaberStunden: [0, 4000], wagnis: [0, 100], gewinn: [0, 200], materialgemeinkosten: [0, 200] };
 
+/** Eingabe der Gemeinkosten und Inhaber-Stunden: pro Monat (× 12) oder pro Jahr. */
+export const ZEITRAEUME = { monat: { titel: 'pro Monat', faktor: 12, kurz: 'Monat' }, jahr: { titel: 'pro Jahr', faktor: 1, kurz: 'Jahr' } };
+export const zeitraumVon = (e) => (e?.zeitraum === 'monat' ? 'monat' : 'jahr');
+
+/**
+ * Formularwerte (gk_*, inhaberStunden) im gewählten Zeitraum → Jahreswerte.
+ * Leere Felder bleiben leer; der Zeitraum wird mitgegeben.
+ */
+export function jahresWerte(d = {}) {
+  const f = ZEITRAEUME[zeitraumVon(d)].faktor;
+  const raus = { ...d, zeitraum: zeitraumVon(d) };
+  if (f === 1) return raus;
+  const mal = (v) => (v === '' || v == null ? v : r2(zahl(v, 0) * f));
+  for (const [k] of GEMEINKOSTEN) if (`gk_${k}` in raus) raus[`gk_${k}`] = mal(raus[`gk_${k}`]);
+  if ('inhaberStunden' in raus) raus.inhaberStunden = mal(raus.inhaberStunden);
+  return raus;
+}
+
+/** Jahreswert für die Anzeige im gewählten Zeitraum. */
+export const imZeitraum = (jahreswert, zeitraum) => (jahreswert === '' || jahreswert == null ? jahreswert : r2(Number(jahreswert) / ZEITRAEUME[zeitraum === 'monat' ? 'monat' : 'jahr'].faktor));
+
 /** Eingaben prüfen und vervollständigen (Formular oder gespeicherter Stand). */
 export function vsEingabe(e = {}) {
   const raus = {};
@@ -47,10 +68,11 @@ export function vsEingabe(e = {}) {
   const gk = {};
   for (const [k] of GEMEINKOSTEN) {
     const n = zahl(e.gemeinkosten?.[k] ?? e[`gk_${k}`], 0);
-    if (n < 0 || n > 10000000) throw new Error('Gemeinkosten bitte als Jahresbetrag angeben.');
+    if (n < 0 || n > 10000000) throw new Error('Ungültiger Betrag bei den Gemeinkosten.');
     if (n) gk[k] = r2(n);
   }
   raus.gemeinkosten = gk;
+  raus.zeitraum = zeitraumVon(e);
   return raus;
 }
 

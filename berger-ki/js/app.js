@@ -107,7 +107,7 @@ import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
   einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv, dekodiere, artikelNachNr,
 } from './datanorm.js';
-import { GEMEINKOSTEN, STANDARD as VS_STANDARD, verrechnungssatz, satzVergleich, vsVorschlag } from './verrechnungssatz.js';
+import { GEMEINKOSTEN, STANDARD as VS_STANDARD, verrechnungssatz, satzVergleich, vsVorschlag, ZEITRAEUME, zeitraumVon, jahresWerte, imZeitraum, vsEingabe } from './verrechnungssatz.js';
 import { MANDAT_ARTEN, glaeubigerIdGueltig, mandat as sepaMandat, mandatsReferenz, mandatNutzbar, einzugsDatum, lastschriftKandidaten, painXml, mandatText } from './sepa.js';
 import { TEIL_ARTEN, baustein as bausteinAusEingabe, bausteinPreis, positionenAusBaustein, bausteinEinfuegen, bausteinAusPositionen, BAUSTEIN_BEISPIELE } from './bausteine.js';
 import {
@@ -9290,13 +9290,20 @@ async function renderStundensatz() {
     if (vorschlag.monteure) w.monteure = vorschlag.monteure;
     if (vorschlag.lohn) w.lohn = vorschlag.lohn;
   }
+  const zr = zeitraumVon(w);
+  const zk = ZEITRAEUME[zr].kurz;
+  w.inhaberStunden = imZeitraum(w.inhaberStunden, zr);
   const zahlText = (n) => (n === '' || n == null ? '' : String(n).replace('.', ','));
   const feld = (name, label, einheit, hilfe = '') => `<label class="feld vs-feld"><span>${label}</span><span class="vs-eingabe"><input name="${name}" inputmode="decimal" value="${esc(zahlText(w[name]))}"><small>${einheit}</small></span>${hilfe ? `<small class="mute">${hilfe}</small>` : ''}</label>`;
   view.innerHTML = `
     ${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Stundensatz-Rechner</h1>
-    <p class="mute" style="margin-top:-12px">Was eine verrechenbare Monteurstunde kosten muss, damit Löhne, Gemeinkosten, Wagnis und Gewinn gedeckt sind. Alle Beträge netto und pro Jahr.</p>
+    <p class="mute" style="margin-top:-12px">Was eine verrechenbare Monteurstunde kosten muss, damit Löhne, Gemeinkosten, Wagnis und Gewinn gedeckt sind. Alle Beträge netto.</p>
     <form id="vsf">
+      <div class="segment" role="radiogroup" aria-label="Kosten eingeben" style="margin-bottom:6px">
+        ${Object.entries(ZEITRAEUME).map(([id, z]) => `<label><input type="radio" name="zeitraum" value="${id}" ${id === zr ? 'checked' : ''}><span>Kosten ${esc(z.titel)}</span></label>`).join('')}
+      </div>
+      <p class="mute klein" style="margin-top:0">${zr === 'monat' ? 'Gemeinkosten und Inhaber-Stunden als Monatswerte – gerechnet wird mit dem Zwölffachen. Urlaub, Feiertage und Krankheit bleiben Tage pro Jahr.' : 'Gemeinkosten und Inhaber-Stunden als Jahreswerte.'}</p>
       <h2 class="h2">👷 Monteure</h2>
       <div class="karte vs-gruppe">
         <div class="reihe">${feld('monteure', 'Anzahl produktive Mitarbeiter', 'Pers.', vorschlag.monteure ? `laut Team: ${vorschlag.monteure}` : '')}${feld('lohn', 'Ø Stundenlohn brutto', '€/Std.', vorschlag.lohn ? `Ø aus ${vorschlag.lohnAnzahl} Akte${vorschlag.lohnAnzahl === 1 ? '' : 'n'}: ${esc(formatEuro(vorschlag.lohn))}` : '')}</div>
@@ -9304,12 +9311,12 @@ async function renderStundensatz() {
         <div class="reihe">${feld('urlaub', 'Urlaub', 'Tage/Jahr')}${feld('feiertage', 'Feiertage an Arbeitstagen', 'Tage/Jahr')}</div>
         <div class="reihe">${feld('krank', 'Krankheit (Ø)', 'Tage/Jahr')}${feld('unproduktiv', 'Nicht verrechenbar', '%', 'Fahrt, Lager, Aufräumen, Gewährleistung')}</div>
         ${feld('lohnnebenkosten', 'Lohnnebenkosten', '%', 'Arbeitgeberanteil Sozialversicherung, Berufsgenossenschaft, Umlagen, ggf. Weihnachts-/Urlaubsgeld – oft 25–35 %')}
-        ${feld('inhaberStunden', 'Verrechenbare Stunden des Inhabers', 'Std./Jahr', 'wenn du selbst mitarbeitest; sein Gehalt dann unten als Unternehmerlohn')}
+        ${feld('inhaberStunden', 'Verrechenbare Stunden des Inhabers', `Std./${zk}`, 'wenn du selbst mitarbeitest; sein Gehalt dann unten als Unternehmerlohn')}
       </div>
-      <h2 class="h2">🏢 Gemeinkosten pro Jahr</h2>
+      <h2 class="h2">🏢 Gemeinkosten ${esc(ZEITRAEUME[zr].titel)}</h2>
       <div class="karte vs-gruppe">
-        ${GEMEINKOSTEN.map(([k, l]) => `<label class="feld vs-feld"><span>${esc(l)}</span><span class="vs-eingabe"><input name="gk_${k}" inputmode="decimal" value="${esc(zahlText(w.gemeinkosten[k] ?? ''))}" placeholder="0"><small>€</small></span></label>`).join('')}
-        ${vorschlag.belegAnzahl ? `<p class="mute klein">Eingangsrechnungen „Sonstiges“ ohne Projekt der letzten 12 Monate: <b>${esc(formatEuro(vorschlag.gemeinkostenBelege))}</b> (${vorschlag.belegAnzahl}) <button type="button" class="link-knopf" id="vs-belege">bei „Sonstiges“ eintragen</button></p>` : ''}
+        ${GEMEINKOSTEN.map(([k, l]) => `<label class="feld vs-feld"><span>${esc(l)}</span><span class="vs-eingabe"><input name="gk_${k}" inputmode="decimal" value="${esc(zahlText(imZeitraum(w.gemeinkosten[k] ?? '', zr)))}" placeholder="0"><small>€/${zk}</small></span></label>`).join('')}
+        ${vorschlag.belegAnzahl ? `<p class="mute klein">Eingangsrechnungen „Sonstiges“ ohne Projekt der letzten 12 Monate: <b>${esc(formatEuro(vorschlag.gemeinkostenBelege))}</b>${zr === 'monat' ? ` (Ø ${esc(formatEuro(imZeitraum(vorschlag.gemeinkostenBelege, 'monat')))} im Monat)` : ''} (${vorschlag.belegAnzahl}) <button type="button" class="link-knopf" id="vs-belege">bei „Sonstiges“ eintragen</button></p>` : ''}
       </div>
       <h2 class="h2">📈 Wagnis, Gewinn, Material</h2>
       <div class="karte vs-gruppe">
@@ -9321,7 +9328,7 @@ async function renderStundensatz() {
     <p class="mute klein">Richtwert-Rechnung zur eigenen Kalkulation; sie ersetzt keine betriebswirtschaftliche Beratung.</p>`;
   const form = view.querySelector('#vsf');
   const box = view.querySelector('#vs-ergebnis');
-  const eingabe = () => formularDaten(form);
+  const eingabe = () => jahresWerte(formularDaten(form));
   const euro = (n) => formatEuro(n);
   const zeichne = () => {
     let r;
@@ -9339,9 +9346,12 @@ async function renderStundensatz() {
           <tr><td>Bezahlte Stunden je Monteur</td><td>${esc(formatMenge(Math.round(r.bezahltJe)))} Std.</td></tr>
           <tr><td>davon verrechenbar</td><td>${esc(formatMenge(Math.round(r.produktivJe)))} Std. (${esc(formatMenge(Math.round(r.produktivQuote)))} %)</td></tr>
           <tr><td>Verrechenbare Stunden gesamt</td><td>${esc(formatMenge(r.produktiv))} Std.</td></tr>
-          <tr><td>Lohnkosten inkl. Nebenkosten</td><td>${esc(euro(r.lohnkosten))}</td></tr>
-          <tr><td>Gemeinkosten</td><td>${esc(euro(r.gemeinkosten))}</td></tr>
-          <tr><td><b>Umsatzziel Arbeitszeit</b></td><td><b>${esc(euro(r.umsatzZiel))}</b></td></tr>
+          <tr><td>Lohnkosten inkl. Nebenkosten im Jahr</td><td>${esc(euro(r.lohnkosten))}</td></tr>
+          <tr><td>Gemeinkosten im Jahr</td><td>${esc(euro(r.gemeinkosten))}</td></tr>
+          <tr><td><b>Umsatzziel Arbeitszeit im Jahr</b></td><td><b>${esc(euro(r.umsatzZiel))}</b></td></tr>
+          <tr><td>Kosten (Lohn + Gemeinkosten) im Monat</td><td>${esc(euro((r.lohnkosten + r.gemeinkosten) / 12))}</td></tr>
+          <tr><td><b>Umsatzziel Arbeitszeit im Monat</b></td><td><b>${esc(euro(r.umsatzZiel / 12))}</b></td></tr>
+          <tr><td>Verrechenbare Stunden im Monat</td><td>${esc(formatMenge(Math.round(r.produktiv / 12)))} Std.</td></tr>
         </tbody></table>
         ${v ? `<p class="vs-vergleich ${v.reicht ? 'ok' : v.deckt ? 'warn' : 'rot'}">Aktuell kalkulierst du mit <b>${esc(euro(v.aktuell))}</b>. ${esc(v.text)}${v.jahr ? ` Aufs Jahr: ${v.jahr > 0 ? '+' : '−'}${esc(euro(Math.abs(v.jahr)))}.` : ''}</p>` : ''}
         <button type="button" class="btn block" id="vs-satz">Stundensatz ${esc(euro(r.satzGerundet))} übernehmen</button>
@@ -9360,8 +9370,19 @@ async function renderStundensatz() {
     });
     return r;
   };
+  // Zeitraum wechseln: aktuelle Werte als Jahreswerte merken, Seite im neuen Zeitraum zeigen
+  form.querySelectorAll('input[name="zeitraum"]').forEach((r) => r.addEventListener('change', async (ev) => {
+    ev.stopPropagation();
+    const d = formularDaten(form);
+    try {
+      const jahr = vsEingabe(jahresWerte({ ...d, zeitraum: zr }));
+      await speichereBetrieb({ kalkulationsgrundlage: { ...jahr, zeitraum: r.value, gespeichertAm: new Date().toISOString() } });
+    } catch (err) { toast(err.message, 'fehler'); }
+    route();
+  }));
   let merken = null;
-  form.addEventListener('input', () => {
+  form.addEventListener('input', (ev) => {
+    if (ev.target.name === 'zeitraum') return;
     zeichne();
     // Eingaben merken, damit der Stand beim nächsten Öffnen wieder da ist
     clearTimeout(merken);
@@ -9369,7 +9390,7 @@ async function renderStundensatz() {
   });
   form.addEventListener('submit', (e) => e.preventDefault());
   view.querySelector('#vs-belege')?.addEventListener('click', () => {
-    form.querySelector('[name="gk_sonstiges"]').value = zahlText(vorschlag.gemeinkostenBelege);
+    form.querySelector('[name="gk_sonstiges"]').value = zahlText(imZeitraum(vorschlag.gemeinkostenBelege, zr));
     form.dispatchEvent(new Event('input'));
   });
   zeichne();
