@@ -7,7 +7,7 @@ import { esc, toast, sheet, schliesseSheet, formularDaten } from './ui.js';
 import { unterschreibenLassen } from './unterschrift.js';
 import {
   summen, gruppiere, positionsBetrag, formatEuro, formatMenge, formatDatum, kundenName, auftragsText, heuteIso,
-  VARIANTEN, variantenBetrag, variantenText, summenMitWahl,
+  VARIANTEN, variantenBetrag, variantenText, summenMitWahl, rabattVon, nachlassVon, mitVariantenWahl,
 } from './logik.js';
 import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
 import { planZeilen } from './zahlungsplan.js';
@@ -109,10 +109,13 @@ async function zeige({ pruefung = '' } = {}) {
   const plan = Array.isArray(p.zahlungsplan) ? p.zahlungsplan.filter((r) => r && Number(r.prozent) > 0) : [];
   const summenHtml = (wahl) => {
     let sw = sum;
-    try { sw = summenMitWahl(pos, wahl, b); } catch { /* je Position nur eine Alternative */ }
+    let nl = nachlassVon(pos);
+    try { sw = summenMitWahl(pos, wahl, b); nl = nachlassVon(mitVariantenWahl(pos, wahl)); } catch { /* je Position nur eine Alternative */ }
+    const nlHtml = nl ? `<div class="summe"><span>Zwischensumme netto</span><span>${esc(formatEuro(nl.basis))}</span></div>
+      <div class="summe"><span>${esc(nl.label)}</span><span>−${esc(formatEuro(nl.betrag))}</span></div>` : '';
     const planHtml = plan.length ? `<div class="kunde-plan"><div class="summe trenn"><span><b>Zahlungsplan</b></span><span></span></div>
       ${planZeilen(plan, { ...sw, steuersatz: b.steuersatz ?? 19, kleinunternehmer: !!b.kleinunternehmer }).map((z) => `<div class="summe"><span>${esc(z.zeile)}</span><span>${esc(formatEuro(z.betrag))}</span></div>`).join('')}</div>` : '';
-    return (b.kleinunternehmer
+    return nlHtml + (b.kleinunternehmer
       ? `<div class="summe gesamt"><span>Gesamt</span><span>${esc(formatEuro(sw.netto))}</span></div>
          <p class="mute klein">Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>`
       : `<div class="summe"><span>Netto</span><span>${esc(formatEuro(sw.netto))}</span></div>
@@ -128,7 +131,7 @@ async function zeige({ pruefung = '' } = {}) {
         <div class="pos ${VARIANTEN[ps.variante] ? 'pos-variante' : ''}">
           <span class="pos-kopf"><span>${gi + 1}.${i + 1} ${esc(ps.bezeichnung)}</span><span>${VARIANTEN[ps.variante] ? `(${esc(formatEuro(variantenBetrag(ps)))})` : esc(formatEuro(positionsBetrag(ps)))}</span></span>
           ${VARIANTEN[ps.variante] ? `<span class="pos-variante-text">${esc(variantenText(pos, ps, { nummer: (x) => nummern.get(x.id) || '' }))}</span>` : ''}
-          <span class="pos-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}</span>
+          <span class="pos-sub">${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${rabattVon(ps) ? ` − ${esc(formatMenge(rabattVon(ps)))} % Rabatt` : ''}</span>
           ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
         </div>`).join('')}`).join('');
   const status = link.status === 'angenommen'

@@ -348,6 +348,14 @@ export function artikelNachNr(index, lieferantId, nr) {
   return e ? treffer(e) : null;
 }
 
+/** Artikel über Lieferant-ID oder – bei älteren Daten – Lieferantenname und Artikelnummer. */
+export function artikelFuerMaterial(index, { artikelNr, lieferantId = '', lieferant = '' } = {}) {
+  if (!artikelNr) return null;
+  if (lieferantId) return artikelNachNr(index, lieferantId, artikelNr);
+  const e = (index || []).find((x) => x.z[0] === artikelNr && (!lieferant || x.l.name === lieferant));
+  return e ? treffer(e) : null;
+}
+
 /** Freie Suche: alle Wörter müssen vorkommen; Artikelnummer/EAN exakt zuerst. */
 export function suche(index, anfrage, { limit = 40 } = {}) {
   const roh = String(anfrage || '').trim();

@@ -1100,6 +1100,16 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .vs-feld .vs-eingabe { display: flex; align-items: center; gap: 6px; }
 .vs-feld .vs-eingabe input { flex: 1; min-width: 0; }
 .vs-feld .vs-eingabe small { color: var(--mute, #6b7280); white-space: nowrap; }
+.vs-lg-kopf, .vs-lg-zeile { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; align-items: center; }
+.vs-lg-kopf > *, .vs-lg-zeile > * { min-width: 0; }
+.vs-lg-kopf small { color: var(--mute, #6b7280); font-size: .8em; }
+.vs-lg-zeile { margin: 6px 0; }
+.vs-lg-zeile > span:first-child { font-weight: 600; }
+.vs-lg-zeile .vs-eingabe { display: flex; align-items: center; gap: 4px; }
+.vs-lg-zeile .vs-eingabe input { flex: 1; min-width: 0; }
+.vs-lg-zeile .vs-eingabe small { color: var(--mute, #6b7280); white-space: nowrap; font-size: .8em; }
+.vs-lg-tabelle th { text-align: right; font-weight: 600; font-size: .85em; color: var(--mute, #6b7280); }
+.vs-lg-tabelle td:not(:first-child) { text-align: right; }
 .vs-ergebnis { padding: 14px; }
 .vs-satz { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
 .vs-satz b { font-size: 2rem; line-height: 1.1; }

@@ -5,7 +5,20 @@
 // Pflicht zum Ausstellen gilt ab 2027/2028 (§ 14 UStG). Eine XRechnung ist
 // die rechtlich maßgebliche Rechnung, das PDF ist dann nur die Ansicht.
 // Bei Privatkunden reicht weiterhin das PDF.
-import { summen, positionsBetrag, rundeCent, kundenName, belegBetraege, steuerHinweis } from './logik.js';
+import { summen, positionsBetrag, rundeCent, kundenName, belegBetraege, steuerHinweis, rabattVon, nettoEinzelpreis, istNachlass, nachlassVon, skontoVon, formatMenge } from './logik.js';
+
+/**
+ * Zahlungsbedingung (BT-20). Mit Skonto im XRechnung-Format
+ * „#SKONTO#TAGE=10#PROZENT=2.00#“ (eigene Zeile, mit Zeilenumbruch).
+ */
+export function zahlungsbedingung(beleg, istStorno) {
+  if (istStorno) return `${beleg.gutschrift ? 'Gutschrift' : 'Stornorechnung'}: Ein bereits gezahlter Betrag wird erstattet bzw. mit offenen Forderungen verrechnet.`;
+  const sk = skontoVon(beleg);
+  if (sk) return `#SKONTO#TAGE=${sk.tage}#PROZENT=${sk.prozent.toFixed(2)}#\nZahlbar bis ${beleg.faelligAm}. Bei Zahlung bis ${sk.bis} ${formatMenge(sk.prozent)} % Skonto (${betrag(sk.abzug)} EUR).`;
+  return Number(beleg.zahlungszielTage) === 0 ? 'Zahlbar sofort ohne Abzug.' : `Zahlbar bis ${beleg.faelligAm} ohne Abzug.`;
+}
+/** Summe der Zeilenbeträge (vor dem Nachlass aufs Ganze). */
+const zeilenSumme = (positionen) => rundeCent(positionen.reduce((n, p) => n + positionsBetrag(p), 0));
 
 export const XRECHNUNG_ID = 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0';
 
@@ -125,19 +138,27 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
   // BR-CO-26: ohne USt-IdNr. muss eine Verkäuferkennung (BT-29) vorhanden sein
   const verkaeuferKennung = !betrieb.ustId && betrieb.steuernummer ? `<cac:PartyIdentification><cbc:ID>${esc(betrieb.steuernummer)}</cbc:ID></cac:PartyIdentification>` : '';
 
-  const zeilen = positionen.map((p, i) => {
+  const nl = nachlassVon(positionen);
+  const zeilenPos = positionen.filter((p) => !istNachlass(p));
+  const zeilen = zeilenPos.map((p, i) => {
     const titel = String(p.bezeichnung || 'Position').slice(0, 200);
+    const brutto = Math.abs(Number(p.einzelpreis) || 0);
+    const netto = Math.abs(nettoEinzelpreis(p));
+    // Rabatt je Position als Preisnachlass (BT-147/BT-148)
+    const preis = rabattVon(p)
+      ? `<cac:Price><cbc:PriceAmount${eur}>${zahl(netto)}</cbc:PriceAmount><cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:Amount${eur}>${zahl(Math.round((brutto - netto) * 10000) / 10000)}</cbc:Amount><cbc:BaseAmount${eur}>${zahl(brutto)}</cbc:BaseAmount></cac:AllowanceCharge></cac:Price>`
+      : `<cac:Price><cbc:PriceAmount${eur}>${zahl(brutto)}</cbc:PriceAmount></cac:Price>`;
     return `<cac:InvoiceLine><cbc:ID>${i + 1}</cbc:ID>`
       + `<cbc:InvoicedQuantity unitCode="${einheitCode(p.einheit)}">${zahl(p.menge)}</cbc:InvoicedQuantity>`
       + `<cbc:LineExtensionAmount${eur}>${betrag(positionsBetrag(p))}</cbc:LineExtensionAmount>`
       + `<cac:Item>${el('cbc:Description', p.beschreibung)}<cbc:Name>${esc(titel)}</cbc:Name>${steuerKategorie('ClassifiedTaxCategory', steuer, false)}</cac:Item>`
-      + `<cac:Price><cbc:PriceAmount${eur}>${zahl(Math.abs(Number(p.einzelpreis) || 0))}</cbc:PriceAmount></cac:Price>`
+      + preis
       + '</cac:InvoiceLine>';
   }).join('');
 
-  const zahlung = istStorno
-    ? `${beleg.gutschrift ? 'Gutschrift' : 'Stornorechnung'}: Ein bereits gezahlter Betrag wird erstattet bzw. mit offenen Forderungen verrechnet.`
-    : Number(beleg.zahlungszielTage) === 0 ? 'Zahlbar sofort ohne Abzug.' : `Zahlbar bis ${beleg.faelligAm} ohne Abzug.`;
+  const zahlung = zahlungsbedingung(beleg, istStorno);
+  // Nachlass aufs Ganze als Abschlag auf Belegebene (BG-20)
+  const nachlassXml = nl ? `<cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:AllowanceChargeReasonCode>95</cbc:AllowanceChargeReasonCode><cbc:AllowanceChargeReason>${esc(nl.label)}</cbc:AllowanceChargeReason>${nl.prozent ? `<cbc:MultiplierFactorNumeric>${zahl(nl.prozent)}</cbc:MultiplierFactorNumeric>` : ''}<cbc:Amount${eur}>${betrag(nl.betrag)}</cbc:Amount>${nl.prozent ? `<cbc:BaseAmount${eur}>${betrag(nl.basis)}</cbc:BaseAmount>` : ''}${steuerKategorie('TaxCategory', steuer, false)}</cac:AllowanceCharge>` : '';
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">`
@@ -174,13 +195,15 @@ export function xrechnungXml({ beleg, betrieb, kunde, projekt = {} }) {
     + `<cac:PayeeFinancialAccount><cbc:ID>${esc(String(betrieb.iban).replace(/\s+/g, ''))}</cbc:ID>${el('cbc:Name', betrieb.kontoinhaber || betrieb.firmenname)}${betrieb.bic ? `<cac:FinancialInstitutionBranch><cbc:ID>${esc(betrieb.bic.replace(/\s+/g, ''))}</cbc:ID></cac:FinancialInstitutionBranch>` : ''}</cac:PayeeFinancialAccount>`
     + '</cac:PaymentMeans>'
     + `<cac:PaymentTerms><cbc:Note>${esc(zahlung)}</cbc:Note></cac:PaymentTerms>`
+    + nachlassXml
     + `<cac:TaxTotal><cbc:TaxAmount${eur}>${betrag(s.steuer)}</cbc:TaxAmount>`
     + `<cac:TaxSubtotal><cbc:TaxableAmount${eur}>${betrag(s.netto)}</cbc:TaxableAmount><cbc:TaxAmount${eur}>${betrag(s.steuer)}</cbc:TaxAmount>${steuerKategorie('TaxCategory', steuer, true)}</cac:TaxSubtotal>`
     + '</cac:TaxTotal>'
     + '<cac:LegalMonetaryTotal>'
-    + `<cbc:LineExtensionAmount${eur}>${betrag(s.netto)}</cbc:LineExtensionAmount>`
+    + `<cbc:LineExtensionAmount${eur}>${betrag(zeilenSumme(zeilenPos))}</cbc:LineExtensionAmount>`
     + `<cbc:TaxExclusiveAmount${eur}>${betrag(s.netto)}</cbc:TaxExclusiveAmount>`
     + `<cbc:TaxInclusiveAmount${eur}>${betrag(gesamt)}</cbc:TaxInclusiveAmount>`
+    + (nl ? `<cbc:AllowanceTotalAmount${eur}>${betrag(nl.betrag)}</cbc:AllowanceTotalAmount>` : '')
     + (vorausbezahlt ? `<cbc:PrepaidAmount${eur}>${betrag(vorausbezahlt)}</cbc:PrepaidAmount>` : '')
     + `<cbc:PayableAmount${eur}>${betrag(gesamt - vorausbezahlt)}</cbc:PayableAmount>`
     + '</cac:LegalMonetaryTotal>'
@@ -229,10 +252,19 @@ export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
   if (steuerHinweis(steuer.steuerart)) notizen.push(steuerHinweis(steuer.steuerart));
   if (projekt.ort) notizen.push(`Ausführungsort: ${projekt.ort}`);
 
-  const zeilen = positionen.map((p, i) => '<ram:IncludedSupplyChainTradeLineItem>'
+  const nl = nachlassVon(positionen);
+  const zeilenPos = positionen.filter((p) => !istNachlass(p));
+  const ciiPreis = (p) => {
+    const brutto = Math.abs(Number(p.einzelpreis) || 0);
+    if (!rabattVon(p)) return `<ram:NetPriceProductTradePrice><ram:ChargeAmount>${zahl(brutto)}</ram:ChargeAmount></ram:NetPriceProductTradePrice>`;
+    const netto = Math.abs(nettoEinzelpreis(p));
+    return `<ram:GrossPriceProductTradePrice><ram:ChargeAmount>${zahl(brutto)}</ram:ChargeAmount><ram:AppliedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator><ram:ActualAmount>${zahl(Math.round((brutto - netto) * 10000) / 10000)}</ram:ActualAmount></ram:AppliedTradeAllowanceCharge></ram:GrossPriceProductTradePrice>`
+      + `<ram:NetPriceProductTradePrice><ram:ChargeAmount>${zahl(netto)}</ram:ChargeAmount></ram:NetPriceProductTradePrice>`;
+  };
+  const zeilen = zeilenPos.map((p, i) => '<ram:IncludedSupplyChainTradeLineItem>'
     + `<ram:AssociatedDocumentLineDocument><ram:LineID>${i + 1}</ram:LineID></ram:AssociatedDocumentLineDocument>`
     + `<ram:SpecifiedTradeProduct><ram:Name>${esc(String(p.bezeichnung || 'Position').slice(0, 200))}</ram:Name>${el('ram:Description', p.beschreibung)}</ram:SpecifiedTradeProduct>`
-    + `<ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${zahl(Math.abs(Number(p.einzelpreis) || 0))}</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>`
+    + `<ram:SpecifiedLineTradeAgreement>${ciiPreis(p)}</ram:SpecifiedLineTradeAgreement>`
     + `<ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="${einheitCode(p.einheit)}">${zahl(p.menge)}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>`
     + `<ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax>${ciiSteuer(steuer)}</ram:ApplicableTradeTax>`
     + `<ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>${betrag(positionsBetrag(p))}</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement>`
@@ -242,9 +274,8 @@ export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
     betrieb.ustId ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${esc(betrieb.ustId.replace(/\s+/g, ''))}</ram:ID></ram:SpecifiedTaxRegistration>` : '',
     betrieb.steuernummer ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="FC">${esc(betrieb.steuernummer)}</ram:ID></ram:SpecifiedTaxRegistration>` : '',
   ].join('');
-  const zahlung = istStorno
-    ? `${beleg.gutschrift ? 'Gutschrift' : 'Stornorechnung'}: Ein bereits gezahlter Betrag wird erstattet bzw. mit offenen Forderungen verrechnet.`
-    : Number(beleg.zahlungszielTage) === 0 ? 'Zahlbar sofort ohne Abzug.' : `Zahlbar bis ${beleg.faelligAm} ohne Abzug.`;
+  const zahlung = zahlungsbedingung(beleg, istStorno);
+  const nachlassCii = nl ? `<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator>${nl.prozent ? `<ram:CalculationPercent>${zahl(nl.prozent)}</ram:CalculationPercent><ram:BasisAmount>${betrag(nl.basis)}</ram:BasisAmount>` : ''}<ram:ActualAmount>${betrag(nl.betrag)}</ram:ActualAmount><ram:ReasonCode>95</ram:ReasonCode><ram:Reason>${esc(nl.label)}</ram:Reason><ram:CategoryTradeTax>${ciiSteuer(steuer)}</ram:CategoryTradeTax></ram:SpecifiedTradeAllowanceCharge>` : '';
   const ausnahme = steuerKat(steuer).grund ? `<ram:ExemptionReason>${esc(steuerKat(steuer).grund)}</ram:ExemptionReason>` : '';
 
   return '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -280,9 +311,11 @@ export function zugferdXml({ beleg, betrieb, kunde, projekt = {} }) {
     + `<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>58</ram:TypeCode><ram:PayeePartyCreditorFinancialAccount><ram:IBANID>${esc(String(betrieb.iban).replace(/\s+/g, ''))}</ram:IBANID>${el('ram:AccountName', betrieb.kontoinhaber || betrieb.firmenname)}</ram:PayeePartyCreditorFinancialAccount>${betrieb.bic ? `<ram:PayeeSpecifiedCreditorFinancialInstitution><ram:BICID>${esc(betrieb.bic.replace(/\s+/g, ''))}</ram:BICID></ram:PayeeSpecifiedCreditorFinancialInstitution>` : ''}</ram:SpecifiedTradeSettlementPaymentMeans>`
     + `<ram:ApplicableTradeTax><ram:CalculatedAmount>${betrag(s.steuer)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${ausnahme}<ram:BasisAmount>${betrag(s.netto)}</ram:BasisAmount>${ciiSteuer(steuer, { kopf: true }).replace('<ram:TypeCode>VAT</ram:TypeCode>', '')}</ram:ApplicableTradeTax>`
     + (beleg.leistungVon ? `<ram:BillingSpecifiedPeriod><ram:StartDateTime>${ciiDatum(beleg.leistungVon)}</ram:StartDateTime><ram:EndDateTime>${ciiDatum(beleg.leistungBis || beleg.leistungVon)}</ram:EndDateTime></ram:BillingSpecifiedPeriod>` : '')
+    + nachlassCii
     + `<ram:SpecifiedTradePaymentTerms><ram:Description>${esc(zahlung)}</ram:Description>${!istStorno && beleg.faelligAm ? `<ram:DueDateDateTime>${ciiDatum(beleg.faelligAm)}</ram:DueDateDateTime>` : ''}</ram:SpecifiedTradePaymentTerms>`
     + '<ram:SpecifiedTradeSettlementHeaderMonetarySummation>'
-    + `<ram:LineTotalAmount>${betrag(s.netto)}</ram:LineTotalAmount>`
+    + `<ram:LineTotalAmount>${betrag(zeilenSumme(zeilenPos))}</ram:LineTotalAmount>`
+    + (nl ? `<ram:AllowanceTotalAmount>${betrag(nl.betrag)}</ram:AllowanceTotalAmount>` : '')
     + `<ram:TaxBasisTotalAmount>${betrag(s.netto)}</ram:TaxBasisTotalAmount>`
     + `<ram:TaxTotalAmount currencyID="EUR">${betrag(s.steuer)}</ram:TaxTotalAmount>`
     + `<ram:GrandTotalAmount>${betrag(gesamt)}</ram:GrandTotalAmount>`
