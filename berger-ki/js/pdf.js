@@ -11,6 +11,7 @@ import {
 } from './logik.js';
 import { planZeilen } from './zahlungsplan.js';
 import { pvRechnung, AUSRICHTUNGEN } from './pv.js';
+import { gesamtWirtschaftlichkeit, wpWirtschaftlichkeit, wbWirtschaftlichkeit, klWirtschaftlichkeit } from './wirtschaftlichkeit.js';
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
 import { girocodeFuerBeleg, qrMatrix } from './girocode.js';
 import { perLastschrift, vorabInfo } from './sepa.js';
@@ -628,6 +629,13 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   // PV-Wirtschaftlichkeit (Schätzung) als eigene Seite im Angebot
   if ((typ === 'angebot' || typ === 'nachtrag') && !en && projekt.pvRechnung?.eingabe) {
     try { zeichnePvSeite(doc, pvRechnung(projekt.pvRechnung.eingabe), { betrieb, RAND, BREITE, dunkel, grau }); } catch { /* unvollständige Eingabe */ }
+  }
+  // Wirtschaftlichkeit Wärmepumpe/Wallbox/Klima/Gesamt als eigene Seite
+  if ((typ === 'angebot' || typ === 'nachtrag') && !en && projekt.wirtschaftlichkeit?.imAngebot) {
+    try {
+      const w = wirtDaten(projekt);
+      if (w.g.teile.length) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); zeichneWirtTabellen(doc, w, { betrieb, RAND, BREITE, dunkel, grau, y: 30, ueberschrift: true }); }
+    } catch { /* unvollständige Eingabe */ }
   }
   // Anhänge (AGB, Widerrufsbelehrung) als eigene Seiten
   zeichneAnhaenge(doc, opts.anhaenge, { betrieb, RAND, BREITE, dunkel, grau });
@@ -2680,4 +2688,76 @@ export async function klimaPdf({ projekt, k, material = [], betrieb, kunde }) {
     hinweise: k.hinweise,
     fussText: 'Überschlägige Kühllast nach Richtwerten; ersetzt keine Berechnung nach VDI 2078 und keine Herstellerauslegung. Keine Rechtsberatung.',
   });
+}
+
+/** Rechnung aus den gespeicherten Eingaben eines Projekts. */
+function wirtDaten(p) {
+  const w = p.wirtschaftlichkeit || {};
+  const an = (k) => w[k]?.an;
+  const g = gesamtWirtschaftlichkeit({ pv: an('pv') ? p.pvRechnung?.eingabe : null, wp: an('wp') ? w.wp.eingabe : null, wb: an('wb') ? w.wb.eingabe : null, kl: an('kl') ? w.kl.eingabe : null });
+  return { g, wp: an('wp') ? wpWirtschaftlichkeit(w.wp.eingabe) : null, wb: an('wb') ? wbWirtschaftlichkeit(w.wb.eingabe) : null, kl: an('kl') ? klWirtschaftlichkeit(w.kl.eingabe) : null };
+}
+const eu0 = (n) => `${Math.round(Number(n) || 0).toLocaleString('de-DE')} €`;
+const jt = (a, inv = 1) => (!inv ? 'Investition fehlt' : a === null ? 'nicht in 20 Jahren' : a === 0 ? 'sofort' : `ca. ${String(Math.round(a * 10) / 10).replace('.', ',')} Jahre`);
+
+function zeichneWirtTabellen(doc, { g }, { betrieb, RAND, BREITE, dunkel, grau, y, ueberschrift = false }) {
+  if (ueberschrift) {
+    doc.setFontSize(15).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Wirtschaftlichkeit (Schätzung)', RAND, y);
+    y += 8;
+  }
+  doc.autoTable({
+    startY: y, margin: { left: RAND, right: RAND, bottom: 28 }, theme: 'grid',
+    head: [['', 'Eigenanteil', 'Ersparnis 1. Jahr', 'Amortisation', 'Nach 20 Jahren']],
+    body: [...g.teile.map((t) => [t.name, eu0(t.investition), eu0(t.ersparnisJahr1), jt(t.amortisation, t.investition), eu0(t.summe)]), ['Gesamt', eu0(g.investition), eu0(g.ersparnisJahr1), jt(g.amortisation), eu0(g.summe)]],
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.8, lineColor: [215, 215, 215], lineWidth: 0.1 },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+    didParseCell: (d) => { if (d.section === 'body' && d.row.index === g.teile.length) d.cell.styles.fontStyle = 'bold'; if (d.section === 'head' && d.column.index) d.cell.styles.halign = 'right'; },
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+  y = doc.lastAutoTable.finalY + 10;
+  // Balken: kumuliertes Ergebnis
+  const max = Math.max(...g.jahre.map((j) => Math.abs(j.kumuliert)), 1);
+  const hoehe = 46; const mitte = y + hoehe / 2; const bw = BREITE / g.jahre.length;
+  doc.setFontSize(9).setFont('helvetica', 'normal').setTextColor(0).text('Kumuliertes Ergebnis aller Teile (Ersparnis minus Eigenanteil)', RAND, y - 3);
+  doc.setDrawColor(200).line(RAND, mitte, RAND + BREITE, mitte);
+  g.jahre.forEach((j, i) => {
+    const h = (Math.abs(j.kumuliert) / max) * (hoehe / 2);
+    doc.setFillColor(...(j.kumuliert >= 0 ? [22, 101, 52] : [185, 28, 28]));
+    doc.rect(RAND + i * bw + 0.6, j.kumuliert >= 0 ? mitte - h : mitte, bw - 1.2, h, 'F');
+    if ((i + 1) % 5 === 0) doc.setFontSize(7).setTextColor(...grau).text(String(j.jahr), RAND + i * bw + bw / 2, y + hoehe + 4, { align: 'center' });
+  });
+  y += hoehe + 12;
+  const t = [];
+  if (g.pv && g.mehrVerbrauch) t.push(`Durch Wärmepumpe, Wallbox und Klimaanlage steigt der Eigenverbrauch der PV-Anlage von ${g.pv.quoteVorher} % auf ${g.pv.quoteNachher} %. Der PV-Strom ist nur bei der PV-Anlage gerechnet.`);
+  if (g.foerderung) t.push(`Förderung ${eu0(g.foerderung)} ist im Eigenanteil abgezogen (Antrag vor Auftragsvergabe nach den Regeln der Förderstelle).`);
+  if (g.co2) t.push(`CO2-Einsparung ca. ${(g.co2 / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} t pro Jahr.`);
+  t.push('Unverbindliche Schätzung über 20 Jahre mit Preissteigerung, ohne Zinsen. Tatsächliche Kosten hängen von Verbrauch, Wetter, Tarifen und Förderbedingungen ab. Keine Steuer- oder Förderberatung.');
+  doc.setFontSize(8.5).setTextColor(...grau);
+  for (const x of t) { const z = doc.splitTextToSize(x, BREITE); doc.text(z, RAND, y); y += z.length * 4 + 2; }
+  return y;
+}
+
+export async function wirtschaftlichkeitPdf({ projekt, betrieb, kunde }) {
+  const w = wirtDaten(projekt);
+  const g = w.g;
+  const abschnitte = [];
+  const tab = (titel, zeilen) => ({ head: [[titel, '']], body: zeilen, spalten: { 1: { halign: 'right', cellWidth: 60 } } });
+  if (w.wp) abschnitte.push(tab('Wärmepumpe gegen bisherige Heizung', [['Investition brutto', eu0(w.wp.eingabe.investition)], ['Förderung', eu0(w.wp.foerderung)], ...(w.wp.eingabe.ohnehin ? [['Ohnehin-Kosten neue Gas-/Ölheizung', eu0(w.wp.eingabe.ohnehin)]] : []), ['Eigenanteil', eu0(w.wp.netto)], ['Heizkosten bisher (1. Jahr)', eu0(w.wp.altJahr1)], ['Kosten mit Wärmepumpe (1. Jahr)', eu0(w.wp.wpJahr1)], ['Stromverbrauch', `${w.wp.stromWp.toLocaleString('de-DE')} kWh/a (JAZ ${String(w.wp.eingabe.jaz).replace('.', ',')})`], ['Amortisation', jt(w.wp.amortisation)], ['Ergebnis nach 20 Jahren', eu0(w.wp.summe)]]));
+  if (w.wb) abschnitte.push(tab(`Wallbox gegen ${w.wb.eingabe.vergleich === 'verbrenner' ? 'Verbrenner' : 'öffentliches Laden'}`, [['Eigenanteil', eu0(w.wb.netto)], ['Fahrleistung', `${w.wb.eingabe.km.toLocaleString('de-DE')} km/a`], ['Kosten je 100 km', `${String(w.wb.je100.mitWb).replace('.', ',')} € statt ${String(w.wb.je100.vergleich).replace('.', ',')} €`], ['Kosten pro Jahr', `${eu0(w.wb.mitWbJahr1)} statt ${eu0(w.wb.vergleichJahr1)}`], ['Amortisation', jt(w.wb.amortisation, w.wb.netto + w.wb.eingabe.foerderung)], ['Ergebnis nach 20 Jahren', eu0(w.wb.summe)]]));
+  if (w.kl) abschnitte.push(tab('Klimaanlage', [['Investition brutto', eu0(w.kl.eingabe.investition)], ['Stromkosten Kühlen (1. Jahr)', `${eu0(w.kl.kuehlJahr1)} (${w.kl.kuehlStrom} kWh${w.kl.pvKwh ? `, davon ${w.kl.pvKwh} kWh PV` : ''})`], ...(w.kl.eingabe.heizWaerme ? [['Ersparnis Heizen in der Übergangszeit', eu0(w.kl.heizErsparnisJahr1)]] : []), ['Betriebskosten gesamt (1. Jahr)', eu0(w.kl.betriebJahr1)], ['Amortisation', w.kl.eingabe.heizWaerme ? jt(w.kl.amortisation) : 'Komfort – keine Amortisation']]));
+  abschnitte.push({ head: [['Jahr', 'Ersparnis', 'Kumuliert']], body: g.jahre.map((j) => [String(j.jahr), eu0(j.ersparnis), eu0(j.kumuliert)]), spalten: { 1: { halign: 'right' }, 2: { halign: 'right' } }, klein: true });
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await mitEingebettetenSchriften(doc);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = baustellenKopf(doc, { titel: 'Wirtschaftlichkeit', projekt, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Teile', g.teile.map((t) => t.name).join(', ')]] });
+  y = zeichneWirtTabellen(doc, w, { betrieb, RAND, BREITE, dunkel, grau, y });
+  doc.addPage(); fusszeile(doc, betrieb, RAND, grau);
+  y = 25;
+  for (const a of abschnitte) {
+    doc.autoTable({ startY: y, margin: { left: RAND, right: RAND, bottom: 28 }, head: a.head, body: a.body, theme: 'grid', styles: { font: 'helvetica', fontSize: a.klein ? 8 : 9, cellPadding: 1.6, lineColor: [215, 215, 215], lineWidth: 0.1 }, headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' }, columnStyles: a.spalten, didDrawPage: () => fusszeile(doc, betrieb, RAND, grau) });
+    y = doc.lastAutoTable.finalY + 6;
+  }
+  return { blob: await fertig(doc, betrieb), dateiname: `Wirtschaftlichkeit_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
 }

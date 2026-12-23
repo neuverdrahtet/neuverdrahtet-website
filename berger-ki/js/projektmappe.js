@@ -78,6 +78,7 @@ export function mappeTeile(p, { akte = [], gewaehr = null, protokollTitel = () =
   if (p.datennetz?.ports) t('datennetz', 'Datennetz – Portplan', `${p.datennetz.ports} Ports`);
   if (p.waermepumpe?.nenn) t('waermepumpe', 'Wärmepumpe – Auslegung', `${p.waermepumpe.nenn} kW`);
   if (p.klima?.geraete) t('klima', 'Klimaanlage – Planung', `${p.klima.geraete} Innengeräte`);
+  if (['pv', 'wp', 'wb', 'kl'].some((k) => p.wirtschaftlichkeit?.[k]?.an)) t('wirtschaftlichkeit', 'Wirtschaftlichkeit', 'Ersparnis und Amortisation');
   if (lb?.raeume?.length && lb.ausstattungswert) t('ausstattung', 'Elektrische Ausstattung', `Ausstattungswert ${lb.ausstattungswert}`, false);
   if (lb?.raeume?.length) t('raumbuch', 'Raumbuch', 'Höhen, Stromkreise und Leitungen je Raum', false);
   if (aufmassPositionen(p).length) t('aufmass', 'Aufmaßblatt', '', false);
