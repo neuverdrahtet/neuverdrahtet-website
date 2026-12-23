@@ -1212,3 +1212,9 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .vp-kreis { gap: 10px; align-items: center; }
 .vp-nr { min-width: 34px; font-size: .85rem; }
 .vp-kreis .eingabe { width: 100%; padding: 6px 8px; border: 1px solid var(--rand, #d1d5db); border-radius: 8px; font: inherit; }
+.plan-pin.plan-sym { background: #fff; color: #b45309; border: 2px solid #d97706; font-size: 10px; min-width: 24px; height: 24px; line-height: 20px; padding: 0 3px; border-radius: 6px; }
+.rb-raum { padding: 0; margin-bottom: 8px; }
+.rb-raum > summary { list-style: none; cursor: pointer; }
+.rb-raum > summary::-webkit-details-marker { display: none; }
+.rb-raum .check.zeile { align-items: flex-start; }
+.zahl.rot { color: #b91c1c; } .zahl.gelb { color: #b45309; } .zahl.gruen { color: #15803d; }

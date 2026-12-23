@@ -1335,7 +1335,7 @@ export async function planPdf({ projekt, plan, bild, legende, betrieb, kunde, he
     startY: y,
     margin: { left: RAND, right: RAND, bottom: 24 },
     head: [['Nr.', 'Art', 'Beschreibung', 'Status']],
-    body: legende.length ? legende.map((l) => [String(l.nr), l.art, l.text, status(l.status)]) : [['', '', 'Keine Markierungen', '']],
+    body: legende.length ? legende.map((l) => [String(l.nr), l.kurz ? `${l.art} ${l.kurz}` : l.art, l.text, status(l.status)]) : [['', '', 'Keine Markierungen', '']],
     theme: 'grid',
     styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.8, valign: 'top', overflow: 'linebreak', lineColor: [229, 231, 235] },
     headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
@@ -1347,6 +1347,20 @@ export async function planPdf({ projekt, plan, bild, legende, betrieb, kunde, he
       if (l && d.column.index === 3) d.cell.styles.textColor = l.status.startsWith('erledigt') ? [22, 101, 52] : l.status ? [153, 27, 27] : [0, 0, 0];
     },
   });
+  const zaehlung = (await import('./plaene.js')).elektroZaehlung([plan]);
+  if (zaehlung.length) {
+    const sy = (await import('./plaene.js')).SYMBOLE;
+    doc.autoTable({
+      startY: doc.lastAutoTable.finalY + 6,
+      margin: { left: RAND, right: RAND, bottom: 24 },
+      head: [['Raum', 'Elektro-Symbole']],
+      body: zaehlung.map((r) => [r.raum, Object.entries(r.symbole).map(([k, n]) => `${n} × ${sy[k].kurz} ${sy[k].name}`).join(', ')]),
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.8, lineColor: [229, 231, 235] },
+      headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+      columnStyles: { 0: { cellWidth: 40, fontStyle: 'bold' } },
+    });
+  }
   // Planseite: Ausrichtung nach Seitenverhältnis
   const quer = plan.breite >= plan.hoehe;
   doc.addPage('a4', quer ? 'l' : 'p');
@@ -1369,6 +1383,13 @@ export async function planPdf({ projekt, plan, bild, legende, betrieb, kunde, he
     if (!pin) continue;
     const cx = bx + pin.x * bw;
     const cy = by + pin.y * bh;
+    if (l.kurz) {
+      doc.setFontSize(6).setFont('helvetica', 'bold');
+      const w = Math.max(4.6, doc.getTextWidth(l.kurz) + 1.8);
+      doc.setFillColor(255).setDrawColor(217, 119, 6).setLineWidth(0.4).roundedRect(cx - w / 2, cy - 2.2, w, 4.4, 0.8, 0.8, 'FD');
+      doc.setTextColor(180, 83, 9).text(l.kurz, cx, cy + 0.8, { align: 'center' });
+      continue;
+    }
     const r = l.nr > 99 ? 3.2 : 2.6;
     doc.setFillColor(...(l.status.startsWith('erledigt') ? [120, 120, 120] : farbe(l.farbe))).setDrawColor(255).setLineWidth(0.5).circle(cx, cy, r, 'FD');
     doc.setFontSize(l.nr > 99 ? 6 : 7).setFont('helvetica', 'bold').setTextColor(255).text(String(l.nr), cx, cy + 0.9, { align: 'center' });
@@ -2427,4 +2448,78 @@ export async function verteilerplanPdf({ projekt, plan, betrieb, kunde, preise =
     y += z.length * 3.8 + 1.5;
   }
   return { blob: await fertig(doc, betrieb), dateiname: `Verteilerplanung_${dateiTeil(anzeigeTitel(p)).slice(0, 40)}.pdf` };
+}
+
+/** Leistungsbilanz Hausanschluss als PDF (für Beratung und Netzbetreiber-Anfrage). */
+export async function leistungsbilanzPdf({ projekt, ergebnis: r, betrieb, kunde }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await mitEingebettetenSchriften(doc);
+  const p = projekt || { ergebnis: { betreff: 'Leistungsbilanz' } };
+  const de = (n) => String(n).replace('.', ',');
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = baustellenKopf(doc, { titel: 'Leistungsbilanz Hausanschluss', projekt: p, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Hausanschluss', `${r.eingabe.hak} A je Außenleiter`]] });
+  doc.autoTable({
+    startY: y,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Verbraucher', 'installiert', 'Gleichzeitigkeit', 'gleichzeitig']],
+    body: [...r.zeilen.map((z) => [z.name, z.installiert !== null ? `${de(z.installiert)} kW` : z.hinweis || '', z.g !== null ? de(z.g) : '', `${de(z.kw)} kW`]),
+      [{ content: 'Summe', styles: { fontStyle: 'bold' } }, '', '', { content: `${de(r.summe)} kW`, styles: { fontStyle: 'bold' } }]],
+    theme: 'plain',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.6 },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
+    didParseCell: (d) => { if (d.section === 'head' && d.column.index > 0) d.cell.styles.halign = 'right'; },
+  });
+  y = doc.lastAutoTable.finalY + 8;
+  const zeile = (a, b, fett = false) => { doc.setFont('helvetica', fett ? 'bold' : 'normal').setFontSize(10).setTextColor(0).text(a, RAND, y).text(b, RAND + BREITE, y, { align: 'right' }); y += 6; };
+  zeile('Strom je Außenleiter (400 V, cos φ 0,95)', `${de(r.strom)} A`, true);
+  zeile('Hausanschlusssicherung', `${r.eingabe.hak} A`);
+  zeile('Auslastung', `${r.auslastung} %${r.auslastung > 100 ? ` – erforderlich mindestens ${r.empfehlung ? `${r.empfehlung} A` : 'Sonderanschluss'}` : ''}`, r.auslastung > 100);
+  if (r.pvEinspeisung) zeile(`Einspeisung PV (${de(r.pvEinspeisung)} kVA)`, `${de(r.iPv)} A`);
+  y += 4;
+  doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(0);
+  for (const h of r.hinweise) {
+    const t = doc.splitTextToSize(`• ${h}`, BREITE);
+    if (y + t.length * 4.5 > 265) { doc.addPage(); y = 20; }
+    doc.text(t, RAND, y); y += t.length * 4.5 + 1.5;
+  }
+  y += 4;
+  doc.setFontSize(8).setTextColor(...grau).text(doc.splitTextToSize('Richtwerte für Wohnungen in Anlehnung an DIN 18015-1, große Verbraucher mit eigenem Gleichzeitigkeitsfaktor. Die verbindliche Bemessung des Hausanschlusses legt der Netzbetreiber nach seinen TAB fest. Planungshilfe, keine Rechtsberatung.', BREITE), RAND, Math.min(y, 262));
+  fusszeile(doc, betrieb, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname: `Leistungsbilanz_${dateiTeil(anzeigeTitel(p)).slice(0, 40)}.pdf` };
+}
+
+/** Raumbuch je Raum mit Höhen, Stromkreisen, Leitungen und Abhakfeld. */
+export async function raumbuchPdf({ projekt: p, rb, betrieb, kunde }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await mitEingebettetenSchriften(doc);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = baustellenKopf(doc, { titel: 'Raumbuch', projekt: p, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Stand', `${rb.erledigt} von ${rb.gesamt} Punkten erledigt`]] });
+  for (const r of rb.raeume) {
+    doc.autoTable({
+      startY: y,
+      margin: { left: RAND, right: RAND, bottom: 28 },
+      head: [[{ content: `${r.name}${r.geschoss ? ` · ${r.geschoss}` : ''} · ${r.verteiler}`, colSpan: 6, styles: { halign: 'left' } }], ['', 'Anz.', 'Was', 'Höhe', 'Stromkreis', 'Leitung']],
+      body: r.punkte.map((pt) => ['', String(pt.anzahl), pt.hinweis ? `${pt.text}\n${pt.hinweis}` : pt.text, pt.hoehe, pt.stromkreis, pt.leitung]),
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 1.5, lineColor: [210, 210, 210], lineWidth: 0.1, valign: 'top' },
+      headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+      columnStyles: { 0: { cellWidth: 7, halign: 'center' }, 1: { cellWidth: 10, halign: 'right' }, 2: { cellWidth: 52 }, 3: { cellWidth: 34 }, 5: { cellWidth: 26 } },
+      didParseCell: (d) => { if (d.section === 'head' && d.row.index === 1 && d.column.index === 1) d.cell.styles.halign = 'right'; },
+      didDrawCell: (d) => {
+        if (d.section !== 'body' || d.column.index !== 0) return;
+        const x = d.cell.x + 1.8;
+        const yy = d.cell.y + 1.6;
+        doc.setDrawColor(90).setLineWidth(0.25).rect(x, yy, 3.4, 3.4);
+        if (r.punkte[d.row.index]?.erledigt) doc.setLineWidth(0.5).line(x + 0.6, yy + 1.8, x + 1.4, yy + 2.7).line(x + 1.4, yy + 2.7, x + 2.9, yy + 0.7);
+      },
+      didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+    });
+    y = doc.lastAutoTable.finalY + 5;
+  }
+  doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(...grau).text(doc.splitTextToSize('Höhen bis Dosenmitte über Fertigfußboden, übliche Werte nach den Installationszonen der DIN 18015-3; Abweichungen nach Absprache. Stromkreise aus dem Verteilerplan.', BREITE), RAND, Math.min(y + 2, 265));
+  if (!rb.raeume.length) fusszeile(doc, betrieb, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname: `Raumbuch_${dateiTeil(anzeigeTitel(p)).slice(0, 40)}.pdf` };
 }
