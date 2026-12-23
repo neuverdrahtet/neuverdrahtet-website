@@ -2761,3 +2761,74 @@ export async function wirtschaftlichkeitPdf({ projekt, betrieb, kunde }) {
   }
   return { blob: await fertig(doc, betrieb), dateiname: `Wirtschaftlichkeit_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
 }
+
+// ---- Erdung, Überspannungsschutz, Notstrom, Altbau, KNX ----
+const pdfMenge = (material) => ({ head: [['Menge', 'Material / Leistung']], body: material.map((m) => [`${String(m.menge).replace('.', ',')} ${m.einheit}`, m.bezeichnung]), spalten: { 0: { cellWidth: 24, halign: 'right' } } });
+const pdfD = (v) => String(v).replace('.', ',');
+
+export async function erdungPdf({ projekt, r, material = [], betrieb, kunde }) {
+  return planungsPdf({
+    titel: 'Erdungsanlage – Planung (DIN 18014)', projekt, betrieb, kunde, dateiname: 'Erdungsanlage',
+    zusatz: [['Ausführung', r.ring ? 'Ringerder (Edelstahl V4A) mit Funktionspotentialausgleichsleiter' : 'Fundamenterder'], ['Gebäude', `${pdfD(r.L)} × ${pdfD(r.B)} m, Umfang ${pdfD(r.umfang)} m`]],
+    abschnitte: [
+      { head: [['Kennwerte', '']], body: [['Erder/Leiter', `${r.leiterMeter} m`], ['Maschen (max. 20 × 20 m)', `${r.maschen}${r.querL + r.querB ? ` (${r.querL + r.querB} Querverbinder)` : ''}`], ['Anschlussfahnen', String(r.fahnen)], ...(r.ableitungen ? [['davon für Blitzschutz-Ableitungen', String(r.ableitungen)]] : [])], spalten: { 1: { halign: 'right', cellWidth: 60 } } },
+      pdfMenge(material),
+    ],
+    hinweise: r.hinweise,
+  });
+}
+
+export async function ueberspannungPdf({ projekt, r, material = [], betrieb, kunde }) {
+  return planungsPdf({
+    titel: 'Überspannungsschutz – Konzept', projekt, betrieb, kunde, dateiname: 'Ueberspannungsschutz',
+    zusatz: [['Ergebnis', `${r.pflicht} notwendige, ${r.empfohlen} empfohlene Maßnahmen`]],
+    abschnitte: [
+      { head: [['Ort', 'Schutz', 'Begründung', '']], body: r.massnahmen.map((m) => [m.ort, m.typ, m.grund, m.status === 'pflicht' ? 'notwendig' : 'empfohlen']), spalten: { 0: { cellWidth: 36, fontStyle: 'bold' }, 1: { cellWidth: 26 }, 3: { cellWidth: 20 } }, klein: true },
+      pdfMenge(material),
+    ],
+    hinweise: [...r.hinweise, 'Schutzkonzept nach DIN VDE 0100-443/-534 als Planungshilfe; maßgeblich sind die örtlichen Gegebenheiten, die TAB des Netzbetreibers und die Herstellerangaben.'],
+    unterschrift: true,
+  });
+}
+
+export async function notstromPdf({ projekt, r, material = [], betrieb, kunde }) {
+  const e = r.eingabe;
+  return planungsPdf({
+    titel: 'Notstrom / Ersatzstrom', projekt, betrieb, kunde, dateiname: 'Notstrom',
+    zusatz: [['Ausführung', ({ steckdose: 'Notstromsteckdose am Wechselrichter', teil: 'Ersatzstrom für ausgewählte Stromkreise', voll: 'Ersatzstrom für das ganze Haus' })[e.art]], ['Speicher', `${pdfD(e.speicher)} kWh (nutzbar ca. ${pdfD(r.nutzbar)} kWh), Wechselrichter ${pdfD(e.wrLeistung)} kW ${e.phasen}-phasig`]],
+    abschnitte: [
+      { head: [['Verbraucher bei Stromausfall', 'Leistung', 'Betrieb', 'kWh/Tag']], body: r.an.map((v) => [v.name, `${v.w} W`, `${pdfD(v.h)} h/Tag`, pdfD(Math.round(v.w * v.h / 100) / 10)]), spalten: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } } },
+      { head: [['Ergebnis', '']], body: [['Gleichzeitige Leistung', `${pdfD(Math.round(r.dauer / 100) / 10)} kW${r.ok.dauer ? '' : ' – zu groß für den Wechselrichter'}`], ['Anlaufspitze', `${pdfD(Math.round(r.spitze / 100) / 10)} kW`], ['Verbrauch', `${pdfD(r.tag)} kWh/Tag`], ['Überbrückung aus dem Speicher', r.stunden === null ? '–' : `ca. ${pdfD(r.stunden)} Stunden`], ...(e.kwp ? [[`PV-Nachladung (${e.winter ? 'Winter' : 'Sommer'})`, `ca. ${pdfD(r.pvTag)} kWh/Tag${r.dauerhaft ? ' – reicht für Dauerbetrieb' : ''}`]] : [])], spalten: { 1: { halign: 'right', cellWidth: 75 } } },
+      pdfMenge(material),
+    ],
+    hinweise: r.hinweise,
+  });
+}
+
+export async function altbauPdf({ projekt, r, betrieb, kunde }) {
+  const D = { sofort: 'Sofort', bald: 'Bald', empfohlen: 'Empfohlen' };
+  return planungsPdf({
+    titel: 'Elektroinstallation – Befund und Empfehlung', projekt, betrieb, kunde, dateiname: 'Begehung_Elektro',
+    zusatz: [['Begehung', [r.eingabe.datum ? r.eingabe.datum.split('-').reverse().join('.') : '', r.eingabe.baujahr ? `Installation ca. ${r.eingabe.baujahr}` : '', r.eingabe.netz].filter(Boolean).join(' · ') || '–'], ['Befunde', `${r.zaehl.sofort} sofort, ${r.zaehl.bald} bald, ${r.zaehl.empfohlen} empfohlen`]],
+    abschnitte: [
+      { head: [['Dringlichkeit', 'Befund', 'Warum das wichtig ist']], body: r.befunde.map((b) => [D[b.dringlichkeit], `${b.text}${b.ort ? `\nOrt: ${b.ort}` : ''}${b.notiz ? `\n${b.notiz}` : ''}`, b.grund]), spalten: { 0: { cellWidth: 24, fontStyle: 'bold' }, 1: { cellWidth: 70 } }, klein: true },
+      { text: 'Sofort: Gefahr für Personen oder Brandgefahr – Abhilfe ohne Aufschub. Bald: erheblicher Mangel, in den nächsten Monaten beheben. Empfohlen: entspricht nicht dem Stand der Technik, Nachrüstung sinnvoll.' },
+    ],
+    hinweise: ['Ergebnis einer Sichtprüfung bei der Begehung. Eine Prüfung mit Messungen (z. B. nach DIN VDE 0105-100) kann weitere Mängel ergeben. Bestehende Anlagen genießen grundsätzlich Bestandsschutz, solange keine Gefahr besteht; bei Änderungen und Erweiterungen gelten die aktuellen Normen. Keine Rechtsberatung.'],
+    unterschrift: true,
+  });
+}
+
+export async function knxPdf({ projekt, r, material = [], betrieb, kunde }) {
+  return planungsPdf({
+    titel: 'KNX-Gebäudesystem – Planung', projekt, betrieb, kunde, dateiname: 'KNX',
+    zusatz: [['Umfang', `${r.teilnehmer} Teilnehmer, ${r.linien} Linie${r.linien === 1 ? '' : 'n'}, Busstrom ca. ${r.busstrom} mA, ca. ${r.te} TE im Verteiler`]],
+    abschnitte: [
+      { head: [['Raum', 'Licht', 'Dimmen', 'Rollladen', 'Heizung', 'Steckd.', 'Taster', 'Präsenz']], body: r.eingabe.raeume.map((x) => [x.name, x.licht, x.dimm, x.rollladen, x.heizung ? x.stellantriebe : 0, x.steckdosen, x.taster, x.praesenz].map(String)), spalten: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((i) => [i, { halign: 'right' }])), klein: true },
+      { head: [['Aktor', 'Stück', 'Kanäle belegt', 'frei']], body: r.aktoren.map((a) => [a.name, String(a.stk), String(a.benoetigt), String(a.frei)]), spalten: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } } },
+      { head: [['Gruppenadresse', 'Raum', 'Funktion', 'DPT']], body: r.gruppen.map((g) => [g.adresse, g.raum, g.name, g.dpt]), spalten: { 0: { cellWidth: 26 }, 3: { cellWidth: 18 } }, klein: true },
+      pdfMenge(material),
+    ],
+    hinweise: r.hinweise,
+  });
+}

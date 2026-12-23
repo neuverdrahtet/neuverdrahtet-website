@@ -79,6 +79,11 @@ export function mappeTeile(p, { akte = [], gewaehr = null, protokollTitel = () =
   if (p.waermepumpe?.nenn) t('waermepumpe', 'Wärmepumpe – Auslegung', `${p.waermepumpe.nenn} kW`);
   if (p.klima?.geraete) t('klima', 'Klimaanlage – Planung', `${p.klima.geraete} Innengeräte`);
   if (['pv', 'wp', 'wb', 'kl'].some((k) => p.wirtschaftlichkeit?.[k]?.an)) t('wirtschaftlichkeit', 'Wirtschaftlichkeit', 'Ersparnis und Amortisation');
+  if (p.erdung?.eingabe) t('erdung', 'Erdungsanlage – Planung', p.erdung.ring ? 'Ringerder' : 'Fundamenterder');
+  if (p.ueberspannung?.eingabe) t('ueberspannung', 'Überspannungsschutz – Konzept', `${p.ueberspannung.pflicht || 0} notwendige Maßnahmen`);
+  if (p.notstrom?.eingabe) t('notstrom', 'Notstrom / Ersatzstrom', 'Konzept und Überbrückungszeit');
+  if (p.knx?.eingabe) t('knx', 'KNX – Planung', `${p.knx.teilnehmer || 0} Teilnehmer, Gruppenadressen`);
+  if (Object.values(p.altbau?.befunde || {}).some((b) => b.an) || p.altbau?.eigene?.length) t('altbau', 'Befund und Empfehlung (Begehung)', 'Sanierungsbedarf nach Dringlichkeit');
   if (lb?.raeume?.length && lb.ausstattungswert) t('ausstattung', 'Elektrische Ausstattung', `Ausstattungswert ${lb.ausstattungswert}`, false);
   if (lb?.raeume?.length) t('raumbuch', 'Raumbuch', 'Höhen, Stromkreise und Leitungen je Raum', false);
   if (aufmassPositionen(p).length) t('aufmass', 'Aufmaßblatt', '', false);
