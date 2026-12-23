@@ -90,6 +90,9 @@ import { anfahrtZonen, anfahrtPreis, mitAnfahrt } from './anfahrt.js';
 import { AUSRICHTUNGEN, pvRechnung } from './pv.js';
 import { GRUPPIERUNG, schalterprogramm, mitSpPositionen } from './schalterprogramm.js';
 import { raumbuch, hakeRaumbuch } from './raumbuch.js';
+import { AUSSTATTUNGSWERTE, ausstattung, ausstattungAnwenden, rauchmelder, mitRwmPositionen, RWM_ARTIKEL } from './raumplanung.js';
+import { LEUCHTE_STANDARD, beleuchtungsplan, beleuchtungInLb, mitBlPositionen } from './beleuchtung.js';
+import { DN_STANDARD, dnOptionen, datennetz, mitDnPositionen } from './datennetz.js';
 import { VERBRAUCHER as LBIL_VERBRAUCHER, HAK_SICHERUNGEN, leistungsbilanz, lbilVorschlag } from './leistungsbilanz.js';
 import { verteilerPlan, verteilerAnsicht, zaehlerschrankAnsicht, schaltplan as vpSchaltplan, alsSvg, alsPruefStromkreise, artikelPreis, mitVpPositionen } from './verteilerplaner.js';
 import { GESCHOSSE, STANDARD as LB_STANDARD, RAUM_VORLAGEN, leitungsbedarf, leitungsPreis, lbPositionen, mitLbPositionen, lbVorschlaegeAnwenden, SF_ENDE } from './leitungsbedarf.js';
@@ -368,6 +371,11 @@ function route({ scroll = 0 } = {}) {
     verteilerplan: [() => renderVerteilerplan(teile[1]), ''],
     leistungsbilanz: [() => renderLeistungsbilanz(teile[1]), ''],
     raumbuch: [() => renderRaumbuch(teile[1]), ''],
+    planung: [() => renderPlanung(teile[1]), ''],
+    ausstattung: [() => renderAusstattung(teile[1]), ''],
+    rauchmelder: [() => renderRauchmelder(teile[1]), ''],
+    beleuchtung: [() => renderBeleuchtung(teile[1]), ''],
+    datennetz: [() => renderDatennetz(teile[1]), ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
@@ -2187,6 +2195,7 @@ async function renderProjekt(id) {
       ${mengenZeile(p)}
       ${!p.gaeb && (p.pvRechnung || steuerArt === 'pv' || pos.some((x) => /photovoltaik|pv-anlage|wechselrichter|\bkwp\b|solarmodul/i.test(`${x.bezeichnung} ${x.beschreibung || ''}`))) ? `<a class="btn sekundaer block" href="#/pv/${esc(p.id)}" style="margin-top:10px">☀️ PV-Wirtschaftlichkeit${p.pvRechnung ? ' (im Angebot)' : ' berechnen'}</a>` : ''}
       ${!p.gaeb && p.leitungsbedarf ? `<a class="btn sekundaer block" href="#/verteilerplan/${encodeURIComponent(p.id)}" style="margin-top:10px">⚡ Verteiler und Zählerschrank planen</a>` : ''}
+      ${!p.gaeb && !p.rechnung ? `<a class="btn sekundaer block" href="#/planung/${encodeURIComponent(p.id)}" style="margin-top:10px">🧰 Elektroplanung: Ausstattung, Licht, Rauchmelder, Datennetz …</a>` : ''}
       ${!p.gaeb && p.leitungsbedarf?.eingabe?.raeume?.length ? (() => { const rbk = raumbuch(p); return `<a class="btn sekundaer block" href="#/raumbuch/${encodeURIComponent(p.id)}" style="margin-top:10px">📋 Raumbuch für die Baustelle (${rbk.erledigt}/${rbk.gesamt})</a>`; })() : ''}
       ${!p.gaeb && (p.leitungsbedarf || p.pvRechnung || p.leistungsbilanz) ? `<a class="btn sekundaer block" href="#/leistungsbilanz/${encodeURIComponent(p.id)}" style="margin-top:10px">🔌 Leistungsbilanz Hausanschluss${p.leistungsbilanz ? ` (${esc(String(p.leistungsbilanz.strom).replace('.', ','))} A)` : ''}</a>` : ''}
       ${!p.gaeb && !p.rechnung ? `<a class="btn sekundaer block" href="#/leitungsbedarf/${encodeURIComponent(p.id)}" style="margin-top:10px">🧵 Leitungsbedarf nach Aufmaß${p.leitungsbedarf ? ` (${esc(String(p.leitungsbedarf.gesamtMeter || ''))} m)` : ''}</a>` : ''}
@@ -4259,6 +4268,308 @@ async function renderLeitungsbedarf(projektId) {
       if (liste === 'verteiler') { for (const x of st.raeume) if (x.verteilerId === weg.id) x.verteilerId = ''; for (const w of st.wallboxen) if (w.von === weg.id) w.von = ''; }
       zeichne();
     }));
+  };
+  zeichne();
+}
+
+// ---- Planung: Übersicht, Ausstattungswert, Rauchwarnmelder, Beleuchtung, Datennetz ----
+async function planungsProjekt(projektId) {
+  const p = await ladeProjekt(projektId).catch(() => null);
+  if (!p) { view.innerHTML = `${kopf({ zurueck: '#/' })}<p class="mute">Projekt nicht gefunden.</p>`; return null; }
+  if (!p.leitungsbedarf?.eingabe?.raeume?.length) {
+    view.innerHTML = `${kopf({ zurueck: `#/planung/${encodeURIComponent(p.id)}` })}<h1 class="h1">Planung</h1><p class="mute">Diese Planung baut auf dem Leitungsbedarf auf. Trage dort zuerst die Räume ein (oder setze Symbole auf einem Plan).</p><a class="btn block" href="#/leitungsbedarf/${encodeURIComponent(p.id)}">🧵 Zum Leitungsbedarf</a>`;
+    return null;
+  }
+  return p;
+}
+const planPreisZahl = (v) => Number(String(v ?? '').replace(',', '.')) || 0;
+const planF2 = (v) => esc(String(v ?? '').replace('.', ','));
+async function planInsAngebot(p, fn) {
+  const a = await ladeProjekt(p.id);
+  await speichereProjekt({ ...a, ergebnis: { ...a.ergebnis, positionen: fn(a.ergebnis?.positionen || []) } });
+}
+async function planLbAendern(p, fn) {
+  const a = await ladeProjekt(p.id);
+  const eingabe = fn(a.leitungsbedarf.eingabe);
+  let gesamtMeter = a.leitungsbedarf.gesamtMeter;
+  try { gesamtMeter = leitungsbedarf(eingabe).gesamtMeter; } catch { /* unvollständig */ }
+  await speichereProjekt({ ...a, leitungsbedarf: { ...a.leitungsbedarf, eingabe, gesamtMeter, am: new Date().toISOString() } });
+  lbEntwuerfe.delete(p.id);
+}
+
+async function renderPlanung(projektId) {
+  const p = await ladeProjekt(projektId).catch(() => null);
+  if (!p) { view.innerHTML = `${kopf({ zurueck: '#/' })}<p class="mute">Projekt nicht gefunden.</p>`; return; }
+  const lb = p.leitungsbedarf?.eingabe;
+  const id = encodeURIComponent(p.id);
+  let rb = null; try { rb = lb?.raeume?.length ? raumbuch(p) : null; } catch { rb = null; }
+  let aus = null; try { aus = lb?.raeume?.length ? ausstattung(lb) : null; } catch { aus = null; }
+  const zeile = (href, icon, titel, sub, an = true) => an ? `<a class="zeile" href="${href}"><span class="aufgabe-icon" aria-hidden="true">${icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(titel)}</span><span class="zeile-sub">${esc(sub)}</span></span><span class="pfeil">›</span></a>` : `<div class="zeile grau"><span class="aufgabe-icon" aria-hidden="true">${icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(titel)}</span><span class="zeile-sub">erst Räume im Leitungsbedarf eintragen</span></span></div>`;
+  const hat = !!lb?.raeume?.length;
+  view.innerHTML = `
+    ${kopf({ zurueck: `#/p/${id}` })}
+    <h1 class="h1">Elektroplanung</h1>
+    <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))} · alles baut auf dem Leitungsbedarf auf</p>
+    <div class="karte">
+      ${zeile(`#/leitungsbedarf/${id}`, '🧵', 'Leitungsbedarf und Stromkreise prüfen', hat ? `${lb.raeume.length} Räume · ${p.leitungsbedarf.gesamtMeter || 0} m` : 'Räume, Verteiler, Wallbox eintragen')}
+      ${zeile(`#/ausstattung/${id}`, '📏', 'Ausstattungswert', aus ? `${aus.name}${aus.unter ? ` · ${aus.unter} Räume darunter` : ' · erfüllt'}` : '', hat)}
+      ${zeile(`#/verteilerplan/${id}`, '⚡', 'Verteiler und Zählerschrank', p.verteilerplan ? 'gespeichert' : 'noch nicht gespeichert', hat)}
+      ${zeile(`#/leistungsbilanz/${id}`, '🔌', 'Leistungsbilanz Hausanschluss', p.leistungsbilanz ? `${String(p.leistungsbilanz.strom).replace('.', ',')} A` : 'noch nicht gerechnet', hat || !!p.pvRechnung)}
+      ${zeile(`#/beleuchtung/${id}`, '💡', 'Beleuchtung (Lux)', p.beleuchtung ? `${p.beleuchtung.summe || 0} Leuchten` : 'Leuchten je Raum rechnen', hat)}
+      ${zeile(`#/rauchmelder/${id}`, '🚨', 'Rauchwarnmelder', p.rauchmelder ? `${p.rauchmelder.anzahl || 0} Melder${p.rauchmelder.anlageId ? ' · Anlage angelegt' : ''}` : 'Pflichträume und Anzahl', hat)}
+      ${zeile(`#/datennetz/${id}`, '🌐', 'Datennetz', p.datennetz ? `${p.datennetz.ports || 0} Ports · ${p.datennetz.schrank || ''} HE` : 'Patchfeld, Switch, Portplan', hat)}
+      ${zeile(`#/raumbuch/${id}`, '📋', 'Raumbuch für die Baustelle', rb ? `${rb.erledigt}/${rb.gesamt} erledigt` : '', hat)}
+      ${zeile(`#/p/${id}/plaene`, '📐', 'Pläne und Installationsplan', `${(p.plaene || []).length} Pläne`)}
+    </div>
+    <p class="mute klein">Alle Teile kommen auf Wunsch in die Projektmappe (Übergabe an den Kunden).</p>`;
+}
+
+async function renderAusstattung(projektId) {
+  const p = await planungsProjekt(projektId);
+  if (!p) return;
+  let wert = Number(p.leitungsbedarf.eingabe.ausstattungswert) || 2;
+  const NAMEN = { steckdosen: 'Steckdosen', licht: 'Licht', daten: 'Daten', geraete: 'Geräte', herd: 'Herd' };
+  const zeichne = () => {
+    const a = ausstattung(p.leitungsbedarf.eingabe, { wert });
+    view.innerHTML = `
+      ${kopf({ zurueck: `#/planung/${encodeURIComponent(p.id)}` })}
+      <h1 class="h1">Ausstattungswert</h1>
+      <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))} · Richtwerte in Anlehnung an RAL-RG 678 / DIN 18015-2</p>
+      <div class="chips">${Object.entries(AUSSTATTUNGSWERTE).map(([w, n]) => `<button type="button" class="chip ${Number(w) === wert ? '' : 'grau'}" data-aw="${w}">${'★'.repeat(Number(w))} ${esc(n)}</button>`).join('')}</div>
+      <div class="karte" id="aw-liste">${a.raeume.map((r) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${r.ok ? '✓' : '⚠️'} ${esc(r.name)}</span><span class="zeile-sub">${esc(r.artName)}${r.flaeche ? ` · ${String(r.flaeche).replace('.', ',')} m²` : ''} · ${Object.keys(r.soll).map((f) => `${NAMEN[f]} ${r.ist[f]}/${r.soll[f]}`).join(' · ')}</span></span>${r.ok ? '' : `<b class="rot">+${Object.values(r.fehlt).reduce((x, y) => x + y, 0)}</b>`}</div>`).join('')}</div>
+      <p class="zahl-status"><span>${a.unter ? `${a.unter} von ${a.raeume.length} Räumen unter ${esc(a.name)}` : `Alle Räume erfüllen ${esc(a.name)}`}</span><b>${a.unter ? '' : '✓'}</b></p>
+      ${a.unter ? '<button type="button" class="btn block" id="aw-uebernehmen">Fehlende Dosen und Auslässe in den Leitungsbedarf übernehmen</button>' : ''}
+      <button type="button" class="btn sekundaer block" id="aw-speichern" style="margin-top:8px">Ausstattungswert speichern</button>
+      <button type="button" class="btn sekundaer block" id="aw-pdf" style="margin-top:8px">📄 Ausstattung für den Kunden (PDF)</button>
+      <p class="mute klein">Geplant/Richtwert je Raum; Wohn- und Schlafräume über 20 m² mit Zuschlag. Die Werte sind Orientierung für das Beratungsgespräch – maßgeblich ist die vereinbarte Ausstattung. Räume ohne Maße zählen wie bis 20 m².</p>`;
+    view.querySelectorAll('[data-aw]').forEach((b) => b.addEventListener('click', () => { wert = Number(b.dataset.aw); zeichne(); }));
+    view.querySelector('#aw-uebernehmen')?.addEventListener('click', async () => {
+      let n = 0;
+      await planLbAendern(p, (e) => { const r = ausstattungAnwenden(e, wert); n = r.geaendert; return r.eingabe; });
+      toast(`${n} Räume ergänzt – Meter, Stromkreise und Schalterprogramm sind neu gerechnet`, 'ok');
+      renderAusstattung(p.id);
+    });
+    view.querySelector('#aw-speichern').addEventListener('click', async () => {
+      await planLbAendern(p, (e) => ({ ...e, ausstattungswert: wert }));
+      p.leitungsbedarf.eingabe.ausstattungswert = wert;
+      toast('Gespeichert', 'ok');
+    });
+    view.querySelector('#aw-pdf').addEventListener('click', async () => {
+      const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+      pdfSheet({ titel: 'Ausstattung', untertitel: a.name, kunde, erzeuge: async () => (await import('./pdf.js')).ausstattungPdf({ projekt: p, a: ausstattung(p.leitungsbedarf.eingabe, { wert }), betrieb, kunde }) });
+    });
+  };
+  zeichne();
+}
+
+async function renderRauchmelder(projektId) {
+  const p = await planungsProjekt(projektId);
+  if (!p) return;
+  const eigenePreise = await store.list('preise').catch(() => []);
+  const st = { land: betrieb.bundesland || 'NW', mitEmpfohlen: true, preis: '', inbetrieb: heuteIso(), ...(p.rauchmelder || {}) };
+  if (!st.preis) st.preis = artikelPreis(RWM_ARTIKEL, { gespeichert: betrieb.rwmPreise || {}, preise: eigenePreise }) || '';
+  const LAENDER = ['BW', 'BY', 'BE', 'BB', 'HB', 'HH', 'HE', 'MV', 'NI', 'NW', 'RP', 'SL', 'SN', 'ST', 'SH', 'TH'];
+  const zeichne = () => {
+    const r = rauchmelder(p.leitungsbedarf.eingabe, { land: st.land });
+    const anzahl = r.pflicht + (st.mitEmpfohlen ? r.empfohlen : 0);
+    view.innerHTML = `
+      ${kopf({ zurueck: `#/planung/${encodeURIComponent(p.id)}` })}
+      <h1 class="h1">Rauchwarnmelder</h1>
+      <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))}</p>
+      <div class="karte vs-gruppe">
+        <div class="reihe"><label class="feld"><span>Bundesland</span><select id="rwm-land">${LAENDER.map((l) => `<option ${l === r.land ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="feld"><span>Preis je Melder</span><input id="rwm-preis" inputmode="decimal" value="${planF2(st.preis)}" placeholder="€"></label></div>
+        <label class="check"><input type="checkbox" id="rwm-empf" ${st.mitEmpfohlen ? 'checked' : ''}> <span>Empfohlene Räume mitnehmen (Wohn-, Ess-, Arbeitszimmer)</span></label>
+      </div>
+      <div class="karte">${r.raeume.map((x) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${x.status === 'pflicht' ? '🚨' : '➕'} ${esc(x.name)}</span><span class="zeile-sub">${esc(x.grund)}</span></span><b>${x.anzahl}</b></div>`).join('') || '<p class="mute klein" style="padding:12px">Keine Schlafräume oder Flure erkannt – Raumnamen prüfen.</p>'}</div>
+      <p class="zahl-status"><span>${r.pflicht} Pflicht${r.empfohlen ? ` + ${r.empfohlen} empfohlen` : ''}</span><b>${anzahl} Melder</b></p>
+      <button type="button" class="btn block" id="rwm-angebot" ${anzahl ? '' : 'disabled'}>${(p.ergebnis?.positionen || []).some((x) => x.rwmAus) ? '🔄 Im Angebot aktualisieren' : '➕ Ins Angebot'}</button>
+      ${p.kundeId ? `<div class="karte vs-gruppe" style="margin-top:10px"><label class="feld"><span>Montiert am</span><input type="date" id="rwm-datum" value="${esc(st.inbetrieb)}"></label>
+        <button type="button" class="btn sekundaer block" id="rwm-anlage" ${anzahl ? '' : 'disabled'}>${st.anlageId ? '🔄 Anlage beim Kunden aktualisieren' : '🚨 Als Anlage beim Kunden anlegen (jährliche Wartung)'}</button></div>` : ''}
+      <button type="button" class="btn sekundaer block" id="rwm-pdf" style="margin-top:8px">📄 Übergabeprotokoll Rauchwarnmelder</button>
+      <p class="mute klein">Pflichträume nach den Landesbauordnungen: Schlafräume, Kinderzimmer und Flure, über die Rettungswege führen; in Berlin und Brandenburg zusätzlich Aufenthaltsräume außer Küchen. Je Raum bis 60 m² ein Melder, Flure über 15 m mehrere (DIN 14676). Bitte die aktuelle Landesbauordnung prüfen – keine Rechtsberatung.</p>`;
+    view.querySelector('#rwm-land').addEventListener('change', (e) => { st.land = e.target.value; zeichne(); });
+    view.querySelector('#rwm-empf').addEventListener('change', (e) => { st.mitEmpfohlen = e.target.checked; zeichne(); });
+    view.querySelector('#rwm-preis').addEventListener('change', (e) => { st.preis = e.target.value.trim(); });
+    view.querySelector('#rwm-datum')?.addEventListener('change', (e) => { st.inbetrieb = e.target.value; });
+    const merke = async (extra = {}) => {
+      const a = await ladeProjekt(p.id);
+      const neu = { land: st.land, mitEmpfohlen: st.mitEmpfohlen, preis: st.preis, inbetrieb: st.inbetrieb, anzahl, anlageId: st.anlageId || '', ...extra };
+      await speichereProjekt({ ...a, rauchmelder: neu });
+      Object.assign(st, neu); p.rauchmelder = neu;
+    };
+    view.querySelector('#rwm-angebot').addEventListener('click', async () => {
+      const preis = planPreisZahl(st.preis);
+      if (preis > 0) await speichereBetrieb({ rwmPreise: { ...(betrieb.rwmPreise || {}), [RWM_ARTIKEL]: preis } });
+      await planInsAngebot(p, (pos) => mitRwmPositionen(pos, r, { mitEmpfohlen: st.mitEmpfohlen, preis, stundensatz: Number(betrieb.stundensatz) || 0, id: () => uid() }));
+      await merke();
+      toast(`${anzahl} Rauchwarnmelder mit Montage im Angebot`, 'ok');
+      geheZu(`#/p/${encodeURIComponent(p.id)}`);
+    });
+    view.querySelector('#rwm-anlage')?.addEventListener('click', async () => {
+      const k = await store.get('kunden', p.kundeId);
+      const alt = (k.anlagen || []).find((x) => x.id === st.anlageId) || {};
+      const raeume = r.raeume.filter((x) => st.mitEmpfohlen || x.status === 'pflicht');
+      const anl = anlageAusEingabe({ typ: 'rauchmelder', bezeichnung: `Rauchwarnmelder (${anzahl} Stück)`, standort: anzeigeTitel(p).slice(0, 80), inbetrieb: st.inbetrieb || heuteIso(), intervall: 12, notiz: `Räume: ${raeume.map((x) => `${x.name}${x.anzahl > 1 ? ` (${x.anzahl})` : ''}`).join(', ')}\nWartung jährlich nach DIN 14676.`, leistung: `${anzahl} Stück` }, { id: st.anlageId || uid(), alt });
+      await speichereKunde(mitAnlage(k, anl));
+      await merke({ anlageId: anl.id });
+      toast(`Anlage angelegt – nächste Wartung ${formatDatum(anl.naechste)}`, 'ok');
+      zeichne();
+    });
+    view.querySelector('#rwm-pdf').addEventListener('click', async () => {
+      const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+      pdfSheet({ titel: 'Rauchwarnmelder', untertitel: `${anzahl} Melder`, kunde, erzeuge: async () => (await import('./pdf.js')).rauchmelderPdf({ projekt: p, r, mitEmpfohlen: st.mitEmpfohlen, datum: st.inbetrieb, betrieb, kunde }) });
+    });
+  };
+  zeichne();
+}
+
+async function renderBeleuchtung(projektId) {
+  const p = await planungsProjekt(projektId);
+  if (!p) return;
+  const eigenePreise = await store.list('preise').catch(() => []);
+  const st = structuredClone(p.beleuchtung?.eingabe || { leuchte: { ...LEUCHTE_STANDARD, ...(betrieb.blLeuchte || {}) }, raeume: {}, wf: 0.8, preis: '' });
+  st.raeume ||= {};
+  let plan = null;
+  const vorschau = (r) => {
+    if (!r.raster?.anzahl) return '';
+    const W = 120;
+    const H = Math.max(30, Math.round((W * Math.min(r.laenge, r.breite)) / Math.max(r.laenge, r.breite)));
+    const pkt = [];
+    for (let i = 0; i < r.raster.reihen; i++) for (let j = 0; j < r.raster.spalten; j++) pkt.push(`<circle cx="${((j + 0.5) * W) / r.raster.spalten}" cy="${((i + 0.5) * H) / r.raster.reihen}" r="3.2" fill="#d97706"/>`);
+    return `<svg viewBox="-2 -2 ${W + 4} ${H + 4}" width="${W + 4}" height="${H + 4}" class="bl-raster" aria-hidden="true"><rect x="0" y="0" width="${W}" height="${H}" fill="#fff" stroke="#555"/>${pkt.join('')}</svg>`;
+  };
+  const rechne = () => {
+    plan = beleuchtungsplan(p.leitungsbedarf.eingabe, st);
+    const box = view.querySelector('#bl-ergebnis');
+    box.innerHTML = `${plan.raeume.map((r) => `<div class="karte vs-gruppe bl-raum">
+      <div class="zeile" style="padding:0"><span class="zeile-main"><span class="zeile-titel">${esc(r.name)}</span><span class="zeile-sub">${r.fehlt ? esc(r.fehlt) + ' – im Leitungsbedarf ergänzen' : `${esc(r.artName)} · ${String(r.flaeche).replace('.', ',')} m² · k ${String(r.k).replace('.', ',')} · η ${String(r.eta).replace('.', ',')}`}</span></span>${r.fehlt ? '' : `<b>${r.aus ? '–' : `${r.n} ×`}</b>`}</div>
+      ${r.fehlt ? '' : `<div class="bl-zeile">${vorschau(r)}<div class="mute klein">${r.raster.reihen} × ${r.raster.spalten} · Abstand ${String(r.raster.abstandA).replace('.', ',')} / ${String(r.raster.abstandB).replace('.', ',')} m · Rand ${String(r.raster.randA).replace('.', ',')} / ${String(r.raster.randB).replace('.', ',')} m<br>Soll ${r.e} lx · erreicht ca. <b>${r.erreicht} lx</b> · ${String(r.wattGesamt).replace('.', ',')} W (${String(r.wProM2).replace('.', ',')} W/m²)${r.lichtIst !== r.n ? ` · Leitungsbedarf: ${r.lichtIst} Auslässe` : ''}</div></div>
+      <div class="reihe"><label class="feld lb-klein"><span>Soll lx</span><input inputmode="decimal" data-bl="${esc(r.id)}" data-f="lux" value="${planF2(st.raeume[r.id]?.lux || '')}" placeholder="${r.e}"></label><label class="feld lb-klein"><span>Lumen je Leuchte</span><input inputmode="decimal" data-bl="${esc(r.id)}" data-f="lumen" value="${planF2(st.raeume[r.id]?.lumen || '')}" placeholder="${plan.leuchte.lumen}"></label><label class="check" style="align-self:end"><input type="checkbox" data-bl="${esc(r.id)}" data-f="aus" ${r.aus ? 'checked' : ''}> <span>nicht planen</span></label></div>`}
+    </div>`).join('')}
+    <p class="zahl-status"><span>Summe</span><b>${plan.summe} Leuchten · ${String(plan.watt).replace('.', ',')} W</b></p>`;
+    box.querySelectorAll('[data-bl]').forEach((i) => i.addEventListener('change', () => {
+      const r = (st.raeume[i.dataset.bl] ||= {});
+      r[i.dataset.f] = i.type === 'checkbox' ? i.checked : i.value.trim();
+      rechne();
+    }));
+  };
+  view.innerHTML = `
+    ${kopf({ zurueck: `#/planung/${encodeURIComponent(p.id)}` })}
+    <h1 class="h1">Beleuchtung</h1>
+    <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))} · Wirkungsgradverfahren</p>
+    <form id="blf" class="karte vs-gruppe">
+      <label class="feld"><span>Leuchte</span><input name="name" maxlength="60" value="${esc(st.leuchte.name)}"></label>
+      <div class="reihe"><label class="feld"><span>Lichtstrom (lm)</span><input name="lumen" inputmode="decimal" value="${planF2(st.leuchte.lumen)}"></label><label class="feld"><span>Leistung (W)</span><input name="watt" inputmode="decimal" value="${planF2(st.leuchte.watt)}"></label></div>
+      <div class="reihe"><label class="feld"><span>Wartungsfaktor</span><input name="wf" inputmode="decimal" value="${planF2(st.wf ?? 0.8)}"></label><label class="feld"><span>Preis je Leuchte (€)</span><input name="preis" inputmode="decimal" value="${planF2(st.preis || '')}"></label></div>
+    </form>
+    <div id="bl-ergebnis"></div>
+    <button type="button" class="btn block" id="bl-lb">Lichtauslässe in den Leitungsbedarf übernehmen</button>
+    <button type="button" class="btn sekundaer block" id="bl-angebot" style="margin-top:8px">➕ Leuchten ins Angebot</button>
+    <button type="button" class="btn sekundaer block" id="bl-speichern" style="margin-top:8px">Speichern</button>
+    <button type="button" class="btn sekundaer block" id="bl-pdf" style="margin-top:8px">📄 Beleuchtungsplanung als PDF</button>
+    <p class="mute klein">n = E · A / (Φ · η · WF) mit η für LED-Direktleuchten bei heller Decke und Wänden; Sollwerte als Richtwerte in Anlehnung an DIN EN 12464-1 und ASR A3.4 (Arbeitsstätten verbindlich nach ASR, Wohnräume Empfehlung). Für Arbeitsstätten eine lichttechnische Berechnung mit Herstellerdaten machen.</p>`;
+  const f = view.querySelector('#blf');
+  if (!st.preis) { const pr = artikelPreis(`${st.leuchte.name} ${st.leuchte.lumen} lm, ${String(st.leuchte.watt).replace('.', ',')} W`, { gespeichert: betrieb.blPreise || {}, preise: eigenePreise }); if (pr) { st.preis = pr; f.preis.value = String(pr).replace('.', ','); } }
+  f.addEventListener('input', () => {
+    const d = formularDaten(f);
+    st.leuchte = { name: String(d.name || LEUCHTE_STANDARD.name).trim(), lumen: planPreisZahl(d.lumen) || LEUCHTE_STANDARD.lumen, watt: planPreisZahl(d.watt) || LEUCHTE_STANDARD.watt };
+    st.wf = Math.min(1, Math.max(0.5, planPreisZahl(d.wf) || 0.8));
+    st.preis = d.preis;
+    rechne();
+  });
+  const speichern = async () => {
+    const a = await ladeProjekt(p.id);
+    await speichereProjekt({ ...a, beleuchtung: { eingabe: structuredClone(st), summe: plan.summe, watt: plan.watt, am: new Date().toISOString() } });
+    await speichereBetrieb({ blLeuchte: st.leuchte });
+  };
+  view.querySelector('#bl-lb').addEventListener('click', async () => {
+    let n = 0;
+    await speichern();
+    await planLbAendern(p, (e) => { const r = beleuchtungInLb(e, plan); n = r.geaendert; return r.eingabe; });
+    p.leitungsbedarf = (await ladeProjekt(p.id)).leitungsbedarf;
+    toast(`${n} Räume angepasst – Meter und Raumbuch sind neu gerechnet`, 'ok');
+    rechne();
+  });
+  view.querySelector('#bl-angebot').addEventListener('click', async () => {
+    const preis = planPreisZahl(st.preis);
+    await speichern();
+    if (preis > 0) await speichereBetrieb({ blPreise: { ...(betrieb.blPreise || {}), [`${st.leuchte.name} ${st.leuchte.lumen} lm, ${String(st.leuchte.watt).replace('.', ',')} W`]: preis } });
+    await planInsAngebot(p, (pos) => mitBlPositionen(pos, plan, { preis, id: () => uid() }));
+    toast(`${plan.summe} Leuchten im Angebot`, 'ok');
+    geheZu(`#/p/${encodeURIComponent(p.id)}`);
+  });
+  view.querySelector('#bl-speichern').addEventListener('click', async () => { await speichern(); toast('Gespeichert', 'ok'); });
+  view.querySelector('#bl-pdf').addEventListener('click', async () => {
+    const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+    pdfSheet({ titel: 'Beleuchtung', untertitel: `${plan.summe} Leuchten`, kunde, erzeuge: async () => (await import('./pdf.js')).beleuchtungPdf({ projekt: p, plan, betrieb, kunde }) });
+  });
+  rechne();
+}
+
+async function renderDatennetz(projektId) {
+  const p = await planungsProjekt(projektId);
+  if (!p) return;
+  const eigenePreise = await store.list('preise').catch(() => []);
+  const st = { optionen: { ...DN_STANDARD, ...(p.datennetz?.optionen || {}) }, namen: { ...(p.datennetz?.namen || {}) }, preise: {} };
+  let plan = null;
+  const zeichne = () => {
+    plan = datennetz(p.leitungsbedarf.eingabe, st.optionen, { namen: st.namen });
+    for (const m of plan.material) if (st.preise[m.bezeichnung] === undefined) { const pr = artikelPreis(m.bezeichnung, { gespeichert: betrieb.dnPreise || {}, preise: eigenePreise }); if (pr) st.preise[m.bezeichnung] = pr; }
+    const o = plan.optionen;
+    const summe = plan.material.reduce((n, m) => n + m.menge * planPreisZahl(st.preise[m.bezeichnung]), 0);
+    view.innerHTML = `
+      ${kopf({ zurueck: `#/planung/${encodeURIComponent(p.id)}` })}
+      <h1 class="h1">Datennetz</h1>
+      <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))} · aus den Datendosen im Leitungsbedarf</p>
+      <div class="kennzahlen pv-zahlen">
+        <div><span class="zahl">${plan.belegt}</span><span>Ports belegt</span></div>
+        <div><span class="zahl">${plan.switchAnzahl > 1 ? `${plan.switchAnzahl}×` : ''}${plan.switchGroesse}</span><span>Switch-Ports</span></div>
+        <div><span class="zahl">${plan.schrank} HE</span><span>Schrank</span></div>
+      </div>
+      <form id="dnf" class="karte vs-gruppe" style="margin-top:12px">
+        <div class="reihe"><label class="feld"><span>Datendose</span><select name="portsJeDose"><option value="2" ${o.portsJeDose === 2 ? 'selected' : ''}>2-fach</option><option value="1" ${o.portsJeDose === 1 ? 'selected' : ''}>1-fach</option></select></label><label class="feld"><span>Patchfeld</span><select name="patchfeldPorts"><option value="24" ${o.patchfeldPorts === 24 ? 'selected' : ''}>24 Ports</option><option value="12" ${o.patchfeldPorts === 12 ? 'selected' : ''}>12 Ports</option></select></label></div>
+        <label class="check"><input type="checkbox" name="apJeGeschoss" ${o.apJeGeschoss ? 'checked' : ''}> <span>Ein WLAN-Access-Point je Geschoss</span></label>
+        <div class="reihe">${o.apJeGeschoss ? '' : `<label class="feld"><span>Access-Points</span><input name="ap" inputmode="numeric" value="${o.ap}"></label>`}<label class="feld"><span>Weitere Ports (Router, Smart Home …)</span><input name="extraPorts" inputmode="numeric" value="${o.extraPorts}"></label><label class="feld"><span>Reserve Switch (%)</span><input name="reserve" inputmode="numeric" value="${o.reserve}"></label></div>
+        <label class="check"><input type="checkbox" name="poe" ${o.poe ? 'checked' : ''}> <span>Switch mit PoE+</span></label>
+      </form>
+      <div class="label" style="margin-top:12px">Portplan (Bezeichnung änderbar)</div>
+      <div class="karte">${plan.ports.map((x) => `<div class="zeile dn-port"><span class="vp-nr">P${x.feld}-${String(x.port).padStart(2, '0')}</span><input data-dn-name="${esc(x.key)}" value="${esc(x.bezeichnung)}" maxlength="40" aria-label="Bezeichnung Port ${x.feld}-${x.port}"><span class="mute klein">${esc(x.geschoss)}</span></div>`).join('') || '<p class="mute klein" style="padding:12px">Keine Datendosen eingetragen.</p>'}</div>
+      <div class="label" style="margin-top:12px">Stückliste</div>
+      <div class="karte">${plan.material.map((m) => `<div class="zeile lb-summe"><span class="zeile-main"><span class="zeile-titel">${esc(m.bezeichnung)}</span></span><b>${m.menge}×</b><label class="lb-preis"><input inputmode="decimal" data-dn-preis="${esc(m.bezeichnung)}" value="${planF2(st.preise[m.bezeichnung] ?? '')}" placeholder="€/Stk." aria-label="Preis ${esc(m.bezeichnung)}"></label></div>`).join('')}
+        ${summe ? `<p class="zahl-status" style="padding:8px 12px"><span>Material</span><b>${esc(formatEuro(Math.round(summe * 100) / 100))}</b></p>` : ''}</div>
+      ${plan.hinweise.map((h) => `<p class="hinweis-band">${esc(h)}</p>`).join('')}
+      <button type="button" class="btn block" id="dn-angebot" ${plan.material.length ? '' : 'disabled'}>${(p.ergebnis?.positionen || []).some((x) => x.dnAus) ? '🔄 Im Angebot aktualisieren' : '➕ Stückliste ins Angebot'}</button>
+      <button type="button" class="btn sekundaer block" id="dn-speichern" style="margin-top:8px">Speichern</button>
+      <button type="button" class="btn sekundaer block" id="dn-pdf" style="margin-top:8px">📄 Portplan und Beschriftung (PDF)</button>
+      <p class="mute klein">Höheneinheiten: Patchfeld und Kabelführung je Feld, Switch, Fachboden Router (2 HE), Steckdosenleiste, plus 20 % Reserve. Verlegekabel steht im Leitungsbedarf.</p>`;
+    const f = view.querySelector('#dnf');
+    f.addEventListener('change', () => {
+      const d = formularDaten(f);
+      st.optionen = { ...st.optionen, ...d, apJeGeschoss: f.apJeGeschoss.checked, poe: f.poe.checked };
+      zeichne();
+    });
+    view.querySelectorAll('[data-dn-name]').forEach((i) => i.addEventListener('change', () => { st.namen[i.dataset.dnName] = i.value.trim(); }));
+    view.querySelectorAll('[data-dn-preis]').forEach((i) => i.addEventListener('change', () => { st.preise[i.dataset.dnPreis] = i.value.trim(); zeichne(); }));
+    const speichern = async () => {
+      const a = await ladeProjekt(p.id);
+      const namen = Object.fromEntries(Object.entries(st.namen).filter(([, v]) => v));
+      await speichereProjekt({ ...a, datennetz: { optionen: dnOptionen(st.optionen), namen, ports: plan.belegt, schrank: plan.schrank, am: new Date().toISOString() } });
+      const pz = Object.fromEntries(Object.entries(st.preise).map(([k, v]) => [k, planPreisZahl(v)]).filter(([, v]) => v > 0));
+      await speichereBetrieb({ dnPreise: { ...(betrieb.dnPreise || {}), ...pz } });
+      return pz;
+    };
+    view.querySelector('#dn-angebot').addEventListener('click', async () => {
+      const pz = await speichern();
+      await planInsAngebot(p, (pos) => mitDnPositionen(pos, plan, { preise: pz, id: () => uid() }));
+      toast(`${plan.material.length} Positionen Datennetz im Angebot`, 'ok');
+      geheZu(`#/p/${encodeURIComponent(p.id)}`);
+    });
+    view.querySelector('#dn-speichern').addEventListener('click', async () => { await speichern(); toast('Gespeichert', 'ok'); });
+    view.querySelector('#dn-pdf').addEventListener('click', async () => {
+      const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+      const plan2 = datennetz(p.leitungsbedarf.eingabe, st.optionen, { namen: st.namen });
+      pdfSheet({ titel: 'Datennetz', untertitel: `${plan2.belegt} Ports`, kunde, erzeuge: async () => (await import('./pdf.js')).datennetzPdf({ projekt: p, plan: plan2, betrieb, kunde }) });
+    });
   };
   zeichne();
 }
@@ -8545,6 +8856,13 @@ async function projektmappeSheet(p) {
         else if (art === 'mengen') r = await pdf.mengenPdf({ projekt: p, betrieb, kunde, abgleich: projektMengenAbgleich(p, { steuer: steuerFuer(betrieb, p) }) });
         else if (art === 'maengel') r = await pdf.maengelPdf({ projekt: p, betrieb, kunde, heute: heuteIso() });
         else if (art === 'bautagebuch') r = await pdf.bautagebuchPdf({ projekt: p, betrieb, kunde });
+        else if (art === 'verteilerplan') r = await pdf.verteilerplanPdf({ projekt: p, plan: verteilerPlan(p.leitungsbedarf.eingabe, p.verteilerplan.optionen || {}, { namen: p.verteilerplan.namen || {} }), betrieb, kunde, preise: {} });
+        else if (art === 'leistungsbilanz') r = await pdf.leistungsbilanzPdf({ projekt: p, ergebnis: leistungsbilanz(p.leistungsbilanz.eingabe), betrieb, kunde });
+        else if (art === 'beleuchtung') r = await pdf.beleuchtungPdf({ projekt: p, plan: beleuchtungsplan(p.leitungsbedarf?.eingabe || {}, p.beleuchtung.eingabe || {}), betrieb, kunde });
+        else if (art === 'rauchmelder') r = await pdf.rauchmelderPdf({ projekt: p, r: rauchmelder(p.leitungsbedarf?.eingabe || {}, { land: p.rauchmelder.land }), mitEmpfohlen: p.rauchmelder.mitEmpfohlen !== false, datum: p.rauchmelder.inbetrieb, betrieb, kunde });
+        else if (art === 'datennetz') r = await pdf.datennetzPdf({ projekt: p, plan: datennetz(p.leitungsbedarf?.eingabe || {}, p.datennetz.optionen || {}, { namen: p.datennetz.namen || {} }), betrieb, kunde });
+        else if (art === 'ausstattung') r = await pdf.ausstattungPdf({ projekt: p, a: ausstattung(p.leitungsbedarf.eingabe), betrieb, kunde });
+        else if (art === 'raumbuch') r = await pdf.raumbuchPdf({ projekt: p, rb: raumbuch(p), betrieb, kunde });
         if (r?.blob) liste.push({ titel: ['pruefung', 'geraete', 'protokoll'].includes(art) ? [t.titel, t.sub].filter(Boolean).join(' · ').replace(/ · (abgeschlossen|noch offen)$/, '') : t.titel, blob: r.blob });
       }
       const fotoDaten = an.has('fotos') ? await Promise.all(fotos.filter((f) => fotoIds.has(f.id)).map(async (f) => ({ bild: await bildVon(f, 1400), text: f.text || '' }))) : [];

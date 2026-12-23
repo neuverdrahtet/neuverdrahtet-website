@@ -2523,3 +2523,107 @@ export async function raumbuchPdf({ projekt: p, rb, betrieb, kunde }) {
   if (!rb.raeume.length) fusszeile(doc, betrieb, RAND, grau);
   return { blob: await fertig(doc, betrieb), dateiname: `Raumbuch_${dateiTeil(anzeigeTitel(p)).slice(0, 40)}.pdf` };
 }
+
+/** Gemeinsamer Aufbau für Planungs-PDFs: Kopf, Tabellen-Abschnitte, Hinweise, Fußtext. */
+async function planungsPdf({ titel, projekt: p, betrieb, kunde, zusatz = [], abschnitte = [], hinweise = [], fussText = '', unterschrift = false, dateiname }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await mitEingebettetenSchriften(doc);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = baustellenKopf(doc, { titel, projekt: p, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz });
+  for (const a of abschnitte) {
+    if (a.text) {
+      const t = doc.splitTextToSize(a.text, BREITE);
+      if (y + t.length * 4.4 > 262) { doc.addPage(); y = 20; }
+      doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(0).text(t, RAND, y);
+      y += t.length * 4.4 + 3;
+      continue;
+    }
+    doc.autoTable({
+      startY: y,
+      margin: { left: RAND, right: RAND, bottom: 28 },
+      head: a.head, body: a.body,
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: a.klein ? 8 : 8.8, cellPadding: 1.6, lineColor: [215, 215, 215], lineWidth: 0.1, valign: 'top' },
+      headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+      columnStyles: a.spalten || {},
+      didParseCell: (d) => { if (d.section === 'head' && a.spalten?.[d.column.index]?.halign) d.cell.styles.halign = a.spalten[d.column.index].halign; if (d.section === 'body' && a.fett?.(d.row.index)) d.cell.styles.fontStyle = 'bold'; },
+      didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+    });
+    y = doc.lastAutoTable.finalY + 6;
+  }
+  if (hinweise.length) {
+    doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(0);
+    for (const h of hinweise) {
+      const t = doc.splitTextToSize(`• ${h}`, BREITE);
+      if (y + t.length * 4.4 > 262) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 20; }
+      doc.text(t, RAND, y); y += t.length * 4.4 + 1.5;
+    }
+    y += 3;
+  }
+  if (unterschrift) {
+    if (y > 235) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 30; }
+    y += 18;
+    doc.setDrawColor(120).setLineWidth(0.2).line(RAND, y, RAND + 75, y).line(RAND + BREITE - 75, y, RAND + BREITE, y);
+    doc.setFontSize(8).setTextColor(...grau).text('Datum, Unterschrift Auftraggeber', RAND, y + 4).text('Datum, Unterschrift Fachbetrieb', RAND + BREITE - 75, y + 4);
+    y += 12;
+  }
+  if (fussText) doc.setFontSize(8).setTextColor(...grau).text(doc.splitTextToSize(fussText, BREITE), RAND, Math.min(y + 2, 262));
+  if (doc.getNumberOfPages() === 1 && !abschnitte.some((a) => !a.text)) fusszeile(doc, betrieb, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname: `${dateiname}_${dateiTeil(anzeigeTitel(p)).slice(0, 40)}.pdf` };
+}
+
+export async function ausstattungPdf({ projekt, a, betrieb, kunde }) {
+  const N = { steckdosen: 'Steckdosen', licht: 'Lichtauslässe', daten: 'Datendosen', geraete: 'Gerätedosen', herd: 'Herd' };
+  return planungsPdf({
+    titel: 'Elektrische Ausstattung', projekt, betrieb, kunde, zusatz: [['Ausstattungswert', `${a.wert} – ${a.name}`]], dateiname: 'Ausstattung',
+    abschnitte: [
+      { text: 'Die Ausstattung richtet sich nach drei Stufen: 1 Mindestausstattung, 2 Standardausstattung, 3 Komfortausstattung (Richtwerte in Anlehnung an RAL-RG 678 und DIN 18015-2). Die Tabelle zeigt je Raum die geplante Anzahl und den Richtwert der gewählten Stufe.' },
+      { head: [['Raum', 'Fläche', 'Ausstattung geplant / Richtwert', 'Stand']], body: a.raeume.map((r) => [`${r.name}\n${r.artName}`, r.flaeche ? `${String(r.flaeche).replace('.', ',')} m²` : '', Object.keys(r.soll).map((f) => `${N[f]}: ${r.ist[f]} / ${r.soll[f]}`).join('\n'), r.ok ? 'erfüllt' : `fehlt: ${Object.entries(r.fehlt).map(([f, n]) => `${n} ${N[f]}`).join(', ')}`]), spalten: { 1: { cellWidth: 18, halign: 'right' }, 3: { cellWidth: 48 } } },
+    ],
+    fussText: 'Richtwerte zur Orientierung; vereinbart ist die Ausstattung laut Angebot.',
+  });
+}
+
+export async function rauchmelderPdf({ projekt, r, mitEmpfohlen = true, datum = '', betrieb, kunde }) {
+  const raeume = r.raeume.filter((x) => mitEmpfohlen || x.status === 'pflicht');
+  const n = raeume.reduce((s, x) => s + x.anzahl, 0);
+  return planungsPdf({
+    titel: 'Rauchwarnmelder – Übergabe', projekt, betrieb, kunde, dateiname: 'Rauchwarnmelder',
+    zusatz: [['Anzahl', `${n} Rauchwarnmelder (DIN EN 14604)`], ...(datum ? [['Montiert am', formatDatum(datum)]] : [])],
+    abschnitte: [
+      { head: [['Raum', 'Grund', 'Anzahl', 'Montiert', 'Funktion geprüft']], body: raeume.map((x) => [x.name, x.grund, String(x.anzahl), '', '']), spalten: { 2: { cellWidth: 16, halign: 'right' }, 3: { cellWidth: 26 }, 4: { cellWidth: 30 } } },
+    ],
+    hinweise: [
+      'Montage an der Decke, möglichst in Raummitte, mindestens 50 cm Abstand zu Wänden, Balken und Leuchten (DIN 14676).',
+      'Wartung mindestens einmal jährlich: Sichtprüfung, Raucheintrittsöffnungen, Warnsignal (DIN 14676-1). Batterie- bzw. Gerätetausch nach Herstellerangabe, spätestens nach 10 Jahren.',
+      `Pflicht nach Landesbauordnung (${r.land}): Schlafräume, Kinderzimmer, Flure als Rettungswege${['BE', 'BB'].includes(r.land) ? ', zusätzlich Aufenthaltsräume außer Küchen' : ''}. Wer für Einbau und Wartung zuständig ist, regelt die Landesbauordnung – keine Rechtsberatung.`,
+    ],
+    unterschrift: true,
+  });
+}
+
+export async function beleuchtungPdf({ projekt, plan, betrieb, kunde }) {
+  const de = (v) => String(v).replace('.', ',');
+  const rs = plan.raeume.filter((r) => !r.fehlt && !r.aus);
+  return planungsPdf({
+    titel: 'Beleuchtungsplanung', projekt, betrieb, kunde, dateiname: 'Beleuchtung',
+    zusatz: [['Leuchte', `${plan.leuchte.name}, ${plan.leuchte.lumen} lm, ${de(plan.leuchte.watt)} W`], ['Summe', `${plan.summe} Leuchten, ${de(plan.watt)} W`]],
+    abschnitte: [
+      { head: [['Raum', 'Fläche', 'Soll', 'Leuchten', 'Anordnung', 'erreicht', 'Leistung']], body: rs.map((r) => [r.name, `${de(r.flaeche)} m²`, `${r.e} lx`, String(r.n), `${r.raster.reihen} × ${r.raster.spalten}\nAbstand ${de(r.raster.abstandA)}/${de(r.raster.abstandB)} m\nRand ${de(r.raster.randA)}/${de(r.raster.randB)} m`, `ca. ${r.erreicht} lx`, `${de(r.wattGesamt)} W\n${de(r.wProM2)} W/m²`]), spalten: { 1: { halign: 'right', cellWidth: 18 }, 2: { halign: 'right', cellWidth: 16 }, 3: { halign: 'right', cellWidth: 18 }, 5: { halign: 'right', cellWidth: 20 }, 6: { halign: 'right', cellWidth: 20 } } },
+    ],
+    fussText: `Wirkungsgradverfahren n = E · A / (Φ · η · WF), Wartungsfaktor ${de(rs[0]?.wf ?? 0.8)}, η für LED-Direktleuchten bei heller Decke und Wänden; Sollwerte als Richtwerte in Anlehnung an DIN EN 12464-1 / ASR A3.4. Überschlägige Planung, keine lichttechnische Berechnung nach Herstellerdaten.`,
+  });
+}
+
+export async function datennetzPdf({ projekt, plan, betrieb, kunde }) {
+  return planungsPdf({
+    titel: 'Datennetz – Portplan', projekt, betrieb, kunde, dateiname: 'Datennetz',
+    zusatz: [['Netzwerkschrank', `${plan.schrank} HE, ${plan.felder} Patchfeld${plan.felder === 1 ? '' : 'er'}, Switch ${plan.switchAnzahl > 1 ? `${plan.switchAnzahl} × ` : ''}${plan.switchGroesse} Ports`], ['Ports', `${plan.belegt} belegt (${plan.dosen} Datendosen, ${plan.ap} Access-Points)`]],
+    abschnitte: [
+      { head: [['Patchfeld-Port', 'Bezeichnung (Dose und Patchfeld beschriften)', 'Geschoss', 'Raum']], body: plan.ports.map((x) => [`P${x.feld}-${String(x.port).padStart(2, '0')}`, x.bezeichnung, x.geschoss, x.raum]), spalten: { 0: { cellWidth: 26, fontStyle: 'bold' }, 2: { cellWidth: 28 } }, klein: true },
+      { head: [['Menge', 'Material']], body: plan.material.map((m) => [`${m.menge} ${m.einheit}`, m.bezeichnung]), spalten: { 0: { cellWidth: 22, halign: 'right' } } },
+    ],
+    hinweise: plan.hinweise,
+  });
+}

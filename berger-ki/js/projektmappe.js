@@ -69,6 +69,15 @@ export function mappeTeile(p, { akte = [], gewaehr = null, protokollTitel = () =
     if (!x.url) continue;
     t(`plan:${x.id}`, `Plan: ${x.titel || 'ohne Titel'}`, `${(x.pins || []).length} Markierungen`);
   }
+  // Elektroplanung (aus Leitungsbedarf und den Planern)
+  const lb = p.leitungsbedarf?.eingabe;
+  if (lb?.raeume?.length && p.verteilerplan) t('verteilerplan', 'Verteiler und Zählerschrank', 'Ansichten, Übersichtsschaltpläne, Legende');
+  if (p.leistungsbilanz) t('leistungsbilanz', 'Leistungsbilanz Hausanschluss', p.leistungsbilanz.strom ? `${String(p.leistungsbilanz.strom).replace('.', ',')} A je Außenleiter` : '');
+  if (p.beleuchtung?.summe) t('beleuchtung', 'Beleuchtungsplanung', `${p.beleuchtung.summe} Leuchten`);
+  if (p.rauchmelder?.anzahl) t('rauchmelder', 'Rauchwarnmelder – Übergabe', `${p.rauchmelder.anzahl} Melder`);
+  if (p.datennetz?.ports) t('datennetz', 'Datennetz – Portplan', `${p.datennetz.ports} Ports`);
+  if (lb?.raeume?.length && lb.ausstattungswert) t('ausstattung', 'Elektrische Ausstattung', `Ausstattungswert ${lb.ausstattungswert}`, false);
+  if (lb?.raeume?.length) t('raumbuch', 'Raumbuch', 'Höhen, Stromkreise und Leitungen je Raum', false);
   if (aufmassPositionen(p).length) t('aufmass', 'Aufmaßblatt', '', false);
   if (projektMengenAbgleich(p)?.abweichungen) t('mengen', 'Mengenaufstellung', 'Angebot gegen ausgeführt', false);
   if ((p.maengel || []).length) t('maengel', 'Mängelliste', `${p.maengel.length} Einträge`, false);
