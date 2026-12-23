@@ -31,9 +31,12 @@ export const EREIGNISSE = {
   einplanung: 'Ich wurde für einen Termin eingeplant',
   chat: 'Chat-Nachrichten zu Baustellen',
   aufgabe: 'Mir wurde eine Aufgabe zugewiesen',
+  morgen: 'Guten Morgen: kurze Übersicht über den Tag',
 };
 export const BUERO_EREIGNISSE = ['meldung', 'kunde', 'anfrage', 'aufgabe'];
-export const MITARBEITER_EREIGNISSE = ['einplanung', 'chat'];
+export const MITARBEITER_EREIGNISSE = ['einplanung', 'chat', 'morgen'];
+const MORGEN_TAGE = 7;
+const istTag = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
 const istBuero = (rolle) => ['admin', 'buero'].includes(rolle);
 // Stand der Abos: Abos von vor dem Chat (ohne stand) bekommen Chat-Nachrichten
 // mit, Abos von vor den Aufgaben (stand < 3) zugewiesene Aufgaben – bis jemand
@@ -420,6 +423,46 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
     async anBuero(bestand, n) {
       if (!bestand) return { gesendet: 0 };
       return verteile(bestand, (a) => istBuero(a.rolle) && (a.ereignisse || []).includes('kunde'), nachrichtAus(n));
+    },
+
+    /**
+     * Guten-Morgen-Übersicht: Die App legt die Zusammenfassung der nächsten Tage ab
+     * (sie kennt Termine, Fristen und Aufgaben); der tägliche Cron-Lauf verschickt
+     * den Eintrag des Tages an die Geräte dieser Person (Ereignis "morgen").
+     */
+    async morgenSpeichern(nutzer, body) {
+      const k = await mitglied(nutzer.uid);
+      const heute = istTag(body?.heute) ? body.heute : new Date(jetzt()).toISOString().slice(0, 10);
+      const tage = (Array.isArray(body?.tage) ? body.tage : [])
+        .filter((t) => istTag(t?.datum) && t.datum >= heute && kurz(t.titel, 80))
+        .slice(0, MORGEN_TAGE)
+        .map((t) => ({ datum: t.datum, ...nachrichtAus({ titel: t.titel, text: t.text, url: t.url, tag: 'morgen' }) }));
+      const pfad = `${INTERN}/${k.bestand}/morgen/${nutzer.uid}`;
+      if (!tage.length) { await db.loesche(pfad); return { ok: true, tage: 0 }; }
+      await db.setze(pfad, { uid: nutzer.uid, tage, aktualisiert: new Date(jetzt()).toISOString() });
+      return { ok: true, tage: tage.length };
+    },
+
+    /** Vom Cron-Lauf: Übersicht des Tages an jede Person schicken (nur einmal je Tag). */
+    async morgenVerteilen(bestand, heute) {
+      if (!bestand || !istTag(heute)) return { gesendet: 0, personen: 0 };
+      const eintraege = await db.liste(`${INTERN}/${bestand}/morgen`);
+      let gesendet = 0;
+      let personen = 0;
+      for (const e of eintraege.slice(0, 100)) {
+        const uid = String(e.uid || e.id || '');
+        const t = (e.tage || []).find((x) => x?.datum === heute);
+        if (!uid || !t) {
+          // nichts mehr für heute oder später: aufräumen
+          if (!(e.tage || []).some((x) => x?.datum >= heute)) await db.loesche(`${INTERN}/${bestand}/morgen/${e.id || uid}`).catch(() => {});
+          continue;
+        }
+        if (!(await einmal(bestand, `morgen-${uid.slice(0, 40)}-${heute}`))) continue;
+        const r = await verteile(bestand, (a) => a.uid === uid && (a.ereignisse || []).includes('morgen'), nachrichtAus({ ...t, tag: 'morgen' }));
+        gesendet += r.gesendet;
+        if (r.empfaenger) personen += 1;
+      }
+      return { gesendet, personen };
     },
 
     /** Formular-Worker meldet eine neue Website-Anfrage (geprüft am Dokument, nur einmal). */

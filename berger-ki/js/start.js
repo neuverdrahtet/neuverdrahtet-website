@@ -329,3 +329,134 @@ export function tageText(t) {
   if (t === -1) return 'seit gestern';
   return t < 0 ? `seit ${-t} Tagen` : `in ${t} Tagen`;
 }
+
+/**
+ * Guten-Morgen-Übersicht je Tag (für den Push um 6 Uhr). einsaetze: [{ zeit, titel, ort }],
+ * zusatz: kurze Hinweise („2 Rechnungen fällig“). Tage ohne alles entfallen.
+ */
+export function morgenNachricht({ datum, vorname = '', einsaetze = [], zusatz = [], url = '#/' }) {
+  const hinweise = zusatz.filter(Boolean);
+  if (!einsaetze.length && !hinweise.length) return null;
+  const sortiert = [...einsaetze].sort((a, b) => `${a.zeit || '99'}${a.titel}`.localeCompare(`${b.zeit || '99'}${b.titel}`));
+  const erster = sortiert[0];
+  const teile = [];
+  if (erster) {
+    const anzahl = `${sortiert.length} ${sortiert.length === 1 ? 'Einsatz' : 'Einsätze'}`;
+    const wo = [erster.titel, erster.ort].filter(Boolean).join(', ');
+    teile.push(`${anzahl}${erster.zeit ? ` – los geht's ${erster.zeit} Uhr` : ''}${wo ? `: ${wo}` : ''}${sortiert.length > 1 ? ` (+${sortiert.length - 1})` : ''}`);
+  } else teile.push('Heute nichts eingeplant');
+  return { datum, titel: `☀️ Guten Morgen${vorname ? `, ${vorname}` : ''}`, text: [...teile, ...hinweise].join(' · ').slice(0, 240), url };
+}
+
+/** Büro: Übersicht der nächsten Tage aus Woche, Eingangsrechnungen und Fristen. */
+export function morgenPlanBuero({ woche = [], belege = [], fristen = [], vorname = '', heute }) {
+  const n = (k, eins, mehr) => `${k} ${k === 1 ? eins : mehr}`;
+  return woche.map((d) => {
+    const ersterTag = d.datum === heute;
+    const zahlen = (belege || []).filter((b) => b && !b._geloescht && b.status !== 'bezahlt' && istIso(b.faelligAm) && (b.faelligAm === d.datum || (ersterTag && b.faelligAm < d.datum)));
+    const fr = fristen.filter((f) => f.datum === d.datum || (ersterTag && f.datum < d.datum));
+    const zusatz = [
+      d.feiertag ? `Feiertag: ${d.feiertag}` : '',
+      d.abwesend ? `${d.abwesend} abwesend` : '',
+      zahlen.length ? `${n(zahlen.length, 'Rechnung', 'Rechnungen')} zu zahlen` : '',
+      fr.length ? (fr.length === 1 ? `Frist: ${fr[0].titel}` : `${fr.length} Fristen`) : '',
+    ];
+    if ((d.wochenende || d.feiertag) && !d.anzahl) return null;
+    return morgenNachricht({ datum: d.datum, vorname, einsaetze: d.einsaetze.map((e) => ({ zeit: e.zeit, titel: e.kunde || e.titel, ort: e.ort })), zusatz, url: '#/' });
+  }).filter(Boolean);
+}
+
+/** Mitarbeiter: eigene Termine (Plantafel) und Baustellentermine der nächsten Tage. */
+export function morgenPlanMitarbeiter({ termine = [], baustellen = [], vorname = '', heute, tage = 7 }) {
+  const bMap = Object.fromEntries(baustellen.map((b) => [b.id, b]));
+  const ort = (b) => (b ? b.ort || [b.kunde?.plz, b.kunde?.ort].filter(Boolean).join(' ') : '');
+  return Array.from({ length: tage }, (_, i) => {
+    const datum = plusTageIso(heute, i);
+    const liste = [];
+    const verknuepft = new Set();
+    for (const t of termine) {
+      if (t._geloescht || t.status === 'storniert') continue;
+      const tag = String(t.start || '').slice(0, 10);
+      const ende = t.ende && t.ende > tag ? t.ende : tag;
+      if (!(tag <= datum && ende >= datum)) continue;
+      const b = bMap[t.kiProjektId];
+      liste.push({ zeit: tag === datum ? String(t.start).slice(11, 16) : '', titel: t.titel || b?.titel || 'Termin', ort: ort(b) || String(t.ort || '') });
+      verknuepft.add(t.id);
+    }
+    for (const b of baustellen) {
+      for (const t of b.termine || []) {
+        if (t.datum !== datum || (t.tafelTerminId && verknuepft.has(t.tafelTerminId))) continue;
+        liste.push({ zeit: t.von || '', titel: t.titel || b.titel, ort: ort(b) });
+      }
+    }
+    return morgenNachricht({ datum, vorname, einsaetze: liste, url: '#/' });
+  }).filter(Boolean);
+}
+
+/** Bereiche der Startseite „Heute“ (Spalte haupt = links/oben, seite = rechts/unten). */
+export const START_BEREICHE = [
+  { id: 'zahlen', name: 'Zahlen des Tages', spalte: 'oben' },
+  { id: 'braucht', name: 'Braucht dich', spalte: 'haupt' },
+  { id: 'baustelle', name: 'Heute auf der Baustelle (Karte, Team)', spalte: 'haupt' },
+  { id: 'woche', name: 'Nächste 7 Tage', spalte: 'haupt' },
+  { id: 'angebote', name: 'Offene Angebote', spalte: 'seite' },
+  { id: 'rechnungen', name: 'Offene Rechnungen', spalte: 'seite' },
+  { id: 'eingang', name: 'Eingang & Bestellungen', spalte: 'seite' },
+  { id: 'fristen', name: 'Fristen', spalte: 'seite' },
+  { id: 'termine', name: 'Termine', spalte: 'seite' },
+];
+
+/**
+ * Gespeicherte Anpassung ({ reihenfolge: [ids], aus: [ids] }) auf die bekannten
+ * Bereiche anwenden; Unbekanntes fällt weg, neue Bereiche kommen ans Ende ihrer Spalte.
+ */
+export function startLayout(gespeichert = {}) {
+  const ids = START_BEREICHE.map((b) => b.id);
+  const reihe = (Array.isArray(gespeichert?.reihenfolge) ? gespeichert.reihenfolge : []).filter((id, i, a) => ids.includes(id) && a.indexOf(id) === i);
+  const aus = new Set((Array.isArray(gespeichert?.aus) ? gespeichert.aus : []).filter((id) => ids.includes(id)));
+  const sortiert = [...reihe, ...ids.filter((id) => !reihe.includes(id))].map((id) => START_BEREICHE.find((b) => b.id === id));
+  const alle = sortiert.map((b) => ({ ...b, an: !aus.has(b.id) }));
+  return {
+    alle,
+    an: (id) => !aus.has(id),
+    haupt: alle.filter((b) => b.spalte === 'haupt' && b.an).map((b) => b.id),
+    seite: alle.filter((b) => b.spalte === 'seite' && b.an).map((b) => b.id),
+    geaendert: reihe.length > 0 || aus.size > 0,
+  };
+}
+
+/** Bereich innerhalb seiner Spalte um eins nach oben (-1) oder unten (+1) schieben. */
+export function startVerschieben(reihenfolge, id, richtung) {
+  const liste = [...reihenfolge];
+  const b = START_BEREICHE.find((x) => x.id === id);
+  if (!b) return liste;
+  const gleicheSpalte = liste.filter((x) => START_BEREICHE.find((y) => y.id === x)?.spalte === b.spalte);
+  const i = gleicheSpalte.indexOf(id);
+  const j = i + richtung;
+  if (i < 0 || j < 0 || j >= gleicheSpalte.length) return liste;
+  const a = liste.indexOf(gleicheSpalte[i]);
+  const c = liste.indexOf(gleicheSpalte[j]);
+  [liste[a], liste[c]] = [liste[c], liste[a]];
+  return liste;
+}
+
+/**
+ * Jahresziel (Umsatz netto): Stand, Soll bis heute (gleichmäßig übers Jahr),
+ * was noch fehlt und wie viel dafür je verbleibendem Monat nötig ist.
+ */
+export function jahresziel({ ziel = 0, umsatz = 0, heute }) {
+  const z = Math.max(0, Number(ziel) || 0);
+  if (!z || !istIso(heute)) return null;
+  const j = Number(heute.slice(0, 4));
+  const m = Number(heute.slice(5, 7));
+  const tagImJahr = Math.round((Date.UTC(j, m - 1, Number(heute.slice(8, 10))) - Date.UTC(j, 0, 1)) / 864e5) + 1;
+  const tageJahr = (j % 4 === 0 && j % 100 !== 0) || j % 400 === 0 ? 366 : 365;
+  const u = Math.max(0, Number(umsatz) || 0);
+  const soll = Math.round((z * tagImJahr) / tageJahr * 100) / 100;
+  const fehlt = Math.max(0, Math.round((z - u) * 100) / 100);
+  const restMonate = 12 - m + 1;
+  return {
+    ziel: z, umsatz: u, anteil: Math.min(1, u / z), prozent: Math.round((u / z) * 100), soll, sollAnteil: Math.min(1, soll / z),
+    vorsprung: Math.round((u - soll) * 100) / 100, fehlt, restMonate, proMonat: fehlt ? Math.ceil(fehlt / restMonate) : 0, erreicht: u >= z, jahr: j,
+  };
+}

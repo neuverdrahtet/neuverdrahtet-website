@@ -246,7 +246,7 @@ await pruefe('B12: IDS-Connect-Rücksprung vom Shop ohne Login, nur an neuverdra
   assert(!(await boese.text()).includes('boese.example'), 'keine fremde Weiterleitung');
 });
 
-await pruefe('B13: Push - Mitarbeiter darf Benachrichtigungen (Einplanung, Chat), Kunde nicht; Ablage in bergerKiIntern', async () => {
+await pruefe('B13: Push - Mitarbeiter darf Benachrichtigungen (Einplanung, Chat, Guten Morgen), Kunde nicht; Ablage in bergerKiIntern', async () => {
   const schl = await worker.fetch(anfrage('/berger-ki/api/push/schluessel', { method: 'GET' }), ENV);
   assert(schl.status === 200, `Schlüssel ${schl.status}`);
   assert(Buffer.from((await schl.json()).publicKey, 'base64url').length === 65, 'VAPID-Schlüssel');
@@ -255,7 +255,7 @@ await pruefe('B13: Push - Mitarbeiter darf Benachrichtigungen (Einplanung, Chat)
   const ma = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('mitarbeiter-1'), body: { subscription } }), ENV);
   assert(ma.status === 200, `Mitarbeiter ${ma.status} ${await ma.clone().text()}`);
   const d = await ma.json();
-  assert(JSON.stringify(d.ereignisse) === '["einplanung","chat"]', `Ereignisse ${JSON.stringify(d.ereignisse)}`);
+  assert(JSON.stringify(d.ereignisse) === '["einplanung","chat","morgen"]', `Ereignisse ${JSON.stringify(d.ereignisse)}`);
   assert([...intern.keys()].some((k) => k.startsWith('bergerKiIntern/gemeinsam/abos/')), 'Abo im gemeinsamen Bestand');
   const kd = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('kunde-1'), body: { subscription } }), ENV);
   assert(kd.status === 403, `Kunde erwartet 403, war ${kd.status}`);
@@ -278,6 +278,19 @@ await pruefe('B13b: Push - Aufgabe zuweisen geht nur vom Büro und nur an die zu
   assert((await keiner.json()).empfaenger === 0, 'Mitarbeiter-Geräte bekommen keine Büro-Aufgaben');
   const ma = await senden('mitarbeiter-1', { empfaengerUid: 'admin-1' });
   assert(ma.status === 403, `Mitarbeiter darf nicht zuweisen: ${ma.status}`);
+});
+
+await pruefe('B13c: Guten Morgen - App legt Übersicht ab, der tägliche Cron-Lauf schickt den Tag an das Gerät', async () => {
+  const heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+  const r = await worker.fetch(anfrage('/berger-ki/api/push/morgen', { tok: await idToken('mitarbeiter-1'), body: { heute, tage: [{ datum: heute, titel: '☀️ Guten Morgen', text: '1 Einsatz', url: '#/' }] } }), ENV);
+  assert(r.status === 200, `Ablage ${r.status} ${await r.clone().text()}`);
+  assert([...intern.keys()].some((k) => k === 'bergerKiIntern/gemeinsam/morgen/mitarbeiter-1'), 'Übersicht in bergerKiIntern');
+  const vorher = protokoll.length;
+  const laeufe = [];
+  await worker.scheduled({ cron: '0 5 * * *' }, ENV, { waitUntil: (p) => laeufe.push(p) });
+  await Promise.allSettled(laeufe);
+  assert(protokoll.slice(vorher).some((u) => u.endsWith('/fcm/send/test-1')), 'Push an das Gerät des Mitarbeiters');
+  assert([...intern.keys()].some((k) => k.startsWith(`bergerKiIntern/gemeinsam/gemeldet/morgen-mitarbeiter-1-${heute}`)), 'nur einmal am Tag');
 });
 
 await pruefe('B14: Online bezahlen - Stripe verbinden nur Admin/Büro, Schlüssel in bergerKiIntern, Kundenseite ohne Login', async () => {

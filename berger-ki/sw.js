@@ -2,7 +2,7 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v89';
+const CACHE = 'kk-v90';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg',
@@ -17,9 +17,9 @@ const DATEIEN = [
   './js/verrechnungssatz.js',
   './js/sepa.js', './js/projektmappe.js', './js/belegsprache.js', './js/zufriedenheit.js', './js/kunde-umfrage.js', './js/kundeninfo.js',
   './js/bewertung.js',
-  './js/config.js', './js/datanorm.js', './js/datev.js', './js/eingang.js', './js/erechnung.js', './js/gaeb.js', './js/geraete.js', './js/girocode.js',
+  './js/config.js', './js/datanorm.js', './js/datev.js', './js/eingang.js', './js/erechnung.js', './js/erechnung-lesen.js', './js/gaeb.js', './js/geraete.js', './js/girocode.js',
   './js/gobd.js', './js/ids.js', './js/import.js', './js/inventar.js', './js/kalender.js', './js/ki.js', './js/kunde-angebot.js',
-  './js/kunde-portal.js', './js/kunde-rechnung.js', './js/kunde-termin.js', './js/links.js', './js/logik.js', './js/lohn.js', './js/mail.js', './js/markieren.js', './js/offline.js', './js/pdf.js', './js/plantafel.js', './js/start.js', './js/karte.js', './js/artikel.js',
+  './js/kunde-portal.js', './js/kunde-rechnung.js', './js/kunde-termin.js', './js/links.js', './js/logik.js', './js/lohn.js', './js/mail.js', './js/markieren.js', './js/offline.js', './js/pdf.js', './js/plantafel.js', './js/start.js', './js/karte.js', './js/thema.js', './js/artikel.js',
   './js/plattform.js', './js/portal.js', './js/postfach.js', './js/push.js', './js/prompts.js', './js/protokolle.js', './js/pruefung.js', './js/store.js',
   './js/csvimport.js', './js/gliederung.js', './js/team-zugang.js', './js/team.js', './js/terminwahl.js', './js/texte.js', './js/ui.js', './js/umzug.js', './js/unterschrift.js', './js/zahllink.js',
   './js/verbindungen.js', './js/versand.js', './js/vertraege.js', './js/zugferd.js',

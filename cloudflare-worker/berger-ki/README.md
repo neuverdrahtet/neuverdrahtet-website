@@ -36,6 +36,12 @@ nicht heran. Rolle und Mitarbeiter liefert `pushKonto()` in `../worker.js`
 (wie die Rollenprüfung: `bergerKiKonten`, sonst Werkora `users`). Mitarbeiter
 und Techniker dürfen Push nutzen, die KI weiterhin nicht.
 
+„Guten Morgen“: Die App legt die Übersicht der nächsten Tage unter
+`bergerKiIntern/gemeinsam/morgen/{uid}` ab (`/berger-ki/api/push/morgen`). Der
+bestehende tägliche Cron-Trigger dieses Workers (05:00 UTC, siehe `scheduled()`
+in `../worker.js`) ruft `runBergerKiMorgen()` auf und verschickt den Tag an die
+Geräte, die „Guten Morgen“ eingeschaltet haben – kein zusätzlicher Trigger.
+
 „Neue Anfrage“: Der Formular-Worker `neuverdrahtet-kostenschaetzer` ruft nach dem
 Speichern der Anfrage `/berger-ki/api/push/anfrage` über die Service-Bindung
 `KI_ANGEBOTE` auf (siehe dessen `wrangler.toml`).
