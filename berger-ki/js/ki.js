@@ -78,6 +78,8 @@ export const ki = {
   aufmass: ({ text, einheit, bezeichnung }) => anfrage('/api/aufmass', { method: 'POST', body: { text, einheit, bezeichnung } }),
   /** Belegtexte ins Englische übersetzen (Liste rein, gleich lange Liste raus; zählt nicht zum Kontingent). */
   uebersetzen: ({ texte }) => anfrage('/api/uebersetzen', { method: 'POST', body: { texte } }),
+  gliederung: ({ positionen, beschreibung }) => anfrage('/api/gliederung', { method: 'POST', body: { positionen, beschreibung } }),
+  spalten: ({ art, felder, kopf, beispiele }) => anfrage('/api/spalten', { method: 'POST', body: { art, felder, kopf, beispiele } }),
   /** Lieferanten-Preisliste auslesen: { datei } (Foto/PDF als data:-URL) oder { text } (Tabelle); zählt nicht zum Kontingent. */
   preisliste: ({ datei, text }) => anfrage('/api/preisliste', { method: 'POST', body: datei ? { datei } : { text } }),
   fragen: ({ beschreibung, ort, bilder, gewerke }) => anfrage('/api/fragen', { method: 'POST', body: { beschreibung, ort, bilder, gewerke } }),

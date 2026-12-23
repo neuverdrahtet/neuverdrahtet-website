@@ -229,6 +229,83 @@ export function normalisiereAufmass(r) {
   return { zeilen, hinweis: kurz(r?.hinweis, 300) };
 }
 
+// ---- Angebotsgliederung: Positionen Titeln (Räume/Bauabschnitte) zuordnen ----
+export const GLIEDERUNG_MAX = 300;
+export const OHNE_TITEL = 'Weitere Leistungen';
+
+export function gliederungSystem() {
+  return `Du gliederst die Positionen eines Angebots eines deutschen Handwerksbetriebs (Elektro, Sanitär, Heizung, Bau) in Titel, wie sie im Angebot als Zwischenüberschriften mit Zwischensumme stehen.
+
+Regeln:
+- Gliedere bevorzugt nach Räumen oder Bereichen (z. B. "Küche", "Bad OG", "Zählerplatz & Verteilung", "Außenbereich"), sonst nach Bauabschnitten oder Gewerken (z. B. "Rohinstallation", "Feininstallation", "Prüfung & Inbetriebnahme").
+- 2 bis 12 Titel, kurz (höchstens 40 Zeichen), in sinnvoller Reihenfolge (Ablauf auf der Baustelle oder vom Hausanschluss nach außen).
+- Jede Position genau einem Titel zuordnen (nr = Positionsnummer aus der Liste). Allgemeines wie Anfahrt, Baustelleneinrichtung, Entsorgung, Messungen und Dokumentation unter "Allgemeine Leistungen" am Ende.
+- Arbeitszeit und Material, die zu einem Raum gehören, unter denselben Titel.
+- Keine Positionen erfinden, nichts umbenennen.`;
+}
+
+export function gliederungText({ positionen = [], beschreibung = '' }) {
+  const zeilen = positionen.slice(0, GLIEDERUNG_MAX).map((p, i) => `${i + 1}. [${kurz(p?.art, 20) || 'position'}${p?.gewerk ? `, ${kurz(p.gewerk, 40)}` : ''}] ${kurz(p?.bezeichnung, 200)}${p?.beschreibung ? ` – ${kurz(p.beschreibung, 300)}` : ''}`);
+  return `${beschreibung ? `Auftrag: ${kurz(beschreibung, 2000)}\n\n` : ''}Positionen:\n${zeilen.join('\n')}`;
+}
+
+/** { titel: [...], zuordnung: [Titel je Position] } – jede Position bekommt einen gültigen Titel. */
+export function normalisiereGliederung(r, anzahl) {
+  const titel = [...new Set((Array.isArray(r?.titel) ? r.titel : []).map((t) => kurz(t, 80)).filter(Boolean))].slice(0, 12);
+  const zuordnung = Array(anzahl).fill('');
+  for (const z of Array.isArray(r?.zuordnung) ? r.zuordnung : []) {
+    const i = Math.round(Number(z?.nr)) - 1;
+    const t = kurz(z?.titel, 80);
+    if (i >= 0 && i < anzahl && t) {
+      if (!titel.includes(t) && titel.length < 12) titel.push(t);
+      if (titel.includes(t)) zuordnung[i] = t;
+    }
+  }
+  if (titel.length < 2 && new Set(zuordnung.filter(Boolean)).size < 2) throw new Error('Die KI hat keine sinnvolle Gliederung gefunden – bitte die Titel selbst anlegen.');
+  // Lücken: Titel der Nachbarposition
+  const fertig = zuordnung.map((t, i) => {
+    if (t) return t;
+    for (let d = 1; d < anzahl; d++) { if (zuordnung[i - d]) return zuordnung[i - d]; if (zuordnung[i + d]) return zuordnung[i + d]; }
+    return OHNE_TITEL;
+  });
+  return { titel: titel.filter((t) => fertig.includes(t)), zuordnung: fertig };
+}
+
+// ---- CSV-Import: Spalten den Feldern zuordnen ----
+export function spaltenSystem() {
+  return `Du ordnest die Spalten einer CSV-Datei, die ein deutscher Handwerksbetrieb importieren will (Kunden oder Artikel/Leistungen, oft Export aus Excel oder anderer Software), den Feldern der Zielsoftware zu.
+
+Regeln:
+- Nutze Spaltennamen (auch Abkürzungen, Tippfehler, Englisch) und die Beispielwerte bzw. ihre Beschreibung.
+- Jedes Feld höchstens einer Spalte, jede Spalte höchstens einem Feld zuordnen. spalte = Spaltennummer aus der Liste.
+- Nur sichere Zuordnungen; unklare Spalten weglassen. Lieber eine Spalte nicht zuordnen als falsch.
+- Bei Kunden: eine Spalte mit vollem Namen ("Erika Muster" oder "Muster, Erika") ist "name", nicht "nachname". "Straße" kann die Hausnummer enthalten.`;
+}
+
+export function spaltenText({ art, felder = [], kopf = [], beispiele = [] }) {
+  const f = felder.slice(0, 30).map(([k, t]) => `- ${kurz(k, 20)}: ${kurz(t, 60)}`).join('\n');
+  const spalten = kopf.slice(0, 60).map((k, i) => {
+    const werte = beispiele.slice(0, 5).map((z) => kurz(z?.[i], 80)).filter(Boolean);
+    return `${i + 1}. "${kurz(k, 80) || '(ohne Namen)'}"${werte.length ? ` – Beispiele: ${werte.map((w) => `"${w}"`).join(', ')}` : ''}`;
+  }).join('\n');
+  return `Import: ${art === 'artikel' ? 'Artikel und Leistungen' : 'Kunden'}\n\nFelder:\n${f}\n\nSpalten:\n${spalten}`;
+}
+
+/** { zuordnung: { feld: spaltenIndex } } – nur bekannte Felder, jede Spalte einmal. */
+export function normalisiereSpalten(r, { felder = [], spalten = 0 } = {}) {
+  const erlaubt = new Set(felder.map(([k]) => k));
+  const zuordnung = {};
+  const belegt = new Set();
+  for (const z of Array.isArray(r?.zuordnung) ? r.zuordnung : []) {
+    const feld = String(z?.feld || '');
+    const i = Math.round(Number(z?.spalte)) - 1;
+    if (!erlaubt.has(feld) || feld in zuordnung || !(i >= 0 && i < spalten) || belegt.has(i)) continue;
+    zuordnung[feld] = i;
+    belegt.add(i);
+  }
+  return { zuordnung };
+}
+
 // ---- Belegtexte übersetzen (Angebot/Rechnung auf Englisch) ----
 export const UEBERSETZEN_MAX = 150;
 

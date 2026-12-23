@@ -8,6 +8,8 @@
 //   POST /api/beleg        -> Eingangsrechnung aus Foto/PDF auslesen (zählt nicht)
 //   POST /api/aufmass      -> angesagte Maße in Aufmaß-Zeilen umwandeln (zählt nicht)
 //   POST /api/preisliste   -> Lieferanten-Preisliste (Foto/PDF/Tabellentext) auslesen (zählt nicht)
+//   POST /api/gliederung   -> Angebotspositionen Titeln (Räume/Bauabschnitte) zuordnen (zählt nicht)
+//   POST /api/spalten      -> CSV-Spalten den Feldern (Kunden/Artikel) zuordnen (zählt nicht)
 //   POST /api/abo/checkout -> { url } Stripe-Checkout für das Pro-Abo
 //   POST /api/abo/portal   -> { url } Stripe-Kundenportal (Abo kündigen, Zahlungsart)
 //   POST /api/stripe/webhook (ohne Login, Stripe-Signatur) -> setzt pro:<uid> im KV
@@ -38,6 +40,8 @@ import {
   aufmassSystem, aufmassText, normalisiereAufmass,
   preislisteSystem, normalisierePreisliste,
   uebersetzungSystem, uebersetzungText, normalisiereUebersetzung, UEBERSETZEN_MAX,
+  gliederungSystem, gliederungText, normalisiereGliederung, GLIEDERUNG_MAX,
+  spaltenSystem, spaltenText, normalisiereSpalten,
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
@@ -383,6 +387,25 @@ const UEBERSETZUNG_SCHEMA = {
   additionalProperties: false,
 };
 
+const GLIEDERUNG_SCHEMA = {
+  type: 'object',
+  properties: {
+    titel: { type: 'array', items: { type: 'string' } },
+    zuordnung: { type: 'array', items: { type: 'object', properties: { nr: { type: 'integer' }, titel: { type: 'string' } }, required: ['nr', 'titel'], additionalProperties: false } },
+  },
+  required: ['titel', 'zuordnung'],
+  additionalProperties: false,
+};
+
+const SPALTEN_SCHEMA = {
+  type: 'object',
+  properties: {
+    zuordnung: { type: 'array', items: { type: 'object', properties: { feld: { type: 'string' }, spalte: { type: 'integer' } }, required: ['feld', 'spalte'], additionalProperties: false } },
+  },
+  required: ['zuordnung'],
+  additionalProperties: false,
+};
+
 const AUFMASS_SCHEMA = {
   type: 'object',
   properties: {
@@ -517,6 +540,36 @@ export async function erzeugeAufmass({ apiKey, model, text, einheit, bezeichnung
     },
   });
   return normalisiereAufmass(jsonAusAntwort(data));
+}
+
+export async function erzeugeGliederung({ apiKey, model, positionen, beschreibung, fetchFn }) {
+  const data = await anthropic({
+    apiKey,
+    fetchFn,
+    body: {
+      model,
+      max_tokens: 8000,
+      system: gliederungSystem(),
+      messages: [{ role: 'user', content: [{ type: 'text', text: gliederungText({ positionen, beschreibung }) }] }],
+      output_config: { format: { type: 'json_schema', schema: GLIEDERUNG_SCHEMA } },
+    },
+  });
+  return normalisiereGliederung(jsonAusAntwort(data), positionen.length);
+}
+
+export async function erzeugeSpalten({ apiKey, model, art, felder, kopf, beispiele, fetchFn }) {
+  const data = await anthropic({
+    apiKey,
+    fetchFn,
+    body: {
+      model,
+      max_tokens: 2000,
+      system: spaltenSystem(),
+      messages: [{ role: 'user', content: [{ type: 'text', text: spaltenText({ art, felder, kopf, beispiele }) }] }],
+      output_config: { format: { type: 'json_schema', schema: SPALTEN_SCHEMA } },
+    },
+  });
+  return normalisiereSpalten(jsonAusAntwort(data), { felder, spalten: kopf.length });
 }
 
 export async function erzeugeUebersetzung({ apiKey, model, texte, fetchFn }) {
@@ -790,7 +843,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       try { body = JSON.parse((await request.text()).slice(0, 4096) || '{}'); } catch { body = {}; }
       return json(200, await (pfad === '/api/abo/checkout' ? aboCheckout : aboPortal)(env, nutzer, body, fetchFn), headers);
     }
-    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg', '/api/aufmass', '/api/preisliste', '/api/uebersetzen'].includes(pfad)) {
+    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg', '/api/aufmass', '/api/preisliste', '/api/uebersetzen', '/api/gliederung', '/api/spalten'].includes(pfad)) {
       return json(404, { error: 'Nicht gefunden.' }, headers);
     }
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BODY_BYTES) return json(413, { error: 'Anfrage zu groß (Fotos verkleinern).' }, headers);
@@ -818,6 +871,27 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
       await pruefeFragenLimit(env, nutzer.uid);
       return json(200, await erzeugeUebersetzung({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, texte, fetchFn }), headers);
+    }
+    if (pfad === '/api/gliederung') {
+      const zeichen = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+      const positionen = (Array.isArray(body.positionen) ? body.positionen : []).slice(0, GLIEDERUNG_MAX + 1)
+        .map((p) => ({ bezeichnung: zeichen(p?.bezeichnung, 200), beschreibung: zeichen(p?.beschreibung, 300), art: zeichen(p?.art, 20), gewerk: zeichen(p?.gewerk, 40) }));
+      if (positionen.length < 2) return json(400, { error: 'Für eine Gliederung braucht es mindestens zwei Positionen.' }, headers);
+      if (positionen.length > GLIEDERUNG_MAX) return json(400, { error: `Höchstens ${GLIEDERUNG_MAX} Positionen.` }, headers);
+      if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
+      await pruefeFragenLimit(env, nutzer.uid);
+      return json(200, await erzeugeGliederung({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, positionen, beschreibung: zeichen(body.beschreibung, 2000), fetchFn }), headers);
+    }
+    if (pfad === '/api/spalten') {
+      const zeichen = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+      const felder = (Array.isArray(body.felder) ? body.felder : []).slice(0, 30)
+        .filter((f) => Array.isArray(f) && /^[a-zA-Z]{2,20}$/.test(f[0])).map((f) => [f[0], zeichen(f[1], 60)]);
+      const kopf = (Array.isArray(body.kopf) ? body.kopf : []).slice(0, 60).map((k) => zeichen(k, 80));
+      const beispiele = (Array.isArray(body.beispiele) ? body.beispiele : []).slice(0, 5).map((z) => (Array.isArray(z) ? z.slice(0, 60).map((v) => zeichen(v, 80)) : []));
+      if (!felder.length || !kopf.length) return json(400, { error: 'Felder und Spalten fehlen.' }, headers);
+      if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
+      await pruefeFragenLimit(env, nutzer.uid);
+      return json(200, await erzeugeSpalten({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, art: body.art === 'artikel' ? 'artikel' : 'kunden', felder, kopf, beispiele, fetchFn }), headers);
     }
     if (pfad === '/api/aufmass') {
       const ansage = typeof body.text === 'string' ? body.text.trim().slice(0, 4000) : '';

@@ -9103,7 +9103,7 @@ function gliederungSheet(p, entwurf = null) {
     <h3>Gliederung</h3>
     <p class="mute" style="margin-top:-8px">Titel mit Zwischensummen für Angebot, Kundenlink, PDF, Rechnung und Lexware. Ohne Titel wird wie bisher nach Arbeit, Material und Sonstigem gegliedert.</p>
     ${gesperrt ? '<p class="zahl-status warn"><span>Das Angebot ist schon unterschrieben – das unterschriebene PDF bleibt unverändert. Die Gliederung gilt für Rechnung und neue Ausdrucke.</span></p>' : ''}
-    <button type="button" class="btn sekundaer block" id="gl-vorschlag" style="margin-bottom:10px">✨ Vorschlag nach Räumen</button>
+    <button type="button" class="btn sekundaer block" id="gl-vorschlag" style="margin-bottom:10px">✨ Vorschlag mit KI</button>
     <form class="reihe" id="gl-neu" style="margin-bottom:12px">
       <input name="titel" maxlength="80" placeholder="Neuer Titel, z. B. Küche" aria-label="Neuer Titel" style="flex:1;min-width:0">
       <button type="submit" class="btn sekundaer">＋ Titel</button>
@@ -9113,11 +9113,29 @@ function gliederungSheet(p, entwurf = null) {
     <button type="button" class="btn block" id="gl-speichern" style="margin-top:14px">Gliederung speichern</button>
     <button type="button" class="btn sekundaer block" id="gl-weg" style="margin-top:8px">Gliederung entfernen</button>`);
   zeichne();
-  s.querySelector('#gl-vorschlag').addEventListener('click', () => {
-    const v = gliederungVorschlag(liste);
-    if (!v) { toast('Kein Vorschlag möglich – in den Positionen sind keine unterschiedlichen Räume oder Gewerke erkennbar. Lege die Titel bitte selbst an.'); return; }
+  s.querySelector('#gl-vorschlag').addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    btn.textContent = '✨ KI gliedert …';
+    let v = null;
+    let quelle = 'KI';
+    try {
+      v = await ki.gliederung({
+        positionen: liste.map((ps) => ({ bezeichnung: ps.bezeichnung || '', beschreibung: ps.beschreibung || '', art: artVon(ps), gewerk: ps.gewerk || '' })),
+        beschreibung: String(p.beschreibung || '').slice(0, 2000),
+      });
+    } catch (err) {
+      // Ohne KI (offline, Kontingent, Fehler): Vorschlag nach Regeln
+      v = gliederungVorschlag(liste);
+      quelle = 'Regeln';
+      if (!v) toast(`KI nicht erreichbar (${err.message}) und kein Vorschlag nach Räumen möglich – lege die Titel bitte selbst an.`, 'fehler');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '✨ Vorschlag mit KI';
+    }
+    if (!v) return;
     liste = gliederungAnwenden(liste, v.zuordnung, v.titel);
-    toast(`Vorschlag: ${v.titel.length} Titel – bitte prüfen und speichern`, 'ok');
+    toast(`Vorschlag ${quelle === 'KI' ? 'der KI' : 'nach Räumen (ohne KI)'}: ${titelListe(liste).length} Titel – bitte prüfen und speichern`, 'ok');
     zeichne();
   });
   s.querySelector('#gl-neu').addEventListener('submit', (ev) => {
@@ -14263,7 +14281,29 @@ function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei =
 // ---------------------------------------------------------------------------
 // CSV-Import: Kunden und Artikel/Leistungen (Logik in csvimport.js)
 // ---------------------------------------------------------------------------
-const csvStand = { art: 'kunden', datei: '', tabelle: null, zuordnung: {}, modus: 'ueberspringen' };
+const csvStand = { art: 'kunden', datei: '', tabelle: null, zuordnung: {}, modus: 'ueberspringen', kiLaeuft: false };
+
+/** Spalten, die die Regeln nicht erkannt haben, von der KI zuordnen lassen (Kundenwerte nur als Form). */
+async function csvKiZuordnung(m, { meldenOhneTreffer = false } = {}) {
+  const st = csvStand;
+  const tab = st.tabelle;
+  if (!tab || st.kiLaeuft || Object.keys(st.zuordnung).length >= tab.kopf.length) return;
+  st.kiLaeuft = true;
+  if (plattform.pfad().includes('csvimport')) route();
+  try {
+    const r = await ki.spalten(m.spaltenAnfrage(st.art, tab.kopf, tab.zeilen));
+    if (st.tabelle !== tab) return; // inzwischen andere Datei
+    const { zuordnung, dazu } = m.zuordnungZusammen(st.zuordnung, r.zuordnung);
+    st.zuordnung = zuordnung;
+    if (dazu) toast(`KI hat ${dazu} weitere Spalte${dazu === 1 ? '' : 'n'} zugeordnet – bitte kurz prüfen`, 'ok');
+    else if (meldenOhneTreffer) toast('Die KI hat keine weiteren sicheren Zuordnungen gefunden.');
+  } catch (err) {
+    if (meldenOhneTreffer) toast(`KI nicht erreichbar: ${err.message}`, 'fehler');
+  } finally {
+    st.kiLaeuft = false;
+    if (plattform.pfad().includes('csvimport')) route();
+  }
+}
 
 async function renderCsvImport() {
   const st = csvStand;
@@ -14292,6 +14332,7 @@ async function renderCsvImport() {
     ${st.tabelle ? `
       <p class="mute klein" style="margin-top:12px">${esc(st.datei)} · ${st.tabelle.zeilen.length} Zeile${st.tabelle.zeilen.length === 1 ? '' : 'n'}</p>
       <div class="label"><span>Spalten zuordnen</span><span>${Object.keys(st.zuordnung).length} erkannt</span></div>
+      ${Object.keys(st.zuordnung).length < st.tabelle.kopf.length ? `<button type="button" class="btn sekundaer block" id="csv-ki" style="margin-bottom:8px" ${st.kiLaeuft ? 'disabled' : ''}>${st.kiLaeuft ? '✨ KI ordnet zu …' : '✨ Übrige Spalten mit KI zuordnen'}</button>` : ''}
       <div class="karte" style="padding:8px 14px">
         ${art.felder.map(([feld, titel]) => `<label class="feld" style="margin:6px 0"><span>${esc(titel)}</span><select data-csv-feld="${feld}">
           <option value="">– nicht übernehmen –</option>
@@ -14327,8 +14368,10 @@ async function renderCsvImport() {
       const tabelle = m.leseTabelle(dekodiere(new Uint8Array(await f.arrayBuffer())));
       Object.assign(st, { datei: f.name, tabelle, zuordnung: m.spaltenZuordnen(tabelle.kopf, tabelle.zeilen, st.art), modus: 'ueberspringen' });
       route();
+      csvKiZuordnung(m);
     } catch (err) { toast(err.message, 'fehler'); }
   });
+  view.querySelector('#csv-ki')?.addEventListener('click', () => csvKiZuordnung(m, { meldenOhneTreffer: true }));
   view.querySelectorAll('[data-csv-feld]').forEach((sel) => sel.addEventListener('change', () => {
     const feld = sel.dataset.csvFeld;
     if (sel.value === '') delete st.zuordnung[feld];
