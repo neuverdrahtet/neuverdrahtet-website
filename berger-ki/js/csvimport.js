@@ -208,6 +208,46 @@ export function artikelVorschau(zeilen = [], zuordnung = {}, vorhandene = []) {
   });
 }
 
+/**
+ * Daten für die KI-Spaltenzuordnung. Bei Kunden gehen keine echten Werte
+ * raus, nur ihre Form ("E-Mail-Adresse", "5-stellige Zahl" …) – Artikel
+ * dürfen als Beispiel mit.
+ */
+export function spaltenAnfrage(art, kopf = [], zeilen = []) {
+  const form = (v) => {
+    const t = String(v ?? '').trim();
+    if (!t) return '';
+    if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(t)) return '(E-Mail-Adresse)';
+    if (/^(herr|frau|hr\.?|fr\.?|firma|divers|mr\.?|mrs\.?|ms\.?)$/i.test(t)) return t;
+    if (/^\d{5}$/.test(t)) return '(5-stellige Zahl)';
+    if (/^\d{5}\s+\S/.test(t)) return '(PLZ und Ort)';
+    if (/^(\+49|0049|0)\s?1[5-7]\d/.test(t.replace(/[\s/()-]/g, ''))) return '(Mobilnummer)';
+    if (/^[+(]?\d[\d\s/()-]{5,}$/.test(t)) return '(Telefonnummer)';
+    if (/^[A-Z]{2}\d{8,12}$/.test(t.replace(/\s/g, ''))) return '(USt-IdNr.)';
+    if (/^-?\d+([.,]\d+)?$/.test(t)) return `(Zahl, ${t.replace(/\D/g, '').length} Ziffern)`;
+    if (/\d/.test(t) && /[a-zäöüß]/i.test(t) && /\d+\s*[a-z]?$/i.test(t)) return '(Text mit Hausnummer)';
+    if (t.includes(',')) return `(Text mit Komma, ${t.split(/\s+/).length} Wörter)`;
+    const woerter = t.split(/\s+/).length;
+    return `(Text, ${woerter} ${woerter === 1 ? 'Wort' : 'Wörter'})`;
+  };
+  const beispiele = zeilen.slice(0, art === 'kunden' ? 3 : 5).map((z) => kopf.map((_, i) => (art === 'kunden' ? form(z[i]) : String(z[i] ?? '').trim().slice(0, 80))));
+  return { art, felder: CSV_ARTEN[art].felder.map(([k, t]) => [k, t]), kopf, beispiele };
+}
+
+/** KI-Zuordnung ergänzt die Regel-Zuordnung: nur freie Felder und freie Spalten. */
+export function zuordnungZusammen(regel = {}, ki = {}) {
+  const neu = { ...regel };
+  const belegt = new Set(Object.values(regel));
+  let dazu = 0;
+  for (const [feld, i] of Object.entries(ki || {})) {
+    if (feld in neu || belegt.has(i)) continue;
+    neu[feld] = i;
+    belegt.add(i);
+    dazu++;
+  }
+  return { zuordnung: neu, dazu };
+}
+
 /** Vorlage-CSV zum Herunterladen. */
 export function csvVorlage(art) {
   return art === 'kunden'
