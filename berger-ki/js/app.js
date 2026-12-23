@@ -39,6 +39,9 @@ import { ZAHLUNGSPLAN_VORLAGEN, zahlungsplan, planAusVorlage, ratenStand, naechs
 import { NACHFASS_MODI, NACHFASS_TEXT_STANDARD, nachfassEinstellungen, nachfassFaellig, nachfassMail, mitNachfassung, nachfassStand } from './nachfassen.js';
 import { basisNummer, versionVon, versionsNummer, kannNeueVersion, neueAngebotsversion, projektMitVersion, versionsVergleich } from './angebotsversionen.js';
 import { projektMengenAbgleich, mitMengenBasis } from './mengenabgleich.js';
+import { kundenKonditionen, betriebFuerKunde, konditionenVorschau, konditionenAnwenden, konditionenText } from './konditionen.js';
+import { sammelKandidaten, sammelProjekt, sammelZeitraum, alsSammelBerechnet, sammelFreigeben } from './sammelrechnung.js';
+import { QUERSCHNITTE, LEITER, NETZE, SPANNUNGSFALL_GRENZE, sfRechnung, kabelPositionen, mitMetallzuschlag, zuschlagJeMeter, KUPFER_BASIS } from './elektro.js';
 import { vorlagePosition, vorlageKopf, vorlageMitPosition, vorlageOhnePosition, vorlageVerschieben, vorlagePreisVorschlaege, vorlagePreiseAnwenden } from './vorlagen.js';
 import { MAHNLAUF_MODI, mahnlaufEinstellungen, mahnsperre, mahnlaufFaellig, mahnlaufListe, mahnlaufGesperrt, mahnlaufMail, mahnlaufStand } from './mahnlauf.js';
 import { links, terminLinks, rechnungLinks, portale, umfrageLinks } from './links.js';
@@ -111,7 +114,7 @@ import { istMitarbeiterRolle, stempelQrUrl, baustelleAusProjekt, meldungenAnwend
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
   einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv, dekodiere, artikelNachNr, artikelFuerMaterial,
-} from './datanorm.js';
+  preisvergleich, aufLieferantUmstellen } from './datanorm.js';
 import { GEMEINKOSTEN, LOHNGRUPPEN, STANDARD as VS_STANDARD, verrechnungssatz, satzVergleich, vsVorschlag, ZEITRAEUME, zeitraumVon, jahresWerte, imZeitraum, vsEingabe } from './verrechnungssatz.js';
 import { MANDAT_ARTEN, glaeubigerIdGueltig, mandat as sepaMandat, mandatsReferenz, mandatNutzbar, einzugsDatum, lastschriftKandidaten, painXml, mandatText } from './sepa.js';
 import { BR_STANDARD, BR_ZUSCHLAEGE, brEingabe, kostensatzVorschlag, bausteinRechnung, bausteinAusRechnung, bausteineNeuKalkulieren } from './bausteinrechner.js';
@@ -350,6 +353,7 @@ function route({ scroll = 0 } = {}) {
     bausteine: [renderBausteine, ''],
     bausteinrechner: [() => renderBausteinrechner(teile[1]), ''],
     stundensatz: [renderStundensatz, ''],
+    spannungsfall: [renderSpannungsfall, ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
@@ -856,6 +860,7 @@ function menue() {
       { route: 'bausteine', icon: '🧱', titel: 'Leistungsbausteine', sub: 'z. B. Steckdose komplett: Material + Arbeitszeit mit einem Tipp ins Angebot' },
       { route: 'bausteinrechner', icon: '🧾', titel: 'Bausteinrechner', sub: 'Preis einer Leistung aus Arbeitszeit, Fahrt, Material, Wagnis und Gewinn' },
       { route: 'stundensatz', icon: '🧮', titel: 'Stundensatz-Rechner', sub: 'Kostendeckender Stundenverrechnungssatz und Materialaufschlag aus deinen Kosten' },
+      { route: 'spannungsfall', icon: '⚡', titel: 'Spannungsfall-Rechner', sub: 'Querschnitt aus Länge, Strom bzw. Leistung und zulässigem Spannungsfall' },
       { route: 'preise', icon: '€', titel: 'Eigene Preise', sub: 'Haben bei der Kalkulation Vorrang' },
       { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
       { route: 'texte', icon: '📝', titel: 'Schlusstexte, AGB & Widerruf', sub: 'Texte zur Auswahl und Anlagen für Angebote und Rechnungen' },
@@ -2058,8 +2063,11 @@ async function kalkuliere(id) {
   try {
     const p = await ladeProjekt(id);
     const preise = await store.list('preise');
-    const ergebnis = await ki.kalkulation({ beschreibung: p.beschreibung, antworten: p.antworten, ort: p.ort, bilder: p.bilder, betrieb, preise });
+    const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+    const ergebnis = await ki.kalkulation({ beschreibung: p.beschreibung, antworten: p.antworten, ort: p.ort, bilder: p.bilder, betrieb: betriebFuerKunde(betrieb, kunde), preise });
     const neu = mitErgebnis(await ladeProjekt(id), ergebnis, uid);
+    // Konditionen des Kunden: Nachlass als Zeile (Stundensatz hat die KI schon bekommen)
+    if (kunde?.konditionen) neu.ergebnis.positionen = konditionenAnwenden(neu.ergebnis.positionen, { kunde, betrieb, id: uid() }).positionen;
     let ausKatalog = 0;
     try {
       const { lieferanten, index } = await katalogDaten();
@@ -2110,6 +2118,7 @@ async function renderProjekt(id) {
     <h1 class="h1 h1-detail">${esc(anzeigeTitel(p))}</h1>
     <span class="status status-${esc(p.status)}">${esc(STATUS[p.status] || p.status)}${p.angebot ? ` · ${esc(p.angebot.nummer)}` : ''}</span>${istArchiviert(p) ? ' <span class="marke grau" title="Bezahlte Projekte werden automatisch archiviert">📦 archiviert</span>' : ''}
     ${gemeinsam() && p.geaendertVon ? `<p class="mute klein geaendert-von">Zuletzt geändert von ${esc(p.geaendertVon === meinName() ? 'dir' : p.geaendertVon)} · ${esc(relativesDatum(p.geaendertAm))}</p>` : ''}
+    ${sammelHinweis(p)}
 
     <div class="spalten"><div class="spalte-info">
     ${istKundendienst(p) ? kdAbschnitt(p, kunde) : `<h2 class="h2">Beschreibung</h2>
@@ -2153,7 +2162,9 @@ async function renderProjekt(id) {
       <div class="reihe" style="margin-top:14px"><button type="button" class="btn sekundaer" id="pos-neu">＋ Position</button><button type="button" class="btn sekundaer" id="baustein-neu">🧱 Baustein einfügen</button></div>
       ${!p.gaeb && pos.some((x) => !istNachlass(x)) ? `<button type="button" class="btn sekundaer block" id="nachlass" style="margin-top:10px">％ ${nachlassVon(pos) ? `Nachlass: ${esc(nachlassVon(pos).label)} (−${esc(formatEuro(nachlassVon(pos).betrag))})` : 'Nachlass auf das Angebot'}</button>` : ''}
       ${p.angebot?.versendetAm && p.status === 'versendet' && kannNeueVersion(p).ja ? `<p class="mute klein" style="margin-top:8px">📑 Angebot ${esc(p.angebot.nummer)} ist schon beim Kunden. Änderungen hier ändern dieses Angebot – <button type="button" class="mappe-link" id="version-hier">vorher neue Version (V${versionVon(p.angebot) + 1}) anlegen</button>, dann bleibt der versendete Stand erhalten.</p>` : ''}
+      ${konditionenZeile(p, kunde)}
       ${mengenZeile(p)}
+      ${!p.gaeb && !p.rechnung && kabelPositionen(pos).length ? `<button type="button" class="btn sekundaer block" id="metallzuschlag" style="margin-top:10px">⚡ Metallzuschlag für ${kabelPositionen(pos).length} Kabel${pos.some((x) => x.metallzuschlagFuer) ? ' (neu berechnen)' : ''}</button>` : ''}
       ${!p.gaeb && pos.length > 1 ? `<button type="button" class="btn sekundaer block" id="gliederung" style="margin-top:10px">📑 ${hatGliederung(pos) ? `Gliederung bearbeiten · ${titelListe(pos).length} Titel` : 'Gliederung mit Titeln und Zwischensummen'}</button>` : ''}
       ${aufmassPositionen(p).length ? '<button type="button" class="btn sekundaer block" id="aufmass-pdf" style="margin-top:10px">📏 Aufmaßblatt (PDF)</button>' : ''}
       ${materialListe(p).length ? '<button type="button" class="btn sekundaer block" id="abgleich" style="margin-top:10px">🏬 Materialpreise mit Großhandel abgleichen</button>' : ''}
@@ -2270,6 +2281,17 @@ async function renderProjekt(id) {
   view.querySelector('#nachlass')?.addEventListener('click', () => nachlassSheet(p));
   view.querySelector('#version-hier')?.addEventListener('click', async () => neueVersionSheet(p, p.kundeId ? await store.get('kunden', p.kundeId) : null));
   view.querySelector('#mengen-abgleich')?.addEventListener('click', () => mengenSheet(p));
+  view.querySelector('#metallzuschlag')?.addEventListener('click', () => metallzuschlagSheet(p));
+  view.querySelector('#kd-anwenden')?.addEventListener('click', async () => {
+    const r = konditionenAnwenden(p.ergebnis.positionen, { kunde, betrieb, id: uid() });
+    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: r.positionen } });
+    toast(`Konditionen von ${kundenName(kunde)} übernommen`, 'ok');
+    route();
+  });
+  view.querySelector('#kd-ignorieren')?.addEventListener('click', async () => {
+    await speichereProjekt({ ...p, konditionenIgnoriert: true });
+    route();
+  });
   view.querySelector('#baustein-neu')?.addEventListener('click', () => bausteinEinfuegenSheet(p));
   view.querySelector('#gliederung')?.addEventListener('click', () => gliederungSheet(p));
   view.querySelector('#gaeb-x84')?.addEventListener('click', () => gaebExport(p));
@@ -2677,10 +2699,18 @@ async function angebotDialog(projekt) {
 
 // Rechnung: erst Leistungszeitraum, Zahlungsziel und Arbeitsbericht abfragen,
 // dann festschreiben und wie das Angebot senden/speichern.
+/** Betriebsdaten mit den Konditionen des Projektkunden. */
+async function betriebFuerProjekt(p) {
+  if (!p?.kundeId) return betrieb;
+  const kunde = await store.get('kunden', p.kundeId).catch(() => null);
+  return betriebFuerKunde(betrieb, kunde);
+}
+
 async function rechnungDialog(projekt) {
   if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
   if (projekt.rechnung) { dokumentSheet(projekt, 'rechnung'); return; }
   const heute = heuteIso();
+  const kb = await betriebFuerProjekt(projekt);
   const zeiten = projekt.zeiten || [];
   const istStunden = zeitStunden(zeiten);
   const sollStunden = gruppiereNachArt(projekt.ergebnis?.positionen || []).find((g) => g.id === 'arbeit')?.stunden || 0;
@@ -2693,10 +2723,10 @@ async function rechnungDialog(projekt) {
         <label class="feld"><span>Leistung von</span><input name="leistungVon" type="date" value="${esc(tage[0] || heute)}" required></label>
         <label class="feld"><span>bis</span><input name="leistungBis" type="date" value="${esc(tage[tage.length - 1] || heute)}"></label>
       </div>
-      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(kb.zahlungszielTage ?? 14)}"></label>
       <div class="reihe">
-        <label class="feld"><span>Skonto (%)</span><input name="skontoProzent" type="number" min="0" max="20" step="any" inputmode="decimal" value="${esc(Number(betrieb.skontoProzent) > 0 ? betrieb.skontoProzent : '')}" placeholder="kein Skonto"></label>
-        <label class="feld"><span>bei Zahlung binnen (Tage)</span><input name="skontoTage" type="number" min="1" step="1" inputmode="numeric" value="${esc(betrieb.skontoTage ?? 7)}"></label>
+        <label class="feld"><span>Skonto (%)</span><input name="skontoProzent" type="number" min="0" max="20" step="any" inputmode="decimal" value="${esc(Number(kb.skontoProzent) > 0 ? kb.skontoProzent : '')}" placeholder="kein Skonto"></label>
+        <label class="feld"><span>bei Zahlung binnen (Tage)</span><input name="skontoTage" type="number" min="1" step="1" inputmode="numeric" value="${esc(kb.skontoTage ?? 7)}"></label>
       </div>
       ${aktiveAbschlaege(projekt).length ? `<p class="zahl-status"><span>Schlussrechnung: abgezogen werden ${aktiveAbschlaege(projekt).map((a) => esc(a.nummer)).join(', ')}</span><b>− ${esc(formatEuro(aktiveAbschlaege(projekt).reduce((n, a) => n + belegBetraege(a).gesamt, 0)))}</b></p>` : ''}
       ${istStunden ? `<label class="check"><input type="checkbox" name="stundenUebernehmen" checked> <span>Arbeitszeit aus der Zeiterfassung abrechnen: <b>${esc(formatMenge(istStunden))} Std.</b>${sollStunden ? ` (kalkuliert ${esc(formatMenge(sollStunden))} Std.)` : ''}</span></label>` : ''}
@@ -3108,7 +3138,13 @@ function stornoDialog(p) {
       const daten = formularDaten(e.target);
       const { projekt: gespeichert } = await mitNummer(p, (b, aktuell) => storniereRechnung(aktuell, b, daten));
       const storno = gespeichert.archiv[gespeichert.archiv.length - 1].storno;
-      toast(`Stornorechnung ${storno.nummer} erstellt`, 'ok');
+      if (gespeichert.sammel) {
+        for (const { id: pid } of gespeichert.sammel.projekte || []) {
+          const q = await store.get('projekte', pid).catch(() => null);
+          if (q?.sammelrechnung?.projektId === gespeichert.id) await speichereProjekt(sammelFreigeben(q));
+        }
+      }
+      toast(`Stornorechnung ${storno.nummer} erstellt${gespeichert.sammel ? ' – die Aufträge sind wieder offen' : ''}`, 'ok');
       const nachher = await automatikNachRechnung(gespeichert, storno);
       dokumentSheet(nachher, 'storno', findeBeleg(nachher, storno.nummer) || storno);
     } catch (err) {
@@ -3529,6 +3565,229 @@ function neueVersionSheet(p, kunde) {
       dokumentSheet(neu, 'angebot');
     } catch (err) { btn.disabled = false; toast(err.message, 'fehler'); }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Sammelrechnung (Logik in sammelrechnung.js)
+
+function sammelrechnungDialog(kunde, projekte) {
+  if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
+  const kandidaten = sammelKandidaten(projekte, kunde.id, betrieb);
+  const kb = betriebFuerKunde(betrieb, kunde);
+  const heute = heuteIso();
+  const monat = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date());
+  const s = sheet(`
+    <h3>🧾 Sammelrechnung</h3>
+    <p class="mute" style="margin-top:-8px">Mehrere Aufträge von ${esc(kundenName(kunde))} in einer Rechnung – jeder Auftrag als eigener Abschnitt mit Zwischensumme. Die Aufträge gelten danach als berechnet.</p>
+    <form id="srf">
+      <div class="karte">${kandidaten.map(({ projekt: q, netto, steuerart }) => `
+        <label class="zeile"><input type="checkbox" data-sr="${esc(q.id)}" data-steuer="${esc(steuerart)}" data-netto="${netto}" checked>
+          <span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(q))}</span><span class="zeile-sub">${esc([STATUS[q.status] || '', q.angebot?.nummer ? `Angebot ${q.angebot.nummer}` : '', steuerart ? STEUERARTEN.find(([k]) => k === steuerart)?.[1] : ''].filter(Boolean).join(' · '))}</span></span>
+          <b>${esc(formatEuro(netto))}</b></label>`).join('')}</div>
+      <p class="klein" id="sr-summe"></p>
+      <label class="feld"><span>Betreff</span><input name="titel" maxlength="120" value="${esc(`Sammelrechnung ${monat}`)}"></label>
+      <div class="reihe">
+        <label class="feld"><span>Leistung von</span><input name="leistungVon" type="date" required></label>
+        <label class="feld"><span>bis</span><input name="leistungBis" type="date"></label>
+      </div>
+      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(kb.zahlungszielTage ?? 14)}"></label>
+      <div class="reihe">
+        <label class="feld"><span>Skonto (%)</span><input name="skontoProzent" type="number" min="0" max="20" step="any" inputmode="decimal" value="${esc(Number(kb.skontoProzent) > 0 ? kb.skontoProzent : '')}" placeholder="kein Skonto"></label>
+        <label class="feld"><span>bei Zahlung binnen (Tage)</span><input name="skontoTage" type="number" min="1" step="1" inputmode="numeric" value="${esc(kb.skontoTage ?? 7)}"></label>
+      </div>
+      <p class="mute klein">Mengen und Preise kommen aus den Aufträgen – vorher dort prüfen. Aufträge mit Abschlagsrechnungen werden einzeln abgerechnet.</p>
+      <button class="btn block" type="submit" id="sr-ok">Sammelrechnung erstellen</button>
+    </form>`);
+  const f = s.querySelector('#srf');
+  const gewaehlt = () => [...f.querySelectorAll('[data-sr]:checked')].map((c) => c.dataset.sr);
+  const zeige = (ausDaten = false) => {
+    const ids = gewaehlt();
+    const qs = kandidaten.filter((k) => ids.includes(k.projekt.id));
+    const summe = qs.reduce((n, k) => n + k.netto, 0);
+    const arten = new Set(qs.map((k) => k.steuerart));
+    s.querySelector('#sr-summe').innerHTML = `${qs.length} Aufträge · <b>${esc(formatEuro(Math.round(summe * 100) / 100))}</b> netto${arten.size > 1 ? '<br><span class="rot">Unterschiedliche Steuerarten – bitte getrennt abrechnen.</span>' : ''}`;
+    s.querySelector('#sr-ok').disabled = qs.length < 2 || arten.size > 1;
+    if (ausDaten) {
+      const z = sammelZeitraum(qs.map((k) => k.projekt), heute);
+      f.leistungVon.value = z.von;
+      f.leistungBis.value = z.bis;
+    }
+  };
+  f.addEventListener('change', (e) => { if (e.target.dataset.sr) zeige(true); });
+  zeige(true);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(f);
+    const ids = gewaehlt();
+    const neuId = uid();
+    try {
+      const jetzt = new Date().toISOString();
+      const wert = await store.transaktion(ids.map((pid) => ['projekte', pid]), (frisch, aktuelle) => {
+        const b = { ...betrieb, ...zaehlerAus(frisch) };
+        const quellen = aktuelle.map((q, i) => q || kandidaten.find((k) => k.projekt.id === ids[i]).projekt);
+        const sp = sammelProjekt(quellen, { id: neuId, betrieb, titel: d.titel });
+        const r = erstelleRechnung(sp, b, d);
+        const neu = { ...r.projekt, geaendertAm: jetzt, geaendertVon: meinName() };
+        const markiert = quellen.map((q) => ({ ...alsSammelBerechnet(q, { projektId: neuId, nummer: neu.rechnung.nummer, datum: neu.rechnung.datum }), geaendertAm: jetzt, geaendertVon: meinName() }));
+        return { betrieb: r.betriebUpdate, schreiben: [['projekte', neu], ...markiert.map((q) => ['projekte', q])], wert: { projekt: neu, betriebUpdate: r.betriebUpdate } };
+      });
+      betrieb = { ...betrieb, ...wert.betriebUpdate };
+      ansichtVeraltet = true;
+      toast(`Sammelrechnung ${wert.projekt.rechnung.nummer} erstellt`, 'ok');
+      const nachher = await automatikNachRechnung(wert.projekt, wert.projekt.rechnung);
+      geheZu(`#/p/${neuId}`);
+      setTimeout(() => dokumentSheet(nachher, 'rechnung', nachher.rechnung), 300);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/** Hinweis im Auftrag: mit Sammelrechnung berechnet bzw. Sammelrechnung enthält … */
+function sammelHinweis(p) {
+  if (p.sammelrechnung) return `<a class="zeile karte sammel-hinweis" href="#/p/${esc(p.sammelrechnung.projektId)}"><span class="zeile-main"><span class="zeile-sub">Berechnet mit Sammelrechnung</span><span class="zeile-titel">🧾 ${esc(p.sammelrechnung.nummer)} vom ${esc(formatDatum(p.sammelrechnung.datum))}</span></span><span class="pfeil">›</span></a>`;
+  if (p.sammel) return `<div class="karte sammel-hinweis"><div class="label">Enthaltene Aufträge</div>${(p.sammel.projekte || []).map((q) => `<a class="zeile" href="#/p/${esc(q.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(q.titel)}</span>${q.angebot ? `<span class="zeile-sub">Angebot ${esc(q.angebot)}</span>` : ''}</span><span class="pfeil">›</span></a>`).join('')}</div>`;
+  return '';
+}
+
+// ---------------------------------------------------------------------------
+// Konditionen je Kunde (Logik in konditionen.js)
+
+function konditionenZeile(p, kunde) {
+  if (!kunde?.konditionen || p.gaeb || p.rechnung || p.angebot?.unterschrieben || p.konditionenIgnoriert) return '';
+  const v = konditionenVorschau(p.ergebnis?.positionen || [], { kunde, betrieb });
+  if (!v.anzahl) return '';
+  const teile = [
+    v.nachlass && `${formatMenge(v.nachlass.prozent)} % ${v.nachlass.text}`,
+    v.stunden.length && `${v.stunden.length} Arbeitsposition${v.stunden.length === 1 ? '' : 'en'} ${formatEuro(v.stunden[0].alt)} → ${formatEuro(v.stunden[0].neu)}/Std.`,
+  ].filter(Boolean);
+  return `<div class="karte kd-hinweis" style="margin-top:10px">
+    <p><b>Konditionen von ${esc(kundenName(kunde))}</b><br><span class="mute klein">${esc(teile.join(' · '))}</span></p>
+    <div class="reihe"><button type="button" class="btn" id="kd-anwenden">Übernehmen</button><button type="button" class="btn sekundaer" id="kd-ignorieren">Nicht für dieses Projekt</button></div>
+  </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Metallzuschlag für Kabel (Logik in elektro.js)
+
+function metallzuschlagSheet(p) {
+  const liste = kabelPositionen(p.ergebnis?.positionen || []);
+  const zahlText = (n) => String(n ?? '').replace('.', ',');
+  const alt = (p.ergebnis.positionen || []).filter((x) => x.metallzuschlagFuer).length;
+  const s = sheet(`
+    <h3>⚡ Metallzuschlag</h3>
+    <p class="mute" style="margin-top:-8px">Zuschlag je Kabel aus Kupfergewicht und aktueller Kupfernotiz (DEL) über der in der Preisliste enthaltenen Basis. Je Kabel kommt eine eigene Zeile ins Angebot.</p>
+    <form id="mzf">
+      <div class="reihe">
+        <label class="feld"><span>Kupfernotiz (DEL) €/100 kg</span><input name="notiz" inputmode="decimal" value="${esc(zahlText(betrieb.kupferNotiz || ''))}" placeholder="z. B. 850" required></label>
+        <label class="feld"><span>Basis €/100 kg</span><input name="basis" inputmode="decimal" value="${esc(zahlText(betrieb.kupferBasis ?? KUPFER_BASIS))}"></label>
+      </div>
+      <label class="feld"><span>Bezugskosten % (optional)</span><input name="bezug" inputmode="decimal" value="${esc(zahlText(betrieb.kupferBezug || ''))}" placeholder="0"></label>
+      <p class="mute klein" style="margin-top:-4px">Die Notiz findest du tagesaktuell beim Großhändler oder in der Wirtschaftspresse; die Basis steht in der Kabelpreisliste (oft 150 €/100 kg). Kupferzahl: Herstellerangabe, sonst Adern × Querschnitt × 8,9 kg/km.</p>
+      <div class="karte">${liste.map(({ pos, kabel }) => `
+        <div class="zeile mz-zeile"><label class="check"><input type="checkbox" data-mz="${esc(pos.id || '')}" ${pos.id ? 'checked' : 'disabled'}></label>
+          <span class="zeile-main"><span class="zeile-titel">${esc(pos.bezeichnung)}</span><span class="zeile-sub">${esc(formatMenge(pos.menge))} ${esc(pos.einheit)} · <span data-mz-betrag="${esc(pos.id || '')}"></span></span></span>
+          <span class="vs-eingabe mz-cu"><input class="eingabe" data-mz-cu="${esc(pos.id || '')}" inputmode="decimal" value="${esc(zahlText(pos.kupferzahl ?? kabel.kupferzahl))}" aria-label="Kupferzahl kg/km"><small>kg/km</small></span></div>`).join('')}</div>
+      <p class="klein" id="mz-summe"></p>
+      <button class="btn block" type="submit">Zuschläge ins Angebot</button>
+      ${alt ? '<button type="button" class="btn gefahr block" id="mz-weg" style="margin-top:8px">Alle Metallzuschläge entfernen</button>' : ''}
+    </form>`);
+  const f = s.querySelector('#mzf');
+  const werte = () => {
+    const d = formularDaten(f);
+    const kupferzahlen = Object.fromEntries([...f.querySelectorAll('[data-mz-cu]')].map((i) => [i.dataset.mzCu, i.value.replace(',', '.')]));
+    const auswahl = new Set([...f.querySelectorAll('[data-mz]:checked')].map((c) => c.dataset.mz));
+    return { notiz: d.notiz, basis: d.basis || KUPFER_BASIS, bezugskosten: d.bezug || 0, kupferzahlen, auswahl };
+  };
+  const zeige = () => {
+    const w = werte();
+    let summe = 0;
+    for (const { pos } of liste) {
+      const el = f.querySelector(`[data-mz-betrag="${CSS.escape(pos.id || '')}"]`);
+      if (!el) continue;
+      const proM = zuschlagJeMeter({ kupferzahl: w.kupferzahlen[pos.id], notiz: w.notiz, basis: w.basis, bezugskosten: w.bezugskosten });
+      const betrag = Math.round(proM * Number(pos.menge) * 100) / 100;
+      if (w.auswahl.has(pos.id)) summe += betrag;
+      el.textContent = proM > 0 ? `${new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(proM)} €/m = ${formatEuro(betrag)}` : 'kein Zuschlag';
+    }
+    s.querySelector('#mz-summe').innerHTML = `Metallzuschlag gesamt: <b>${esc(formatEuro(Math.round(summe * 100) / 100))}</b> netto`;
+  };
+  f.addEventListener('input', zeige);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const w = werte();
+      const r = mitMetallzuschlag(p.ergebnis.positionen, { ...w, uidFn: uid, datum: formatDatum(heuteIso()) });
+      const notiz = Number(String(w.notiz).replace(',', '.'));
+      await speichereBetrieb({ kupferNotiz: notiz, kupferBasis: Number(String(w.basis).replace(',', '.')), kupferBezug: Number(String(w.bezugskosten).replace(',', '.')) || 0 });
+      await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: r.positionen } });
+      toast(r.anzahl ? `${r.anzahl} Metallzuschl${r.anzahl === 1 ? 'ag' : 'äge'} (${formatEuro(r.summe)}) im Angebot` : 'Kein Zuschlag – die Notiz liegt nicht über der Basis', r.anzahl ? 'ok' : '');
+      schliesseSheet();
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#mz-weg')?.addEventListener('click', async () => {
+    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: p.ergebnis.positionen.filter((x) => !x.metallzuschlagFuer) } });
+    toast('Metallzuschläge entfernt', 'ok');
+    schliesseSheet();
+    route();
+  });
+  zeige();
+}
+
+// ---------------------------------------------------------------------------
+// Spannungsfall-Rechner (Logik in elektro.js)
+
+function renderSpannungsfall() {
+  const w = { netz: '1', leiter: 'cu', cosphi: '1', grenze: String(SPANNUNGSFALL_GRENZE), ...(betrieb.spannungsfall || {}) };
+  view.innerHTML = `
+    ${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Spannungsfall-Rechner</h1>
+    <p class="mute" style="margin-top:-12px">Spannungsfall einer Leitung und kleinster Querschnitt, der die Grenze einhält.</p>
+    <form id="sff" class="karte vs-gruppe">
+      <div class="segment" role="radiogroup" aria-label="Netz" style="margin-bottom:10px">${Object.entries(NETZE).map(([k, n]) => `<label><input type="radio" name="netz" value="${k}" ${k === w.netz ? 'checked' : ''}><span>${esc(n.name)}</span></label>`).join('')}</div>
+      <div class="reihe">
+        <label class="feld"><span>Länge (einfach) (m)</span><input name="laenge" inputmode="decimal" placeholder="z. B. 25"></label>
+        <label class="feld"><span>Querschnitt (optional)</span><select name="querschnitt"><option value="">– Vorschlag –</option>${QUERSCHNITTE.map((q) => `<option value="${q}">${formatMenge(q)} mm²</option>`).join('')}</select></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>Strom (A)</span><input name="strom" inputmode="decimal" placeholder="z. B. 16"></label>
+        <label class="feld"><span>oder Leistung (W)</span><input name="leistung" inputmode="decimal" placeholder="z. B. 11000"></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>Leiter</span><select name="leiter">${Object.entries(LEITER).map(([k, l]) => `<option value="${k}" ${k === w.leiter ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
+        <label class="feld"><span>cos φ</span><input name="cosphi" inputmode="decimal" value="${esc(String(w.cosphi).replace('.', ','))}"></label>
+        <label class="feld"><span>Grenze (%)</span><input name="grenze" inputmode="decimal" value="${esc(String(w.grenze).replace('.', ','))}"></label>
+      </div>
+    </form>
+    <div id="sf-ergebnis"></div>
+    <p class="mute klein">Richtwert bei 20 °C Leitertemperatur (κ Kupfer 56, Aluminium 35 m/Ω·mm²), ohne Blindwiderstand. Grenze üblich 3 % vom Zähler bis zum Verbraucher (DIN 18015-1); Vorgaben des Netzbetreibers (TAB) beachten. Strombelastbarkeit, Häufung, Umgebungstemperatur, Absicherung und Abschaltbedingungen sind gesondert nach DIN VDE 0100 und 0298-4 zu prüfen – der Rechner ersetzt keine Bemessung.</p>`;
+  const f = view.querySelector('#sff');
+  const box = view.querySelector('#sf-ergebnis');
+  const zeichne = () => {
+    const d = formularDaten(f);
+    if (!String(d.laenge || '').trim() || !(String(d.strom || '').trim() || String(d.leistung || '').trim())) { box.innerHTML = '<p class="mute">Länge und Strom oder Leistung eintragen.</p>'; return; }
+    let r;
+    try { r = sfRechnung(d); } catch (err) { box.innerHTML = `<p class="hinweis-band">${esc(err.message)}</p>`; return; }
+    const e = r.eingabe;
+    const pz = (x) => `${formatMenge(x)} %`;
+    box.innerHTML = `
+      <h2 class="h2">Ergebnis</h2>
+      <div class="karte vs-ergebnis">
+        ${r.gewaehlt ? `<div class="vs-satz"><span>Spannungsfall bei ${esc(formatMenge(r.gewaehlt.querschnitt))} mm²</span><b class="${r.gewaehlt.ok ? '' : 'rot'}">${esc(pz(r.gewaehlt.prozent))}</b><small class="mute">${esc(formatMenge(r.gewaehlt.volt))} V · ${r.gewaehlt.ok ? `hält ${esc(pz(e.grenze))} ein` : `über ${esc(pz(e.grenze))}`}</small></div>` : ''}
+        ${r.vorschlag ? `<div class="vs-satz" ${r.gewaehlt ? 'style="margin-top:10px"' : ''}><span>Kleinster Querschnitt für ≤ ${esc(pz(e.grenze))}</span><b>${esc(formatMenge(r.vorschlag.querschnitt))} mm²</b><small class="mute">${esc(pz(r.vorschlag.prozent))} · ${esc(formatMenge(r.vorschlag.volt))} V bei ${esc(formatMenge(e.strom))} A</small></div>` : '<p class="hinweis-band">Auch 240 mm² halten die Grenze nicht ein – Länge, Strom oder Grenze prüfen.</p>'}
+        <table class="vs-tabelle"><thead><tr><th>Querschnitt</th><th>ΔU</th><th>%</th></tr></thead><tbody>
+          ${r.tabelle.map((x) => `<tr class="${x.prozent <= e.grenze ? '' : 'sf-ueber'}"><td>${esc(formatMenge(x.querschnitt))} mm²</td><td>${esc(formatMenge(x.volt))} V</td><td>${esc(pz(x.prozent))}</td></tr>`).join('')}
+        </tbody></table>
+        ${r.maxLaenge ? `<p class="mute klein" style="margin-top:8px">Bei ${esc(formatMenge(r.gewaehlt?.querschnitt || r.vorschlag.querschnitt))} mm² und ${esc(formatMenge(e.strom))} A höchstens ca. <b>${esc(formatMenge(r.maxLaenge))} m</b> Leitungslänge für ${esc(pz(e.grenze))}.</p>` : ''}
+      </div>`;
+  };
+  f.addEventListener('input', zeichne);
+  f.addEventListener('change', (ev) => {
+    if (['netz', 'leiter', 'cosphi', 'grenze'].includes(ev.target.name)) {
+      const d = formularDaten(f);
+      speichereBetrieb({ spannungsfall: { netz: d.netz, leiter: d.leiter, cosphi: d.cosphi, grenze: d.grenze } }).catch(() => {});
+    }
+  });
+  zeichne();
 }
 
 // ---------------------------------------------------------------------------
@@ -6576,8 +6835,9 @@ function zahlungsplanSheet(p) {
   });
 }
 
-function rateAbrechnenDialog(p, rateId) {
+async function rateAbrechnenDialog(p, rateId) {
   if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
+  const kb = await betriebFuerProjekt(p);
   const stand = ratenStand(p, betrieb);
   const i = stand.findIndex((r) => r.id === rateId);
   const r = stand[i];
@@ -6588,7 +6848,7 @@ function rateAbrechnenDialog(p, rateId) {
     <form id="raf">
       <p class="zahl-status"><span>${betrieb.kleinunternehmer ? 'Betrag' : `${esc(formatEuro(r.netto))} netto + ${esc(formatMenge(planSumme(p, betrieb).steuersatz))} %`}</span><b>${esc(formatEuro(r.betrag))}</b></p>
       <label class="feld"><span>Text auf der Rechnung</span><input name="text" value="${esc(r.text)}" maxlength="200"></label>
-      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(kb.zahlungszielTage ?? 14)}"></label>
       <button class="btn block" type="submit">Abschlagsrechnung erstellen</button>
     </form>`);
   s.querySelector('#raf').addEventListener('submit', async (e) => {
@@ -6624,8 +6884,9 @@ function abschlagAbschnitt(p) {
     ${p.rechnung ? '' : '<button type="button" class="btn sekundaer block" id="abschlag-neu">💶 Abschlagsrechnung erstellen</button>'}`;
 }
 
-function abschlagDialog(p) {
+async function abschlagDialog(p) {
   if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
+  const kb = await betriebFuerProjekt(p);
   const auftrag = summen(auftragsPositionen(p), steuerFuer(betrieb, p));
   const bisher = aktiveAbschlaege(p).reduce((n, a) => n + belegBetraege(a).netto, 0);
   const s = sheet(`
@@ -6640,7 +6901,7 @@ function abschlagDialog(p) {
       <label class="feld" data-feld="betrag" hidden><span>Betrag netto (€)</span><input name="betrag" type="number" min="0" step="0.01" inputmode="decimal"></label>
       <p class="zahl-status" id="vorschau"></p>
       <label class="feld"><span>Text (optional, steht auf der Rechnung)</span><input name="text" placeholder="z. B. nach Materiallieferung / Rohinstallation fertig"></label>
-      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+      <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(kb.zahlungszielTage ?? 14)}"></label>
       <button class="btn block" type="submit">Abschlagsrechnung erstellen</button>
     </form>`);
   const form = s.querySelector('#af');
@@ -8947,6 +9208,48 @@ async function renderVorlage(id) {
   zeichne();
 }
 // ---------------------------------------------------------------------------
+// Preisvergleich zwischen Großhändlern (Logik in datanorm.js)
+
+function preisvergleichSheet(p, v) {
+  const wahl = new Map(v.zeilen.map((z) => [z.id, z.aktuell.lieferantId]));
+  const s = sheet(`
+    <h3>💶 Preisvergleich Großhandel</h3>
+    <p class="mute" style="margin-top:-8px">Gleiche Artikel (EAN) in deinen Katalogen, Einkaufspreise nach deinen Rabatten. Wähle je Artikel den Großhändler.</p>
+    <div class="reihe" style="margin-bottom:10px">
+      <button type="button" class="btn sekundaer klein" id="pv-best">Überall günstigster</button>
+      ${v.proLieferant.filter((l) => l.komplett).map((l) => `<button type="button" class="btn sekundaer klein" data-pv-alle="${esc(l.lieferantId)}">Alles bei ${esc(l.lieferant)}</button>`).join('')}
+    </div>
+    <div class="karte">${v.zeilen.map((z) => `
+      <div class="pv-zeile"><div class="zeile-titel">${esc(formatMenge(z.menge))} ${esc(z.einheit)} ${esc(z.bezeichnung)}</div>
+        ${z.angebote.map((a, i) => `<label class="check pv-angebot"><input type="radio" name="pv-${esc(z.id)}" value="${esc(a.lieferantId)}" ${a.lieferantId === z.aktuell.lieferantId ? 'checked' : ''}>
+          <span>${esc(a.lieferant)} <span class="mute">· Art.-Nr. ${esc(a.nr)}</span></span><b class="${i === 0 ? 'ok' : ''}">${esc(formatEuro(a.ek))}</b></label>`).join('')}
+      </div>`).join('')}</div>
+    <p class="zahl-status" id="pv-summe"></p>
+    <label class="check"><input type="checkbox" id="pv-vk" ${p.angebot ? '' : 'checked'}> <span>Verkaufspreise neu berechnen (EK + ${esc(formatMenge(Number(betrieb.materialaufschlag) || 0))} %)${p.angebot ? ' – Achtung: Angebot ist schon erstellt' : ''}</span></label>
+    <button type="button" class="btn block" id="pv-ok">Großhändler übernehmen</button>
+    <p class="mute klein">Danach bestellst du je Großhändler wie gewohnt aus der Materialliste.</p>`);
+  const zeige = () => {
+    const summe = v.zeilen.reduce((n, z) => n + (z.angebote.find((a) => a.lieferantId === wahl.get(z.id))?.ek || 0) * z.menge, 0);
+    const diff = Math.round((v.aktuellSumme - summe) * 100) / 100;
+    s.querySelector('#pv-summe').innerHTML = `<span>Einkauf bisher ${esc(formatEuro(v.aktuellSumme))} → neu</span><b>${esc(formatEuro(Math.round(summe * 100) / 100))}${diff > 0 ? ` (−${esc(formatEuro(diff))})` : ''}</b>`;
+  };
+  const setze = (fn) => { for (const z of v.zeilen) { const l = fn(z); wahl.set(z.id, l); const r = s.querySelector(`input[name="pv-${CSS.escape(z.id)}"][value="${CSS.escape(l)}"]`); if (r) r.checked = true; } zeige(); };
+  s.addEventListener('change', (e) => { if (e.target.name?.startsWith('pv-')) { wahl.set(e.target.name.slice(3), e.target.value); zeige(); } });
+  s.querySelector('#pv-best').addEventListener('click', () => setze((z) => z.guenstigster.lieferantId));
+  s.querySelectorAll('[data-pv-alle]').forEach((b) => b.addEventListener('click', () => setze(() => b.dataset.pvAlle)));
+  s.querySelector('#pv-ok').addEventListener('click', async () => {
+    const aktuell = await ladeProjekt(p.id);
+    const r = aufLieferantUmstellen(aktuell.ergebnis.positionen, v, { wahl, aufschlag: s.querySelector('#pv-vk').checked ? Number(betrieb.materialaufschlag) || 0 : null });
+    if (!r.anzahl) { toast('Keine Änderung'); return; }
+    await speichereProjekt({ ...aktuell, ergebnis: { ...aktuell.ergebnis, positionen: r.positionen } });
+    toast(`${r.anzahl} Artikel auf anderen Großhändler umgestellt`, 'ok');
+    schliesseSheet();
+    route();
+  });
+  zeige();
+}
+
+// ---------------------------------------------------------------------------
 // Materialliste
 // ---------------------------------------------------------------------------
 function materialSheet(p) {
@@ -8976,7 +9279,17 @@ function materialSheet(p) {
         <div class="karte">${bestellung.map((g, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(g.lieferant)}</span><span class="zeile-sub">${g.zeilen.length} Artikel${g.lieferantId ? '' : ' ohne Artikelnummer'}</span></span>
           <button type="button" class="btn klein" data-best="${i}">Bestellung</button><button type="button" class="btn klein sekundaer" data-b="${i}">Text</button>${g.lieferantId ? `<button type="button" class="btn klein sekundaer" data-csv="${i}">CSV</button>` : ''}</div>`).join('')}</div>
         <p class="mute klein">CSV (Artikelnummer;Menge;Einheit;Bezeichnung) passt in die Schnellerfassung der meisten Webshops. Es zählt die Auswahl „nur noch nicht besorgtes Material“.</p>` : ''}
+      <div id="pv-bereich"></div>
       <div id="ids-bereich"></div>`);
+    katalogDaten().then(({ lieferanten, index }) => {
+      if (lieferanten.length < 2 || projekt.rechnung) return;
+      const v = preisvergleich(materialPos(), index);
+      const box = s.querySelector('#pv-bereich');
+      if (!v.zeilen.length || !box) return;
+      box.innerHTML = `<div class="label" style="margin-top:18px">Preisvergleich Großhandel</div>
+        <button type="button" class="zeile karte pv-knopf" id="pv-oeffnen"><span class="zeile-main"><span class="zeile-titel">💶 ${v.zeilen.length} Artikel bei mehreren Großhändlern</span><span class="zeile-sub">${v.ersparnis > 0 ? `Günstigste Auswahl spart ${esc(formatEuro(v.ersparnis))} im Einkauf` : 'Du kaufst schon überall am günstigsten'}${v.komplettBester ? ` · komplett am günstigsten bei ${esc(v.komplettBester.lieferant)}` : ''}</span></span><span class="pfeil">›</span></button>`;
+      box.querySelector('#pv-oeffnen').addEventListener('click', () => preisvergleichSheet(projekt, v));
+    }).catch(() => {});
     katalogDaten().then(({ lieferanten }) => {
       const mitIds = lieferanten.filter(idsBereit);
       const box = s.querySelector('#ids-bereich');
@@ -10903,6 +11216,21 @@ function kundenFormular(k = {}) {
         <label class="feld"><span>USt-IdNr. des Kunden</span><input name="ustId" value="${esc(k.ustId)}" placeholder="DE123456789"></label>
         <label class="feld"><span>Leitweg-ID / Käuferreferenz</span><input name="leitwegId" value="${esc(k.leitwegId)}" placeholder="z. B. Bestellnummer oder Leitweg-ID (Behörden)"></label>
       </details>
+      <details class="mehr-felder kd-konditionen" ${k.konditionen ? 'open' : ''}><summary>Konditionen${k.konditionen ? ` (${esc(konditionenText(k.konditionen))})` : ' (optional)'}</summary>
+        <p class="mute klein">Gelten für neue Angebote, Rechnungen und Abschläge dieses Kunden vor deinen Firmenvorgaben. Leer = Firmenvorgabe.</p>
+        <div class="reihe">
+          <label class="feld"><span>Nachlass (%)</span><input name="kdRabatt" inputmode="decimal" value="${esc(String(k.konditionen?.rabatt ?? '').replace('.', ','))}" placeholder="z. B. 5"></label>
+          <label class="feld"><span>Text</span><input name="kdRabattText" maxlength="80" value="${esc(k.konditionen?.rabattText || '')}" placeholder="Stammkunden-Nachlass"></label>
+        </div>
+        <div class="reihe">
+          <label class="feld"><span>Stundensatz (€ netto)</span><input name="kdStundensatz" inputmode="decimal" value="${esc(String(k.konditionen?.stundensatz ?? '').replace('.', ','))}" placeholder="${esc(String(betrieb.stundensatz || '').replace('.', ','))}"></label>
+          <label class="feld"><span>Zahlungsziel (Tage)</span><input name="kdZiel" inputmode="numeric" value="${esc(k.konditionen?.zahlungszielTage ?? '')}" placeholder="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+        </div>
+        <div class="reihe">
+          <label class="feld"><span>Skonto (%)</span><input name="kdSkonto" inputmode="decimal" value="${esc(String(k.konditionen?.skontoProzent ?? '').replace('.', ','))}" placeholder="kein"></label>
+          <label class="feld"><span>binnen (Tage)</span><input name="kdSkontoTage" inputmode="numeric" value="${esc(k.konditionen?.skontoTage ?? '')}" placeholder="7"></label>
+        </div>
+      </details>
       <details class="mehr-felder" ${k.mahnsperre ? 'open' : ''}><summary>Mahnsperre${k.mahnsperre ? ' (aktiv)' : ''}</summary>
         <label class="check"><input type="checkbox" name="mahnsperreAn" ${k.mahnsperre ? 'checked' : ''}> <span>Diesen Kunden nicht automatisch mahnen (Mahnlauf)</span></label>
         <div class="reihe">
@@ -10936,10 +11264,11 @@ function kundeAusFormular(form, alt = {}) {
   // Einwilligung/Widerspruch für Werbe-Mails mit Datum festhalten (Nachweis)
   if ((d.werbung || '') !== (alt.werbung || '')) d.werbungAm = heuteIso();
   // Mahnsperre für den Mahnlauf (optional befristet)
-  const { mahnsperreAn, mahnsperreGrund, mahnsperreBis, ...daten } = d;
-  const { mahnsperre: _alteSperre, ...altOhne } = alt;
+  const { mahnsperreAn, mahnsperreGrund, mahnsperreBis, kdRabatt, kdRabattText, kdStundensatz, kdZiel, kdSkonto, kdSkontoTage, ...daten } = d;
+  const { mahnsperre: _alteSperre, konditionen: _alteKonditionen, ...altOhne } = alt;
+  const konditionen = kundenKonditionen({ rabatt: kdRabatt, rabattText: kdRabattText, stundensatz: kdStundensatz, zahlungszielTage: kdZiel, skontoProzent: kdSkonto, skontoTage: kdSkontoTage });
   const sperre = mahnsperreAn ? { grund: String(mahnsperreGrund || '').trim().slice(0, 120), ...(mahnsperreBis ? { bis: mahnsperreBis } : {}), am: alt.mahnsperre?.am || heuteIso() } : null;
-  return mitFeldwerten({ ...altOhne, ...daten, ...(sperre ? { mahnsperre: sperre } : {}), id: alt.id || uid(), erstelltAm: alt.erstelltAm || new Date().toISOString() }, felderFuer(betrieb, 'kunde'), roh);
+  return mitFeldwerten({ ...altOhne, ...daten, ...(sperre ? { mahnsperre: sperre } : {}), ...(konditionen ? { konditionen } : {}), id: alt.id || uid(), erstelltAm: alt.erstelltAm || new Date().toISOString() }, felderFuer(betrieb, 'kunde'), roh);
 }
 
 function waehleKunde(p, kunden, { danach } = {}) {
@@ -11524,6 +11853,8 @@ async function renderKunde(id) {
     ${person || kunde.kundennummer || kunde.datevKonto ? `<p class="mute" style="margin-top:-6px">${esc([person, kunde.kundennummer ? `Kunden-Nr. ${kunde.kundennummer}` : '', kunde.datevKonto ? `DATEV-Debitor ${kunde.datevKonto}` : ''].filter(Boolean).join(' · '))}</p>` : ''}
     ${kontakt.length ? `<div class="karte">${kontakt.join('')}</div>` : '<p class="mute">Noch keine Kontaktdaten. Tippe oben auf ✎.</p>'}
     ${felderAnzeige(felderFuer(betrieb, 'kunde'), kunde) ? `<div class="karte" style="margin-top:10px">${felderAnzeige(felderFuer(betrieb, 'kunde'), kunde)}</div>` : ''}
+    ${kunde.konditionen ? `<p class="kd-text">🤝 Konditionen: ${esc(konditionenText(kunde.konditionen))}</p>` : ''}
+    ${!mitarbeiterModus && sammelKandidaten(projekte, id, betrieb).length >= 2 ? `<button type="button" class="btn sekundaer block" id="sammelrechnung" style="margin-top:10px">🧾 Sammelrechnung für ${sammelKandidaten(projekte, id, betrieb).length} offene Aufträge</button>` : ''}
 
     <div class="kennzahlen">
       <div><span class="zahl">${ueb.projekte.length}</span><span>Projekte</span></div>
@@ -11591,6 +11922,7 @@ async function renderKunde(id) {
     sichereEntwurf({ ...ladeEntwurf(), kundeId: id });
     geheZu('#/neu');
   });
+  view.querySelector('#sammelrechnung')?.addEventListener('click', () => sammelrechnungDialog(kunde, projekte));
   view.querySelector('#bearbeiten').addEventListener('click', () => {
     const s = sheet(`<h3>Kunde bearbeiten</h3>${kundenFormular(kunde)}<button type="button" class="btn gefahr block" id="del" style="margin-top:10px">Kunde löschen</button>`);
     s.querySelector('#kf').addEventListener('submit', async (e) => {
