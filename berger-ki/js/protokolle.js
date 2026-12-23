@@ -168,6 +168,68 @@ export const VORLAGEN = [
       return { werte, meldungen };
     },
   },
+  {
+    id: 'erdung', gewerk: 'Elektro', titel: 'Dokumentation Erdungsanlage (DIN 18014)',
+    reihe: 'erdung', objekt: ['anlage.art'],
+    unterschriften: [['firma', 'Elektrofachkraft'], ['kunde', 'Bauherr / Bauleitung']],
+    abschnitte: [
+      { k: 'anlage', titel: 'Anlage', typ: 'felder', felder: [
+        { k: 'art', l: 'Ausführung', typ: 'auswahl', optionen: ['Fundamenterder', 'Ringerder mit Funktionspotentialausgleichsleiter'] },
+        { k: 'material', l: 'Werkstoff', typ: 'auswahl', optionen: ['Bandstahl verzinkt 30 × 3,5 mm', 'Rundstahl verzinkt Ø 10 mm', 'Edelstahl V4A Ø 10 mm', 'Edelstahl V4A 30 × 3,5 mm'] },
+        { k: 'umfang', l: 'Gebäudeumfang', typ: 'zahl', einheit: 'm' },
+        { k: 'maschen', l: 'Maschen (Anzahl, max. 20 × 20 m)' },
+        { k: 'fahnen', l: 'Anschlussfahnen', typ: 'zahl' },
+        { k: 'betoniert', l: 'Betoniert am', typ: 'datum' },
+      ] },
+      { k: 'pruefung', titel: 'Prüfung vor dem Betonieren', typ: 'check', punkte: [
+        ['ring', 'Geschlossener Ring, Maschenweite höchstens 20 × 20 m'],
+        ['beton', 'Erder allseitig mindestens 5 cm von Beton umschlossen bzw. Ringerder außerhalb der Dämmung/Abdichtung'],
+        ['bewehrung', 'Verbindung mit der Bewehrung etwa alle 2 m'],
+        ['verbinder', 'Verbindungen mit zugelassenen Klemmen bzw. Schweißverbindungen'],
+        ['fahnen', 'Anschlussfahnen gekennzeichnet, ausreichend lang, Austritt gegen Korrosion geschützt'],
+        ['ringverbindung', 'Ringerder und Funktionspotentialausgleichsleiter mindestens alle 20 m verbunden (falls vorhanden)'],
+        ['fotos', 'Fotodokumentation aller Teile vor dem Betonieren'],
+        ['pa', 'Anschluss an Haupterdungsschiene, Schutzpotentialausgleich'],
+      ] },
+      { k: 'durchgang', titel: 'Durchgangsmessung zwischen den Anschlussfahnen', typ: 'tabelle', spalten: [
+        { k: 'von', l: 'Von' }, { k: 'bis', l: 'Bis' }, { k: 'ohm', l: 'Widerstand', typ: 'zahl', einheit: 'Ω' },
+      ], vorgabe: [{ von: 'Haupterdungsschiene', bis: 'Fahne 1' }] },
+      { k: 'werte', titel: 'Messungen', typ: 'felder', felder: [
+        { k: 'ra', l: 'Erdungswiderstand (falls gemessen)', typ: 'zahl', einheit: 'Ω' },
+        { k: 'geraet', l: 'Messgerät' },
+      ] },
+    ],
+    berechne(w, tab) {
+      const z = (tab.durchgang || []).map((x) => zahl(x.ohm)).filter((n) => n !== null);
+      if (!z.length) return { werte: [], meldungen: [] };
+      const max = Math.max(...z);
+      const meldungen = max > 0.2 ? [{ art: 'mangel', text: `Durchgangswiderstand bis ${fmt(max, 3)} Ω – Richtwert höchstens 0,2 Ω` }] : [];
+      return { werte: [{ l: 'Größter Durchgangswiderstand', wert: `${fmt(max, 3)} Ω (${z.length} Messungen)` }], meldungen };
+    },
+  },
+  {
+    id: 'altbau', gewerk: 'Elektro', titel: 'Begehungsbericht Elektroinstallation (Altbau)',
+    reihe: 'altbau', objekt: ['kopf.baujahr'],
+    unterschriften: [['firma', 'Elektrofachkraft'], ['kunde', 'Eigentümer / Auftraggeber']],
+    abschnitte: [
+      { k: 'kopf', titel: 'Objekt', typ: 'felder', felder: [
+        { k: 'baujahr', l: 'Baujahr der Installation' }, { k: 'netz', l: 'Netzsystem', typ: 'auswahl', optionen: ['', 'TN-C', 'TN-C-S', 'TN-S', 'TT'] },
+        { k: 'teilnehmer', l: 'Teilnehmer' },
+      ] },
+      { k: 'befunde', titel: 'Befunde', typ: 'tabelle', spalten: [
+        { k: 'befund', l: 'Befund' }, { k: 'dringlichkeit', l: 'Dringlichkeit', typ: 'auswahl', optionen: ['Sofort', 'Bald', 'Empfohlen'] },
+        { k: 'ort', l: 'Ort' }, { k: 'zustand', l: 'Bewertung', typ: 'zustand' }, { k: 'bemerkung', l: 'Bemerkung' },
+      ] },
+      { k: 'empfehlung', titel: 'Empfehlung', typ: 'felder', felder: [
+        { k: 'text', l: 'Empfehlung an den Eigentümer', typ: 'lang' },
+      ] },
+    ],
+    berechne(w, tab) {
+      const z = (tab.befunde || []).filter((x) => x.befund);
+      const sofort = z.filter((x) => x.dringlichkeit === 'Sofort').length;
+      return { werte: z.length ? [{ l: 'Befunde', wert: `${z.length}${sofort ? `, davon ${sofort} sofort` : ''}` }] : [], meldungen: sofort ? [{ art: 'hinweis', text: `${sofort} Befund${sofort === 1 ? '' : 'e'} mit Gefahr – Abhilfe sofort empfohlen.` }] : [] };
+    },
+  },
   // ------------------------------------------------------------------ Bau / Ausbau
   {
     id: 'waermepumpe-wartung', gewerk: 'Heizung / Wärmepumpe', titel: 'Wartungsprotokoll Wärmepumpe',
@@ -842,7 +904,7 @@ export function neuesProtokoll({ id, vorlageId, datum, uebernehmen = null, idFn 
   const v = vorlage(vorlageId);
   if (!v) throw new Error('Unbekannte Vorlage');
   const tabellen = {};
-  for (const a of v.abschnitte) if (a.typ === 'tabelle') tabellen[a.k] = (a.vorgabe || []).map((z) => ({ id: idFn(), ...z }));
+  for (const a of v.abschnitte) if (a.typ === 'tabelle') tabellen[a.k] = ((uebernehmen?.vorlage === vorlageId && uebernehmen.tabellen?.[a.k]) || a.vorgabe || []).slice(0, 100).map((z) => ({ ...z, id: idFn() }));
   const werte = {};
   const alt = uebernehmen && vorlageVon(uebernehmen);
   const passt = alt && (uebernehmen.vorlage === vorlageId || (v.reihe && alt.reihe === v.reihe));

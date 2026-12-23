@@ -1218,3 +1218,9 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .rb-raum > summary::-webkit-details-marker { display: none; }
 .rb-raum .check.zeile { align-items: flex-start; }
 .zahl.rot { color: #b91c1c; } .zahl.gelb { color: #b45309; } .zahl.gruen { color: #15803d; }
+/* Bearbeitbare Listen der Planer (KNX-Räume, Notstrom-Verbraucher, Unterverteiler) */
+.pl-zeile { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; align-items: end; }
+.pl-zeile .feld:not(.lb-klein) { grid-column: 1 / -1; }
+.pl-zeile input { min-width: 0; padding-left: 10px; padding-right: 6px; }
+.pl-zeile .feld span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-zeile .check { margin: 0 0 10px; }

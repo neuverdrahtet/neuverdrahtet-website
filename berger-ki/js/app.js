@@ -95,6 +95,11 @@ import { LEUCHTE_STANDARD, beleuchtungsplan, beleuchtungInLb, mitBlPositionen } 
 import { DN_STANDARD, dnOptionen, datennetz, mitDnPositionen } from './datennetz.js';
 import { BAUSTANDARDS, NORMAUSSEN, VORLAUF, BAUARTEN, GEBIETE, AUFSTELLUNG, normAussenAusPlz, wpEingabe, waermepumpe, wpMaterial, mitWpPositionen, mitVerbraucher, wpProtokollWerte } from './waermepumpe.js';
 import { KAELTEMITTEL } from './protokolle.js';
+import { BODENPLATTEN as ERD_BODEN, MATERIALIEN as ERD_MATERIAL, BLITZ_KLASSEN as ERD_BLITZ, erdung, mitErdungPositionen, erdungProtokoll } from './erdung.js';
+import { GEBAEUDE as UES_GEBAEUDE, ueberspannung, mitUesPositionen, uesVorschlag } from './ueberspannung.js';
+import { ARTEN as NS_ARTEN, VERBRAUCHER as NS_VERBRAUCHER, notstrom, mitNsPositionen, nsVorschlag } from './notstrom.js';
+import { BEFUNDE as AB_BEFUNDE, DRINGLICHKEIT as AB_DRINGLICHKEIT, EINHEITEN as AB_EINHEITEN, altbau, mitAltbauPositionen, altbauProtokoll } from './altbau.js';
+import { knx, knxRaeumeAusLb, mitKnxPositionen, gruppenCsv } from './knx.js';
 import { WP_STANDARD, WB_STANDARD, KL_STANDARD, wpWirtschaftlichkeit, wbWirtschaftlichkeit, klWirtschaftlichkeit, gesamtWirtschaftlichkeit, wirtVorschlag } from './wirtschaftlichkeit.js';
 import { RICHTUNGEN, SONNENSCHUTZ, INNEN, klimaEingabe, klima, klimaMaterial, mitKlimaPositionen, klimaRaeumeAusLb, klimaProtokollWerte } from './klima.js';
 import { VERBRAUCHER as LBIL_VERBRAUCHER, HAK_SICHERUNGEN, leistungsbilanz, lbilVorschlag } from './leistungsbilanz.js';
@@ -383,6 +388,11 @@ function route({ scroll = 0 } = {}) {
     waermepumpe: [() => renderWaermepumpe(teile[1]), ''],
     klima: [() => renderKlima(teile[1]), ''],
     wirtschaftlichkeit: [() => renderWirtschaftlichkeit(teile[1]), ''],
+  erdung: [() => renderErdung(teile[1]), ''],
+  ueberspannung: [() => renderUeberspannung(teile[1]), ''],
+  notstrom: [() => renderNotstrom(teile[1]), ''],
+  altbau: [() => renderAltbau(teile[1]), ''],
+  knx: [() => renderKnx(teile[1]), ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
@@ -4327,6 +4337,11 @@ async function renderPlanung(projektId) {
       ${zeile(`#/datennetz/${id}`, '🌐', 'Datennetz', p.datennetz ? `${p.datennetz.ports || 0} Ports · ${p.datennetz.schrank || ''} HE` : 'Patchfeld, Switch, Portplan', hat)}
       ${zeile(`#/waermepumpe/${id}`, '♨️', 'Wärmepumpe', p.waermepumpe?.nenn ? `${p.waermepumpe.nenn} kW · Heizlast ${String(p.waermepumpe.heizlast).replace('.', ',')} kW` : 'Heizlast, Gerät, Elektroanschluss, Schall')}
       ${zeile(`#/klima/${id}`, '❄️', 'Klimaanlage', p.klima?.geraete ? `${p.klima.geraete} Innengeräte · ${String(p.klima.kw).replace('.', ',')} kW` : 'Kühllast, Split/Multisplit, Leitungen')}
+      ${zeile(`#/erdung/${id}`, '🌍', 'Erdungsanlage', p.erdung?.umfang ? `${p.erdung.ring ? 'Ringerder' : 'Fundamenterder'} · ${p.erdung.fahnen} Anschlussfahnen` : 'Fundament-/Ringerder nach DIN 18014')}
+      ${zeile(`#/ueberspannung/${id}`, '🛡️', 'Überspannungsschutz', p.ueberspannung ? `${p.ueberspannung.pflicht} notwendig · ${p.ueberspannung.empfohlen} empfohlen` : 'Typ 1/2/3, PV, Wallbox, Sat, Daten')}
+      ${zeile(`#/notstrom/${id}`, '🔋', 'Notstrom / Ersatzstrom', p.notstrom ? `${p.notstrom.stunden ? `ca. ${String(p.notstrom.stunden).replace('.', ',')} h Überbrückung` : 'gespeichert'}` : 'Kreise, Überbrückungszeit, Umschaltung')}
+      ${zeile(`#/knx/${id}`, '🏠', 'KNX / Smart Home', p.knx ? `${p.knx.teilnehmer} Teilnehmer · ${p.knx.te} TE` : 'Aktoren, Linien, Gruppenadressen')}
+      ${zeile(`#/altbau/${id}`, '🏚️', 'Altbau-Begehung', p.altbau ? `${p.altbau.gesamt ?? Object.values(p.altbau.befunde || {}).filter((b) => b.an).length} Befunde${p.altbau.aktiv ? ' · in der Mitarbeiter-App' : ''}` : 'Befunde, Sanierungsangebot, Bericht')}
       ${zeile(`#/wirtschaftlichkeit/${id}`, '💶', 'Wirtschaftlichkeit', p.wirtschaftlichkeit ? `1. Jahr ${formatEuro(Math.round(p.wirtschaftlichkeit.ersparnisJahr1 || 0))}${p.wirtschaftlichkeit.amortisation ? ` · Amortisation ca. ${String(Math.round(p.wirtschaftlichkeit.amortisation * 10) / 10).replace('.', ',')} Jahre` : ''}` : 'PV, Wärmepumpe, Wallbox, Klima – Ersparnis und Amortisation')}
       ${zeile(`#/raumbuch/${id}`, '📋', 'Raumbuch für die Baustelle', rb ? `${rb.erledigt}/${rb.gesamt} erledigt` : '', hat)}
       ${zeile(`#/p/${id}/plaene`, '📐', 'Pläne und Installationsplan', `${(p.plaene || []).length} Pläne`)}
@@ -4837,6 +4852,294 @@ async function renderKlima(projektId) {
     });
   };
   zeichne();
+}
+
+// ---- Erdung, Überspannungsschutz, Notstrom, Altbau-Begehung, KNX: gemeinsame Planer-Seite ----
+function planFelder(felder, st) {
+  const out = [];
+  let paar = [];
+  const flush = () => { if (paar.length) out.push(paar.length === 2 ? `<div class="reihe">${paar.join('')}</div>` : paar[0]); paar = []; };
+  for (const [k, l, typ = 'zahl', x] of felder) {
+    if (typ === 'titel') { flush(); out.push(`<div class="label" style="margin-top:6px">${esc(l)}</div>`); continue; }
+    if (typ === 'check') { flush(); out.push(`<label class="check"><input type="checkbox" name="${k}" ${st[k] ? 'checked' : ''}> <span>${esc(l)}</span></label>`); continue; }
+    if (typ === 'datum') { paar.push(`<label class="feld"><span>${esc(l)}</span><input type="date" name="${k}" value="${esc(st[k] || '')}"></label>`); if (paar.length === 2) flush(); continue; }
+    const v = st[k] ?? '';
+    const opt = typ === 'select' ? (Array.isArray(x) ? x : Object.entries(x).map(([a, b]) => [a, b.name])) : null;
+    paar.push(opt
+      ? `<label class="feld"><span>${esc(l)}</span><select name="${k}">${opt.map(([a, b]) => `<option value="${esc(a)}" ${String(a) === String(v) ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></label>`
+      : `<label class="feld"><span>${esc(l)}</span><input name="${k}" ${typ === 'zahl' ? `inputmode="decimal" value="${planF2(v)}"` : `value="${esc(v)}" maxlength="60"`} ${x ? `placeholder="${esc(x)}"` : ''}></label>`);
+    if (paar.length === 2) flush();
+  }
+  flush();
+  return out.join('');
+}
+function planLies(form, felder, st) {
+  for (const [k, , typ = 'zahl'] of felder) {
+    if (typ === 'titel' || !form.elements[k]) continue;
+    st[k] = typ === 'check' ? form.elements[k].checked : form.elements[k].value.trim();
+  }
+}
+/** Zeilen einer bearbeitbaren Liste: [[feld, label, typ('zahl'|'text'|'check'), klein]]. */
+function planListe(liste, spalten, attr) {
+  return liste.map((z, i) => `<div class="karte vs-gruppe bl-raum"><div class="reihe pl-zeile">${spalten.map(([f, l, typ = 'zahl', klein]) => (typ === 'check'
+    ? `<label class="check" style="align-self:end"><input type="checkbox" ${attr}="${i}" data-f="${f}" ${z[f] ? 'checked' : ''}> <span>${esc(l)}</span></label>`
+    : `<label class="feld ${klein ? 'lb-klein' : ''}"><span>${esc(l)}</span><input ${attr}="${i}" data-f="${f}" ${typ === 'zahl' ? `inputmode="decimal" value="${planF2(z[f] ?? '')}"` : `value="${esc(z[f] ?? '')}" maxlength="60"`}></label>`)).join('')}
+    <button type="button" class="btn sekundaer klein" ${attr}-weg="${i}" aria-label="Zeile entfernen" style="align-self:end">✕</button></div></div>`).join('');
+}
+function planListeEvents(box, attr, liste, neu) {
+  const dsName = attr.replace(/^data-/, '').replace(/-(\w)/g, (_, c) => c.toUpperCase());
+  box.querySelectorAll(`[${attr}]`).forEach((el) => {
+    const h = () => { liste()[Number(el.dataset[dsName])][el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value.trim(); neu(false); };
+    el.addEventListener('input', h); el.addEventListener('change', h);
+  });
+  box.querySelectorAll(`[${attr}-weg]`).forEach((b) => b.addEventListener('click', () => { liste().splice(Number(b.getAttribute(`${attr}-weg`)), 1); neu(true); }));
+}
+
+/**
+ * Planer-Seite: Formular → Rechnung → Ergebnis, Stückliste mit Preisen, ins Angebot, Speichern, PDF.
+ * c = { key, titel, unter, felder, start(p, kunde), rechne(st), ergebnis(r), material(r), positionen(pos, r, opt),
+ *       preiseKey, pdf, pdfText, fuss, kurz(r), extra?: { html(st), events(box, st, neu) }, knoepfe?: [[id, text, fn(ctx)]],
+ *       laden?(p), ablegen?(a, st, r), angebotText, angebotOpt?(st) }
+ */
+async function planerSeite(projektId, c) {
+  const p = await ladeProjekt(projektId).catch(() => null);
+  if (!p) { view.innerHTML = `${kopf({ zurueck: '#/' })}<p class="mute">Projekt nicht gefunden.</p>`; return; }
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const eigenePreise = await store.list('preise').catch(() => []);
+  const gespeichert = c.laden ? c.laden(p) : p[c.key]?.eingabe;
+  const st = structuredClone(gespeichert || c.start(p, kunde));
+  const preise = {};
+  let r = null;
+  let stkSig = '';
+  const id = encodeURIComponent(p.id);
+  view.innerHTML = `
+    ${kopf({ zurueck: `#/planung/${id}` })}
+    <h1 class="h1">${esc(c.titel)}</h1>
+    <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))} · ${esc(c.unter)}</p>
+    <form id="pl-f" class="karte vs-gruppe">${planFelder(c.felder, st)}</form>
+    ${c.extra ? '<div id="pl-extra"></div>' : ''}
+    <div id="pl-erg"></div>
+    <div class="label" style="margin-top:12px">Stückliste</div>
+    <div id="pl-stk"></div>
+    <button type="button" class="btn block" id="pl-angebot">➕ ${esc(c.angebotText || 'Ins Angebot')}</button>
+    ${(c.knoepfe || []).map(([k, t]) => `<button type="button" class="btn sekundaer block" id="${k}" style="margin-top:8px">${esc(t)}</button>`).join('')}
+    <button type="button" class="btn sekundaer block" id="pl-speichern" style="margin-top:8px">Speichern</button>
+    <button type="button" class="btn sekundaer block" id="pl-pdf" style="margin-top:8px">📄 ${esc(c.pdfText)}</button>
+    <p class="mute klein">${esc(c.fuss)}</p>`;
+  const f = view.querySelector('#pl-f');
+  const rechne = () => {
+    r = c.rechne(st);
+    const material = c.material(r);
+    for (const m of material) if (preise[m.bezeichnung] === undefined && m.art !== 'arbeit') { const pr = artikelPreis(m.bezeichnung, { gespeichert: betrieb[c.preiseKey] || {}, preise: eigenePreise }); if (pr) preise[m.bezeichnung] = pr; }
+    view.querySelector('#pl-erg').innerHTML = c.ergebnis(r);
+    const sig = JSON.stringify([material.map((m) => [m.bezeichnung, m.menge]), preise]);
+    if (sig !== stkSig) {
+      stkSig = sig;
+      view.querySelector('#pl-stk').innerHTML = material.length ? planStueckliste(material, preise, 'data-pl-preis') : '<p class="mute">Noch nichts in der Stückliste.</p>';
+      view.querySelectorAll('[data-pl-preis]').forEach((i) => i.addEventListener('change', () => { preise[i.dataset.plPreis] = i.value.trim(); rechne(); }));
+    }
+    view.querySelector('#pl-angebot').disabled = !material.length;
+  };
+  const extraZeichnen = () => {
+    if (!c.extra) return;
+    const box = view.querySelector('#pl-extra');
+    box.innerHTML = c.extra.html(st);
+    c.extra.events(box, st, (neuZ) => { if (neuZ) extraZeichnen(); rechne(); });
+  };
+  f.addEventListener('input', () => { planLies(f, c.felder, st); rechne(); });
+  f.addEventListener('change', () => { planLies(f, c.felder, st); if (c.extraBeiAenderung) extraZeichnen(); rechne(); });
+  const speichern = async () => {
+    const a = await ladeProjekt(p.id);
+    const wert = c.ablegen ? c.ablegen(a, st, r) : { ...(a[c.key] || {}), eingabe: structuredClone(st), ...c.kurz(r), am: new Date().toISOString() };
+    await speichereProjekt({ ...a, [c.key]: wert });
+    const pz = Object.fromEntries(Object.entries(preise).map(([k, v]) => [k, planPreisZahl(v)]).filter(([, v]) => v > 0));
+    await speichereBetrieb({ [c.preiseKey]: { ...(betrieb[c.preiseKey] || {}), ...pz } });
+    p[c.key] = wert;
+    return pz;
+  };
+  const ctx = { p, kunde, st, speichern, get r() { return r; }, rechne };
+  view.querySelector('#pl-angebot').addEventListener('click', async () => {
+    const pz = await speichern();
+    await planInsAngebot(p, (pos) => c.positionen(pos, r, { preise: pz, stundensatz: Number(betrieb.stundensatz) || 0, id: () => uid(), ...(c.angebotOpt ? c.angebotOpt(st) : {}) }));
+    toast(`${c.titel} im Angebot`, 'ok');
+    geheZu(`#/p/${id}`);
+  });
+  for (const [k, , fn] of c.knoepfe || []) view.querySelector(`#${k}`).addEventListener('click', () => fn(ctx));
+  view.querySelector('#pl-speichern').addEventListener('click', async () => { await speichern(); toast('Gespeichert', 'ok'); });
+  view.querySelector('#pl-pdf').addEventListener('click', () => {
+    pdfSheet({ titel: c.titel, untertitel: anzeigeTitel(p), kunde, erzeuge: async () => (await import('./pdf.js'))[c.pdf]({ projekt: p, r, material: c.material(r), betrieb, kunde }) });
+  });
+  extraZeichnen();
+  rechne();
+}
+const planKacheln = (k) => `<div class="kennzahlen pv-zahlen" style="margin-top:12px">${k.map(([z, t]) => `<div><span class="zahl">${esc(z)}</span><span>${esc(t)}</span></div>`).join('')}</div>`;
+const planHinweise = (h) => h.map((x) => `<p class="hinweis-band">${esc(x)}</p>`).join('');
+const dez = (v) => String(v).replace('.', ',');
+
+function renderErdung(projektId) {
+  return planerSeite(projektId, {
+    key: 'erdung', titel: 'Erdungsanlage', unter: 'Fundament-/Ringerder nach DIN 18014', preiseKey: 'erdungPreise', pdf: 'erdungPdf', pdfText: 'Planung für Bauherr/Bauleitung (PDF)',
+    felder: [['laenge', 'Gebäudelänge (m)'], ['breite', 'Gebäudebreite (m)'], ['umfang', 'oder Umfang (m)', 'zahl', 'bei L-/U-Form'], ['bodenplatte', 'Bodenplatte', 'select', ERD_BODEN], ['material', 'Werkstoff im Beton', 'select', ERD_MATERIAL], ['blitz', 'Äußerer Blitzschutz', 'select', ERD_BLITZ], ['fahnenExtra', 'Weitere Anschlussfahnen'], ['fahnenLaenge', 'Fahnenlänge (m)']],
+    start: () => ({ fahnenExtra: 1, fahnenLaenge: 1.5 }),
+    rechne: (st) => erdung(st),
+    material: (r) => r.material,
+    positionen: (pos, r, o) => mitErdungPositionen(pos, r, o),
+    kurz: (r) => ({ umfang: r.umfang, fahnen: r.fahnen, ring: r.ring }),
+    ergebnis: (r) => (!r.umfang ? planHinweise(r.hinweise) : `${planKacheln([[`${r.leiterMeter} m`, r.ring ? 'Funktionspot.-leiter' : 'Fundamenterder'], [String(r.maschen), 'Maschen'], [String(r.fahnen), 'Anschlussfahnen']])}
+      <div class="karte vs-gruppe" style="margin-top:10px"><p class="klein">${esc(r.ring ? 'Ringerder Edelstahl V4A außen' : 'Fundamenterder in der Bodenplatte')} · Gebäude ${dez(r.L)} × ${dez(r.B)} m, Umfang ${dez(r.umfang)} m${r.querL + r.querB ? ` · ${r.querL + r.querB} Querverbinder (${dez(r.innen)} m)` : ''}${r.ableitungen ? ` · ${r.ableitungen} Fahnen für Ableitungen` : ''}</p></div>
+      ${planHinweise(r.hinweise)}`),
+    knoepfe: [['er-protokoll', '📋 Dokumentation mit Fotos und Messwerten anlegen', async (x) => { await x.speichern(); protokollAnlegen(x.p, 'erdung', erdungProtokoll(x.r)); }]],
+    fuss: 'Richtwerte nach DIN 18014: Maschenweite höchstens 20 × 20 m, Verbindung zur Bewehrung etwa alle 2 m, Ringerder bei Perimeterdämmung, WU-Beton oder Abdichtung. Mengen mit 5 % Zuschlag. Maßgeblich sind die Ausführungsplanung und die Gegebenheiten vor Ort.',
+  });
+}
+
+function renderUeberspannung(projektId) {
+  return planerSeite(projektId, {
+    key: 'ueberspannung', titel: 'Überspannungsschutz', unter: 'Check nach DIN VDE 0100-443/-534', preiseKey: 'uesPreise', pdf: 'ueberspannungPdf', pdfText: 'Schutzkonzept für den Kunden (PDF)',
+    felder: [['gebaeude', 'Gebäude', 'select', UES_GEBAEUDE], ['blitzschutz', 'Äußerer Blitzschutz vorhanden/geplant', 'check'], ['freileitung', 'Einspeisung über Freileitung', 'check'],
+      ['t1', 'Photovoltaik', 'titel'], ['pv', 'PV-Anlage', 'check'], ['pvDcMeter', 'DC-Leitung Module → WR (m)'], ['pvWrMeter', 'WR → Verteiler (m)'], ['pvTrennung', 'Trennungsabstand zum Blitzschutz eingehalten', 'check'],
+      ['t2', 'Wallbox und Kommunikation', 'titel'], ['wallbox', 'Wallbox', 'check'], ['wallboxAussen', 'Wallbox im Außenbereich', 'check'], ['wallboxMeter', 'Leitung zur Wallbox (m)'], ['endgeraete', 'Empfindliche Geräte fern vom Verteiler'], ['sat', 'Sat-Antenne', 'check'], ['daten', 'Datenleitungen nach außen/Router', 'check'], ['telefon', 'Telefon/DSL-Anschluss', 'check'], ['mitEmpfohlen', 'Empfohlene Maßnahmen mit anbieten', 'check']],
+    start: (p) => ({ ...uesVorschlag(p), telefon: true, pvTrennung: true, mitEmpfohlen: true, pvDcMeter: 15, pvWrMeter: 5 }),
+    rechne: (st) => ueberspannung(st),
+    material: (r) => r.material,
+    positionen: (pos, r, o) => mitUesPositionen(pos, r, o),
+    angebotOpt: (st) => ({ mitEmpfohlen: !!st.mitEmpfohlen }),
+    kurz: (r) => ({ pflicht: r.pflicht, empfohlen: r.empfohlen }),
+    extra: {
+      html: (st) => `<div class="label" style="margin-top:12px">Unterverteiler (Leitungslänge vom Zählerschrank)</div>${planListe(st.unterverteiler || [], [['name', 'Name', 'text'], ['meter', 'm', 'zahl', true]], 'data-ues-uv')}<button type="button" class="btn sekundaer block" id="ues-uv-neu">+ Unterverteiler</button>`,
+      events: (box, st, neu) => {
+        st.unterverteiler = st.unterverteiler || [];
+        planListeEvents(box, 'data-ues-uv', () => st.unterverteiler, neu);
+        box.querySelector('#ues-uv-neu').addEventListener('click', () => { st.unterverteiler.push({ name: `UV ${st.unterverteiler.length + 1}`, meter: 15 }); neu(true); });
+      },
+    },
+    ergebnis: (r) => `${planKacheln([[String(r.pflicht), 'notwendig'], [String(r.empfohlen), 'empfohlen'], [String(r.material.filter((m) => m.art !== 'arbeit').reduce((s, m) => s + (m.einheit === 'm' ? 0 : m.menge), 0)), 'Ableiter/Geräte']])}
+      <div class="karte">${r.massnahmen.map((m) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${m.status === 'pflicht' ? '⚠️' : '💡'} ${esc(m.ort)} · ${esc(m.typ)}</span><span class="zeile-sub">${esc(m.grund)}</span></span><span class="mute klein">${m.status === 'pflicht' ? 'notwendig' : 'empfohlen'}</span></div>`).join('')}</div>
+      ${planHinweise(r.hinweise)}`,
+    knoepfe: [['ues-vp', '⚡ Im Verteilerplaner einschalten', async (x) => {
+      await x.speichern();
+      const a = await ladeProjekt(x.p.id);
+      await speichereProjekt({ ...a, verteilerplan: { ...(a.verteilerplan || {}), optionen: { ...(a.verteilerplan?.optionen || {}), spd: true } } });
+      toast('Überspannungsschutz im Verteilerplaner eingeschaltet (Typ 1+2 im Zählerschrank, Typ 2 in Unterverteilern über 10 m)', 'ok');
+    }]],
+    fuss: 'Planungshilfe nach DIN VDE 0100-443 (Notwendigkeit) und -534 (Auswahl und Errichtung), PV nach DIN VDE 0100-712. Ersetzt keine Risikobewertung und keine Blitzschutzplanung nach DIN EN 62305.',
+  });
+}
+
+function renderNotstrom(projektId) {
+  return planerSeite(projektId, {
+    key: 'notstrom', titel: 'Notstrom / Ersatzstrom', unter: 'mit PV-Speicher', preiseKey: 'nsPreise', pdf: 'notstromPdf', pdfText: 'Konzept für den Kunden (PDF)',
+    felder: [['art', 'Ausführung', 'select', NS_ARTEN], ['phasen', 'Ersatzstrom', 'select', [['3', 'dreiphasig'], ['1', 'einphasig']]], ['speicher', 'Speicher (kWh)'], ['reserve', 'Reserve (%)'], ['wrLeistung', 'Ersatzstromleistung WR (kW)'], ['kwp', 'PV (kWp)'], ['zuleitung', 'Leitung WR → Verteiler (m)'], ['kreise', 'Stromkreise im Ersatznetz'], ['winter', 'Mit Winter-Ertrag rechnen', 'check']],
+    start: (p) => ({ ...nsVorschlag(p), art: 'teil', phasen: '3', reserve: 10, zuleitung: 5, kreise: 4, winter: true, verbraucher: structuredClone(NS_VERBRAUCHER) }),
+    rechne: (st) => notstrom(st),
+    material: (r) => r.material,
+    positionen: (pos, r, o) => mitNsPositionen(pos, r, o),
+    kurz: (r) => ({ art: r.eingabe.art, stunden: r.stunden, tag: r.tag }),
+    extra: {
+      html: (st) => `<div class="label" style="margin-top:12px">Was soll bei Stromausfall laufen?</div>${planListe(st.verbraucher || [], [['an', 'an', 'check'], ['name', 'Verbraucher', 'text'], ['w', 'Watt', 'zahl', true], ['h', 'h/Tag', 'zahl', true]], 'data-ns-v')}<button type="button" class="btn sekundaer block" id="ns-v-neu">+ Verbraucher</button>`,
+      events: (box, st, neu) => {
+        st.verbraucher = st.verbraucher || [];
+        planListeEvents(box, 'data-ns-v', () => st.verbraucher, neu);
+        box.querySelector('#ns-v-neu').addEventListener('click', () => { st.verbraucher.push({ id: uid(), name: 'Verbraucher', w: 100, h: 2, anlauf: 1, an: true }); neu(true); });
+      },
+    },
+    ergebnis: (r) => `${planKacheln([[`${dez(Math.round(r.dauer / 100) / 10)} kW`, `gleichzeitig (WR ${dez(r.eingabe.wrLeistung)} kW)`], [`${dez(r.tag)} kWh`, 'pro Tag'], [r.dauerhaft ? '∞' : r.stunden === null ? '–' : `${dez(r.stunden)} h`, r.dauerhaft ? 'PV lädt nach' : 'aus dem Speicher']])}
+      <div class="karte vs-gruppe" style="margin-top:10px"><p class="klein ${r.ok.dauer ? '' : 'rot'}">Nutzbar ca. ${dez(r.nutzbar)} kWh · Anlaufspitze ca. ${dez(Math.round(r.spitze / 100) / 10)} kW${r.eingabe.kwp ? ` · PV ${r.eingabe.winter ? 'im Winter' : 'im Sommer'} ca. ${dez(r.pvTag)} kWh/Tag` : ''}</p></div>
+      ${planHinweise(r.hinweise)}`,
+    fuss: 'Überbrückung = nutzbarer Speicher (abzüglich Reserve und Wandlungsverlusten) ÷ Tagesverbrauch; PV-Nachladung Richtwert 0,6 kWh/kWp am Tag im Winter, 3,5 im Sommer. Ob und wie der Wechselrichter Ersatzstrom liefert (Leistung, Phasen, Umschaltzeit), steht im Datenblatt.',
+  });
+}
+
+function renderAltbau(projektId) {
+  const D = Object.entries(AB_DRINGLICHKEIT).map(([k, v]) => [k, v.name]);
+  return planerSeite(projektId, {
+    key: 'altbau', titel: 'Altbau-Begehung', unter: 'Befunde, Sanierungsangebot, Bericht', preiseKey: 'altbauPreise', pdf: 'altbauPdf', pdfText: 'Befund und Empfehlung für den Kunden (PDF)', angebotText: 'Sanierungsangebot erstellen',
+    felder: [['datum', 'Begehung am', 'datum'], ['baujahr', 'Installation ca. Baujahr', 'text'], ['netz', 'Netzsystem', 'select', [['', 'unbekannt'], ['TN-C', 'TN-C (Nullung)'], ['TN-C-S', 'TN-C-S'], ['TN-S', 'TN-S'], ['TT', 'TT']]], ['aktiv', 'In der Mitarbeiter-App zum Abhaken zeigen (nach dem Speichern)', 'check'],
+      ['t1', 'Ins Angebot', 'titel'], ['mitSofort', 'Sofort', 'check'], ['mitBald', 'Bald', 'check'], ['mitEmpfohlen', 'Empfohlen', 'check']],
+    laden: (p) => (p.altbau ? { mitSofort: true, mitBald: true, mitEmpfohlen: true, ...p.altbau } : null),
+    start: () => ({ befunde: {}, eigene: [], datum: heuteIso(), mitSofort: true, mitBald: true, mitEmpfohlen: false, aktiv: true }),
+    ablegen: (a, st, r) => {
+      // Haken aus der Mitarbeiter-App seit dem Öffnen nicht verlieren
+      const befunde = { ...st.befunde };
+      for (const [k, v] of Object.entries(a.altbau?.befunde || {})) if (v.am && (!befunde[k] || String(v.am) > String(befunde[k].am || ''))) befunde[k] = { ...(befunde[k] || {}), an: v.an, am: v.am, von: v.von };
+      return { ...(a.altbau || {}), ...structuredClone(st), befunde, gesamt: r.gesamt, zaehl: r.zaehl, am: new Date().toISOString() };
+    },
+    rechne: (st) => altbau(st),
+    material: (r) => {
+      const m = new Map();
+      for (const x of r.befunde.flatMap((b) => b.positionen)) { const k = `${x.art}|${x.bezeichnung}`; const y = m.get(k); if (y) y.menge = Math.round((y.menge + x.menge) * 100) / 100; else m.set(k, { ...x }); }
+      return [...m.values()];
+    },
+    positionen: (pos, r, o) => mitAltbauPositionen(pos, r, o),
+    angebotOpt: (st) => ({ nur: [st.mitSofort && 'sofort', st.mitBald && 'bald', st.mitEmpfohlen && 'empfohlen'].filter(Boolean) }),
+    kurz: () => ({}),
+    extra: {
+      html: (st) => {
+        const bereiche = [...new Set(AB_BEFUNDE.map((b) => b.bereich))];
+        return `${bereiche.map((ber) => `<div class="label" style="margin-top:12px">${esc(ber)}</div><div class="karte">${AB_BEFUNDE.filter((b) => b.bereich === ber).map((b) => {
+          const x = st.befunde[b.id] || {};
+          return `<div class="vs-gruppe" style="padding:8px 12px;border-bottom:1px solid var(--linie,#eee)"><label class="check"><input type="checkbox" data-ab="${b.id}" data-f="an" ${x.an ? 'checked' : ''}> <span>${esc(b.text)}${x.von ? ` <small class="mute">(${esc(x.von)})</small>` : ''}</span></label>
+            ${x.an ? `<div class="reihe">${b.einheit === 'pauschal' ? '' : `<label class="feld lb-klein"><span>${esc(AB_EINHEITEN[b.einheit])}</span><input data-ab="${b.id}" data-f="menge" inputmode="decimal" value="${planF2(x.menge ?? b.menge)}"></label>`}
+              <label class="feld"><span>Dringlichkeit</span><select data-ab="${b.id}" data-f="dringlichkeit">${D.map(([k, n]) => `<option value="${k}" ${(x.dringlichkeit || b.dringlichkeit) === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
+              <div class="reihe"><label class="feld"><span>Ort</span><input data-ab="${b.id}" data-f="ort" value="${esc(x.ort || '')}" maxlength="80"></label><label class="feld"><span>Notiz</span><input data-ab="${b.id}" data-f="notiz" value="${esc(x.notiz || '')}" maxlength="300"></label></div>` : ''}</div>`;
+        }).join('')}</div>`).join('')}
+        <div class="label" style="margin-top:12px">Weitere Befunde</div>
+        ${planListe(st.eigene || [], [['text', 'Befund', 'text'], ['std', 'Std.', 'zahl', true]], 'data-ab-e')}
+        <button type="button" class="btn sekundaer block" id="ab-e-neu">+ Eigener Befund</button>`;
+      },
+      events: (box, st, neu) => {
+        st.eigene = st.eigene || [];
+        box.querySelectorAll('[data-ab]').forEach((el) => {
+          const h = (ev) => {
+            const b = AB_BEFUNDE.find((y) => y.id === el.dataset.ab);
+            const x = { menge: b.menge, dringlichkeit: b.dringlichkeit, ...(st.befunde[b.id] || {}) };
+            x[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value.trim();
+            if (el.dataset.f === 'an') x.am = heuteIso();
+            st.befunde[b.id] = x;
+            neu(el.dataset.f === 'an' && ev.type === 'change');
+          };
+          el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', h);
+        });
+        planListeEvents(box, 'data-ab-e', () => st.eigene, neu);
+        box.querySelector('#ab-e-neu').addEventListener('click', () => { st.eigene.push({ id: uid(), text: '', std: 1, dringlichkeit: 'bald' }); neu(true); });
+      },
+    },
+    ergebnis: (r) => `${planKacheln([[String(r.zaehl.sofort), 'sofort'], [String(r.zaehl.bald), 'bald'], [String(r.zaehl.empfohlen), 'empfohlen']])}
+      ${r.gesamt ? `<p class="zahl-status"><span>${r.gesamt} Befunde · ca. ${dez(r.std)} Std. Arbeit</span><b></b></p>` : '<p class="mute">Noch keine Befunde angehakt.</p>'}`,
+    knoepfe: [['ab-protokoll', '📋 Begehungsbericht mit Fotos und Unterschrift anlegen', async (x) => { await x.speichern(); protokollAnlegen(x.p, 'altbau', altbauProtokoll(x.r)); }]],
+    fuss: 'Sichtprüfung bei der Begehung; Mengen und Bausteine sind Vorschläge zum Anpassen im Angebot. Bestehende Anlagen haben Bestandsschutz, solange keine Gefahr besteht – bei Änderungen gelten die aktuellen Normen. Keine Rechtsberatung.',
+  });
+}
+
+function renderKnx(projektId) {
+  return planerSeite(projektId, {
+    key: 'knx', titel: 'KNX / Smart Home', unter: 'Kanäle, Aktoren, Linien, Gruppenadressen', preiseKey: 'knxPreise', pdf: 'knxPdf', pdfText: 'KNX-Planung (PDF)',
+    felder: [['reserve', 'Reserve Kanäle (%)'], ['wetter', 'Wetterstation', 'check'], ['visu', 'Visualisierung/Server', 'check'], ['zentral', 'Zentralfunktionen (alles aus, Jalousien, Wind)', 'check']],
+    start: (p) => ({ raeume: knxRaeumeAusLb(p.leitungsbedarf?.eingabe), reserve: 20, wetter: (p.leitungsbedarf?.eingabe?.raeume || []).some((r) => Number(r.rollladen) > 0), zentral: true }),
+    rechne: (st) => knx(st),
+    material: (r) => r.material,
+    positionen: (pos, r, o) => mitKnxPositionen(pos, r, o),
+    kurz: (r) => ({ teilnehmer: r.teilnehmer, linien: r.linien, te: r.te }),
+    extra: {
+      html: (st) => `<div class="label" style="margin-top:12px">Räume (Anzahl Kanäle)</div>${planListe(st.raeume || [], [['name', 'Raum', 'text'], ['licht', 'Licht', 'zahl', true], ['dimm', 'Dimm.', 'zahl', true], ['rollladen', 'Roll.', 'zahl', true], ['heizung', 'Heiz.', 'zahl', true], ['steckdosen', 'Steckd.', 'zahl', true], ['taster', 'Taster', 'zahl', true], ['praesenz', 'Präs.', 'zahl', true]], 'data-knx')}
+        <button type="button" class="btn sekundaer block" id="knx-neu">+ Raum</button>`,
+      events: (box, st, neu) => {
+        st.raeume = st.raeume || [];
+        planListeEvents(box, 'data-knx', () => st.raeume, neu);
+        box.querySelector('#knx-neu').addEventListener('click', () => { st.raeume.push({ id: uid(), name: `Raum ${st.raeume.length + 1}`, licht: 1, taster: 1, heizung: 1 }); neu(true); });
+      },
+    },
+    ergebnis: (r) => `${planKacheln([[String(r.teilnehmer), `Teilnehmer, ${r.linien} Linie${r.linien === 1 ? '' : 'n'}`], [`${r.busstrom} mA`, `Busstrom, ${r.sv} Netzteil${r.sv === 1 ? '' : 'e'}`], [`${r.te} TE`, 'im Verteiler']])}
+      <div class="karte">${r.aktoren.map((a) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${a.stk} × ${esc(a.name)}</span><span class="zeile-sub">${a.benoetigt} Kanäle belegt, ${a.frei} frei</span></span></div>`).join('') || '<p class="mute" style="padding:8px 12px">Keine Kanäle eingetragen.</p>'}</div>
+      ${planHinweise(r.hinweise)}
+      <p class="mute klein">${r.gruppen.length} Gruppenadressen vorbereitet (Funktion/Raum/Objekt).</p>`,
+    knoepfe: [['knx-csv', '⬇️ Gruppenadressen als CSV', (x) => {
+      const blob = new Blob(['\ufeff', gruppenCsv(x.r.gruppen)], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `KNX_Gruppenadressen_${anzeigeTitel(x.p).replace(/[^\wäöüÄÖÜß-]+/g, '_').slice(0, 40)}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }]],
+    fuss: 'Richtwerte: Kanäle aus dem Leitungsbedarf (Lichtauslässe, Rollläden, Heizkreise je Raum), Aktoren mit Reserve, höchstens 64 Teilnehmer je Linie, Netzteil 640 mA bis 80 % ausgelastet. Teilungseinheiten und Busstrom je nach Hersteller; die Projektierung erfolgt in der ETS.',
+  });
 }
 
 // ---- Wirtschaftlichkeit: Wärmepumpe, Wallbox, Klima, Gesamtbild mit PV ----
@@ -9266,6 +9569,11 @@ async function projektmappeSheet(p) {
         else if (art === 'raumbuch') r = await pdf.raumbuchPdf({ projekt: p, rb: raumbuch(p), betrieb, kunde });
         else if (art === 'waermepumpe') { const w = waermepumpe(p.waermepumpe.eingabe || {}, { raeume: p.leitungsbedarf?.eingabe?.raeume || [] }); r = await pdf.waermepumpePdf({ projekt: p, w, material: wpMaterial(w), betrieb, kunde }); }
         else if (art === 'wirtschaftlichkeit') r = await pdf.wirtschaftlichkeitPdf({ projekt: p, betrieb, kunde });
+        else if (art === 'erdung') { const x = erdung(p.erdung.eingabe); r = await pdf.erdungPdf({ projekt: p, r: x, material: x.material, betrieb, kunde }); }
+        else if (art === 'ueberspannung') { const x = ueberspannung(p.ueberspannung.eingabe); r = await pdf.ueberspannungPdf({ projekt: p, r: x, material: x.material, betrieb, kunde }); }
+        else if (art === 'notstrom') { const x = notstrom(p.notstrom.eingabe); r = await pdf.notstromPdf({ projekt: p, r: x, material: x.material, betrieb, kunde }); }
+        else if (art === 'knx') { const x = knx(p.knx.eingabe); r = await pdf.knxPdf({ projekt: p, r: x, material: x.material, betrieb, kunde }); }
+        else if (art === 'altbau') r = await pdf.altbauPdf({ projekt: p, r: altbau(p.altbau), betrieb, kunde });
         else if (art === 'klima') { const k = klima(p.klima.eingabe || {}); r = await pdf.klimaPdf({ projekt: p, k, material: klimaMaterial(k), betrieb, kunde }); }
         if (r?.blob) liste.push({ titel: ['pruefung', 'geraete', 'protokoll'].includes(art) ? [t.titel, t.sub].filter(Boolean).join(' · ').replace(/ · (abgeschlossen|noch offen)$/, '') : t.titel, blob: r.blob });
       }
