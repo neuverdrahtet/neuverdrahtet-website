@@ -1192,3 +1192,9 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .pv-angebot { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; }
 .pv-angebot span { flex: 1; }
 .pv-angebot b.ok { color: #047857; }
+.anf-zonen .reihe { margin: 0; }
+.pv-balken { display: flex; align-items: flex-end; gap: 2px; height: 70px; margin: 12px 0 6px; }
+.pv-balken span { flex: 1; border-radius: 2px 2px 0 0; }
+.pv-balken .plus { background: #166534; }
+.pv-balken .minus { background: #b91c1c; opacity: .75; }
+.ma-zeile.erledigt b { color: #047857; }

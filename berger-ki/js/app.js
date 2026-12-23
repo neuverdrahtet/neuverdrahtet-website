@@ -85,7 +85,11 @@ import {
   SCHLUSS_FUER, KEIN_SCHLUSSTEXT, SCHLUSS_VORSCHLAEGE, AGB_STANDARD, WIDERRUF_STANDARD, schlusstexte, schlusstexteFuer, schlusstexteUpdate,
   schlusstextFuerBeleg, schlusstextIdFuerBeleg, rechtstexte, anhangVorschlag, anhangSeiten,
 } from './texte.js';
-import { tourStopps, optimiereReihenfolge, zeitplan, mapsLinks, adresseVon, minuten as tourMinuten } from './tour.js';
+import { tourStopps, optimiereReihenfolge, zeitplan, mapsLinks, adresseVon, minuten as tourMinuten, fahrt as tourFahrt } from './tour.js';
+import { anfahrtZonen, anfahrtPreis, mitAnfahrt } from './anfahrt.js';
+import { AUSRICHTUNGEN, pvRechnung } from './pv.js';
+import { auszugProjekte, materialAuszug, auszugBestellgruppen } from './materialauszug.js';
+import { BAUSTEIN_ORTE, PLATZHALTER as TB_PLATZHALTER, textbaustein, mitTextbaustein, ohneTextbaustein, bausteineFuer, mitPlatzhaltern, textEinfuegen } from './textbausteine.js';
 import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
 import { ortPruefung, ortKurz, ORTUNG_RADIUS } from './ortung.js';
 import { mappeTeile, mappeFotos, mappeLeistungen, mappeDeckblatt } from './projektmappe.js';
@@ -354,6 +358,7 @@ function route({ scroll = 0 } = {}) {
     bausteinrechner: [() => renderBausteinrechner(teile[1]), ''],
     stundensatz: [renderStundensatz, ''],
     spannungsfall: [renderSpannungsfall, ''],
+    pv: [() => renderPv(teile[1]), ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
@@ -361,6 +366,7 @@ function route({ scroll = 0 } = {}) {
     gobd: [renderGobd, ''],
     felder: [renderFelder, ''],
     texte: [renderTexte, ''],
+    textbausteine: [renderTextbausteine, ''],
     automatik: [renderAutomatik, ''],
     vertraege: [renderVertraege, ''],
     protokollvorlagen: [renderProtokollvorlagen, ''],
@@ -390,6 +396,7 @@ function route({ scroll = 0 } = {}) {
     serienmail: [renderSerienmail, ''],
     anlagen: [renderAnlagen, ''],
     bestellungen: [renderBestellungen, ''],
+    materialauszug: [renderMaterialauszug, 'bestellungen'],
     kundendienst: [renderKundendienst, ''],
     ids: [renderIdsRueckweg, ''],
   };
@@ -860,9 +867,11 @@ function menue() {
       { route: 'bausteine', icon: '🧱', titel: 'Leistungsbausteine', sub: 'z. B. Steckdose komplett: Material + Arbeitszeit mit einem Tipp ins Angebot' },
       { route: 'bausteinrechner', icon: '🧾', titel: 'Bausteinrechner', sub: 'Preis einer Leistung aus Arbeitszeit, Fahrt, Material, Wagnis und Gewinn' },
       { route: 'stundensatz', icon: '🧮', titel: 'Stundensatz-Rechner', sub: 'Kostendeckender Stundenverrechnungssatz und Materialaufschlag aus deinen Kosten' },
+      { route: 'pv', icon: '☀️', titel: 'PV- und Speicher-Rechner', sub: 'Ertrag, Eigenverbrauch, Autarkie und Amortisation – als Seite im Angebot' },
       { route: 'spannungsfall', icon: '⚡', titel: 'Spannungsfall-Rechner', sub: 'Querschnitt aus Länge, Strom bzw. Leistung und zulässigem Spannungsfall' },
       { route: 'preise', icon: '€', titel: 'Eigene Preise', sub: 'Haben bei der Kalkulation Vorrang' },
       { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
+      { route: 'textbausteine', icon: '🧩', titel: 'Textbausteine', sub: 'Langtexte für Positionen und den Text vor den Positionen – mit einem Tipp einfügen' },
       { route: 'texte', icon: '📝', titel: 'Schlusstexte, AGB & Widerruf', sub: 'Texte zur Auswahl und Anlagen für Angebote und Rechnungen' },
     ] },
     { titel: 'Aufträge & Baustelle', eintraege: [
@@ -882,6 +891,7 @@ function menue() {
     ] },
     { titel: 'Material & Fahrzeuge', eintraege: [
       { route: 'inventar', icon: '📦', titel: 'Lager, Werkzeug & Fahrzeuge', kurz: 'Lager & Fahrzeuge', sub: 'Bestand, Entnahmen fürs Projekt, wer hat welches Gerät, Prüfungen, HU' },
+      { route: 'materialauszug', icon: '🧮', titel: 'Materialauszug', sub: 'Material aller anstehenden Aufträge zusammen – Lager abziehen, je Großhändler bestellen' },
       { route: 'bestellungen', icon: '🚚', titel: 'Bestellungen', sub: 'Beim Großhandel bestellen, Liefertermin, Wareneingang und Teillieferungen ins Lager' },
       { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
     ] },
@@ -2160,10 +2170,13 @@ async function renderProjekt(id) {
             </button>`).join('')}
         </div>`).join('') || '<p class="mute">Keine Positionen.</p>'}
       <div class="reihe" style="margin-top:14px"><button type="button" class="btn sekundaer" id="pos-neu">＋ Position</button><button type="button" class="btn sekundaer" id="baustein-neu">🧱 Baustein einfügen</button></div>
+      ${!p.gaeb && !p.rechnung ? `<button type="button" class="btn sekundaer block" id="einleitung-text" style="margin-top:10px">🧩 Text vor den Positionen${p.ergebnis?.einleitung ? ' (eigener Text)' : ''}</button>` : ''}
       ${!p.gaeb && pos.some((x) => !istNachlass(x)) ? `<button type="button" class="btn sekundaer block" id="nachlass" style="margin-top:10px">％ ${nachlassVon(pos) ? `Nachlass: ${esc(nachlassVon(pos).label)} (−${esc(formatEuro(nachlassVon(pos).betrag))})` : 'Nachlass auf das Angebot'}</button>` : ''}
       ${p.angebot?.versendetAm && p.status === 'versendet' && kannNeueVersion(p).ja ? `<p class="mute klein" style="margin-top:8px">📑 Angebot ${esc(p.angebot.nummer)} ist schon beim Kunden. Änderungen hier ändern dieses Angebot – <button type="button" class="mappe-link" id="version-hier">vorher neue Version (V${versionVon(p.angebot) + 1}) anlegen</button>, dann bleibt der versendete Stand erhalten.</p>` : ''}
       ${konditionenZeile(p, kunde)}
       ${mengenZeile(p)}
+      ${!p.gaeb && (p.pvRechnung || steuerArt === 'pv' || pos.some((x) => /photovoltaik|pv-anlage|wechselrichter|\bkwp\b|solarmodul/i.test(`${x.bezeichnung} ${x.beschreibung || ''}`))) ? `<a class="btn sekundaer block" href="#/pv/${esc(p.id)}" style="margin-top:10px">☀️ PV-Wirtschaftlichkeit${p.pvRechnung ? ' (im Angebot)' : ' berechnen'}</a>` : ''}
+      ${!p.gaeb && !p.rechnung && pos.length ? `<button type="button" class="btn sekundaer block" id="anfahrt-zonen" style="margin-top:10px">🚗 Anfahrt${pos.some((x) => x.kdZusatz === 'anfahrt') ? ` (${esc(formatEuro(pos.find((x) => x.kdZusatz === 'anfahrt').einzelpreis))})` : ' nach Entfernung'}</button>` : ''}
       ${!p.gaeb && !p.rechnung && kabelPositionen(pos).length ? `<button type="button" class="btn sekundaer block" id="metallzuschlag" style="margin-top:10px">⚡ Metallzuschlag für ${kabelPositionen(pos).length} Kabel${pos.some((x) => x.metallzuschlagFuer) ? ' (neu berechnen)' : ''}</button>` : ''}
       ${!p.gaeb && pos.length > 1 ? `<button type="button" class="btn sekundaer block" id="gliederung" style="margin-top:10px">📑 ${hatGliederung(pos) ? `Gliederung bearbeiten · ${titelListe(pos).length} Titel` : 'Gliederung mit Titeln und Zwischensummen'}</button>` : ''}
       ${aufmassPositionen(p).length ? '<button type="button" class="btn sekundaer block" id="aufmass-pdf" style="margin-top:10px">📏 Aufmaßblatt (PDF)</button>' : ''}
@@ -2282,6 +2295,8 @@ async function renderProjekt(id) {
   view.querySelector('#version-hier')?.addEventListener('click', async () => neueVersionSheet(p, p.kundeId ? await store.get('kunden', p.kundeId) : null));
   view.querySelector('#mengen-abgleich')?.addEventListener('click', () => mengenSheet(p));
   view.querySelector('#metallzuschlag')?.addEventListener('click', () => metallzuschlagSheet(p));
+  view.querySelector('#anfahrt-zonen')?.addEventListener('click', () => anfahrtSheet(p, kunde));
+  view.querySelector('#einleitung-text')?.addEventListener('click', () => einleitungSheet(p));
   view.querySelector('#kd-anwenden')?.addEventListener('click', async () => {
     const r = konditionenAnwenden(p.ergebnis.positionen, { kunde, betrieb, id: uid() });
     await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: r.positionen } });
@@ -3666,6 +3681,178 @@ function konditionenZeile(p, kunde) {
 }
 
 // ---------------------------------------------------------------------------
+// Textbausteine (Logik in textbausteine.js, gespeichert in betrieb.textbausteine)
+
+/** Auswahl unter dem Knopf aufklappen; ein Tipp fügt den Text ins Feld ein. */
+async function tbAuswahl(knopf, feld, ort, p) {
+  const offen = knopf.nextElementSibling?.classList.contains('tb-auswahl');
+  if (offen) { knopf.nextElementSibling.remove(); return; }
+  const liste = bausteineFuer(betrieb.textbausteine || [], ort);
+  const kunde = p?.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const werte = { kunde: kunde ? kundenName(kunde) : '', ort: p?.ort || kunde?.ort || '', firma: betrieb.firmenname || '', datum: formatDatum(heuteIso()) };
+  const box = document.createElement('div');
+  box.className = 'karte tb-auswahl';
+  box.innerHTML = liste.length
+    ? `${liste.length > 6 ? '<input class="eingabe" data-tb-suche placeholder="Suchen" aria-label="Textbaustein suchen">' : ''}<div data-tb-liste>${liste.map((x) => `<button type="button" class="zeile" data-tb="${esc(x.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub ellipsis">${esc(x.text.slice(0, 90))}</span></span></button>`).join('')}</div>`
+    : '<p class="mute klein" style="padding:8px">Noch keine Textbausteine. Lege sie unter Menü › Textbausteine an.</p>';
+  knopf.after(box);
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tb]');
+    if (!b) return;
+    const tb = liste.find((x) => x.id === b.dataset.tb);
+    feld.value = textEinfuegen(feld.value, mitPlatzhaltern(tb.text, werte));
+    feld.dispatchEvent(new Event('input', { bubbles: true }));
+    box.remove();
+    toast(`„${tb.titel}“ eingefügt`, 'ok');
+  });
+  box.querySelector('[data-tb-suche]')?.addEventListener('input', (e) => {
+    const treffer = new Set(bausteineFuer(liste, ort, e.target.value).map((x) => x.id));
+    box.querySelectorAll('[data-tb]').forEach((b) => { b.hidden = !treffer.has(b.dataset.tb); });
+  });
+}
+
+function einleitungSheet(p) {
+  const s = sheet(`
+    <h3>🧩 Text vor den Positionen</h3>
+    <p class="mute" style="margin-top:-8px">Steht im Angebot nach der Anrede. Leer = Standardtext („vielen Dank für Ihre Anfrage …“).</p>
+    <form id="elf">
+      <label class="feld"><span>Text</span><textarea name="einleitung" rows="7">${esc(p.ergebnis?.einleitung || '')}</textarea></label>
+      <button type="button" class="link-btn tb-knopf" id="tb-einl">🧩 Textbaustein einfügen</button>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>`);
+  s.querySelector('#tb-einl').addEventListener('click', (e) => tbAuswahl(e.currentTarget, s.querySelector('[name="einleitung"]'), 'anschreiben', p));
+  s.querySelector('#elf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const aktuell = await ladeProjekt(p.id);
+    await speichereProjekt({ ...aktuell, ergebnis: { ...aktuell.ergebnis, einleitung: String(formularDaten(e.target).einleitung || '').trim().slice(0, 4000) } });
+    toast('Text gespeichert', 'ok');
+    schliesseSheet();
+    route();
+  });
+}
+
+function renderTextbausteine() {
+  const liste = betrieb.textbausteine || [];
+  view.innerHTML = `
+    ${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Textbausteine</h1>
+    <p class="mute" style="margin-top:-12px">Häufige Langtexte für Positionen und den Text vor den Positionen. Platzhalter: ${TB_PLATZHALTER.map((x) => `<code>${x}</code>`).join(' ')}</p>
+    <div class="karte">${liste.map((x) => `<button type="button" class="zeile" data-tb-edit="${esc(x.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub ellipsis">${esc(BAUSTEIN_ORTE[x.ort])} · ${esc(x.text.slice(0, 80))}</span></span><span class="pfeil">›</span></button>`).join('') || '<p class="mute" style="padding:12px">Noch keine Textbausteine.</p>'}</div>
+    <button type="button" class="btn block" id="tb-neu" style="margin-top:12px">＋ Textbaustein</button>
+    ${liste.length ? '' : '<button type="button" class="btn sekundaer block" id="tb-beispiele" style="margin-top:8px">Beispiele für Elektro anlegen</button>'}`;
+  const bearbeiten = (x = null) => {
+    const s = sheet(`
+      <h3>${x ? 'Textbaustein bearbeiten' : 'Neuer Textbaustein'}</h3>
+      <form id="tbf">
+        <label class="feld"><span>Titel</span><input name="titel" maxlength="80" value="${esc(x?.titel || '')}" placeholder="z. B. Ausführung nach VDE" required></label>
+        <label class="feld"><span>Text</span><textarea name="text" rows="8" required>${esc(x?.text || '')}</textarea></label>
+        <label class="feld"><span>Verwenden für</span><select name="ort">${Object.entries(BAUSTEIN_ORTE).map(([k, t]) => `<option value="${k}" ${(x?.ort || 'beide') === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+        <button class="btn block" type="submit">Speichern</button>
+        ${x ? '<button type="button" class="btn gefahr block" id="tb-del" style="margin-top:8px">Löschen</button>' : ''}
+      </form>`);
+    s.querySelector('#tbf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const tb = textbaustein({ ...formularDaten(e.target), id: x?.id || uid() }, x || {});
+        await speichereBetrieb({ textbausteine: mitTextbaustein(betrieb.textbausteine || [], tb) });
+        schliesseSheet();
+        toast('Textbaustein gespeichert', 'ok');
+        route();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#tb-del')?.addEventListener('click', async () => {
+      if (!(await bestaetigen(`„${x.titel}“ löschen?`, { ja: 'Löschen' }))) return;
+      await speichereBetrieb({ textbausteine: ohneTextbaustein(betrieb.textbausteine || [], x.id) });
+      schliesseSheet();
+      route();
+    });
+  };
+  view.querySelector('#tb-neu').addEventListener('click', () => bearbeiten());
+  view.querySelectorAll('[data-tb-edit]').forEach((b) => b.addEventListener('click', () => bearbeiten(liste.find((x) => x.id === b.dataset.tbEdit))));
+  view.querySelector('#tb-beispiele')?.addEventListener('click', async () => {
+    const beispiele = [
+      { titel: 'Ausführung nach VDE', ort: 'position', text: 'Ausführung nach den anerkannten Regeln der Technik, insbesondere DIN VDE 0100, inkl. Prüfung nach DIN VDE 0100-600 und Prüfprotokoll.' },
+      { titel: 'Bauseits zu stellen', ort: 'beide', text: 'Bauseits zu stellen: freier Zugang zu den Arbeitsbereichen, Baustrom, Stemm- und Putzarbeiten sowie die Entsorgung von Bauschutt, soweit nicht im Angebot enthalten.' },
+      { titel: 'Zählerschrank nach TAB', ort: 'position', text: 'Zählerschrank nach den technischen Anschlussbedingungen (TAB) des örtlichen Netzbetreibers, Anmeldung beim Netzbetreiber durch uns.' },
+      { titel: 'Einleitung Besichtigung', ort: 'anschreiben', text: 'vielen Dank für das angenehme Gespräch bei der Besichtigung in {ort}. Wie besprochen bieten wir Ihnen folgende Leistungen an:' },
+    ];
+    let neu = betrieb.textbausteine || [];
+    for (const b of beispiele) neu = mitTextbaustein(neu, textbaustein({ ...b, id: uid() }));
+    await speichereBetrieb({ textbausteine: neu });
+    toast('4 Beispiele angelegt – bitte an deinen Betrieb anpassen', 'ok');
+    route();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Anfahrt nach Entfernungszonen (Logik in anfahrt.js)
+
+/** Straßen-km Betrieb → Einsatzort (≈ 1,3 × Luftlinie) oder null. */
+async function anfahrtKm(p, kunde) {
+  const ziel = String(p.ort || '').trim() || adresseVon(kunde);
+  const start = adresseVon(betrieb);
+  if (!ziel || !start) return null;
+  try {
+    const [a, b] = [await geocode(start), await geocode(ziel)];
+    return a && b ? tourFahrt(a, b).km : null;
+  } catch { return null; }
+}
+
+async function anfahrtSheet(p, kunde) {
+  const z = betrieb.anfahrtZonen || { zonen: [{ bisKm: 10, preis: 25 }, { bisKm: 25, preis: 39 }], jeKm: 0.8, text: 'Anfahrt' };
+  const zeilen = [...z.zonen, {}, {}].slice(0, Math.max(4, z.zonen.length + 1));
+  const ziel = String(p.ort || '').trim() || adresseVon(kunde);
+  const s = sheet(`
+    <h3>🚗 Anfahrt nach Entfernung</h3>
+    <p class="mute" style="margin-top:-8px">Von ${esc(adresseVon(betrieb) || 'deinem Betrieb')} nach ${esc(ziel || '–')}. Straßen-km geschätzt (≈ 1,3 × Luftlinie über OpenStreetMap), einfache Strecke – bei Bedarf ändern.</p>
+    <form id="anf">
+      <label class="feld"><span>Entfernung (km, einfache Strecke)</span><input name="km" inputmode="decimal" placeholder="wird ermittelt …"></label>
+      <div class="label">Deine Zonen</div>
+      <div class="karte anf-zonen">${zeilen.map((x, i) => `<div class="reihe"><label class="feld"><span>bis km</span><input name="bis${i}" inputmode="decimal" value="${esc(String(x.bisKm ?? '').replace('.', ','))}"></label><label class="feld"><span>Preis (€ netto)</span><input name="preis${i}" inputmode="decimal" value="${esc(String(x.preis ?? '').replace('.', ','))}"></label></div>`).join('')}
+        <div class="reihe"><label class="feld"><span>darüber je km (€)</span><input name="jeKm" inputmode="decimal" value="${esc(String(z.jeKm ?? '').replace('.', ','))}"></label><label class="feld"><span>Text der Position</span><input name="text" maxlength="80" value="${esc(z.text || 'Anfahrt')}"></label></div>
+      </div>
+      <p class="zahl-status" id="anf-ergebnis"></p>
+      <button class="btn block" type="submit">Ins Angebot übernehmen</button>
+      <p class="mute klein">Die Zonen werden für alle Projekte gespeichert und auch bei Kundendienst-Aufträgen statt der festen Anfahrtspauschale genutzt.</p>
+    </form>`);
+  const f = s.querySelector('#anf');
+  const zonen = () => anfahrtZonen({ zonen: zeilen.map((_, i) => ({ bisKm: f[`bis${i}`].value, preis: f[`preis${i}`].value })), jeKm: f.jeKm.value, text: f.text.value });
+  const zeige = () => {
+    const box = s.querySelector('#anf-ergebnis');
+    try {
+      const km = Number(String(f.km.value).replace(',', '.'));
+      const r = String(f.km.value).trim() && km >= 0 ? anfahrtPreis(km, zonen()) : null;
+      box.innerHTML = r ? `<span>${esc(r.zone)}</span><b>${esc(formatEuro(r.preis))}</b>` : '<span class="mute">Entfernung eintragen</span>';
+    } catch (err) { box.textContent = err.message; }
+  };
+  f.addEventListener('input', zeige);
+  zeige();
+  if (p.anfahrtKm) { f.km.value = String(p.anfahrtKm).replace('.', ','); zeige(); } else {
+    anfahrtKm(p, kunde).then((km) => {
+      if (km === null) { f.km.placeholder = 'Adresse nicht gefunden – bitte eintragen'; return; }
+      if (!f.km.value) { f.km.value = String(km).replace('.', ','); zeige(); }
+    });
+  }
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const zz = zonen();
+      if (!zz) throw new Error('Bitte mindestens eine Zone oder einen Preis je km angeben.');
+      const km = Number(String(f.km.value).replace(',', '.'));
+      if (!(km >= 0) || !String(f.km.value).trim()) throw new Error('Bitte die Entfernung angeben.');
+      const r = anfahrtPreis(km, zz);
+      if (!r) throw new Error('Für diese Entfernung gibt es keine Zone.');
+      await speichereBetrieb({ anfahrtZonen: zz });
+      const aktuell = await ladeProjekt(p.id);
+      await speichereProjekt({ ...aktuell, anfahrtKm: r.km, ergebnis: { ...aktuell.ergebnis, positionen: mitAnfahrt(aktuell.ergebnis.positionen, { ...r, text: zz.text, id: uid() }) } });
+      toast(`${zz.text} ${formatEuro(r.preis)} im Angebot`, 'ok');
+      schliesseSheet();
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Metallzuschlag für Kabel (Logik in elektro.js)
 
 function metallzuschlagSheet(p) {
@@ -3731,6 +3918,81 @@ function metallzuschlagSheet(p) {
     route();
   });
   zeige();
+}
+
+// ---------------------------------------------------------------------------
+// PV- und Speicher-Rechner (Logik in pv.js)
+
+async function renderPv(projektId) {
+  const p = projektId ? await ladeProjekt(projektId).catch(() => null) : null;
+  const vorgabe = p?.pvRechnung?.eingabe || betrieb.pvVorgaben || {};
+  const kwpAusPos = p ? (p.ergebnis?.positionen || []).map((x) => String(`${x.bezeichnung} ${x.beschreibung || ''}`).match(/(\d+(?:[.,]\d+)?)\s*kWp/i)).find(Boolean) : null;
+  const invest = p ? summen(p.ergebnis?.positionen || [], steuerFuer(betrieb, p)).brutto : '';
+  const w = { ausrichtung: 'sued', neigung: 30, spezErtrag: 950, verbrauch: 4000, speicher: 0, strompreis: 35, verguetung: 7.9, preissteigerung: 2, betriebskosten: 1, ...vorgabe };
+  if (!p?.pvRechnung) { if (kwpAusPos) w.kwp = kwpAusPos[1]; if (invest) w.investition = invest; }
+  const f2 = (v) => esc(String(v ?? '').replace('.', ','));
+  const feld = (name, label, einheit, ph = '') => `<label class="feld"><span>${label}${einheit ? ` (${einheit})` : ''}</span><input name="${name}" inputmode="decimal" value="${f2(w[name])}" placeholder="${esc(ph)}"></label>`;
+  view.innerHTML = `
+    ${kopf({ zurueck: p ? `#/p/${encodeURIComponent(p.id)}` : '#/profil' })}
+    <h1 class="h1">PV- und Speicher-Rechner</h1>
+    <p class="mute" style="margin-top:-12px">${p ? esc(anzeigeTitel(p)) : 'Schätzung für ein Beratungsgespräch oder Angebot'}</p>
+    <form id="pvf" class="karte vs-gruppe">
+      <div class="reihe">${feld('kwp', 'Anlagengröße', 'kWp', 'z. B. 9,8')}${feld('investition', 'Investition brutto', '€')}</div>
+      <div class="reihe"><label class="feld"><span>Ausrichtung</span><select name="ausrichtung">${Object.entries(AUSRICHTUNGEN).map(([k, a]) => `<option value="${k}" ${k === w.ausrichtung ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>${feld('neigung', 'Neigung', '°')}</div>
+      <div class="reihe">${feld('verbrauch', 'Jahresverbrauch', 'kWh')}${feld('speicher', 'Speicher', 'kWh, 0 = ohne')}</div>
+      <div class="reihe">${feld('strompreis', 'Strompreis', 'ct/kWh')}${feld('verguetung', 'Einspeisevergütung', 'ct/kWh')}</div>
+      <details class="mehr-felder"><summary>Weitere Annahmen</summary>
+        <div class="reihe">${feld('spezErtrag', 'Spez. Ertrag', 'kWh/kWp')}${feld('preissteigerung', 'Strompreis-Steigerung', '%/Jahr')}</div>
+        ${feld('betriebskosten', 'Betriebskosten', '% der Investition/Jahr')}
+      </details>
+    </form>
+    <div id="pv-ergebnis"></div>
+    ${p ? `<button type="button" class="btn block" id="pv-speichern" style="margin-top:12px">${p.pvRechnung ? 'Im Angebot aktualisieren' : 'Als Seite ins Angebot'}</button>${p.pvRechnung ? '<button type="button" class="btn gefahr block" id="pv-weg" style="margin-top:8px">Aus dem Angebot entfernen</button>' : ''}` : ''}
+    <p class="mute klein">Vereinfachtes Modell ohne Lastprofil und Wetterdaten: Ertrag aus spezifischem Ertrag × Ausrichtung × Neigung, Eigenverbrauch und Autarkie aus dem Verhältnis Ertrag/Verbrauch und der Speichergröße, 0,5 % Minderleistung pro Jahr. Einspeisevergütung bitte mit dem aktuell gültigen Satz eintragen. Unverbindliche Schätzung – keine Steuer- oder Finanzberatung.</p>`;
+  const f = view.querySelector('#pvf');
+  const box = view.querySelector('#pv-ergebnis');
+  let letzte = null;
+  const zeichne = () => {
+    const d = formularDaten(f);
+    if (!String(d.kwp || '').trim() || !String(d.investition || '').trim()) { box.innerHTML = '<p class="mute">Anlagengröße und Investition eintragen.</p>'; letzte = null; return; }
+    let r;
+    try { r = pvRechnung(d); } catch (err) { box.innerHTML = `<p class="hinweis-band">${esc(err.message)}</p>`; letzte = null; return; }
+    letzte = d;
+    const de = (n, st = 0) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: st }).format(n);
+    const max = Math.max(...r.jahre.map((j) => Math.abs(j.kumuliert)), 1);
+    box.innerHTML = `
+      <h2 class="h2">Ergebnis (Schätzung)</h2>
+      <div class="kennzahlen pv-zahlen">
+        <div><span class="zahl">${esc(de(r.ertrag))}</span><span>kWh Ertrag/Jahr</span></div>
+        <div><span class="zahl">${r.autarkie} %</span><span>Autarkie</span></div>
+        <div><span class="zahl">${r.eigenverbrauchsquote} %</span><span>Eigenverbrauch</span></div>
+      </div>
+      <div class="karte vs-ergebnis">
+        <p class="zahl-status"><span>Ersparnis im 1. Jahr</span><b>${esc(formatEuro(r.ersparnisJahr1))}</b></p>
+        <p class="zahl-status"><span>Amortisation</span><b>${r.amortisation ? `ca. ${esc(de(r.amortisation, 1))} Jahre` : 'nicht in 20 Jahren'}</b></p>
+        <p class="zahl-status"><span>Ergebnis nach 20 Jahren</span><b class="${r.gewinn20 < 0 ? 'rot' : ''}">${esc(formatEuro(r.gewinn20))}</b></p>
+        <div class="pv-balken" aria-label="Kumuliertes Ergebnis je Jahr">${r.jahre.map((j) => `<span title="Jahr ${j.jahr}: ${esc(formatEuro(j.kumuliert))}" class="${j.kumuliert >= 0 ? 'plus' : 'minus'}" style="height:${Math.max(2, Math.round((Math.abs(j.kumuliert) / max) * 100))}%"></span>`).join('')}</div>
+        <p class="mute klein">Eigenverbrauch ${esc(de(r.eigen))} kWh · Einspeisung ${esc(de(r.einspeisung))} kWh · ca. ${esc(de(r.co2))} kg CO₂ weniger pro Jahr</p>
+      </div>`;
+  };
+  f.addEventListener('input', zeichne);
+  f.addEventListener('change', zeichne);
+  zeichne();
+  view.querySelector('#pv-speichern')?.addEventListener('click', async () => {
+    if (!letzte) { toast('Bitte zuerst die Angaben vervollständigen.', 'fehler'); return; }
+    const { kwp, investition, ...vorgaben } = letzte;
+    await speichereBetrieb({ pvVorgaben: vorgaben });
+    const aktuell = await ladeProjekt(p.id);
+    await speichereProjekt({ ...aktuell, pvRechnung: { eingabe: letzte, am: new Date().toISOString() } });
+    toast('PV-Wirtschaftlichkeit kommt als eigene Seite ins Angebot', 'ok');
+    geheZu(`#/p/${p.id}`);
+  });
+  view.querySelector('#pv-weg')?.addEventListener('click', async () => {
+    const { pvRechnung: _weg, ...rest } = await ladeProjekt(p.id);
+    await speichereProjekt(rest);
+    toast('PV-Seite entfernt', 'ok');
+    geheZu(`#/p/${p.id}`);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -5327,7 +5589,17 @@ function bindeKd(p, kunde) {
       const [aktuell, preise] = await Promise.all([store.get('projekte', p.id), store.list('preise').catch(() => [])]);
       const ids = (aktuell.regieberichte || []).filter((r) => r.unterschrift && !r.abgerechnet).map((r) => r.id);
       const { projekt, ohnePreis } = regieAbrechnen(aktuell, ids, { stundensatz: satz, preise, neueId: uid });
-      const mitZusatz = mitKdZusatz({ ...projekt, ergebnis: { ...projekt.ergebnis, betreff: projekt.ergebnis.betreff === 'Regiearbeiten' || !projekt.ergebnis.betreff ? p.titel.replace(/^Störung: /, 'Kundendienst: ') : projekt.ergebnis.betreff } }, { einstellungen: betrieb.kundendienst, neueId: uid });
+      let kdEinst = betrieb.kundendienst;
+      if (betrieb.anfahrtZonen && !(projekt.ergebnis?.positionen || []).some((x) => x.kdZusatz === 'anfahrt')) {
+        const km = aktuell.anfahrtKm ?? await anfahrtKm(aktuell, kunde);
+        const r = km === null ? null : anfahrtPreis(km, betrieb.anfahrtZonen);
+        if (r) {
+          projekt.ergebnis = { ...projekt.ergebnis, positionen: mitAnfahrt(projekt.ergebnis.positionen || [], { ...r, text: betrieb.anfahrtZonen.text, id: uid() }) };
+          projekt.anfahrtKm = r.km;
+          kdEinst = { ...(betrieb.kundendienst || {}), anfahrt: 0 };
+        }
+      }
+      const mitZusatz = mitKdZusatz({ ...projekt, ergebnis: { ...projekt.ergebnis, betreff: projekt.ergebnis.betreff === 'Regiearbeiten' || !projekt.ergebnis.betreff ? p.titel.replace(/^Störung: /, 'Kundendienst: ') : projekt.ergebnis.betreff } }, { einstellungen: kdEinst, neueId: uid });
       const gespeichert = await speichereProjekt(mitZusatz);
       if (ohnePreis) {
         toast(`Bei ${ohnePreis} Material-Position${ohnePreis === 1 ? '' : 'en'} fehlt der Preis – bitte in der Kalkulation nachtragen, dann die Rechnung erstellen.`, 'fehler');
@@ -5356,6 +5628,58 @@ function bindeKd(p, kunde) {
 // ---------------------------------------------------------------------------
 const BESTELL_MARKE = { entwurf: 'grau', bestellt: 'warn', teil: 'warn', geliefert: 'ok', storniert: 'grau' };
 
+// ---------------------------------------------------------------------------
+// Materialauszug über mehrere Projekte (Logik in materialauszug.js)
+
+async function renderMaterialauszug() {
+  const [projekte, inventar, bestellungen] = await Promise.all([store.list('projekte'), store.list('inventar').catch(() => []), store.list('bestellungen').catch(() => [])]);
+  const st = renderMaterialauszug.stand ||= { tage: '14', ohneTermin: true, ab: new Set() };
+  const heute = heuteIso();
+  const bis = st.tage ? plusTageIso(heute, Number(st.tage)) : '';
+  const auswahlProjekte = auszugProjekte(projekte, { heute, bis, ohneTermin: st.ohneTermin }).filter((p) => !st.ab.has(p.id));
+  const alle = auszugProjekte(projekte, { heute, bis, ohneTermin: st.ohneTermin });
+  const zeilen = materialAuszug(auswahlProjekte, { inventar, bestellungen });
+  const fehlend = zeilen.filter((z) => z.fehlt > 0);
+  const summeEk = zeilen.reduce((n, z) => n + (z.ek || 0) * z.fehlt, 0);
+  view.innerHTML = `
+    ${kopf({ zurueck: '#/bestellungen' })}
+    <h1 class="h1">Materialauszug</h1>
+    <p class="mute" style="margin-top:-12px">Material aller beauftragten Aufträge ohne Rechnung zusammengezählt. Abgehaktes und schon bestelltes Material fehlt, der Lagerbestand wird abgezogen.</p>
+    <div class="chips-wrap">${[['7', '7 Tage'], ['14', '14 Tage'], ['30', '30 Tage'], ['', 'alle']].map(([v, t]) => `<button type="button" class="chip ${st.tage === v ? '' : 'grau'}" data-ma-tage="${v}">${t}</button>`).join('')}</div>
+    ${st.tage ? `<label class="check"><input type="checkbox" id="ma-ohne" ${st.ohneTermin ? 'checked' : ''}> <span>Aufträge ohne Termin mitnehmen</span></label>` : ''}
+    <div class="label" style="margin-top:12px">Aufträge (${auswahlProjekte.length} von ${alle.length})</div>
+    <div class="karte">${alle.map((p) => { const t = (p.termine || []).map((x) => x.datum).filter((d) => d >= heute).sort()[0]; return `<label class="zeile"><input type="checkbox" data-ma-p="${esc(p.id)}" ${st.ab.has(p.id) ? '' : 'checked'}><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${t ? `Termin ${esc(formatDatum(t))}` : 'ohne Termin'}</span></span></label>`; }).join('') || '<p class="mute" style="padding:12px">Keine passenden Aufträge.</p>'}</div>
+    <div class="label" style="margin-top:14px">Material (${zeilen.length} Artikel, ${fehlend.length} zu bestellen)</div>
+    <div class="karte">${zeilen.map((z) => `<div class="zeile ma-zeile ${z.fehlt > 0 ? '' : 'erledigt'}"><span class="zeile-main"><span class="zeile-titel">${esc(formatMenge(z.menge))} ${esc(z.einheit)} ${esc(z.bezeichnung)}</span>
+      <span class="zeile-sub">${esc([z.lieferant ? `${z.lieferant}${z.artikelnummer ? ` · ${z.artikelnummer}` : ''}` : 'ohne Großhändler', `aus ${z.projekte.length} Auftr${z.projekte.length === 1 ? 'ag' : 'ägen'}`, z.lager ? `Lager ${formatMenge(z.lager)}` : ''].filter(Boolean).join(' · '))}</span></span>
+      <b>${z.fehlt > 0 ? `${esc(formatMenge(z.fehlt))} ${esc(z.einheit)}` : '✓ Lager'}</b></div>`).join('') || '<p class="mute" style="padding:12px">Kein offenes Material.</p>'}</div>
+    ${fehlend.length ? `<p class="zahl-status"><span>Einkauf geschätzt (EK, soweit bekannt)</span><b>${esc(formatEuro(Math.round(summeEk * 100) / 100))}</b></p>
+      <button type="button" class="btn block" id="ma-bestellen">🚚 ${auszugBestellgruppen(zeilen).length} Bestellung${auszugBestellgruppen(zeilen).length === 1 ? '' : 'en'} anlegen (je Großhändler)</button>
+      <button type="button" class="btn sekundaer block" id="ma-text" style="margin-top:8px">Liste kopieren / senden</button>` : ''}
+    <p class="mute klein">Die Bestellungen entstehen als Entwurf – dort prüfen, senden und den Wareneingang buchen. Danach erscheint das Material hier nicht mehr.</p>`;
+  view.querySelectorAll('[data-ma-tage]').forEach((b) => b.addEventListener('click', () => { st.tage = b.dataset.maTage; route(); }));
+  view.querySelector('#ma-ohne')?.addEventListener('change', (e) => { st.ohneTermin = e.target.checked; route(); });
+  view.querySelectorAll('[data-ma-p]').forEach((c) => c.addEventListener('change', () => { if (c.checked) st.ab.delete(c.dataset.maP); else st.ab.add(c.dataset.maP); route(); }));
+  view.querySelector('#ma-text')?.addEventListener('click', async () => {
+    const text = ['Materialauszug', '', ...fehlend.map((z) => `${formatMenge(z.fehlt)} ${z.einheit}  ${z.artikelnummer ? `Art.-Nr. ${z.artikelnummer}  ` : ''}${z.bezeichnung}${z.lieferant ? ` (${z.lieferant})` : ''}`)].join('\n');
+    try {
+      if (navigator.share) await navigator.share({ title: 'Materialauszug', text });
+      else { await navigator.clipboard.writeText(text); toast('Liste kopiert', 'ok'); }
+    } catch (err) { if (err.name !== 'AbortError') toast('Teilen nicht möglich.', 'fehler'); }
+  });
+  view.querySelector('#ma-bestellen')?.addEventListener('click', async () => {
+    const gruppen = auszugBestellgruppen(zeilen);
+    try {
+      for (const g of gruppen) {
+        const neu = neueBestellung({ id: uid(), lieferant: g.lieferant, lieferantId: g.lieferantId, kommission: `Materialauszug ${formatDatum(heute)}`, positionen: g.positionen, quelle: 'auszug', uidFn: uid });
+        await store.put('bestellungen', neu);
+      }
+      toast(`${gruppen.length} Bestellung${gruppen.length === 1 ? '' : 'en'} als Entwurf angelegt`, 'ok');
+      geheZu('#/bestellungen');
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
 async function renderBestellungen() {
   const [liste, projekte, inventar] = await Promise.all([store.list('bestellungen'), store.list('projekte'), store.list('inventar').catch(() => [])]);
   const st = renderBestellungen.stand ||= { nurOffen: true };
@@ -5375,6 +5699,7 @@ async function renderBestellungen() {
       return `<button type="button" class="zeile" data-bestellung="${esc(b.id)}"><span class="aufgabe-icon" aria-hidden="true">🚚</span><span class="zeile-main"><span class="zeile-titel">${esc(b.nummer || 'Entwurf')} · ${esc(b.lieferant)}</span><span class="zeile-sub">${esc([b.projektId ? pName.get(b.projektId) || 'Projekt' : 'Lager', `${pos.length} Pos.${['teil'].includes(status) ? `, ${geliefert} da` : ''}`, b.liefertermin ? `Liefertermin ${formatDatum(b.liefertermin)}` : '', b.bestelltAm ? `bestellt ${formatDatum(b.bestelltAm)}` : ''].filter(Boolean).join(' · '))}</span></span><span class="marke ${verzug ? 'rot' : BESTELL_MARKE[status]}">${verzug ? 'überfällig' : esc(BESTELL_STATUS[status])}</span><span class="pfeil">›</span></button>`;
     }).join('')}</div>` : `<p class="mute">${st.nurOffen ? 'Keine offenen Bestellungen.' : 'Noch keine Bestellungen.'}</p>`}
     <button type="button" class="btn sekundaer block" id="best-neu" style="margin-top:12px">＋ Bestellung anlegen</button>
+    <a class="btn sekundaer block" href="#/materialauszug" style="margin-top:8px">🧮 Materialauszug über alle anstehenden Aufträge</a>
     ${vorschlag.length ? `<div class="label" style="margin-top:18px">Lager unter Mindestbestand</div>
       <div class="karte">${vorschlag.map((g, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(g.lieferant)}</span><span class="zeile-sub">${esc(g.positionen.map((x) => x.bezeichnung).slice(0, 4).join(', '))}${g.positionen.length > 4 ? ' …' : ''}</span></span><button type="button" class="btn klein" data-nachbestellen="${i}">${g.positionen.length} nachbestellen</button></div>`).join('')}</div>` : ''}`;
   view.querySelectorAll('[data-bo]').forEach((b) => b.addEventListener('click', () => { st.nurOffen = b.dataset.bo === '1'; route(); }));
@@ -8050,6 +8375,7 @@ async function renderPruefung(id, prId) {
     return `<button type="button" class="zeile" data-sk="${esc(sk.id)}" ${zu ? 'disabled' : ''}><span class="zeile-main"><span class="zeile-titel">${esc(sk.nr || String(i + 1))} ${esc(sk.bezeichnung || 'Stromkreis')}</span><span class="zeile-sub">${esc(skKurz(sk) || 'noch keine Werte')}</span></span><span class="pr-status">${STATUS_MARKE[bb.status]}</span></button>`;
   }).join('') || '<p class="mute" style="padding:12px">Noch keine Stromkreise.</p>'}</div>
       ${zu ? '' : '<button type="button" class="btn sekundaer block" id="sk-neu" style="margin-top:10px">＋ Stromkreis</button>'}
+      ${(x.stromkreise || []).length ? '<button type="button" class="btn sekundaer block" id="sk-verteiler" style="margin-top:10px">🏷 Verteiler-Beschriftung und Stromkreisliste (PDF)</button>' : ''}
       <h2 class="h2">Ergebnis</h2>
       <div id="pr-ergebnis"></div>
       <form id="prf2"><fieldset ${zu ? 'disabled' : ''} class="pr-fs">
@@ -8086,6 +8412,7 @@ async function renderPruefung(id, prId) {
       }));
       view.querySelectorAll('[data-sk]').forEach((el) => el.addEventListener('click', () => stromkreisSheet(pr().stromkreise.findIndex((s) => s.id === el.dataset.sk))));
       view.querySelector('#sk-neu').addEventListener('click', () => stromkreisSheet(-1));
+      view.querySelector('#sk-verteiler')?.addEventListener('click', verteilerAnzeigen);
       view.querySelector('#pr-weg').addEventListener('click', async () => {
         if (!(await bestaetigen('Prüfprotokoll mit allen Messwerten löschen?', { ja: 'Löschen' }))) return;
         await kette;
@@ -8108,11 +8435,23 @@ async function renderPruefung(id, prId) {
       });
     } else {
       view.querySelector('#pr-pdf').addEventListener('click', pdfAnzeigen);
+      view.querySelector('#sk-verteiler')?.addEventListener('click', verteilerAnzeigen);
       view.querySelector('#pr-oeffnen').addEventListener('click', async () => {
         if (!(await bestaetigen('Protokoll wieder öffnen? Die Unterschrift wird dabei entfernt.', { ja: 'Öffnen', gefahr: false }))) return;
         aendere((alt) => ({ ...alt, abgeschlossen: false, unterschrift: null }), { neuZeichnen: true });
       });
     }
+  }
+
+  function verteilerAnzeigen() {
+    const x = pr();
+    pdfSheet({
+      titel: 'Verteiler-Beschriftung',
+      untertitel: `${(x.stromkreise || []).length} Stromkreise · Seite 1 für die Verteilertür, Seite 2 Stromkreisliste`,
+      kunde,
+      erzeuge: async () => (await import('./pdf.js')).verteilerPdf({ projekt: p, pr: x, betrieb, kunde }),
+      mail: { betreff: `Stromkreisliste ${x.anlage || anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei erhalten Sie die Stromkreisliste Ihres Verteilers für Ihre Unterlagen.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+    });
   }
 
   function pdfAnzeigen() {
@@ -10042,6 +10381,7 @@ function bearbeitePosition(p, index, vorbelegt = null) {
       <datalist id="pos-titel">${titelListe(p.ergebnis.positionen).map((t) => `<option value="${esc(t)}">`).join('')}</datalist>` : ''}
       <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" value="${esc(pos.bezeichnung)}" required></label>
       <label class="feld"><span>Beschreibung</span><textarea name="beschreibung" rows="2">${esc(pos.beschreibung)}</textarea></label>
+      <button type="button" class="link-btn tb-knopf" id="tb-pos">🧩 Textbaustein einfügen</button>
       <div class="reihe">
         <label class="feld"><span>Menge</span><input name="menge" type="number" step="any" min="0" inputmode="decimal" value="${esc(pos.menge)}"></label>
         <label class="feld"><span>Einheit</span><input name="einheit" value="${esc(pos.einheit)}"></label>
@@ -10127,6 +10467,7 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     toast(gleich ? 'Eigener Preis aktualisiert' : 'Als eigener Preis gespeichert – gilt ab der nächsten Kalkulation', 'ok');
   });
   s.querySelector('#aufmass')?.addEventListener('click', () => aufmassSheet(p, index));
+  s.querySelector('#tb-pos').addEventListener('click', (e) => tbAuswahl(e.currentTarget, s.querySelector('[name="beschreibung"]'), 'position', p));
   s.querySelector('#aus-katalog').addEventListener('click', () => {
     // Eingegebenes nicht verlieren: Menge und Text der Position bleiben
     const d = formularDaten(s.querySelector('#f'));

@@ -35,6 +35,8 @@ export function bestellPosition(d = {}, { id } = {}) {
     id: String(d.id || id || ''), artikelnummer, bezeichnung, einheit: txt(d.einheit, 12) || 'Stk.', menge,
     geliefert: rund(Math.max(0, zahl(d.geliefert) || 0)), ek,
     posId: txt(d.posId, 60), lagerId: txt(d.lagerId, 60),
+    // Materialauszug: aus welchen Projektpositionen die Menge stammt
+    ...(Array.isArray(d.quellen) && d.quellen.length ? { quellen: d.quellen.slice(0, 50).map((q) => ({ projektId: txt(q.projektId, 60), posId: txt(q.posId, 60) })) } : {}),
   };
 }
 
