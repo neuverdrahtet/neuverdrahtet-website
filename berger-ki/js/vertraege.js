@@ -39,7 +39,7 @@ export function plusTage(s, n) {
 }
 
 /** Prüft und normalisiert einen Vertrag (aus dem Formular). */
-export function vertrag({ id, kundeId = '', titel = '', positionen = [], intervall = 'monatlich', start = '', ende = '', abrechnung = 'voraus', auto = false, aktiv = true, abgerechnet = 0, rechnungen = [], notiz = '', erstelltAm, einplanen = null, geplant = 0, wartungstermine = [] }) {
+export function vertrag({ id, kundeId = '', titel = '', positionen = [], intervall = 'monatlich', start = '', ende = '', abrechnung = 'voraus', auto = false, aktiv = true, abgerechnet = 0, rechnungen = [], notiz = '', erstelltAm, einplanen = null, geplant = 0, wartungstermine = [], preisanpassung: anpassungEingabe = null, anpassungInformiert = {} }) {
   const name = String(titel || '').trim();
   if (!name) throw new Error('Bitte einen Namen für den Vertrag eingeben (z. B. „Wartungsvertrag Heizungsanlage“).');
   if (!kundeId) throw new Error('Bitte einen Kunden auswählen.');
@@ -63,6 +63,8 @@ export function vertrag({ id, kundeId = '', titel = '', positionen = [], interva
     auto: auto === true || auto === 'on', aktiv: aktiv !== false, abgerechnet: Math.max(0, Math.round(Number(abgerechnet) || 0)),
     rechnungen, notiz: String(notiz || '').trim(), erstelltAm: erstelltAm || new Date().toISOString(),
     einplanen: einplanung(einplanen), geplant: Math.max(0, Math.round(Number(geplant) || 0)), wartungstermine: Array.isArray(wartungstermine) ? wartungstermine : [],
+    preisanpassung: preisanpassung(anpassungEingabe, { start }),
+    anpassungInformiert: anpassungInformiert && typeof anpassungInformiert === 'object' ? anpassungInformiert : {},
   };
 }
 
@@ -202,9 +204,83 @@ export function periodenText({ von, bis }) {
   return `${datumDe(von)} – ${datumDe(bis)}`;
 }
 
-/** Netto je Rechnung und hochgerechnet aufs Jahr. */
-export function vertragsWert(v, betrieb) {
-  const s = summen(v.positionen, betrieb);
+// ---------------------------------------------------------------------------
+// Preisanpassung: z. B. jährlich um 3 % ab 01.01.2027 (nur wenn vereinbart)
+// ---------------------------------------------------------------------------
+export const ANPASSUNG_ARTEN = { jaehrlich: 'jedes Jahr zum Stichtag', einmalig: 'einmalig ab dem Stichtag' };
+
+/** Prüft die Eingabe; ohne Prozentsatz keine Anpassung (null). */
+export function preisanpassung(e, { start = '' } = {}) {
+  if (!e) return null;
+  const roh = String(e.prozent ?? '').trim().replace(',', '.');
+  if (!roh || Number(roh) === 0) return null;
+  const prozent = Number(roh);
+  if (!Number.isFinite(prozent) || prozent < -50 || prozent > 50) throw new Error('Preisanpassung bitte zwischen −50 und 50 % angeben.');
+  if (!isoOk(e.ab)) throw new Error('Bitte angeben, ab wann die Preisanpassung gilt.');
+  if (start && e.ab <= start) throw new Error('Die Preisanpassung muss nach dem Vertragsbeginn liegen.');
+  return { prozent: Math.round(prozent * 100) / 100, ab: e.ab, art: e.art === 'einmalig' ? 'einmalig' : 'jaehrlich' };
+}
+
+/** Wie oft bis `datum` angepasst wurde (0 = Ausgangspreise). */
+export function anpassungsStufen(v, datum) {
+  const a = v?.preisanpassung;
+  if (!a || !isoOk(datum) || datum < a.ab) return 0;
+  if (a.art === 'einmalig') return 1;
+  let n = 1;
+  while (n < 100 && plusMonate(a.ab, 12 * n) <= datum) n += 1;
+  return n;
+}
+
+/** Positionen mit den am `datum` gültigen Preisen (auf Cent gerundet). */
+export function preiseAm(v, datum) {
+  const stufen = anpassungsStufen(v, datum);
+  if (!stufen) return v.positionen;
+  const f = (1 + v.preisanpassung.prozent / 100) ** stufen;
+  return v.positionen.map((p) => ({ ...p, einzelpreis: Math.round((Number(p.einzelpreis) || 0) * f * 100) / 100 }));
+}
+
+/** Text für die Rechnung, wenn angepasste Preise gelten. */
+export function anpassungsText(v, datum) {
+  const stufen = anpassungsStufen(v, datum);
+  if (!stufen) return '';
+  const a = v.preisanpassung;
+  const pz = `${a.prozent > 0 ? '+' : ''}${String(a.prozent).replace('.', ',')} %`;
+  const zuletzt = a.art === 'einmalig' ? a.ab : plusMonate(a.ab, 12 * (stufen - 1));
+  return a.art === 'einmalig' || stufen === 1
+    ? `Die Preise enthalten die vereinbarte Preisanpassung von ${pz} ab ${datumDe(zuletzt)}.`
+    : `Die Preise enthalten die vereinbarte jährliche Preisanpassung von ${pz} (zuletzt ab ${datumDe(zuletzt)}).`;
+}
+
+/** Nächste Anpassung ab `heute` mit Netto vorher/nachher je Rechnung. */
+export function naechsteAnpassung(v, betrieb, heute) {
+  const a = v?.preisanpassung;
+  if (!a || !v.aktiv) return null;
+  let datum = a.ab;
+  if (a.art === 'jaehrlich') { let n = 0; while (n < 100 && plusMonate(a.ab, 12 * n) < heute) n += 1; datum = plusMonate(a.ab, 12 * n); }
+  if (datum < heute || (v.ende && datum > v.ende)) return null;
+  const alt = summen(preiseAm(v, plusTage(datum, -1)), betrieb).netto;
+  const neu = summen(preiseAm(v, datum), betrieb).netto;
+  const tage = Math.round((new Date(`${datum}T12:00:00`) - new Date(`${heute}T12:00:00`)) / 86400000);
+  return { datum, prozent: a.prozent, nettoAlt: alt, nettoNeu: neu, diff: Math.round((neu - alt) * 100) / 100, tage, informiert: v.anpassungInformiert?.[datum] || null };
+}
+
+/** E-Mail an den Kunden: Ankündigung der Preisanpassung. */
+export function anpassungsMail({ v, kunde = {}, betrieb = {}, anpassung }) {
+  const anrede = kunde.nachname ? `Guten Tag ${[kunde.anrede, kunde.nachname].filter(Boolean).join(' ')}` : 'Guten Tag';
+  const eur = (n) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n);
+  const pz = `${anpassung.prozent > 0 ? '+' : ''}${String(anpassung.prozent).replace('.', ',')} %`;
+  return {
+    betreff: `Preisanpassung ${v.titel} ab ${datumDe(anpassung.datum)}`,
+    text: `${anrede},\n\nwie in unserem Vertrag „${v.titel}“ vereinbart, passen wir die Preise zum ${datumDe(anpassung.datum)} um ${pz} an.\n\n`
+      + `Je Rechnung (${INTERVALLE[v.intervall].name}) bisher: ${eur(anpassung.nettoAlt)} netto\nab ${datumDe(anpassung.datum)}: ${eur(anpassung.nettoNeu)} netto\n\n`
+      + `Alle übrigen Vereinbarungen bleiben unverändert. Bei Fragen melden Sie sich gern.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || ''}${betrieb.firmenname ? `\n${betrieb.firmenname}` : ''}`,
+  };
+}
+
+/** Netto je Rechnung (Preise der nächsten Rechnung) und hochgerechnet aufs Jahr. */
+export function vertragsWert(v, betrieb, { datum = null } = {}) {
+  const tag = datum || naechstePeriode(v)?.von || null;
+  const s = summen(tag ? preiseAm(v, tag) : v.positionen, betrieb);
   return { netto: s.netto, brutto: s.brutto, jahrNetto: Math.round(s.netto * INTERVALLE[v.intervall].proJahr * 100) / 100 };
 }
 
@@ -215,8 +291,8 @@ export function vertragsProjekt(v, per, { id, jetzt = new Date().toISOString() }
     id, titel: `${v.titel} – ${text}`, beschreibung: `${v.titel} (${INTERVALLE[v.intervall].name}), Leistungszeitraum ${text}`,
     ort: '', kundeId: v.kundeId, bilder: [], fragen: [], antworten: [], frageIndex: 0, status: 'angenommen',
     ergebnis: {
-      betreff: `${v.titel} – Leistungszeitraum ${text}`, einleitung: '',
-      positionen: v.positionen.map((p, i) => ({ ...JSON.parse(JSON.stringify(p)), id: `${id}-${i}`, quelle: 'Vertrag' })),
+      betreff: `${v.titel} – Leistungszeitraum ${text}`, einleitung: anpassungsText(v, per.von),
+      positionen: preiseAm(v, per.von).map((p, i) => ({ ...JSON.parse(JSON.stringify(p)), id: `${id}-${i}`, quelle: 'Vertrag' })),
     },
     angebot: null, vertragId: v.id, vertragPeriode: per.k, erstelltAm: jetzt, geaendertAm: jetzt,
   };

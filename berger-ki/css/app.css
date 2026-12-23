@@ -1159,3 +1159,14 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .zf-balken { height: 8px; border-radius: 4px; background: var(--linie); overflow: hidden; }
 .zf-balken i { display: block; height: 100%; background: #f59e0b; }
 .zf-krit { display: grid; grid-template-columns: 1fr 2fr auto; gap: 6px 10px; align-items: center; margin: 4px 0 14px; }
+.mengen-zeile { width: 100%; text-align: left; padding: 12px 14px; }
+.mengen-zeile .rot, .zeile b.rot { color: #b91c1c; }
+.mengen-warn .zeile-sub { color: #92400e; }
+.v-anpassung { margin: 4px 0 12px; }
+.v-anpassung summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
+.v-anp-karte { margin-top: 10px; }
+.badge.warn { background: #b45309; }
+.vl-pos { display: flex; align-items: center; gap: 8px; }
+.vl-pos-text { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; }
+.vl-pfeile { display: flex; gap: 4px; }
+.vl-pfeile button[disabled] { opacity: .35; }

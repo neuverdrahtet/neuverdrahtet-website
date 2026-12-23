@@ -357,6 +357,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     : istRechnung
     ? 'vielen Dank für Ihren Auftrag. Für die ausgeführten Leistungen berechnen wir Ihnen:'
     : e.einleitung || 'vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen folgende Leistungen an:'];
+  // Vertragsrechnung: Hinweis auf eine vereinbarte Preisanpassung
+  if (istRechnung && !istStorno && !istGutschrift && projekt.vertragId && e.einleitung && !en) anschreiben.push('', e.einleitung);
   if (projekt.ort) anschreiben.push('', `${tt('Ausführungsort', 'Site address')}: ${projekt.ort}`);
   const zeilen = doc.splitTextToSize(anschreiben.join('\n'), BREITE);
   doc.text(zeilen, RAND, y);
@@ -1110,6 +1112,61 @@ export async function aufmassPdf({ projekt, betrieb, kunde }) {
   zeichneUnterschrift(doc, null, 210 - RAND - 70, y + 3, { beschriftung: 'Ort, Datum, Unterschrift Auftraggeber', grau });
   seitenzahlen(doc, RAND, grau);
   return { blob: await fertig(doc, betrieb), dateiname: `Aufmass_${dateiTeil(r?.nummer || anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
+}
+
+/** Mengenaufstellung: angebotene gegen ausgeführte Mengen (Mehr-/Mindermengen). */
+export async function mengenPdf({ projekt, betrieb, kunde, abgleich }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  const r = projekt.rechnung;
+  const info = [['Datum', formatDatum(new Date().toISOString().slice(0, 10))]];
+  if (projekt.angebot?.nummer) info.push(['zu Angebot', projekt.angebot.nummer]);
+  if (r?.nummer) info.push(['zu Rechnung', r.nummer]);
+  if (projekt.ort) info.push(['Ort', projekt.ort]);
+  anschriftUndInfo(doc, { betrieb, kunde, RAND, grau, info });
+  let y = 95;
+  doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Mengenaufstellung', RAND, y);
+  y += 6;
+  doc.setFontSize(10).setFont('helvetica', 'normal').setTextColor(0).text(projekt.ergebnis?.betreff || anzeigeTitel(projekt), RAND, y);
+  y += 5;
+  doc.setFontSize(9).setTextColor(...grau).text('Angebotene und tatsächlich ausgeführte Mengen (laut Aufmaß) im Vergleich. Beträge netto.', RAND, y);
+  const fm = (n) => formatMenge(Math.round(n * 1000) / 1000);
+  const pm = (n) => `${n > 0 ? '+' : n < 0 ? '-' : ''}${formatEuro(Math.abs(n))}`;
+  const ART = { mehr: 'Mehrmenge', minder: 'Mindermenge', zusatz: 'zusätzlich', entfallen: 'entfallen', geaendert: 'Preis geändert', gleich: '' };
+  const body = abgleich.zeilen.map((z) => [
+    { content: `${z.pos.bezeichnung || ''}${ART[z.art] ? `\n${ART[z.art]}${z.prozent !== null && ['mehr', 'minder'].includes(z.art) ? ` (${z.prozent > 0 ? '+' : ''}${formatMenge(z.prozent)} %)` : ''}${z.aufmass ? ' · lt. Aufmaß' : ''}` : ''}`, styles: z.ueberSchwelle ? { textColor: [146, 64, 14] } : {} },
+    z.art === 'zusatz' ? '–' : `${fm(z.angeboten)} ${z.pos.einheit || ''}`,
+    z.art === 'entfallen' ? '–' : `${fm(z.ausgefuehrt)} ${z.pos.einheit || ''}`,
+    formatEuro(Number(z.pos.einzelpreis) || 0),
+    { content: z.art === 'gleich' ? '' : pm(z.diff), styles: { textColor: z.diff < 0 ? [185, 28, 28] : [0, 0, 0] } },
+  ]);
+  const summe = (t, n, fett = false) => [{ content: t, colSpan: 4, styles: { halign: 'right', fontStyle: fett ? 'bold' : 'normal' } }, { content: n, styles: { halign: 'right', fontStyle: fett ? 'bold' : 'normal' } }];
+  if (abgleich.mehr) body.push(summe('Mehrmengen', pm(abgleich.mehr)));
+  if (abgleich.minder) body.push(summe('Mindermengen', pm(abgleich.minder)));
+  if (abgleich.zusatz) body.push(summe('Zusätzliche Positionen', pm(abgleich.zusatz)));
+  if (abgleich.entfallen) body.push(summe('Entfallene Positionen', pm(abgleich.entfallen)));
+  if (abgleich.geaendert) body.push(summe('Preisänderungen', pm(abgleich.geaendert)));
+  body.push(summe(`Angebot ${formatEuro(abgleich.netto.angeboten)}, ausgeführt ${formatEuro(abgleich.netto.ausgefuehrt)}, Differenz`, pm(abgleich.netto.diff), true));
+  doc.autoTable({
+    startY: y + 5,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Position', 'Angeboten', 'Ausgeführt', 'EP', 'Differenz']],
+    body,
+    theme: 'plain',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 1.8, bottom: 1.8, left: 1.5, right: 1.5 }, overflow: 'linebreak' },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 1: { cellWidth: 26, halign: 'right' }, 2: { cellWidth: 26, halign: 'right' }, 3: { cellWidth: 24, halign: 'right' }, 4: { cellWidth: 28, halign: 'right' } },
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+  y = doc.lastAutoTable.finalY + 12;
+  if (y > 245) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 30; }
+  if (aufmassPositionen(projekt).length) { doc.setFontSize(9).setTextColor(...grau).text('Die Aufmaße zu den Positionen liegen als eigenes Aufmaßblatt bei.', RAND, y); y += 8; }
+  doc.setFontSize(9).setTextColor(0).text('Mengen gemeinsam geprüft:', RAND, y);
+  zeichneUnterschrift(doc, null, RAND, y + 3, { beschriftung: 'Ort, Datum, Unterschrift Auftragnehmer', grau });
+  zeichneUnterschrift(doc, null, 210 - RAND - 70, y + 3, { beschriftung: 'Ort, Datum, Unterschrift Auftraggeber', grau });
+  seitenzahlen(doc, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname: `Mengenaufstellung_${dateiTeil(r?.nummer || projekt.angebot?.nummer || anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
 }
 
 /** Kopfblock für Baustellen-Dokumente (Bautagebuch, Mängelliste). */
