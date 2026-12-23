@@ -2,6 +2,7 @@
 // Fotos, Protokolle, Pläne, Gewährleistung). Hier nur die reine Logik –
 // welche Teile es gibt und was in der Leistungsübersicht steht.
 import { mitVariantenWahl, VARIANTEN, anzeigeTitel, aufmassPositionen } from './logik.js';
+import { projektMengenAbgleich } from './mengenabgleich.js';
 
 const datumText = (iso) => (/^\d{4}-\d{2}-\d{2}/.test(iso || '') ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');
 
@@ -69,6 +70,7 @@ export function mappeTeile(p, { akte = [], gewaehr = null, protokollTitel = () =
     t(`plan:${x.id}`, `Plan: ${x.titel || 'ohne Titel'}`, `${(x.pins || []).length} Markierungen`);
   }
   if (aufmassPositionen(p).length) t('aufmass', 'Aufmaßblatt', '', false);
+  if (projektMengenAbgleich(p)?.abweichungen) t('mengen', 'Mengenaufstellung', 'Angebot gegen ausgeführt', false);
   if ((p.maengel || []).length) t('maengel', 'Mängelliste', `${p.maengel.length} Einträge`, false);
   if ((p.tagebuch || []).length) t('bautagebuch', 'Bautagebuch', `${p.tagebuch.length} Einträge`, false);
   if (gewaehr && gewaehr.status !== 'keine') t('gewaehr', 'Gewährleistung (auf dem Deckblatt)', gewaehr.ende ? `bis ${datumText(gewaehr.ende)}` : '');

@@ -38,6 +38,7 @@ import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
 import { ZAHLUNGSPLAN_VORLAGEN, zahlungsplan, planAusVorlage, ratenStand, naechsteRate, planAenderbar, planSumme, anzahlungFuerLink, anzahlungUebernehmen } from './zahlungsplan.js';
 import { NACHFASS_MODI, NACHFASS_TEXT_STANDARD, nachfassEinstellungen, nachfassFaellig, nachfassMail, mitNachfassung, nachfassStand } from './nachfassen.js';
 import { basisNummer, versionVon, versionsNummer, kannNeueVersion, neueAngebotsversion, projektMitVersion, versionsVergleich } from './angebotsversionen.js';
+import { projektMengenAbgleich, mitMengenBasis } from './mengenabgleich.js';
 import { MAHNLAUF_MODI, mahnlaufEinstellungen, mahnsperre, mahnlaufFaellig, mahnlaufListe, mahnlaufGesperrt, mahnlaufMail, mahnlaufStand } from './mahnlauf.js';
 import { links, terminLinks, rechnungLinks, portale, umfrageLinks } from './links.js';
 import { TERMIN_ERINNERUNG_MODI, terminErinnerungModus, terminErinnerungenFaellig, terminErinnerungText, terminZeitText, telefonRoh } from './kundeninfo.js';
@@ -2149,6 +2150,7 @@ async function renderProjekt(id) {
       <div class="reihe" style="margin-top:14px"><button type="button" class="btn sekundaer" id="pos-neu">＋ Position</button><button type="button" class="btn sekundaer" id="baustein-neu">🧱 Baustein einfügen</button></div>
       ${!p.gaeb && pos.some((x) => !istNachlass(x)) ? `<button type="button" class="btn sekundaer block" id="nachlass" style="margin-top:10px">％ ${nachlassVon(pos) ? `Nachlass: ${esc(nachlassVon(pos).label)} (−${esc(formatEuro(nachlassVon(pos).betrag))})` : 'Nachlass auf das Angebot'}</button>` : ''}
       ${p.angebot?.versendetAm && p.status === 'versendet' && kannNeueVersion(p).ja ? `<p class="mute klein" style="margin-top:8px">📑 Angebot ${esc(p.angebot.nummer)} ist schon beim Kunden. Änderungen hier ändern dieses Angebot – <button type="button" class="mappe-link" id="version-hier">vorher neue Version (V${versionVon(p.angebot) + 1}) anlegen</button>, dann bleibt der versendete Stand erhalten.</p>` : ''}
+      ${mengenZeile(p)}
       ${!p.gaeb && pos.length > 1 ? `<button type="button" class="btn sekundaer block" id="gliederung" style="margin-top:10px">📑 ${hatGliederung(pos) ? `Gliederung bearbeiten · ${titelListe(pos).length} Titel` : 'Gliederung mit Titeln und Zwischensummen'}</button>` : ''}
       ${aufmassPositionen(p).length ? '<button type="button" class="btn sekundaer block" id="aufmass-pdf" style="margin-top:10px">📏 Aufmaßblatt (PDF)</button>' : ''}
       ${materialListe(p).length ? '<button type="button" class="btn sekundaer block" id="abgleich" style="margin-top:10px">🏬 Materialpreise mit Großhandel abgleichen</button>' : ''}
@@ -2264,6 +2266,7 @@ async function renderProjekt(id) {
   view.querySelector('#pos-neu')?.addEventListener('click', () => bearbeitePosition(p, -1));
   view.querySelector('#nachlass')?.addEventListener('click', () => nachlassSheet(p));
   view.querySelector('#version-hier')?.addEventListener('click', async () => neueVersionSheet(p, p.kundeId ? await store.get('kunden', p.kundeId) : null));
+  view.querySelector('#mengen-abgleich')?.addEventListener('click', () => mengenSheet(p));
   view.querySelector('#baustein-neu')?.addEventListener('click', () => bausteinEinfuegenSheet(p));
   view.querySelector('#gliederung')?.addEventListener('click', () => gliederungSheet(p));
   view.querySelector('#gaeb-x84')?.addEventListener('click', () => gaebExport(p));
@@ -3523,6 +3526,64 @@ function neueVersionSheet(p, kunde) {
       dokumentSheet(neu, 'angebot');
     } catch (err) { btn.disabled = false; toast(err.message, 'fehler'); }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Mengenabgleich: angeboten gegen ausgeführt (Logik in mengenabgleich.js)
+
+function mengenZeile(p) {
+  const a = projektMengenAbgleich(p, { steuer: steuerFuer(betrieb, p) });
+  if (!a?.abweichungen) return '';
+  const pm = (x) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${formatEuro(Math.abs(x))}`;
+  const teile = [a.mehr && `Mehr ${pm(a.mehr)}`, a.minder && `Minder ${pm(a.minder)}`, a.zusatz && `zusätzlich ${pm(a.zusatz)}`, a.entfallen && `entfallen ${pm(a.entfallen)}`].filter(Boolean);
+  return `<button type="button" class="zeile karte mengen-zeile" id="mengen-abgleich" style="margin-top:10px">
+    <span class="zeile-main"><span class="zeile-titel">📏 Mengen gegenüber Angebot: <b class="${a.netto.diff < 0 ? 'rot' : ''}">${esc(pm(a.netto.diff))}</b></span>
+    <span class="zeile-sub">${esc(teile.join(' · ') || `${a.abweichungen} Änderung${a.abweichungen === 1 ? '' : 'en'}`)}${a.ueberSchwelle ? ` · ⚠ ${a.ueberSchwelle} × über ${a.schwelle} %` : ''}</span></span>
+    <span class="pfeil">›</span></button>`;
+}
+
+function mengenSheet(p) {
+  const a = projektMengenAbgleich(p, { steuer: steuerFuer(betrieb, p) });
+  if (!a) return;
+  const pm = (x) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${formatEuro(Math.abs(x))}`;
+  const fm = (n) => formatMenge(Math.round(n * 1000) / 1000);
+  const ART = { mehr: 'Mehrmenge', minder: 'Mindermenge', zusatz: 'zusätzlich', entfallen: 'entfallen', geaendert: 'Preis geändert' };
+  const zeilen = a.zeilen.filter((z) => z.art !== 'gleich');
+  const quelle = { unterschrieben: 'unterschriebenen Auftrag', angebot: 'angenommenen Angebot', gemerkt: 'Angebot (Stand vor der ersten Änderung)' }[a.quelle];
+  const s = sheet(`
+    <h3>Mengen: Angebot → ausgeführt</h3>
+    <p class="mute" style="margin-top:-8px">Vergleich mit dem ${esc(quelle)}${p.angebot?.nummer ? ` ${esc(p.angebot.nummer)}` : ''}${a.nachRechnung ? ', ausgeführt laut Rechnung' : ', ausgeführt laut aktueller Kalkulation und Aufmaß'}. Beträge netto.</p>
+    <div class="karte" style="margin-bottom:10px">${zeilen.map((z) => `
+      <div class="zeile${z.ueberSchwelle ? ' mengen-warn' : ''}"><span class="zeile-main"><span class="zeile-titel">${esc(z.pos.bezeichnung || '')}</span>
+        <span class="zeile-sub">${esc(ART[z.art])}${z.art === 'zusatz' ? '' : ` · ${esc(fm(z.angeboten))} → ${esc(fm(z.ausgefuehrt))} ${esc(z.pos.einheit || '')}`}${z.prozent !== null && ['mehr', 'minder'].includes(z.art) ? ` (${z.prozent > 0 ? '+' : ''}${esc(formatMenge(z.prozent))} %)` : ''}${z.aufmass ? ' · lt. Aufmaß' : ''}${z.ueberSchwelle ? ` · ⚠ über ${a.schwelle} %` : ''}</span></span>
+        <b class="${z.diff < 0 ? 'rot' : ''}">${esc(pm(z.diff))}</b></div>`).join('')}</div>
+    <table class="vs-tabelle"><tbody>
+      ${a.mehr ? `<tr><td>Mehrmengen</td><td>${esc(pm(a.mehr))}</td></tr>` : ''}
+      ${a.minder ? `<tr><td>Mindermengen</td><td>${esc(pm(a.minder))}</td></tr>` : ''}
+      ${a.zusatz ? `<tr><td>Zusätzliche Positionen</td><td>${esc(pm(a.zusatz))}</td></tr>` : ''}
+      ${a.entfallen ? `<tr><td>Entfallene Positionen</td><td>${esc(pm(a.entfallen))}</td></tr>` : ''}
+      ${a.geaendert ? `<tr><td>Preisänderungen</td><td>${esc(pm(a.geaendert))}</td></tr>` : ''}
+      <tr><td>Angebot netto</td><td>${esc(formatEuro(a.netto.angeboten))}</td></tr>
+      <tr><td><b>Ausgeführt netto</b></td><td><b>${esc(formatEuro(a.netto.ausgefuehrt))} (${esc(pm(a.netto.diff))})</b></td></tr>
+    </tbody></table>
+    ${a.ueberSchwelle ? `<p class="hinweis-band klein">Bei ${a.ueberSchwelle} Position${a.ueberSchwelle === 1 ? '' : 'en'} weicht die Menge um mehr als ${a.schwelle} % ab. Ist die VOB/B vereinbart, kann nach § 2 Abs. 3 für die über ${a.schwelle} % hinausgehende Menge ein neuer Einheitspreis vereinbart werden – keine Rechtsberatung.</p>` : ''}
+    <p class="mute klein">${a.nachRechnung ? 'Die Rechnung enthält bereits die ausgeführten Mengen.' : 'Die Rechnung übernimmt die ausgeführten Mengen aus der Kalkulation automatisch.'} Die Mengenaufstellung kannst du der Rechnung als Nachweis beilegen.</p>
+    <div class="stack">
+      <button type="button" class="btn block" id="mg-pdf">📄 Mengenaufstellung als PDF</button>
+      ${aufmassPositionen(p).length ? '<button type="button" class="btn sekundaer block" id="mg-aufmass">📐 Aufmaßblatt als PDF</button>' : ''}
+    </div>`);
+  const zeigePdf = async (art, btn) => {
+    btn.disabled = true;
+    try {
+      const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
+      const pdf = await import('./pdf.js');
+      const r = art === 'mengen' ? await pdf.mengenPdf({ projekt: p, betrieb, kunde, abgleich: a }) : await pdf.aufmassPdf({ projekt: p, betrieb, kunde });
+      await plattform.speichere(r.blob, r.dateiname);
+    } catch (err) { toast(err.message, 'fehler'); }
+    btn.disabled = false;
+  };
+  s.querySelector('#mg-pdf').addEventListener('click', (e) => zeigePdf('mengen', e.currentTarget));
+  s.querySelector('#mg-aufmass')?.addEventListener('click', (e) => zeigePdf('aufmass', e.currentTarget));
 }
 
 function versionsVergleichSheet(p, v, kunde) {
@@ -7403,6 +7464,7 @@ async function projektmappeSheet(p) {
           const bild = pl.url.startsWith('data:') ? pl.url : await bildAlsDataUrl(await (await fetch(pl.url)).blob(), { maxSeite: 2400, qualitaet: 0.8 });
           r = await pdf.planPdf({ projekt: p, plan: pl, bild, legende: planLegende(pl, p.maengel || []), betrieb, kunde });
         } else if (art === 'aufmass') r = await pdf.aufmassPdf({ projekt: p, betrieb, kunde });
+        else if (art === 'mengen') r = await pdf.mengenPdf({ projekt: p, betrieb, kunde, abgleich: projektMengenAbgleich(p, { steuer: steuerFuer(betrieb, p) }) });
         else if (art === 'maengel') r = await pdf.maengelPdf({ projekt: p, betrieb, kunde, heute: heuteIso() });
         else if (art === 'bautagebuch') r = await pdf.bautagebuchPdf({ projekt: p, betrieb, kunde });
         if (r?.blob) liste.push({ titel: ['pruefung', 'geraete', 'protokoll'].includes(art) ? [t.titel, t.sub].filter(Boolean).join(' · ').replace(/ · (abgeschlossen|noch offen)$/, '') : t.titel, blob: r.blob });
@@ -9618,13 +9680,14 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     const id = pos.id || uid();
     const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), ...(variante ? { variante } : {}), ...(alternativZu ? { alternativZu } : {}), id, menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0, ...(rabatt ? { rabatt } : {}) };
     if ('abschnitt' in d) { if (titelText(d.abschnitt)) neu.abschnitt = titelText(d.abschnitt); else delete neu.abschnitt; }
-    let positionen = p.ergebnis.positionen.slice();
-    if (vorhanden) positionen[index] = neu; else positionen.push(neu);
+    const mitBasis = mitMengenBasis(p, { uidFn: uid });
+    let positionen = mitBasis.ergebnis.positionen.slice();
+    if (vorhanden) { if (!pos.id && positionen[index]?.id) neu.id = positionen[index].id; positionen[index] = neu; } else positionen.push(neu);
     // Wird eine Position selbst zur Variante, verlieren Alternativen zu ihr den Bezug
     if (variante) positionen = positionen.map((x) => (x.alternativZu === id ? (({ alternativZu: _, ...r }) => r)(x) : x));
     // Gliederung: Titelreihenfolge bleibt, die Position wandert zu ihrem Titel
     if (hatGliederung(positionen)) positionen = gliederungAnwenden(positionen, positionen.map(abschnittVon), [...titelListe(p.ergebnis.positionen), abschnittVon(neu)]);
-    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
+    await speichereProjekt({ ...mitBasis, ergebnis: { ...mitBasis.ergebnis, positionen } });
     route();
   });
   // Positionsbibliothek: Bezeichnung/Einheit/Preis in "Eigene Preise" -
@@ -10626,7 +10689,8 @@ function aufmassSheet(p, index) {
     const zeilen = rechne();
     if (!zeilen) { toast('Bitte die rot markierten Maße prüfen.', 'fehler'); return; }
     const genutzt = zeilen;
-    await speichereProjekt(mitAufmass(p, index, genutzt.map((z) => ({ ...z, id: z.id || uid() }))));
+    const basis = mitMengenBasis(p, { uidFn: uid });
+    await speichereProjekt(mitAufmass(basis, index, genutzt.map((z) => ({ ...z, id: z.id || uid() }))));
     toast(`Menge ${formatMenge(aufmassMenge(genutzt))} ${pos.einheit || ''} übernommen`, 'ok');
     schliesseSheet();
   });

@@ -1159,3 +1159,6 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .zf-balken { height: 8px; border-radius: 4px; background: var(--linie); overflow: hidden; }
 .zf-balken i { display: block; height: 100%; background: #f59e0b; }
 .zf-krit { display: grid; grid-template-columns: 1fr 2fr auto; gap: 6px 10px; align-items: center; margin: 4px 0 14px; }
+.mengen-zeile { width: 100%; text-align: left; padding: 12px 14px; }
+.mengen-zeile .rot, .zeile b.rot { color: #b91c1c; }
+.mengen-warn .zeile-sub { color: #92400e; }
