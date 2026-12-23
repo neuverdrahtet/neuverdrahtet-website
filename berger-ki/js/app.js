@@ -95,6 +95,7 @@ import { LEUCHTE_STANDARD, beleuchtungsplan, beleuchtungInLb, mitBlPositionen } 
 import { DN_STANDARD, dnOptionen, datennetz, mitDnPositionen } from './datennetz.js';
 import { BAUSTANDARDS, NORMAUSSEN, VORLAUF, BAUARTEN, GEBIETE, AUFSTELLUNG, normAussenAusPlz, wpEingabe, waermepumpe, wpMaterial, mitWpPositionen, mitVerbraucher, wpProtokollWerte } from './waermepumpe.js';
 import { KAELTEMITTEL } from './protokolle.js';
+import { WP_STANDARD, WB_STANDARD, KL_STANDARD, wpWirtschaftlichkeit, wbWirtschaftlichkeit, klWirtschaftlichkeit, gesamtWirtschaftlichkeit, wirtVorschlag } from './wirtschaftlichkeit.js';
 import { RICHTUNGEN, SONNENSCHUTZ, INNEN, klimaEingabe, klima, klimaMaterial, mitKlimaPositionen, klimaRaeumeAusLb, klimaProtokollWerte } from './klima.js';
 import { VERBRAUCHER as LBIL_VERBRAUCHER, HAK_SICHERUNGEN, leistungsbilanz, lbilVorschlag } from './leistungsbilanz.js';
 import { verteilerPlan, verteilerAnsicht, zaehlerschrankAnsicht, schaltplan as vpSchaltplan, alsSvg, alsPruefStromkreise, artikelPreis, mitVpPositionen } from './verteilerplaner.js';
@@ -381,6 +382,7 @@ function route({ scroll = 0 } = {}) {
     datennetz: [() => renderDatennetz(teile[1]), ''],
     waermepumpe: [() => renderWaermepumpe(teile[1]), ''],
     klima: [() => renderKlima(teile[1]), ''],
+    wirtschaftlichkeit: [() => renderWirtschaftlichkeit(teile[1]), ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
@@ -4325,6 +4327,7 @@ async function renderPlanung(projektId) {
       ${zeile(`#/datennetz/${id}`, '🌐', 'Datennetz', p.datennetz ? `${p.datennetz.ports || 0} Ports · ${p.datennetz.schrank || ''} HE` : 'Patchfeld, Switch, Portplan', hat)}
       ${zeile(`#/waermepumpe/${id}`, '♨️', 'Wärmepumpe', p.waermepumpe?.nenn ? `${p.waermepumpe.nenn} kW · Heizlast ${String(p.waermepumpe.heizlast).replace('.', ',')} kW` : 'Heizlast, Gerät, Elektroanschluss, Schall')}
       ${zeile(`#/klima/${id}`, '❄️', 'Klimaanlage', p.klima?.geraete ? `${p.klima.geraete} Innengeräte · ${String(p.klima.kw).replace('.', ',')} kW` : 'Kühllast, Split/Multisplit, Leitungen')}
+      ${zeile(`#/wirtschaftlichkeit/${id}`, '💶', 'Wirtschaftlichkeit', p.wirtschaftlichkeit ? `1. Jahr ${formatEuro(Math.round(p.wirtschaftlichkeit.ersparnisJahr1 || 0))}${p.wirtschaftlichkeit.amortisation ? ` · Amortisation ca. ${String(Math.round(p.wirtschaftlichkeit.amortisation * 10) / 10).replace('.', ',')} Jahre` : ''}` : 'PV, Wärmepumpe, Wallbox, Klima – Ersparnis und Amortisation')}
       ${zeile(`#/raumbuch/${id}`, '📋', 'Raumbuch für die Baustelle', rb ? `${rb.erledigt}/${rb.gesamt} erledigt` : '', hat)}
       ${zeile(`#/p/${id}/plaene`, '📐', 'Pläne und Installationsplan', `${(p.plaene || []).length} Pläne`)}
     </div>
@@ -4661,6 +4664,7 @@ async function renderWaermepumpe(projektId) {
     <button type="button" class="btn sekundaer block" id="wp-protokoll" style="margin-top:8px">📋 Inbetriebnahmeprotokoll anlegen</button>
     <button type="button" class="btn sekundaer block" id="wp-speichern" style="margin-top:8px">Speichern</button>
     <button type="button" class="btn sekundaer block" id="wp-pdf" style="margin-top:8px">📄 Auslegung für den Kunden (PDF)</button>
+    <a class="btn sekundaer block" href="#/wirtschaftlichkeit/${id}" style="margin-top:8px">💶 Wirtschaftlichkeit rechnen</a>
     <p class="mute klein">Überschlägig: spezifische Heizlast nach Baustandard (bei −12 °C) bzw. Verbrauch ÷ 2000 Vollbenutzungsstunden, Warmwasser 0,25 kW je Person. Luft/Wasser-Leistung ca. 2 %/K unter A2, Auslegung monoenergetisch mit Bivalenzpunkt um −5 °C. Ersetzt keine raumweise Heizlastberechnung nach DIN EN 12831 und keine Herstellerauslegung.</p>`;
   const f = view.querySelector('#wpf');
   const zeigeFelder = () => view.querySelectorAll('[data-wp-zeige]').forEach((x) => { x.style.display = x.dataset.wpZeige === f.methode.value ? '' : 'none'; });
@@ -4782,7 +4786,8 @@ async function renderKlima(projektId) {
       ${p.kundeId ? '<button type="button" class="btn sekundaer block" id="kl-anlage" style="margin-top:8px">❄️ Als Anlage beim Kunden (jährliche Wartung)</button>' : ''}
       <button type="button" class="btn sekundaer block" id="kl-protokoll" style="margin-top:8px">📋 Inbetriebnahme- und Dichtheitsprotokoll anlegen</button>
       <button type="button" class="btn sekundaer block" id="kl-speichern" style="margin-top:8px">Speichern</button>
-      <button type="button" class="btn sekundaer block" id="kl-pdf" style="margin-top:8px">📄 Klimaplanung für den Kunden (PDF)</button>` : '<p class="mute">Noch keine Räume – „+ Raum“ tippen.</p>'}
+      <button type="button" class="btn sekundaer block" id="kl-pdf" style="margin-top:8px">📄 Klimaplanung für den Kunden (PDF)</button>
+    <a class="btn sekundaer block" href="#/wirtschaftlichkeit/${id}" style="margin-top:8px">💶 Wirtschaftlichkeit rechnen</a>` : '<p class="mute">Noch keine Räume – „+ Raum“ tippen.</p>'}
       <p class="mute klein">Kühllast überschlägig: Fläche 30 W/m² (unter dem Dach 50), Fenster je Himmelsrichtung mit Sonnenschutz-Faktor, 100 W je Person, Geräte. Innengerät mit 10 % Reserve. Ersetzt keine Kühllastberechnung nach VDI 2078 und keine Herstellerauslegung (Leitungslängen, Höhenunterschied, Kombinationen).</p>`;
     const set = (i, f, v) => { st.raeume = k.eingabe.raeume.map((x, j) => (j === i ? { ...x, [f]: v } : x)); };
     view.querySelectorAll('[data-kl]').forEach((el) => el.addEventListener('change', () => { set(Number(el.dataset.kl), el.dataset.f, el.type === 'checkbox' ? el.checked : el.value.trim()); neuZeichnen(zeichne); }));
@@ -4832,6 +4837,141 @@ async function renderKlima(projektId) {
     });
   };
   zeichne();
+}
+
+// ---- Wirtschaftlichkeit: Wärmepumpe, Wallbox, Klima, Gesamtbild mit PV ----
+const WIRT_FELDER = {
+  wp: {
+    titel: '♨️ Wärmepumpe gegen alte Heizung',
+    haupt: [['investition', 'Investition brutto', '€'], ['foerderProzent', 'Förderung', '%'], ['ohnehin', 'Ohnehin-Kosten neue Gas-/Ölheizung', '€'], ['waerme', 'Wärmebedarf (Heizung + Warmwasser)', 'kWh/a'], ['alt', 'Bisherige Heizung', '', [['gas', 'Gas'], ['oel', 'Öl']]], ['altPreis', 'Preis bisher', 'ct/kWh'], ['wpPreis', 'Strompreis Wärmepumpe', 'ct/kWh'], ['jaz', 'Jahresarbeitszahl', '']],
+    mehr: [['foerderMax', 'Förderfähige Kosten max.', '€'], ['altNutzung', 'Nutzungsgrad alte Heizung', ''], ['altGrund', 'Grundpreis Gas/Tank', '€/a'], ['altWartung', 'Wartung, Schornsteinfeger alt', '€/a'], ['altSteigerung', 'Preissteigerung Gas/Öl', '%/a'], ['co2Plus', 'Anstieg CO₂-Preis', '€/t je Jahr'], ['wpGrund', 'Grundpreis WP-Zähler', '€/a'], ['wpWartung', 'Wartung Wärmepumpe', '€/a'], ['wpSteigerung', 'Strompreissteigerung', '%/a'], ['rabatt14a', 'Netzentgelt-Rabatt § 14a', '€/a'], ['pvAnteil', 'Anteil eigener PV-Strom', '%'], ['pvVerguetung', 'Entgangene Einspeisevergütung', 'ct/kWh']],
+  },
+  wb: {
+    titel: '🚗 Wallbox gegen Verbrenner oder öffentliches Laden',
+    haupt: [['investition', 'Investition brutto', '€'], ['foerderung', 'Förderung', '€'], ['vergleich', 'Vergleich mit', '', [['verbrenner', 'Verbrenner'], ['oeffentlich', 'nur öffentlich laden']]], ['km', 'Fahrleistung', 'km/a'], ['verbrauch', 'Verbrauch E-Auto', 'kWh/100 km'], ['anteilHeim', 'Anteil zu Hause geladen', '%'], ['heimPreis', 'Strompreis zu Hause', 'ct/kWh'], ['oeffentlichPreis', 'Preis öffentlich', 'ct/kWh']],
+    mehr: [['kraftstoff', 'Kraftstoff', '', [['benzin', 'Benzin'], ['diesel', 'Diesel']]], ['lJe100', 'Verbrauch Verbrenner', 'l/100 km'], ['literPreis', 'Kraftstoffpreis', '€/l'], ['kraftstoffSteigerung', 'Preissteigerung Kraftstoff', '%/a'], ['stromSteigerung', 'Strompreissteigerung', '%/a'], ['wartungDiff', 'Mehrkosten Wartung Verbrenner', '€/a'], ['verluste', 'Ladeverluste', '%'], ['rabatt14a', 'Netzentgelt-Rabatt § 14a', '€/a'], ['pvAnteil', 'Anteil PV-Überschuss', '%'], ['pvVerguetung', 'Entgangene Einspeisevergütung', 'ct/kWh']],
+  },
+  kl: {
+    titel: '❄️ Klimaanlage: Betriebskosten und Heizen',
+    haupt: [['investition', 'Investition brutto', '€'], ['kw', 'Kälteleistung', 'kW'], ['kuehlStunden', 'Kühlstunden (Volllast)', 'h/a'], ['seer', 'SEER', ''], ['strompreis', 'Strompreis', 'ct/kWh'], ['pvAnteil', 'Kühlstrom aus PV', '%'], ['heizWaerme', 'Heizen in der Übergangszeit', 'kWh Wärme/a']],
+    mehr: [['scop', 'SCOP', ''], ['heizAlt', 'Ersetzt beim Heizen', '', [['gas', 'Gas'], ['oel', 'Öl'], ['strom', 'Strom (Direkt)']]], ['heizAltPreis', 'Preis bisher', 'ct/kWh'], ['heizAltNutzung', 'Nutzungsgrad bisher', ''], ['wartung', 'Wartung', '€/a'], ['steigerung', 'Strompreissteigerung', '%/a'], ['pvVerguetung', 'Entgangene Einspeisevergütung', 'ct/kWh']],
+  },
+};
+const WIRT_STD = { wp: WP_STANDARD, wb: WB_STANDARD, kl: KL_STANDARD };
+const WIRT_RECHNE = { wp: wpWirtschaftlichkeit, wb: wbWirtschaftlichkeit, kl: klWirtschaftlichkeit };
+const euroR = (n) => `${Math.round(Number(n) || 0).toLocaleString('de-DE')} €`;
+const jahreText = (a, inv = 1) => (!inv ? 'Investition fehlt' : a === null ? 'nicht in 20 Jahren' : a === 0 ? 'sofort' : `ca. ${String(Math.round(a * 10) / 10).replace('.', ',')} Jahre`);
+const jahreZahl = (a, inv = 1) => (!inv ? ['–', 'Investition eintragen'] : a === null ? ['–', 'keine Amortisation in 20 J.'] : [String(Math.round(a * 10) / 10).replace('.', ','), 'Jahre Amortisation']);
+
+function wirtBalken(jahre) {
+  const W = 340; const H = 90; const max = Math.max(...jahre.map((j) => Math.abs(j.kumuliert)), 1); const bw = W / jahre.length; const m = H / 2;
+  return `<svg viewBox="0 0 ${W} ${H + 12}" class="wirt-balken" role="img" aria-label="Kumuliertes Ergebnis über 20 Jahre"><line x1="0" y1="${m}" x2="${W}" y2="${m}" stroke="#bbb"/>${jahre.map((j, i) => { const h = (Math.abs(j.kumuliert) / max) * (m - 2); return `<rect x="${i * bw + 1}" y="${j.kumuliert >= 0 ? m - h : m}" width="${bw - 2}" height="${h}" fill="${j.kumuliert >= 0 ? '#166534' : '#b91c1c'}"/>${(i + 1) % 5 === 0 ? `<text x="${i * bw + bw / 2}" y="${H + 10}" font-size="8" text-anchor="middle" fill="#666">${j.jahr}</text>` : ''}`; }).join('')}</svg>`;
+}
+
+async function renderWirtschaftlichkeit(projektId) {
+  const p = await ladeProjekt(projektId).catch(() => null);
+  if (!p) { view.innerHTML = `${kopf({ zurueck: '#/' })}<p class="mute">Projekt nicht gefunden.</p>`; return; }
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const steuer = steuerFuer(betrieb, p);
+  const summeAus = (flag) => { const pos = (p.ergebnis?.positionen || []).filter((x) => (typeof flag === 'function' ? flag(x) : x[flag])); return pos.length ? Math.round(summen(pos, steuer).brutto) : 0; };
+  const vs = wirtVorschlag(p, { summeAus });
+  const wbInv = summeAus((x) => /wallbox|ladestation|ladepunkt/i.test(x.bezeichnung || ''));
+  if (vs.wb && wbInv) vs.wb.investition = wbInv;
+  const alt = p.wirtschaftlichkeit || {};
+  const st = {
+    pv: { an: alt.pv?.an ?? !!vs.pv },
+    wp: { an: alt.wp?.an ?? !!vs.wp, eingabe: { ...(vs.wp || {}), ...(alt.wp?.eingabe || {}) } },
+    wb: { an: alt.wb?.an ?? !!vs.wb, eingabe: { ...(vs.wb || {}), ...(alt.wb?.eingabe || {}) } },
+    kl: { an: alt.kl?.an ?? !!vs.kl, eingabe: { ...(vs.kl || {}), ...(alt.kl?.eingabe || {}) } },
+  };
+  const id = encodeURIComponent(p.id);
+  const feld = (teil, [k, label, einheit, optionen]) => {
+    const v = st[teil].eingabe[k] ?? WIRT_STD[teil][k];
+    if (optionen) return `<label class="feld"><span>${esc(label)}</span><select name="${k}">${optionen.map(([o, n]) => `<option value="${o}" ${String(v) === o ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+    return `<label class="feld"><span>${esc(label)}${einheit ? ` (${esc(einheit)})` : ''}</span><input name="${k}" inputmode="decimal" value="${planF2(v)}"></label>`;
+  };
+  const paare = (teil, liste) => { const out = []; for (let i = 0; i < liste.length; i += 2) out.push(`<div class="reihe">${liste.slice(i, i + 2).map((f) => feld(teil, f)).join('')}</div>`); return out.join(''); };
+  view.innerHTML = `
+    ${kopf({ zurueck: `#/planung/${id}` })}
+    <h1 class="h1">Wirtschaftlichkeit</h1>
+    <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))} · Schätzung über 20 Jahre</p>
+    <div class="karte vs-gruppe">
+      <label class="check"><input type="checkbox" data-wirt-an="pv" ${st.pv.an ? 'checked' : ''} ${p.pvRechnung ? '' : 'disabled'}> <span>☀️ PV-Anlage aus dem PV-Rechner ${p.pvRechnung ? '' : '(noch nicht gerechnet)'}</span></label>
+      <a class="klein" href="#/pv/${id}">PV-Rechner öffnen</a>
+    </div>
+    ${['wp', 'wb', 'kl'].map((teil) => `<form class="karte vs-gruppe" data-wirt="${teil}">
+      <label class="check"><b><input type="checkbox" data-wirt-an="${teil}" ${st[teil].an ? 'checked' : ''}> ${esc(WIRT_FELDER[teil].titel)}</b></label>
+      <div data-wirt-felder="${teil}" ${st[teil].an ? '' : 'style="display:none"'}>
+        ${paare(teil, WIRT_FELDER[teil].haupt)}
+        <details class="mehr-felder"><summary>Weitere Annahmen</summary>${paare(teil, WIRT_FELDER[teil].mehr)}</details>
+        <div data-wirt-erg="${teil}"></div>
+      </div>
+    </form>`).join('')}
+    <h2 class="h2">Gesamtbild</h2>
+    <div id="wirt-gesamt"></div>
+    <label class="check" style="margin-top:8px"><input type="checkbox" id="wirt-angebot" ${alt.imAngebot ? 'checked' : ''}> <span>Als Seite ins Angebot (PDF)</span></label>
+    <button type="button" class="btn block" id="wirt-speichern" style="margin-top:8px">Speichern</button>
+    <button type="button" class="btn sekundaer block" id="wirt-pdf" style="margin-top:8px">📄 Wirtschaftlichkeit für den Kunden (PDF)</button>
+    <p class="mute klein">Vereinfachtes Modell ohne Zinsen über 20 Jahre mit Preissteigerung. Investitionen kommen, soweit vorhanden, aus den Angebotspositionen. Förderung bitte selbst eintragen – Sätze, Boni und Höchstbeträge ändern sich; den aktuellen Stand bei der Förderstelle prüfen. Unverbindliche Schätzung, keine Steuer- oder Förderberatung.</p>`;
+  let g = null;
+  const rechne = () => {
+    const d = (v) => String(v).replace('.', ',');
+    for (const teil of ['wp', 'wb', 'kl']) {
+      const box = view.querySelector(`[data-wirt-erg="${teil}"]`);
+      if (!st[teil].an) { box.innerHTML = ''; continue; }
+      const r = WIRT_RECHNE[teil](st[teil].eingabe);
+      const zeilen = teil === 'wp'
+        ? [['Bisher pro Jahr', euroR(r.altJahr1)], ['Mit Wärmepumpe', euroR(r.wpJahr1)], ['Förderung', euroR(r.foerderung)], ['Eigenanteil', euroR(r.netto)], ['Stromverbrauch', `${r.stromWp.toLocaleString('de-DE')} kWh/a`], ['CO₂ weniger', `${(r.co2Ersparnis / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} t/a`]]
+        : teil === 'wb'
+          ? [[r.eingabe.vergleich === 'verbrenner' ? 'Verbrenner pro Jahr' : 'Nur öffentlich', euroR(r.vergleichJahr1)], ['Mit Wallbox', euroR(r.mitWbJahr1)], ['Je 100 km', `${d(r.je100.mitWb)} € statt ${d(r.je100.vergleich)} €`], ['Ladestrom zu Hause', `${r.heim.toLocaleString('de-DE')} kWh/a`]]
+          : [['Kühlen pro Jahr', `${euroR(r.kuehlJahr1)} (${r.kuehlStrom} kWh)`], ['Pro Sommermonat', `ca. ${euroR(r.proMonatSommer)}`], ...(r.eingabe.heizWaerme ? [['Ersparnis Heizen', euroR(r.heizErsparnisJahr1)]] : []), ['Betrieb gesamt', `${euroR(r.betriebJahr1)}/a inkl. Wartung`]];
+      box.innerHTML = `<div class="kennzahlen pv-zahlen" style="margin-top:8px">
+          <div><span class="zahl">${euroR(r.ersparnisJahr1)}</span><span>${r.ersparnisJahr1 >= 0 ? 'Ersparnis 1. Jahr' : 'Kosten 1. Jahr'}</span></div>
+          <div><span class="zahl">${esc(jahreZahl(r.amortisation, r.eingabe.investition)[0])}</span><span>${esc(jahreZahl(r.amortisation, r.eingabe.investition)[1])}</span></div>
+          <div><span class="zahl">${euroR(r.summe)}</span><span>nach 20 Jahren</span></div></div>
+        <div class="karte" style="margin-top:8px">${zeilen.map(([a, b]) => `<div class="zeile"><span class="zeile-main"><span class="zeile-sub">${esc(a)}</span></span><b>${esc(b)}</b></div>`).join('')}</div>
+        ${teil === 'kl' && !r.eingabe.heizWaerme ? '<p class="mute klein">Kühlen ist Komfort und spart kein Geld – gezeigt werden die Betriebskosten. Mit Heizen in der Übergangszeit kann sich die Anlage teilweise bezahlt machen.</p>' : ''}`;
+    }
+    g = gesamtWirtschaftlichkeit({ pv: st.pv.an ? p.pvRechnung?.eingabe : null, wp: st.wp.an ? st.wp.eingabe : null, wb: st.wb.an ? st.wb.eingabe : null, kl: st.kl.an ? st.kl.eingabe : null });
+    view.querySelector('#wirt-gesamt').innerHTML = !g.teile.length ? '<p class="mute">Mindestens einen Teil einbeziehen.</p>' : `
+      <div class="kennzahlen pv-zahlen">
+        <div><span class="zahl">${euroR(g.investition)}</span><span>Eigenanteil gesamt</span></div>
+        <div><span class="zahl">${euroR(g.ersparnisJahr1)}</span><span>Ersparnis 1. Jahr</span></div>
+        <div><span class="zahl">${esc(jahreZahl(g.amortisation, g.investition)[0])}</span><span>${esc(jahreZahl(g.amortisation, g.investition)[1])}</span></div>
+      </div>
+      <div class="karte" style="margin-top:8px">${g.teile.map((t) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(t.name)}</span><span class="zeile-sub">Eigenanteil ${euroR(t.investition)} · 1. Jahr ${euroR(t.ersparnisJahr1)} · ${esc(jahreText(t.amortisation, t.investition))}</span></span><b>${euroR(t.summe)}</b></div>`).join('')}
+        <p class="zahl-status" style="padding:8px 12px"><span>Ergebnis nach 20 Jahren</span><b>${euroR(g.summe)}</b></p></div>
+      ${g.pv && g.mehrVerbrauch ? `<p class="hinweis-band">Mit Wärmepumpe, Wallbox und Klima steigt der Eigenverbrauch der PV von ${g.pv.quoteVorher} % auf ${g.pv.quoteNachher} % (${g.pv.eigenVorher.toLocaleString('de-DE')} → ${g.pv.eigenNachher.toLocaleString('de-DE')} kWh). Im Gesamtbild zählt der PV-Strom nur bei der PV, nicht doppelt.</p>` : ''}
+      ${wirtBalken(g.jahre)}
+      <p class="mute klein">CO₂ weniger: ca. ${(g.co2 / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} t pro Jahr${g.foerderung ? ` · Förderung ${euroR(g.foerderung)} eingerechnet` : ''}</p>`;
+  };
+  view.querySelectorAll('form[data-wirt]').forEach((f) => {
+    const teil = f.dataset.wirt;
+    const lies = () => { const d = formularDaten(f); delete d[`an`]; st[teil].eingabe = Object.fromEntries(Object.entries(d).filter(([k]) => k in WIRT_STD[teil])); };
+    f.addEventListener('input', () => { lies(); rechne(); });
+    f.addEventListener('change', () => { lies(); rechne(); });
+    f.addEventListener('submit', (e) => e.preventDefault());
+  });
+  view.querySelectorAll('[data-wirt-an]').forEach((c) => c.addEventListener('change', () => {
+    const teil = c.dataset.wirtAn;
+    st[teil].an = c.checked;
+    const box = view.querySelector(`[data-wirt-felder="${teil}"]`);
+    if (box) box.style.display = c.checked ? '' : 'none';
+    rechne();
+  }));
+  const speichern = async () => {
+    const a = await ladeProjekt(p.id);
+    const daten = { pv: { an: st.pv.an }, imAngebot: view.querySelector('#wirt-angebot').checked, ersparnisJahr1: g?.ersparnisJahr1 ?? 0, amortisation: g?.amortisation ?? null, am: new Date().toISOString() };
+    for (const teil of ['wp', 'wb', 'kl']) daten[teil] = { an: st[teil].an, eingabe: st[teil].eingabe };
+    await speichereProjekt({ ...a, wirtschaftlichkeit: daten });
+    p.wirtschaftlichkeit = daten;
+  };
+  view.querySelector('#wirt-speichern').addEventListener('click', async () => { await speichern(); toast(view.querySelector('#wirt-angebot').checked ? 'Gespeichert – kommt als Seite ins Angebot' : 'Gespeichert', 'ok'); });
+  view.querySelector('#wirt-pdf').addEventListener('click', async () => {
+    await speichern();
+    pdfSheet({ titel: 'Wirtschaftlichkeit', untertitel: anzeigeTitel(p), kunde, erzeuge: async () => (await import('./pdf.js')).wirtschaftlichkeitPdf({ projekt: p, betrieb, kunde }) });
+  });
+  rechne();
 }
 
 async function renderRaumbuch(projektId) {
@@ -4977,6 +5117,7 @@ async function renderPv(projektId) {
       </details>
     </form>
     <div id="pv-ergebnis"></div>
+    ${p ? `<a class="btn sekundaer block" href="#/wirtschaftlichkeit/${encodeURIComponent(p.id)}" style="margin-top:12px">💶 Gesamtbild mit Wärmepumpe, Wallbox, Klima</a>` : ''}
     ${p ? `<button type="button" class="btn block" id="pv-speichern" style="margin-top:12px">${p.pvRechnung ? 'Im Angebot aktualisieren' : 'Als Seite ins Angebot'}</button>${p.pvRechnung ? '<button type="button" class="btn gefahr block" id="pv-weg" style="margin-top:8px">Aus dem Angebot entfernen</button>' : ''}` : ''}
     <p class="mute klein">Vereinfachtes Modell ohne Lastprofil und Wetterdaten: Ertrag aus spezifischem Ertrag × Ausrichtung × Neigung, Eigenverbrauch und Autarkie aus dem Verhältnis Ertrag/Verbrauch und der Speichergröße, 0,5 % Minderleistung pro Jahr. Einspeisevergütung bitte mit dem aktuell gültigen Satz eintragen. Unverbindliche Schätzung – keine Steuer- oder Finanzberatung.</p>`;
   const f = view.querySelector('#pvf');
@@ -9124,6 +9265,7 @@ async function projektmappeSheet(p) {
         else if (art === 'ausstattung') r = await pdf.ausstattungPdf({ projekt: p, a: ausstattung(p.leitungsbedarf.eingabe), betrieb, kunde });
         else if (art === 'raumbuch') r = await pdf.raumbuchPdf({ projekt: p, rb: raumbuch(p), betrieb, kunde });
         else if (art === 'waermepumpe') { const w = waermepumpe(p.waermepumpe.eingabe || {}, { raeume: p.leitungsbedarf?.eingabe?.raeume || [] }); r = await pdf.waermepumpePdf({ projekt: p, w, material: wpMaterial(w), betrieb, kunde }); }
+        else if (art === 'wirtschaftlichkeit') r = await pdf.wirtschaftlichkeitPdf({ projekt: p, betrieb, kunde });
         else if (art === 'klima') { const k = klima(p.klima.eingabe || {}); r = await pdf.klimaPdf({ projekt: p, k, material: klimaMaterial(k), betrieb, kunde }); }
         if (r?.blob) liste.push({ titel: ['pruefung', 'geraete', 'protokoll'].includes(art) ? [t.titel, t.sub].filter(Boolean).join(' · ').replace(/ · (abgeschlossen|noch offen)$/, '') : t.titel, blob: r.blob });
       }
