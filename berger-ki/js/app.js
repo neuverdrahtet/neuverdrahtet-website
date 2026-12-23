@@ -109,6 +109,7 @@ import {
 } from './datanorm.js';
 import { GEMEINKOSTEN, STANDARD as VS_STANDARD, verrechnungssatz, satzVergleich, vsVorschlag, ZEITRAEUME, zeitraumVon, jahresWerte, imZeitraum, vsEingabe } from './verrechnungssatz.js';
 import { MANDAT_ARTEN, glaeubigerIdGueltig, mandat as sepaMandat, mandatsReferenz, mandatNutzbar, einzugsDatum, lastschriftKandidaten, painXml, mandatText } from './sepa.js';
+import { BR_STANDARD, kostensatzVorschlag, bausteinRechnung, bausteinAusRechnung } from './bausteinrechner.js';
 import { TEIL_ARTEN, baustein as bausteinAusEingabe, bausteinPreis, positionenAusBaustein, bausteinEinfuegen, bausteinAusPositionen, BAUSTEIN_BEISPIELE } from './bausteine.js';
 import {
   ARTEN, NETZFORMEN, SCHUTZ, RCD_TYPEN, BESICHTIGUNG, ERPROBUNG, bewerteStromkreis, bewertePruefung, zsGrenze,
@@ -342,6 +343,7 @@ function route({ scroll = 0 } = {}) {
     auswertung: [renderAuswertung, ''],
     preise: [renderPreise, ''],
     bausteine: [renderBausteine, ''],
+    bausteinrechner: [() => renderBausteinrechner(teile[1]), ''],
     stundensatz: [renderStundensatz, ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
@@ -845,6 +847,7 @@ function menue() {
     { titel: 'Angebote & Kalkulation', eintraege: [
       { route: 'vorlagen', icon: '★', titel: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
       { route: 'bausteine', icon: '🧱', titel: 'Leistungsbausteine', sub: 'z. B. Steckdose komplett: Material + Arbeitszeit mit einem Tipp ins Angebot' },
+      { route: 'bausteinrechner', icon: '🧾', titel: 'Bausteinrechner', sub: 'Preis einer Leistung aus Arbeitszeit, Fahrt, Material, Wagnis und Gewinn' },
       { route: 'stundensatz', icon: '🧮', titel: 'Stundensatz-Rechner', sub: 'Kostendeckender Stundenverrechnungssatz und Materialaufschlag aus deinen Kosten' },
       { route: 'preise', icon: '€', titel: 'Eigene Preise', sub: 'Haben bei der Kalkulation Vorrang' },
       { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
@@ -9396,12 +9399,171 @@ async function renderStundensatz() {
   zeichne();
 }
 
+// ---------------------------------------------------------------------------
+// Bausteinrechner (Logik in bausteinrechner.js)
+
+function brVorgaben() {
+  // Zuschläge: zuletzt im Rechner benutzt, sonst aus dem Stundensatz-Rechner, sonst Standard
+  let rechner = null;
+  try { if (betrieb.kalkulationsgrundlage) { const r = verrechnungssatz(betrieb.kalkulationsgrundlage); if (r.ok) rechner = r; } } catch { /* ungültiger Stand */ }
+  const wagnis = rechner?.eingabe.wagnis ?? BR_STANDARD.wagnis;
+  const gewinn = rechner?.eingabe.gewinn ?? BR_STANDARD.gewinn;
+  const ks = kostensatzVorschlag({ selbstkosten: rechner?.selbstkosten, stundensatz: betrieb.stundensatz, wagnis, gewinn });
+  const v = { ...BR_STANDARD, kostensatz: ks.satz, wagnis, gewinn, mgk: rechner?.eingabe.materialgemeinkosten ?? BR_STANDARD.mgk };
+  const gemerkt = betrieb.bausteinrechner || {};
+  for (const k of ['kostensatz', 'kmSatz', 'mgk', 'wagnis', 'gewinn']) if (gemerkt[k] != null) v[k] = gemerkt[k];
+  const quelle = gemerkt.kostensatz != null ? 'zuletzt im Bausteinrechner benutzt'
+    : ks.quelle === 'rechner' ? 'Selbstkosten je Stunde aus dem Stundensatz-Rechner'
+      : ks.quelle === 'stundensatz' ? `aus deinem Stundensatz ${formatEuro(betrieb.stundensatz)} ohne Wagnis und Gewinn zurückgerechnet` : 'Richtwert – besser im Stundensatz-Rechner ermitteln';
+  return { v, quelle };
+}
+
+async function renderBausteinrechner(id) {
+  const alt = id ? await store.get('bausteine', decodeURIComponent(id)).catch(() => null) : null;
+  const { v, quelle } = brVorgaben();
+  const w = { ...v, ...(alt?.kalkulation || {}) };
+  const st = { material: (w.material || []).map((m) => ({ ...m })) };
+  if (!st.material.length) st.material.push({ bezeichnung: '', menge: 1, einheit: 'Stk.', ek: '' });
+  const zt = (n) => (n === '' || n == null ? '' : String(n).replace('.', ','));
+  const feld = (name, label, einheit, hilfe = '', wert = w[name]) => `<label class="feld vs-feld"><span>${label}</span><span class="vs-eingabe"><input name="${name}" inputmode="decimal" value="${esc(zt(wert))}"><small>${einheit}</small></span>${hilfe ? `<small class="mute">${hilfe}</small>` : ''}</label>`;
+  view.innerHTML = `
+    ${kopf({ zurueck: alt ? '#/bausteine' : '#/profil' })}
+    <h1 class="h1">Bausteinrechner</h1>
+    <p class="mute" style="margin-top:-12px">Preis einer Leistung aus Arbeitszeit, Fahrt, Material und Zuschlägen – auf Wunsch gleich als Leistungsbaustein speichern. Alle Beträge netto.</p>
+    <form id="brf">
+      <h2 class="h2">🔧 Leistung</h2>
+      <div class="karte vs-gruppe">
+        <label class="feld"><span>Bezeichnung</span><input name="titel" value="${esc(alt?.titel || '')}" placeholder="z. B. Steckdose setzen (UP, Altbau)"></label>
+        <div class="reihe">
+          <label class="feld"><span>Einheit</span><input name="einheit" value="${esc(alt?.einheit || 'Stk.')}"></label>
+          <label class="feld"><span>Gruppe (optional)</span><input name="gruppe" value="${esc(alt?.gruppe || '')}" placeholder="z. B. Elektro"></label>
+        </div>
+        ${feld('menge', 'Menge im Auftrag', 'Einh.', 'Rüstzeit, Fahrt und Entsorgung werden auf diese Menge verteilt')}
+      </div>
+      <h2 class="h2">⏱ Arbeitszeit</h2>
+      <div class="karte vs-gruppe">
+        <div class="reihe">${feld('minuten', 'Arbeitszeit je Einheit', 'Min.')}${feld('erschwernis', 'Erschwernis', '%', 'z. B. Altbau, Höhe, Beton')}</div>
+        ${feld('ruestMinuten', 'Rüstzeit je Auftrag', 'Min.', 'Einrichten, Material holen, Aufräumen, Prüfen')}
+      </div>
+      <h2 class="h2">🚐 Fahrt</h2>
+      <div class="karte vs-gruppe">
+        <div class="reihe">${feld('fahrtMinuten', 'Fahrtzeit hin + zurück', 'Min.')}${feld('personen', 'Personen im Fahrzeug', 'Pers.')}</div>
+        <div class="reihe">${feld('km', 'Strecke hin + zurück', 'km')}${feld('kmSatz', 'Fahrzeugkosten', '€/km', 'Sprit, Verschleiß, Leasing')}</div>
+      </div>
+      <h2 class="h2">📦 Material je Einheit</h2>
+      <div class="karte vs-gruppe">
+        <div id="br-material"></div>
+        <div class="chips-wrap" style="margin:8px 0 12px"><button type="button" class="chip" id="br-plus">＋ Material</button></div>
+        <div class="reihe">${feld('kleinmaterial', 'Kleinmaterial je Einheit (EK)', '€', 'Dübel, Klemmen, Schrauben')}${feld('entsorgung', 'Entsorgung je Auftrag', '€')}</div>
+      </div>
+      <h2 class="h2">📈 Kostensatz und Zuschläge</h2>
+      <div class="karte vs-gruppe">
+        ${feld('kostensatz', 'Kostensatz Lohn je Stunde', '€/Std.', esc(quelle) + (/ohne Wagnis/.test(quelle) ? '' : ' · ohne Wagnis und Gewinn'))}
+        ${feld('mgk', 'Materialgemeinkosten', '%', 'Einkauf, Lager, Transport, Verschnitt')}
+        <div class="reihe">${feld('wagnis', 'Wagnis', '%')}${feld('gewinn', 'Gewinn', '%')}</div>
+      </div>
+    </form>
+    <div id="br-ergebnis"></div>
+    <p class="mute klein">Richtwert-Rechnung zur eigenen Kalkulation; sie ersetzt keine betriebswirtschaftliche Beratung.</p>`;
+  const form = view.querySelector('#brf');
+  const box = view.querySelector('#br-ergebnis');
+  const matBox = view.querySelector('#br-material');
+  const zeigeMaterial = () => {
+    matBox.innerHTML = st.material.map((m, i) => `<div class="bs-teil" data-i="${i}">
+      <div class="bs-teil-kopf"><input name="m_bezeichnung" value="${esc(m.bezeichnung || '')}" placeholder="Material, z. B. Schalterdose" aria-label="Material">
+        <button type="button" class="rund klein-rund" data-weg="${i}" aria-label="Material entfernen">✕</button></div>
+      <div class="bs-teil-werte">
+        <label><span>Menge</span><input name="m_menge" inputmode="decimal" value="${esc(zt(m.menge))}"></label>
+        <label><span>Einheit</span><input name="m_einheit" value="${esc(m.einheit || 'Stk.')}"></label>
+        <label><span>EK € je Einheit</span><input name="m_ek" inputmode="decimal" value="${esc(zt(m.ek))}"></label>
+        <button type="button" class="btn sekundaer klein-btn" data-katalog="${i}" title="Artikel aus dem Großhandelskatalog">🏬</button>
+      </div>${m.artikelNr ? `<p class="mute klein bs-artikel">🏬 ${esc(m.lieferant || 'Großhandel')} · Art.-Nr. ${esc(m.artikelNr)}</p>` : ''}</div>`).join('');
+    matBox.querySelectorAll('[data-weg]').forEach((b) => b.addEventListener('click', () => { sammleMaterial(); st.material.splice(Number(b.dataset.weg), 1); zeigeMaterial(); zeichne(); }));
+    matBox.querySelectorAll('[data-katalog]').forEach((b) => b.addEventListener('click', () => {
+      sammleMaterial();
+      const i = Number(b.dataset.katalog);
+      katalogSucheSheet({
+        vorschlag: st.material[i].bezeichnung,
+        onWahl: (a) => {
+          st.material[i] = { ...st.material[i], bezeichnung: st.material[i].bezeichnung || a.text, einheit: a.einheit || st.material[i].einheit, ek: a.ek, artikelNr: a.nr, lieferant: a.lieferant || '' };
+          zeigeMaterial(); zeichne();
+        },
+      });
+    }));
+  };
+  const sammleMaterial = () => {
+    st.material = [...matBox.querySelectorAll('.bs-teil')].map((el) => {
+      const alt2 = st.material[Number(el.dataset.i)] || {};
+      const wert = (n) => el.querySelector(`[name="${n}"]`).value;
+      return { ...alt2, bezeichnung: wert('m_bezeichnung').trim(), menge: wert('m_menge'), einheit: wert('m_einheit').trim(), ek: wert('m_ek') };
+    });
+  };
+  const eingabe = () => { sammleMaterial(); const d = formularDaten(form); return { ...d, material: st.material }; };
+  const euro = (n) => formatEuro(n);
+  const std = (h) => `${formatMenge(Math.round(h * 100) / 100)} Std.`;
+  let letzte = null;
+  const zeichne = () => {
+    let r;
+    try { r = bausteinRechnung(eingabe(), { steuersatz: Number(betrieb.steuersatz ?? 19), stundensatz: Number(betrieb.stundensatz) || 0 }); }
+    catch (err) { box.innerHTML = `<p class="hinweis-band">${esc(err.message)}</p>`; letzte = null; return; }
+    letzte = r;
+    const d = formularDaten(form);
+    const einheit = d.einheit || 'Stk.';
+    const balken = [['Arbeit & Fahrtzeit', r.anteile.arbeit, 'l'], ['Material', r.anteile.material, 'g'], ['Fahrzeug', r.anteile.fahrt, 'w'], ['Entsorgung', r.anteile.sonstiges, 'p']].filter(([, n]) => n > 0);
+    const zeile = (t, n, fett = false) => `<tr><td>${fett ? `<b>${t}</b>` : t}</td><td>${fett ? `<b>${esc(euro(n))}</b>` : esc(euro(n))}</td></tr>`;
+    box.innerHTML = `
+      <h2 class="h2">Ergebnis</h2>
+      <div class="karte vs-ergebnis">
+        <div class="vs-satz"><span>Preis je ${esc(einheit)} netto</span><b id="br-preis">${esc(euro(r.jeEinheit))}</b><small class="mute">brutto ${esc(euro(r.bruttoJeEinheit))} · ${esc(std(r.stunden.jeEinheit))} je ${esc(einheit)}</small></div>
+        ${balken.length ? `<div class="vs-balken" aria-hidden="true">${balken.map(([, n, c]) => `<i class="vs-${c}" style="flex:${n}"></i>`).join('')}</div>
+        <div class="vs-legende">${balken.map(([t, n, c]) => `<span><i class="vs-${c}"></i>${t} ${esc(euro(n))}</span>`).join('')}</div>` : ''}
+        <table class="vs-tabelle"><tbody>
+          <tr><td>Stunden (Montage ${esc(std(r.stunden.montage))}${r.stunden.ruest ? `, Rüsten ${esc(std(r.stunden.ruest))}` : ''}${r.stunden.fahrt ? `, Fahrt ${esc(std(r.stunden.fahrt))}` : ''})</td><td>${esc(std(r.stunden.gesamt))}</td></tr>
+          ${zeile('Lohnkosten Montage und Rüsten', r.lohn)}
+          ${r.fahrt ? zeile(`Fahrt (Zeit ${euro(r.fahrtZeit)} + Fahrzeug ${euro(r.fahrtKm)})`, r.fahrt) : ''}
+          ${r.material ? zeile(`Material (EK ${euro(r.materialEk)} + MGK ${euro(r.mgk)})`, r.material) : ''}
+          ${r.sonstiges ? zeile('Entsorgung', r.sonstiges) : ''}
+          ${zeile('Selbstkosten', r.selbstkosten, true)}
+          ${zeile(`Wagnis ${formatMenge(r.eingabe.wagnis)} %`, r.wagnis)}
+          ${zeile(`Gewinn ${formatMenge(r.eingabe.gewinn)} %`, r.gewinn)}
+          ${zeile(`Preis für ${formatMenge(r.menge)} ${einheit} netto`, r.netto, true)}
+          ${zeile(`brutto (${formatMenge(Number(betrieb.steuersatz ?? 19))} % USt.)`, r.brutto)}
+        </tbody></table>
+        ${r.stunden.gesamt ? `<p class="vs-vergleich ${r.unterStundensatz ? 'warn' : 'ok'}">Je Arbeitsstunde bleiben nach Material-EK und Fahrzeugkosten <b>${esc(euro(r.erloesJeStunde))}</b>${Number(betrieb.stundensatz) ? ` – dein Stundensatz ist ${esc(euro(betrieb.stundensatz))}.${r.unterStundensatz ? ' Die Leistung liegt darunter: Zeit, Zuschläge oder Kostensatz prüfen.' : ''}` : '.'}</p>` : ''}
+        <button type="button" class="btn block" id="br-speichern">${alt ? 'Baustein aktualisieren' : 'Als Leistungsbaustein speichern'}</button>
+        <p class="mute klein" style="margin:8px 0 0">Im Baustein stehen feste Preise je ${esc(einheit)} (Arbeit ${esc(euro(r.verkaufssatz))}/Std. inkl. Wagnis und Gewinn)${r.menge > 1 ? `; Rüstzeit, Fahrt und Entsorgung anteilig für ${esc(formatMenge(r.menge))} ${esc(einheit)}` : ''}${/\.$/.test(r.menge > 1 ? einheit : '') ? '' : '.'}</p>
+      </div>`;
+    box.querySelector('#br-speichern').addEventListener('click', speichern);
+  };
+  const speichern = async () => {
+    if (!letzte) return;
+    const d = formularDaten(form);
+    if (!String(d.titel || '').trim()) { toast('Bitte eine Bezeichnung für die Leistung eingeben.', 'fehler'); form.querySelector('[name=titel]').focus(); return; }
+    try {
+      const e = bausteinAusRechnung(letzte, { titel: d.titel, einheit: d.einheit, gruppe: d.gruppe });
+      const b = bausteinAusEingabe(e, { alt, id: uid(), uidFn: uid });
+      b.kalkulation = { ...letzte.eingabe, material: st.material.filter((m) => m.bezeichnung || m.ek).map((m, i) => ({ ...letzte.eingabe.material[i], ...(m.artikelNr ? { artikelNr: m.artikelNr, lieferant: m.lieferant || '' } : {}) })) };
+      await store.put('bausteine', b);
+      const k = letzte.eingabe;
+      await speichereBetrieb({ bausteinrechner: { kostensatz: k.kostensatz, kmSatz: k.kmSatz, mgk: k.mgk, wagnis: k.wagnis, gewinn: k.gewinn } }).catch(() => {});
+      toast(`Baustein „${b.titel}“ gespeichert – ${formatEuro(bausteinPreis(b, await bausteinKontext()).gesamt)} je ${b.einheit}`, 'ok');
+      geheZu('#/bausteine');
+    } catch (err) { toast(err.message, 'fehler'); }
+  };
+  view.querySelector('#br-plus').addEventListener('click', () => { sammleMaterial(); st.material.push({ bezeichnung: '', menge: 1, einheit: 'Stk.', ek: '' }); zeigeMaterial(); matBox.querySelector('.bs-teil:last-child [name=m_bezeichnung]').focus(); });
+  form.addEventListener('input', zeichne);
+  form.addEventListener('submit', (e) => e.preventDefault());
+  zeigeMaterial();
+  zeichne();
+}
+
 async function renderBausteine() {
   const [liste, ctx] = await Promise.all([ladeBausteine(), bausteinKontext()]);
   view.innerHTML = `
     ${kopf({ zurueck: '#/profil', rechts: '<button type="button" class="rund primaer" id="bs-neu" aria-label="Neuer Baustein">＋</button>' })}
     <h1 class="h1">Leistungsbausteine</h1>
     <p class="mute" style="margin-top:-12px">Wiederkehrende Leistungen aus Material, Arbeitszeit und Sonstigem – im Projekt mit „🧱 Baustein einfügen“ und Anzahl ins Angebot. Material mit Großhandelsartikel folgt dem aktuellen Einkaufspreis (+ ${esc(formatMenge(betrieb.materialaufschlag || 0))} % Aufschlag), Arbeit deinem Stundensatz (${esc(formatEuro(ctx.stundensatz))}).</p>
+    <a class="btn sekundaer block" href="#/bausteinrechner" style="margin-bottom:14px">🧾 Neuen Baustein mit dem Bausteinrechner kalkulieren</a>
     ${liste.length ? `<div class="karte">${liste.map((b) => bausteinZeileHtml(b, bausteinPreis(b, ctx))).join('')}</div>`
       : `<div class="karte" style="padding:14px"><p style="margin-top:0">Noch keine Bausteine.</p><button type="button" class="btn sekundaer block" id="bs-beispiele">Beispiele übernehmen (Steckdose, Lichtauslass, Netzwerkdose)</button><p class="mute klein">Preise in den Beispielen sind Platzhalter – bitte anpassen oder Artikel aus deinem Großhandelskatalog zuordnen.</p></div>`}`;
   view.querySelector('#bs-neu').addEventListener('click', () => bausteinEditor(null));
@@ -9445,6 +9607,7 @@ async function bausteinEditor(alt, entwurf = null) {
         <button type="button" class="chip" data-plus="sonstiges">＋ Sonstiges</button>
       </div>
       <p class="zahl-status" id="bs-summe"></p>
+      ${alt?.kalkulation ? `<a class="btn sekundaer block" href="#/bausteinrechner/${encodeURIComponent(alt.id)}" id="bs-rechner" style="margin-bottom:10px">🧾 Im Bausteinrechner neu kalkulieren</a>` : ''}
       <button class="btn block" type="submit">Speichern</button>
       ${alt ? '<button type="button" class="btn gefahr block" id="bs-weg" style="margin-top:10px">Baustein löschen</button>' : ''}
     </form>`);
@@ -9514,6 +9677,7 @@ async function bausteinEditor(alt, entwurf = null) {
       if (plattform.pfad().startsWith('#/bausteine')) route(); else geheZu('#/bausteine');
     } catch (err) { toast(err.message, 'fehler'); }
   });
+  s.querySelector('#bs-rechner')?.addEventListener('click', () => schliesseSheet());
   s.querySelector('#bs-weg')?.addEventListener('click', async () => {
     if (!(await bestaetigen(`Baustein „${alt.titel}“ löschen? Angebote, in denen er steckt, bleiben unverändert.`, { ja: 'Löschen' }))) return;
     await store.remove('bausteine', alt.id);
