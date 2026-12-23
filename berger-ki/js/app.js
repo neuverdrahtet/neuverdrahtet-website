@@ -88,6 +88,7 @@ import {
 import { tourStopps, optimiereReihenfolge, zeitplan, mapsLinks, adresseVon, minuten as tourMinuten, fahrt as tourFahrt } from './tour.js';
 import { anfahrtZonen, anfahrtPreis, mitAnfahrt } from './anfahrt.js';
 import { AUSRICHTUNGEN, pvRechnung } from './pv.js';
+import { verteilerPlan, verteilerAnsicht, zaehlerschrankAnsicht, schaltplan as vpSchaltplan, alsSvg, alsPruefStromkreise, artikelPreis, mitVpPositionen } from './verteilerplaner.js';
 import { GESCHOSSE, STANDARD as LB_STANDARD, RAUM_VORLAGEN, leitungsbedarf, leitungsPreis, lbPositionen, mitLbPositionen } from './leitungsbedarf.js';
 import { auszugProjekte, materialAuszug, auszugBestellgruppen } from './materialauszug.js';
 import { BAUSTEIN_ORTE, PLATZHALTER as TB_PLATZHALTER, textbaustein, mitTextbaustein, ohneTextbaustein, bausteineFuer, mitPlatzhaltern, textEinfuegen } from './textbausteine.js';
@@ -361,6 +362,7 @@ function route({ scroll = 0 } = {}) {
     spannungsfall: [renderSpannungsfall, ''],
     pv: [() => renderPv(teile[1]), ''],
     leitungsbedarf: [() => renderLeitungsbedarf(teile[1]), ''],
+    verteilerplan: [() => renderVerteilerplan(teile[1]), ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
@@ -2179,6 +2181,7 @@ async function renderProjekt(id) {
       ${konditionenZeile(p, kunde)}
       ${mengenZeile(p)}
       ${!p.gaeb && (p.pvRechnung || steuerArt === 'pv' || pos.some((x) => /photovoltaik|pv-anlage|wechselrichter|\bkwp\b|solarmodul/i.test(`${x.bezeichnung} ${x.beschreibung || ''}`))) ? `<a class="btn sekundaer block" href="#/pv/${esc(p.id)}" style="margin-top:10px">☀️ PV-Wirtschaftlichkeit${p.pvRechnung ? ' (im Angebot)' : ' berechnen'}</a>` : ''}
+      ${!p.gaeb && p.leitungsbedarf ? `<a class="btn sekundaer block" href="#/verteilerplan/${encodeURIComponent(p.id)}" style="margin-top:10px">⚡ Verteiler und Zählerschrank planen</a>` : ''}
       ${!p.gaeb && !p.rechnung ? `<a class="btn sekundaer block" href="#/leitungsbedarf/${encodeURIComponent(p.id)}" style="margin-top:10px">🧵 Leitungsbedarf nach Aufmaß${p.leitungsbedarf ? ` (${esc(String(p.leitungsbedarf.gesamtMeter || ''))} m)` : ''}</a>` : ''}
       ${!p.gaeb && !p.rechnung && pos.length ? `<button type="button" class="btn sekundaer block" id="anfahrt-zonen" style="margin-top:10px">🚗 Anfahrt${pos.some((x) => x.kdZusatz === 'anfahrt') ? ` (${esc(formatEuro(pos.find((x) => x.kdZusatz === 'anfahrt').einzelpreis))})` : ' nach Entfernung'}</button>` : ''}
       ${!p.gaeb && !p.rechnung && kabelPositionen(pos).length ? `<button type="button" class="btn sekundaer block" id="metallzuschlag" style="margin-top:10px">⚡ Metallzuschlag für ${kabelPositionen(pos).length} Kabel${pos.some((x) => x.metallzuschlagFuer) ? ' (neu berechnen)' : ''}</button>` : ''}
@@ -3932,6 +3935,119 @@ function metallzuschlagSheet(p) {
 
 const lbEntwuerfe = new Map();
 
+// ---------------------------------------------------------------------------
+// Verteiler- und Zählerschrankplaner (Logik in verteilerplaner.js)
+
+const vpStand = new Map();
+
+async function renderVerteilerplan(projektId) {
+  const p = projektId ? await ladeProjekt(projektId).catch(() => null) : null;
+  const schl = p?.id || '';
+  const eingabe = lbEntwuerfe.get(schl) || p?.leitungsbedarf?.eingabe;
+  const zurueck = p ? `#/p/${encodeURIComponent(p.id)}` : '#/leitungsbedarf';
+  if (!eingabe) {
+    view.innerHTML = `${kopf({ zurueck })}<h1 class="h1">Verteiler und Zählerschrank</h1><p class="mute">Der Planer baut auf dem Leitungsbedarf auf. Trage dort zuerst Räume, Verteiler und Wallbox ein.</p><a class="btn block" href="#/leitungsbedarf/${p ? encodeURIComponent(p.id) : ''}">🧵 Zum Leitungsbedarf</a>`;
+    return;
+  }
+  const eigenePreise = await store.list('preise').catch(() => []);
+  const st = vpStand.get(schl) || { optionen: { ...(betrieb.vpVorgaben || {}), ...(p?.verteilerplan?.optionen || {}) }, namen: { ...(p?.verteilerplan?.namen || {}) }, ort: '', ansicht: 'ansicht', preise: {} };
+  vpStand.set(schl, st);
+  let plan;
+  try { plan = verteilerPlan(eingabe, st.optionen, { namen: st.namen }); } catch (err) {
+    view.innerHTML = `${kopf({ zurueck })}<h1 class="h1">Verteiler und Zählerschrank</h1><p class="mute">${esc(err.message)}</p><a class="btn block" href="#/leitungsbedarf/${p ? encodeURIComponent(p.id) : ''}">🧵 Zum Leitungsbedarf</a>`;
+    return;
+  }
+  const o = plan.optionen;
+  const ort = plan.orte.find((x) => x.id === st.ort) || plan.orte[0];
+  for (const m of plan.material) if (st.preise[m.bezeichnung] === undefined) { const pr = artikelPreis(m.bezeichnung, { gespeichert: betrieb.verteilerPreise || {}, preise: eigenePreise }); if (pr) st.preise[m.bezeichnung] = pr; }
+  const f2 = (v) => esc(String(v ?? '').replace('.', ','));
+  const zeichnung = st.ansicht === 'schaltplan' ? vpSchaltplan(ort, o) : ort.art === 'zs' ? zaehlerschrankAnsicht(plan.zaehlerschrank, ort, o) : verteilerAnsicht(ort, o);
+  const preisZahlen = () => Object.fromEntries(Object.entries(st.preise).map(([k, v]) => [k, Number(String(v).replace(',', '.')) || 0]));
+  const summe = plan.material.reduce((n, m) => n + m.menge * (preisZahlen()[m.bezeichnung] || 0), 0);
+  const check = (k, t) => `<label class="check"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}> <span>${t}</span></label>`;
+  view.innerHTML = `
+    ${kopf({ zurueck })}
+    <h1 class="h1">Verteiler und Zählerschrank</h1>
+    <p class="mute" style="margin-top:-12px">${p ? `${esc(anzeigeTitel(p))} · ` : ''}automatisch aus dem Leitungsbedarf geplant</p>
+    <div class="karte vs-ergebnis">
+      <p class="zahl-status"><span>Zählerschrank</span><b>${plan.zaehlerschrank.felder.length}-feldrig</b></p>
+      ${plan.orte.map((x) => `<p class="zahl-status"><span>${esc(x.name)}${x.art === 'zs' ? ' (Verteilerfeld)' : ''}</span><b>${x.reihen.length} Reihen · ${x.kreise.length} Kreise · ${x.teBelegt}/${x.teGesamt} TE</b></p>`).join('')}
+    </div>
+    <div class="chips-wrap" style="margin-top:12px">${plan.orte.map((x) => `<button type="button" class="chip ${x.id === ort.id ? '' : 'grau'}" data-vp-ort="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
+    <div class="chips-wrap">${[['ansicht', 'Ansicht'], ['schaltplan', 'Schaltplan'], ['legende', 'Legende']].map(([k, t]) => `<button type="button" class="chip ${st.ansicht === k ? '' : 'grau'}" data-vp-ansicht="${k}">${t}</button>`).join('')}</div>
+    ${st.ansicht === 'legende' ? `
+      <div class="karte" id="vp-legende">${ort.kreise.map((k) => `<div class="zeile vp-kreis"><b class="vp-nr">${esc(k.kennz)}</b><span class="zeile-main"><input class="eingabe" data-vp-name="${esc(k.id)}" value="${esc(k.bezeichnung)}" maxlength="40" aria-label="Bezeichnung ${esc(k.kennz)}"><span class="zeile-sub">${esc([k.schutz, k.fi ? `${k.fi}` : 'ohne FI', k.phase, k.leitung].filter(Boolean).join(' · '))}</span></span></div>`).join('') || '<p class="mute" style="padding:12px">Keine Stromkreise.</p>'}</div>
+      <p class="mute klein">Bezeichnungen hier ändern – sie erscheinen auf dem Beschriftungsstreifen, im Schaltplan und im PDF.</p>
+      <p class="mute klein">Außenleiter: L1 ${ort.aussenleiter[0]} · L2 ${ort.aussenleiter[1]} · L3 ${ort.aussenleiter[2]} einphasige Kreise</p>`
+    : `<div class="vp-zeichnung" aria-label="${esc(st.ansicht === 'schaltplan' ? 'Schaltplan' : 'Ansicht')} ${esc(ort.name)}">${alsSvg(zeichnung, { titel: `${ort.name}`, massstab: 1.5 })}</div>
+      <p class="mute klein">Zum Vergrößern seitlich wischen oder das PDF öffnen.</p>`}
+    ${plan.hinweise.map((h) => `<p class="hinweis-band" style="margin:8px 0">${esc(h)}</p>`).join('')}
+    <details class="mehr-felder karte" style="margin-top:12px"><summary>Einstellungen</summary>
+      <form id="vpf">
+        <div class="reihe"><label class="feld"><span>Kreise je FI</span><input name="maxJeFi" inputmode="numeric" value="${o.maxJeFi}"></label><label class="feld"><span>Mindestens FI je Verteiler</span><input name="minFi" inputmode="numeric" value="${o.minFi}"></label></div>
+        <div class="reihe"><label class="feld"><span>FI-Typ</span><select name="fiTyp">${['A', 'F', 'B'].map((t) => `<option ${o.fiTyp === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label class="feld"><span>Licht</span><select name="lichtIn"><option value="16" ${o.lichtIn === 16 ? 'selected' : ''}>B16</option><option value="10" ${o.lichtIn === 10 ? 'selected' : ''}>B10</option></select></label></div>
+        <div class="reihe"><label class="feld"><span>TE je Reihe</span><select name="teReihe">${[12, 14, 18, 24].map((t) => `<option ${o.teReihe === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label class="feld"><span>Reserve (%)</span><input name="reserve" inputmode="numeric" value="${f2(o.reserve)}"></label></div>
+        <label class="feld"><span>Zählerplätze (Haushalt)</span><input name="zaehler" inputmode="numeric" value="${o.zaehler}"></label>
+        ${check('fiLs', 'FI/LS-Schalter je Stromkreis statt FI-Gruppen')}
+        ${check('wallboxDc', 'Wallbox mit DC-Fehlerstromerkennung (sonst FI Typ B)')}
+        ${check('wallboxZaehler', 'Eigener Zählerplatz für die Wallbox (§ 14a)')}
+        ${check('spd', 'Überspannungsschutz')}
+        ${check('rfz', 'Raum für Zusatzanwendungen')}
+      </form>
+    </details>
+    <div class="label" style="margin-top:12px">Stückliste</div>
+    <div class="karte">${plan.material.map((m) => `<div class="zeile lb-summe"><span class="zeile-main"><span class="zeile-titel">${esc(m.bezeichnung)}</span></span><b>${m.menge}×</b><label class="lb-preis"><input inputmode="decimal" data-vp-preis="${esc(m.bezeichnung)}" value="${f2(st.preise[m.bezeichnung] ?? '')}" placeholder="€/Stk." aria-label="Preis ${esc(m.bezeichnung)}"></label></div>`).join('')}
+      <p class="zahl-status" style="padding:8px 12px"><span>${summe ? 'Material' : 'Preise je Stück eintragen'}</span><b>${summe ? esc(formatEuro(Math.round(summe * 100) / 100)) : ''}</b></p></div>
+    ${p ? `<button type="button" class="btn block" id="vp-angebot" style="margin-top:12px">${(p.ergebnis?.positionen || []).some((x) => x.vpAus) ? '🔄 Im Angebot aktualisieren' : '➕ Stückliste ins Angebot'}</button>
+      <button type="button" class="btn sekundaer block" id="vp-pruefung" style="margin-top:8px">🧾 ${esc(ort.name)} als Prüfprotokoll anlegen</button>
+      <button type="button" class="btn sekundaer block" id="vp-speichern" style="margin-top:8px">Planung speichern</button>` : ''}
+    <button type="button" class="btn sekundaer block" id="vp-pdf" style="margin-top:8px">📄 PDF: Ansicht, Schaltplan, Legende, Stückliste</button>
+    <p class="mute klein">Planungshilfe: Zählerschrank vereinfacht nach VDE-AR-N 4100, Fehlerstromschutz nach DIN VDE 0100-410/-722, Überspannungsschutz nach DIN VDE 0100-443/-534. Selektivität, Kurzschlussfestigkeit, Herstellervorgaben und die TAB des Netzbetreibers sind gesondert zu prüfen.</p>`;
+  view.querySelectorAll('[data-vp-ort]').forEach((b) => b.addEventListener('click', () => { st.ort = b.dataset.vpOrt; route(); }));
+  view.querySelectorAll('[data-vp-ansicht]').forEach((b) => b.addEventListener('click', () => { st.ansicht = b.dataset.vpAnsicht; route(); }));
+  view.querySelectorAll('[data-vp-name]').forEach((i) => i.addEventListener('change', () => { st.namen[i.dataset.vpName] = i.value.trim(); route(); }));
+  view.querySelectorAll('[data-vp-preis]').forEach((i) => i.addEventListener('change', () => { st.preise[i.dataset.vpPreis] = i.value.trim(); route(); }));
+  view.querySelector('#vpf').addEventListener('change', (e) => {
+    const f = e.currentTarget;
+    const d = formularDaten(f);
+    for (const k of ['fiLs', 'wallboxDc', 'wallboxZaehler', 'spd', 'rfz']) d[k] = f.querySelector(`[name="${k}"]`).checked;
+    st.optionen = d;
+    route();
+  });
+  const speichern = async (meldung) => {
+    const aktuell = await ladeProjekt(p.id);
+    await speichereProjekt({ ...aktuell, verteilerplan: { optionen: o, namen: st.namen, am: new Date().toISOString() } });
+    await speichereBetrieb({ vpVorgaben: o });
+    if (meldung) toast(meldung, 'ok');
+    return aktuell;
+  };
+  view.querySelector('#vp-speichern')?.addEventListener('click', async () => { await speichern('Planung gespeichert'); vpStand.delete(schl); route(); });
+  view.querySelector('#vp-angebot')?.addEventListener('click', async () => {
+    const preise = preisZahlen();
+    await speichereBetrieb({ verteilerPreise: { ...(betrieb.verteilerPreise || {}), ...Object.fromEntries(Object.entries(preise).filter(([, v]) => v > 0)) } });
+    await speichern(null);
+    const aktuell = await ladeProjekt(p.id);
+    await speichereProjekt({ ...aktuell, ergebnis: { ...aktuell.ergebnis, positionen: mitVpPositionen(aktuell.ergebnis?.positionen || [], plan.material, { preise, id: () => uid() }) } });
+    const ohne = plan.material.filter((m) => !(preise[m.bezeichnung] > 0)).length;
+    toast(`${plan.material.length} Positionen im Angebot${ohne ? ` – ${ohne} noch ohne Preis` : ''}`, 'ok');
+    vpStand.delete(schl);
+    geheZu(`#/p/${encodeURIComponent(p.id)}`);
+  });
+  view.querySelector('#vp-pruefung')?.addEventListener('click', async () => {
+    await speichern(null);
+    const aktuell = await ladeProjekt(p.id);
+    const pr = neuePruefung({ id: uid(), datum: heuteIso(), pruefer: betrieb.inhaber || '', anlage: ort.name, art: 'erst', idFn: uid });
+    pr.stromkreise = alsPruefStromkreise(ort).map((sk) => neuerStromkreis(sk, uid));
+    await speichereProjekt({ ...aktuell, pruefungen: [...(aktuell.pruefungen || []), pr] });
+    toast(`Prüfprotokoll mit ${pr.stromkreise.length} Stromkreisen angelegt`, 'ok');
+    geheZu(`#/p/${encodeURIComponent(p.id)}/pruefung/${pr.id}`);
+  });
+  view.querySelector('#vp-pdf').addEventListener('click', async () => {
+    const kunde = p?.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+    pdfSheet({ titel: 'Verteiler und Zählerschrank', untertitel: plan.zaehlerschrank.text, kunde, erzeuge: async () => (await import('./pdf.js')).verteilerplanPdf({ projekt: p, plan, betrieb, kunde, preise: preisZahlen() }) });
+  });
+}
+
 async function renderLeitungsbedarf(projektId) {
   const p = projektId ? await ladeProjekt(projektId).catch(() => null) : null;
   const schl = p?.id || '';
@@ -4028,6 +4144,7 @@ async function renderLeitungsbedarf(projektId) {
         <button type="button" class="btn block" id="lb-angebot">${(p.ergebnis?.positionen || []).some((x) => x.lbAus) ? '🔄 Im Angebot aktualisieren' : '➕ Ins Angebot übernehmen'}</button>
         <button type="button" class="btn sekundaer block" id="lb-speichern" style="margin-top:8px">Aufmaß im Projekt speichern</button>` : '<p class="mute klein">Aus einem Projekt geöffnet, kannst du das Ergebnis direkt ins Angebot übernehmen.</p>'}
       <button type="button" class="btn sekundaer block" id="lb-pdf" style="margin-top:8px">📄 Leitungsbedarf als PDF</button>
+      <button type="button" class="btn sekundaer block" id="lb-verteiler" style="margin-top:8px">⚡ Verteiler und Zählerschrank planen</button>
       <p class="mute klein">Richtwerte zur Kalkulation: Installationszone 30 cm unter der Decke, Steckdosen auf 30 cm, Schalter auf 105 cm, Reserve je Leitungsende im Verteiler. Querschnitte nach Mindestquerschnitt und Spannungsfall (Hauptleitung 0,5 %, Unterverteiler 1 %, Wallbox 3 % ab Zähler); Strombelastbarkeit, Häufung und Verlegeart nach DIN VDE 0298-4 sowie Herstellerangaben gesondert prüfen.</p>`;
     box.querySelectorAll('[data-lb-preis]').forEach((i) => i.addEventListener('change', () => { st.preise[i.dataset.lbPreis] = i.value.trim(); rechne(); }));
     box.querySelector('#lb-pdf')?.addEventListener('click', async () => {
@@ -4035,6 +4152,10 @@ async function renderLeitungsbedarf(projektId) {
       pdfSheet({ titel: 'Leitungsbedarf', untertitel: `${r.gesamtMeter} m Leitung`, kunde, erzeuge: async () => (await import('./pdf.js')).leitungsbedarfPdf({ projekt: p, r, betrieb, kunde, preise: preisZahlen() }) });
     });
     box.querySelector('#lb-speichern')?.addEventListener('click', () => speichern('Aufmaß gespeichert'));
+    box.querySelector('#lb-verteiler')?.addEventListener('click', async () => {
+      if (p) { await speichern(null); lbEntwuerfe.delete(schl); }
+      geheZu(p ? `#/verteilerplan/${encodeURIComponent(p.id)}` : '#/verteilerplan');
+    });
     box.querySelector('#lb-angebot')?.addEventListener('click', async () => {
       const preise = preisZahlen();
       const neu = lbPositionen(r, { preise, dosen: box.querySelector('#lb-dosen').checked, stundensatz: betrieb.stundensatz, id: () => uid() });

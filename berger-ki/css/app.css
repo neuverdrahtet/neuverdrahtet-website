@@ -1207,3 +1207,8 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .lb-summe { gap: 8px; }
 .lb-preis input { width: 72px; text-align: right; padding: 6px; border: 1px solid var(--rand, #d1d5db); border-radius: 8px; }
 .gefahr-text { color: #b91c1c; }
+.vp-zeichnung { overflow-x: auto; background: #fff; border-radius: 12px; padding: 8px; margin: 8px 0; -webkit-overflow-scrolling: touch; }
+.vp-zeichnung svg { display: block; max-width: none; height: auto; }
+.vp-kreis { gap: 10px; align-items: center; }
+.vp-nr { min-width: 34px; font-size: .85rem; }
+.vp-kreis .eingabe { width: 100%; padding: 6px 8px; border: 1px solid var(--rand, #d1d5db); border-radius: 8px; font: inherit; }
