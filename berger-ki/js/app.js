@@ -88,6 +88,7 @@ import {
 import { tourStopps, optimiereReihenfolge, zeitplan, mapsLinks, adresseVon, minuten as tourMinuten, fahrt as tourFahrt } from './tour.js';
 import { anfahrtZonen, anfahrtPreis, mitAnfahrt } from './anfahrt.js';
 import { AUSRICHTUNGEN, pvRechnung } from './pv.js';
+import { GESCHOSSE, STANDARD as LB_STANDARD, RAUM_VORLAGEN, leitungsbedarf, leitungsPreis, lbPositionen, mitLbPositionen } from './leitungsbedarf.js';
 import { auszugProjekte, materialAuszug, auszugBestellgruppen } from './materialauszug.js';
 import { BAUSTEIN_ORTE, PLATZHALTER as TB_PLATZHALTER, textbaustein, mitTextbaustein, ohneTextbaustein, bausteineFuer, mitPlatzhaltern, textEinfuegen } from './textbausteine.js';
 import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
@@ -359,6 +360,7 @@ function route({ scroll = 0 } = {}) {
     stundensatz: [renderStundensatz, ''],
     spannungsfall: [renderSpannungsfall, ''],
     pv: [() => renderPv(teile[1]), ''],
+    leitungsbedarf: [() => renderLeitungsbedarf(teile[1]), ''],
     grosshandel: [renderGrosshandel, ''],
     einrichten: [renderEinrichten, ''],
     team: [renderTeam, ''],
@@ -868,6 +870,7 @@ function menue() {
       { route: 'bausteinrechner', icon: '🧾', titel: 'Bausteinrechner', sub: 'Preis einer Leistung aus Arbeitszeit, Fahrt, Material, Wagnis und Gewinn' },
       { route: 'stundensatz', icon: '🧮', titel: 'Stundensatz-Rechner', sub: 'Kostendeckender Stundenverrechnungssatz und Materialaufschlag aus deinen Kosten' },
       { route: 'pv', icon: '☀️', titel: 'PV- und Speicher-Rechner', sub: 'Ertrag, Eigenverbrauch, Autarkie und Amortisation – als Seite im Angebot' },
+      { route: 'leitungsbedarf', icon: '🧵', titel: 'Leitungsbedarf nach Aufmaß', sub: 'Räume, Verbraucher, Zählerschrank, Verteiler, Wallbox → Meter je Leitung, Querschnitte, Stromkreise' },
       { route: 'spannungsfall', icon: '⚡', titel: 'Spannungsfall-Rechner', sub: 'Querschnitt aus Länge, Strom bzw. Leistung und zulässigem Spannungsfall' },
       { route: 'preise', icon: '€', titel: 'Eigene Preise', sub: 'Haben bei der Kalkulation Vorrang' },
       { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
@@ -2176,6 +2179,7 @@ async function renderProjekt(id) {
       ${konditionenZeile(p, kunde)}
       ${mengenZeile(p)}
       ${!p.gaeb && (p.pvRechnung || steuerArt === 'pv' || pos.some((x) => /photovoltaik|pv-anlage|wechselrichter|\bkwp\b|solarmodul/i.test(`${x.bezeichnung} ${x.beschreibung || ''}`))) ? `<a class="btn sekundaer block" href="#/pv/${esc(p.id)}" style="margin-top:10px">☀️ PV-Wirtschaftlichkeit${p.pvRechnung ? ' (im Angebot)' : ' berechnen'}</a>` : ''}
+      ${!p.gaeb && !p.rechnung ? `<a class="btn sekundaer block" href="#/leitungsbedarf/${encodeURIComponent(p.id)}" style="margin-top:10px">🧵 Leitungsbedarf nach Aufmaß${p.leitungsbedarf ? ` (${esc(String(p.leitungsbedarf.gesamtMeter || ''))} m)` : ''}</a>` : ''}
       ${!p.gaeb && !p.rechnung && pos.length ? `<button type="button" class="btn sekundaer block" id="anfahrt-zonen" style="margin-top:10px">🚗 Anfahrt${pos.some((x) => x.kdZusatz === 'anfahrt') ? ` (${esc(formatEuro(pos.find((x) => x.kdZusatz === 'anfahrt').einzelpreis))})` : ' nach Entfernung'}</button>` : ''}
       ${!p.gaeb && !p.rechnung && kabelPositionen(pos).length ? `<button type="button" class="btn sekundaer block" id="metallzuschlag" style="margin-top:10px">⚡ Metallzuschlag für ${kabelPositionen(pos).length} Kabel${pos.some((x) => x.metallzuschlagFuer) ? ' (neu berechnen)' : ''}</button>` : ''}
       ${!p.gaeb && pos.length > 1 ? `<button type="button" class="btn sekundaer block" id="gliederung" style="margin-top:10px">📑 ${hatGliederung(pos) ? `Gliederung bearbeiten · ${titelListe(pos).length} Titel` : 'Gliederung mit Titeln und Zwischensummen'}</button>` : ''}
@@ -3922,6 +3926,176 @@ function metallzuschlagSheet(p) {
 
 // ---------------------------------------------------------------------------
 // PV- und Speicher-Rechner (Logik in pv.js)
+
+// ---------------------------------------------------------------------------
+// Leitungsbedarf nach Aufmaß (Logik in leitungsbedarf.js)
+
+const lbEntwuerfe = new Map();
+
+async function renderLeitungsbedarf(projektId) {
+  const p = projektId ? await ladeProjekt(projektId).catch(() => null) : null;
+  const schl = p?.id || '';
+  const eigenePreise = await store.list('preise').catch(() => []);
+  const st = lbEntwuerfe.get(schl) || structuredClone(p?.leitungsbedarf?.eingabe || {
+    ...LB_STANDARD, ...(betrieb.lbVorgaben || {}),
+    zaehlerschrank: { geschoss: 0, hakEntfernung: '', hakAbsicherung: 63 }, verteiler: [], raeume: [], wallboxen: [],
+  });
+  st.preise ||= {};
+  lbEntwuerfe.set(schl, st);
+  const f2 = (v) => esc(String(v ?? '').replace('.', ','));
+  const zahlFeld = (name, label, wert, { einheit = '', ph = '', klein = false } = {}) => `<label class="feld${klein ? ' lb-klein' : ''}"><span>${label}${einheit ? ` (${einheit})` : ''}</span><input name="${name}" inputmode="decimal" value="${f2(wert)}" placeholder="${esc(ph)}"></label>`;
+  const geschossWahl = (name, wert) => `<label class="feld"><span>Geschoss</span><select name="${name}">${GESCHOSSE.map(([g, t]) => `<option value="${g}" ${Number(wert || 0) === g ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  const vonWahl = (name, wert, label) => `<label class="feld"><span>${label}</span><select name="${name}"><option value="">Zählerschrank</option>${st.verteiler.map((v) => `<option value="${esc(v.id)}" ${v.id === wert ? 'selected' : ''}>${esc(v.name || 'Verteiler')}</option>`).join('')}</select></label>`;
+  const ZAHLEN = [['steckdosen', 'Steckdosen'], ['licht', 'Lichtauslässe'], ['schalter', 'Schalter/Taster'], ['wechsel', 'davon Wechsel/Kreuz'], ['rollladen', 'Rollläden'], ['herd', 'Herd 400 V'], ['geraete', 'Geräte 230 V (eigener Kreis)'], ['daten', 'Datendosen']];
+  const zeichne = () => {
+    view.innerHTML = `
+    ${kopf({ zurueck: p ? `#/p/${encodeURIComponent(p.id)}` : '#/profil' })}
+    <h1 class="h1">Leitungsbedarf nach Aufmaß</h1>
+    <p class="mute" style="margin-top:-12px">${p ? esc(anzeigeTitel(p)) : 'Meter je Leitung aus Räumen und Standorten'} · Abstände waagerecht in Metern, Steigungen rechnet die App über die Geschosse.</p>
+    <form id="lbf">
+      <div class="label">Hausanschluss und Zählerschrank</div>
+      <div class="karte vs-gruppe">
+        <div class="reihe">${geschossWahl('zaehlerschrank.geschoss', st.zaehlerschrank.geschoss)}${zahlFeld('zaehlerschrank.hakEntfernung', 'Hausanschluss → Zählerschrank', st.zaehlerschrank.hakEntfernung, { einheit: 'm', ph: '0 = im selben Raum' })}</div>
+        <label class="feld"><span>Hausanschlusssicherung</span><select name="zaehlerschrank.hakAbsicherung">${[35, 50, 63, 80, 100].map((a) => `<option ${Number(st.zaehlerschrank.hakAbsicherung) === a ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+      </div>
+      <div class="label" style="margin-top:12px">Unterverteiler</div>
+      ${st.verteiler.map((v, i) => `<div class="karte vs-gruppe lb-karte">
+        <div class="reihe"><label class="feld"><span>Name</span><input name="verteiler.${i}.name" value="${esc(v.name || '')}" placeholder="z. B. UV OG"></label>${geschossWahl(`verteiler.${i}.geschoss`, v.geschoss)}</div>
+        <div class="reihe">${zahlFeld(`verteiler.${i}.entfernung`, 'Entfernung zum Zählerschrank', v.entfernung, { einheit: 'm' })}<label class="feld"><span>Absicherung (A)</span><select name="verteiler.${i}.absicherung">${[25, 32, 35, 40, 50, 63].map((a) => `<option ${Number(v.absicherung || 35) === a ? 'selected' : ''}>${a}</option>`).join('')}</select></label></div>
+        <button type="button" class="link-btn gefahr-text" data-lb-del="verteiler.${i}">Verteiler entfernen</button></div>`).join('')}
+      <button type="button" class="btn sekundaer block" data-lb-add="verteiler">＋ Unterverteiler</button>
+      <div class="label" style="margin-top:12px">Räume (${st.raeume.length})</div>
+      ${st.raeume.map((x, i) => `<details class="karte lb-karte" ${x.offen === false ? '' : 'open'} data-lb-raum="${i}"><summary><b>${esc(x.name || `Raum ${i + 1}`)}</b> <span class="mute klein" data-lb-raumsumme="${i}"></span></summary>
+        <div class="reihe"><label class="feld"><span>Raum</span><input name="raeume.${i}.name" value="${esc(x.name || '')}"></label>${geschossWahl(`raeume.${i}.geschoss`, x.geschoss)}</div>
+        <div class="reihe">${vonWahl(`raeume.${i}.verteilerId`, x.verteilerId, 'Versorgt von')}${zahlFeld(`raeume.${i}.entfernung`, 'Weg Verteiler → Raum', x.entfernung, { einheit: 'm' })}</div>
+        <div class="reihe">${zahlFeld(`raeume.${i}.laenge`, 'Länge', x.laenge, { einheit: 'm' })}${zahlFeld(`raeume.${i}.breite`, 'Breite', x.breite, { einheit: 'm' })}${zahlFeld(`raeume.${i}.hoehe`, 'Höhe', x.hoehe, { einheit: 'm', ph: f2(st.raumhoehe) })}</div>
+        <div class="lb-zahlen">${ZAHLEN.map(([k, t]) => zahlFeld(`raeume.${i}.${k}`, t, x[k] || '', { ph: '0', klein: true })).join('')}</div>
+        <div class="reihe"><button type="button" class="link-btn" data-lb-kopie="${i}">Raum kopieren</button><button type="button" class="link-btn gefahr-text" data-lb-del="raeume.${i}">Raum entfernen</button></div>
+      </details>`).join('')}
+      <div class="lb-vorlagen">${Object.keys(RAUM_VORLAGEN).map((n) => `<button type="button" class="chip" data-lb-raumneu="${esc(n)}">＋ ${esc(n)}</button>`).join('')}<button type="button" class="chip grau" data-lb-raumneu="">＋ leer</button></div>
+      <div class="label" style="margin-top:12px">Wallbox</div>
+      ${st.wallboxen.map((w, i) => `<div class="karte vs-gruppe lb-karte">
+        <div class="reihe"><label class="feld"><span>Name</span><input name="wallboxen.${i}.name" value="${esc(w.name || '')}" placeholder="z. B. Garage"></label>${geschossWahl(`wallboxen.${i}.geschoss`, w.geschoss)}</div>
+        <div class="reihe">${vonWahl(`wallboxen.${i}.von`, w.von, 'Abgang von')}${zahlFeld(`wallboxen.${i}.entfernung`, 'Entfernung', w.entfernung, { einheit: 'm' })}</div>
+        <div class="reihe"><label class="feld"><span>Leistung</span><select name="wallboxen.${i}.leistung"><option value="11" ${Number(w.leistung) !== 22 ? 'selected' : ''}>11 kW (16 A)</option><option value="22" ${Number(w.leistung) === 22 ? 'selected' : ''}>22 kW (32 A)</option></select></label><label class="check" style="align-self:end"><input type="checkbox" name="wallboxen.${i}.daten" ${w.daten ? 'checked' : ''}> <span>Datenleitung</span></label></div>
+        <button type="button" class="link-btn gefahr-text" data-lb-del="wallboxen.${i}">Wallbox entfernen</button></div>`).join('')}
+      <button type="button" class="btn sekundaer block" data-lb-add="wallboxen">＋ Wallbox</button>
+      <details class="mehr-felder karte" style="margin-top:12px"><summary>Annahmen</summary>
+        <div class="reihe">${zahlFeld('geschosshoehe', 'Geschosshöhe', st.geschosshoehe, { einheit: 'm, inkl. Decke' })}${zahlFeld('raumhoehe', 'Raumhöhe', st.raumhoehe, { einheit: 'm' })}</div>
+        <div class="reihe">${zahlFeld('reserve', 'Reserve im Verteiler', st.reserve, { einheit: 'm je Ende' })}${zahlFeld('verschnitt', 'Verschnitt', st.verschnitt, { einheit: '%' })}</div>
+        <div class="reihe">${zahlFeld('maxSteckdosen', 'Steckdosen je Stromkreis', st.maxSteckdosen)}<label class="feld"><span>Steckdosenleitung</span><select name="steckdosenQ"><option value="1.5" ${String(st.steckdosenQ) !== '2.5' ? 'selected' : ''}>NYM-J 3x1,5</option><option value="2.5" ${String(st.steckdosenQ) === '2.5' ? 'selected' : ''}>NYM-J 3x2,5</option></select></label></div>
+        ${zahlFeld('verlegezeit', 'Verlegezeit für Arbeitsposition', st.verlegezeit, { einheit: 'min je m, 0 = keine', ph: '0' })}
+      </details>
+    </form>
+    <div id="lb-ergebnis" style="margin-top:14px"></div>`;
+    binde();
+    rechne();
+  };
+  const lies = () => {
+    const form = view.querySelector('#lbf');
+    for (const el of form.elements) {
+      if (!el.name) continue;
+      const teil = el.name.split('.');
+      const wert = el.type === 'checkbox' ? el.checked : el.value;
+      let ziel = st;
+      for (let k = 0; k < teil.length - 1; k++) ziel = ziel[teil[k]] ||= {};
+      ziel[teil[teil.length - 1]] = wert;
+    }
+    view.querySelectorAll('[data-lb-raum]').forEach((d) => { const x = st.raeume[Number(d.dataset.lbRaum)]; if (x) x.offen = d.open; });
+  };
+  let r = null;
+  const rechne = () => {
+    const box = view.querySelector('#lb-ergebnis');
+    try { r = leitungsbedarf(st); } catch (err) { r = null; box.innerHTML = `<p class="mute">${esc(err.message)}</p>`; return; }
+    for (const s of r.summen) if (st.preise[s.key] === undefined) { const pr = leitungsPreis(s.key, { leitungsPreise: betrieb.leitungsPreise || {}, preise: eigenePreise }); if (pr) st.preise[s.key] = pr; }
+    const betrag = r.summen.reduce((n, s) => n + s.mitVerschnitt * (Number(String(st.preise[s.key] ?? '').replace(',', '.')) || 0), 0);
+    r.raeume.forEach((x, i) => { const el = view.querySelector(`[data-lb-raumsumme="${i}"]`); if (el) el.textContent = `· ${x.stromkreise} Kreis${x.stromkreise === 1 ? '' : 'e'} · ${formatMenge(Object.values(x.leitungen).reduce((a, b) => a + b, 0))} m`; });
+    box.innerHTML = `
+      <div class="label">Leitungen inkl. ${f2(r.eingabe.verschnitt)} % Verschnitt</div>
+      <div class="karte">${r.summen.map((s) => `<div class="zeile lb-summe"><span class="zeile-main"><span class="zeile-titel">${esc(s.key)}</span><span class="zeile-sub">gerechnet ${esc(formatMenge(s.meter))} m</span></span>
+        <b>${s.mitVerschnitt} m</b><label class="lb-preis"><input inputmode="decimal" data-lb-preis="${esc(s.key)}" value="${f2(st.preise[s.key] ?? '')}" placeholder="€/m" aria-label="Preis je Meter ${esc(s.key)}"></label></div>`).join('')}
+        <p class="zahl-status" style="padding:8px 12px"><span>Gesamt ${r.gesamtMeter} m${betrag ? '' : ' · Preise je Meter eintragen'}</span><b>${betrag ? esc(formatEuro(Math.round(betrag * 100) / 100)) : ''}</b></p></div>
+      ${r.strecken.length ? `<div class="label" style="margin-top:12px">Zuleitungen und Querschnitte</div><div class="karte">${r.strecken.map((x) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(x.name)}</span><span class="zeile-sub">${esc(formatMenge(x.meter))} m · ${x.absicherung} A · Spannungsfall ${f2(x.prozent)} % (max. ${f2(x.grenze)} %)</span></span><b class="${x.prozent > x.grenze ? 'rot' : ''}">${esc(x.key)}</b></div>`).join('')}</div>` : ''}
+      <div class="kennzahlen pv-zahlen" style="margin-top:12px">
+        <div><span class="zahl">${r.stromkreiseGesamt}</span><span>Stromkreise</span></div>
+        <div><span class="zahl">${r.dosen.geraete}</span><span>Gerätedosen</span></div>
+        <div><span class="zahl">${r.dosen.abzweig}</span><span>Abzweigdosen</span></div>
+      </div>
+      <div class="karte vs-ergebnis">${Object.entries(r.stromkreise).map(([n, k]) => `<p class="zahl-status"><span>Stromkreise ${esc(n)}</span><b>${k}</b></p>`).join('')}
+        ${r.arbeitStunden ? `<p class="zahl-status"><span>Verlegezeit</span><b>${esc(formatMenge(r.arbeitStunden))} Std.</b></p>` : ''}</div>
+      ${r.hinweise.map((h) => `<p class="hinweis-band" style="margin:8px 0">${esc(h)}</p>`).join('')}
+      ${p ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="lb-dosen" checked> <span>Dosen mit ins Angebot</span></label>
+        <button type="button" class="btn block" id="lb-angebot">${(p.ergebnis?.positionen || []).some((x) => x.lbAus) ? '🔄 Im Angebot aktualisieren' : '➕ Ins Angebot übernehmen'}</button>
+        <button type="button" class="btn sekundaer block" id="lb-speichern" style="margin-top:8px">Aufmaß im Projekt speichern</button>` : '<p class="mute klein">Aus einem Projekt geöffnet, kannst du das Ergebnis direkt ins Angebot übernehmen.</p>'}
+      <button type="button" class="btn sekundaer block" id="lb-pdf" style="margin-top:8px">📄 Leitungsbedarf als PDF</button>
+      <p class="mute klein">Richtwerte zur Kalkulation: Installationszone 30 cm unter der Decke, Steckdosen auf 30 cm, Schalter auf 105 cm, Reserve je Leitungsende im Verteiler. Querschnitte nach Mindestquerschnitt und Spannungsfall (Hauptleitung 0,5 %, Unterverteiler 1 %, Wallbox 3 % ab Zähler); Strombelastbarkeit, Häufung und Verlegeart nach DIN VDE 0298-4 sowie Herstellerangaben gesondert prüfen.</p>`;
+    box.querySelectorAll('[data-lb-preis]').forEach((i) => i.addEventListener('change', () => { st.preise[i.dataset.lbPreis] = i.value.trim(); rechne(); }));
+    box.querySelector('#lb-pdf')?.addEventListener('click', async () => {
+      const kunde = p?.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+      pdfSheet({ titel: 'Leitungsbedarf', untertitel: `${r.gesamtMeter} m Leitung`, kunde, erzeuge: async () => (await import('./pdf.js')).leitungsbedarfPdf({ projekt: p, r, betrieb, kunde, preise: preisZahlen() }) });
+    });
+    box.querySelector('#lb-speichern')?.addEventListener('click', () => speichern('Aufmaß gespeichert'));
+    box.querySelector('#lb-angebot')?.addEventListener('click', async () => {
+      const preise = preisZahlen();
+      const neu = lbPositionen(r, { preise, dosen: box.querySelector('#lb-dosen').checked, stundensatz: betrieb.stundensatz, id: () => uid() });
+      const ohnePreis = neu.filter((x) => !(x.einzelpreis > 0) && x.art === 'material').length;
+      await speichereBetrieb({ leitungsPreise: { ...(betrieb.leitungsPreise || {}), ...Object.fromEntries(Object.entries(preise).filter(([, v]) => v > 0)) } });
+      await speichern(null, (aktuell) => ({ ergebnis: { ...aktuell.ergebnis, positionen: mitLbPositionen(aktuell.ergebnis?.positionen || [], neu) } }));
+      toast(`${neu.length} Positionen im Angebot${ohnePreis ? ` – ${ohnePreis} noch ohne Preis` : ''}`, 'ok');
+      geheZu(`#/p/${encodeURIComponent(p.id)}`);
+    });
+  };
+  const preisZahlen = () => Object.fromEntries(Object.entries(st.preise).map(([k, v]) => [k, Number(String(v).replace(',', '.')) || 0]));
+  const speichern = async (meldung, extra = () => ({})) => {
+    const aktuell = await ladeProjekt(p.id);
+    const { preise, ...eingabe } = st;
+    await speichereProjekt({ ...aktuell, leitungsbedarf: { eingabe: structuredClone({ ...eingabe, preise }), gesamtMeter: r?.gesamtMeter || 0, am: new Date().toISOString() }, ...extra(aktuell) });
+    await speichereBetrieb({ lbVorgaben: Object.fromEntries(['geschosshoehe', 'raumhoehe', 'reserve', 'verschnitt', 'maxSteckdosen', 'steckdosenQ', 'verlegezeit'].map((k) => [k, st[k]])) });
+    lbEntwuerfe.delete(schl);
+    if (meldung) { toast(meldung, 'ok'); route(); }
+  };
+  const binde = () => {
+    const form = view.querySelector('#lbf');
+    form.addEventListener('input', () => { lies(); rechne(); });
+    form.addEventListener('change', () => {
+      lies();
+      view.querySelectorAll('[data-lb-raum] > summary > b').forEach((b, i) => { b.textContent = st.raeume[i]?.name || `Raum ${i + 1}`; });
+      for (const v of st.verteiler) view.querySelectorAll(`option[value="${CSS.escape(v.id)}"]`).forEach((o) => { o.textContent = v.name || 'Verteiler'; });
+      rechne();
+    });
+    form.addEventListener('submit', (e) => e.preventDefault());
+    view.querySelectorAll('[data-lb-add]').forEach((b) => b.addEventListener('click', () => {
+      lies();
+      const liste = b.dataset.lbAdd;
+      if (liste === 'verteiler') st.verteiler.push({ id: uid(), name: `UV ${st.verteiler.length + 1}`, geschoss: 1, entfernung: '', absicherung: 35 });
+      else st.wallboxen.push({ id: uid(), name: 'Wallbox', geschoss: 0, von: '', entfernung: '', leistung: 11, daten: true });
+      zeichne();
+    }));
+    view.querySelectorAll('[data-lb-raumneu]').forEach((b) => b.addEventListener('click', () => {
+      lies();
+      const n = b.dataset.lbRaumneu;
+      const letzter = st.raeume[st.raeume.length - 1];
+      st.raeume.forEach((x) => { x.offen = false; });
+      st.raeume.push({ id: uid(), name: n || `Raum ${st.raeume.length + 1}`, geschoss: letzter?.geschoss ?? 0, verteilerId: letzter?.verteilerId || '', entfernung: '', laenge: '', breite: '', hoehe: '', ...(RAUM_VORLAGEN[n] || {}) });
+      zeichne();
+      view.querySelector(`[name="raeume.${st.raeume.length - 1}.entfernung"]`)?.focus();
+    }));
+    view.querySelectorAll('[data-lb-kopie]').forEach((b) => b.addEventListener('click', () => {
+      lies();
+      const x = st.raeume[Number(b.dataset.lbKopie)];
+      st.raeume.splice(Number(b.dataset.lbKopie) + 1, 0, { ...structuredClone(x), id: uid(), name: `${x.name} (Kopie)` });
+      zeichne();
+    }));
+    view.querySelectorAll('[data-lb-del]').forEach((b) => b.addEventListener('click', () => {
+      lies();
+      const [liste, i] = b.dataset.lbDel.split('.');
+      const weg = st[liste].splice(Number(i), 1)[0];
+      if (liste === 'verteiler') { for (const x of st.raeume) if (x.verteilerId === weg.id) x.verteilerId = ''; for (const w of st.wallboxen) if (w.von === weg.id) w.von = ''; }
+      zeichne();
+    }));
+  };
+  zeichne();
+}
 
 async function renderPv(projektId) {
   const p = projektId ? await ladeProjekt(projektId).catch(() => null) : null;
