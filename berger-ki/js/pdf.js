@@ -36,6 +36,9 @@ async function jsPdf() {
   return window.jspdf.jsPDF;
 }
 
+/** PDFLib für andere Module (z. B. E-Rechnung lesen). */
+export async function pdfLibLaden() { return pdfLib(); }
+
 async function pdfLib() {
   if (!window.PDFLib) await ladeSkript(new URL('../vendor/pdf-lib.min.js', import.meta.url).href);
   return window.PDFLib;

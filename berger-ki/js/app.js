@@ -54,6 +54,8 @@ import { kalender } from './kalender.js';
 import { TERMIN_ARTEN, freieSlots, slotsPruefen, terminLinkInhalt, reservierteSlots, terminAntwortUebernehmen } from './terminwahl.js';
 import { werkora, lexware } from './anbindung.js';
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
+import { THEMEN, themaLesen, themaSetzen, themaStart } from './thema.js';
+import { liesERechnung, belegVorlageAusERechnung, xmlAusPdf, istXmlDatei } from './erechnung-lesen.js';
 import { BELEG_ARTEN, BELEG_STEUERSAETZE, belegAusEingabe, belegDoppelt, projektVorschlag, belegeAlsEinkaeufe, mitBelegEinkaeufen, belegUebersicht, sortiereBelege, belegeCsv } from './eingang.js';
 import { leseKontoauszug, zuordnen, abgleichUebersicht, leseCamtSaldo } from './bank.js';
 import { KONTAKT_ARTEN, VERLAUF_FILTER, kontaktEintrag, istKontakt, kundenVerlauf, verlaufGefiltert, verlaufNachMonat } from './kontaktverlauf.js';
@@ -120,14 +122,14 @@ import { NETZ_TYPEN, erkenneAnlagen, neueNetzanmeldung, netzanmeldungAendern, sc
 import { findeNachCode, istGtin, etiketten, starteScanner, kameraMoeglich } from './scan.js';
 import { DOK_ORDNER, DOK_ACCEPT, dokumentTyp, istBildTyp, dokSymbol, ordnerVorschlag, ordnerVon, nachOrdnern, dokumentAendern, teamDokumente } from './dokumente.js';
 import { OHNE, plantafelEintraege, plantafelWoche, verschiebeTafelTermin, verschiebeKiTermin, tageZwischen, ohneMitarbeiter } from './plantafel.js';
-import { begruessung, datumsZeile, fertigOhneRechnung, geplanteProjekte, tagesEinsaetze, tagesZahlen, stdText, stilleProjekte, begehungsHinweise, ZEITRAEUME as START_ZEITRAEUME, zeitraum as startZeitraum, kennzahlenZeitraum, umsatzMonate, AUFTRAG_FILTER, ANGEBOT_FILTER, auftragsListe, wochenStreifen, naechsterEinsatz, teamHeute, faelligeEingaenge, bestellungenBald, fristenVorschau, tageText as inTagenText } from './start.js';
+import { begruessung, datumsZeile, fertigOhneRechnung, geplanteProjekte, tagesEinsaetze, tagesZahlen, stdText, stilleProjekte, begehungsHinweise, ZEITRAEUME as START_ZEITRAEUME, zeitraum as startZeitraum, kennzahlenZeitraum, umsatzMonate, AUFTRAG_FILTER, ANGEBOT_FILTER, auftragsListe, wochenStreifen, naechsterEinsatz, teamHeute, faelligeEingaenge, bestellungenBald, fristenVorschau, tageText as inTagenText, morgenPlanBuero, START_BEREICHE, startLayout, startVerschieben, jahresziel } from './start.js';
 import { zeichneKarte } from './karte.js';
 import { ARTIKEL_ARTEN, artVonArtikel, artikelDatensatz, marge as artikelMarge, warengruppen, artikelFilter, artikelAlsPosition, artikelAusKatalog, planerPreise, PLANER_PREISE } from './artikel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
 import { mail } from './mail.js';
 import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes, htmlZuText } from './postfach.js';
 import { lohnMonat, lohnUebersichtCsv, lohnEinzelnachweisCsv, lohnStundenzettel, lodasDatei, LOHN_ARTEN } from './lohn.js';
-import { pushMelde, pushMeldeUrl, pushEmpfang, oeffnePushEinstellungen } from './push.js';
+import { pushMelde, pushMeldeUrl, pushEmpfang, oeffnePushEinstellungen, morgenAbgleich } from './push.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, chatVorschau, teamVeraltet, CHAT_SAMMLUNG } from './chat.js';
 import { oeffneChat, chatOffenFuer } from './chat-ansicht.js';
 import {
@@ -154,6 +156,8 @@ import {
 import { vorlage as protokollVorlage, vorlageVon, vorlagenFuer, setzeEigeneVorlagen, editorAusVorlage, vorlageAusEditor, ABSCHNITT_ARTEN, VORLAGEN as PROTOKOLL_VORLAGEN, eigeneVorlagen, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle, vertragsIntervall, maengelUebernehmen, offeneUebernahme, protokollMaengel } from './protokolle.js';
 import { UMZUG_SAMMLUNGEN, SICHERUNG_FORMAT, sicherungPruefen, betriebFuerUmzug, mitarbeiterFuerUmzug, sicherungText, werkoraTeamUebernahme } from './umzug.js';
 import { GOBD_STANDARD, GOBD_FELDER, gobdAbschnitte, loeschbar, FELD_TYPEN, FELD_FUER, feldDefinition, felderFuer, mitFeldwerten, feldAnzeige } from './gobd.js';
+
+themaStart();
 
 const view = document.getElementById('view');
 const tabbar = document.getElementById('tabbar');
@@ -582,7 +586,7 @@ async function renderPostfachNachricht(id) {
     <div class="karte pf-text">${esc(text) || '<span class="mute">(kein Text)</span>'}</div>
     ${anhaenge.length ? `<h2 class="h2">Anhänge <small>${anhaenge.length}</small></h2>
       <div class="karte">${anhaenge.map((a, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">📎 ${esc(a.name)}</span><span class="zeile-sub">${esc(a.mime)}${a.groesse ? ` · ${Math.max(1, Math.round(a.groesse / 1024))} KB` : ''}</span></span>
-        <span class="pf-anhang-knoepfe"><button type="button" class="btn sekundaer klein" data-anhang-zeigen="${i}">Öffnen</button>${kunde && (/^image\//.test(a.mime) || a.mime === 'application/pdf') ? `<button type="button" class="btn sekundaer klein" data-anhang-akte="${i}">In Kundenakte</button>` : ''}${/^image\/(jpeg|png|webp)$/.test(a.mime) || a.mime === 'application/pdf' ? `<button type="button" class="btn sekundaer klein" data-anhang-beleg="${i}">🧾 Eingangsrechnung</button>` : ''}</span></div>`).join('')}</div>` : ''}`;
+        <span class="pf-anhang-knoepfe"><button type="button" class="btn sekundaer klein" data-anhang-zeigen="${i}">Öffnen</button>${kunde && (/^image\//.test(a.mime) || a.mime === 'application/pdf') ? `<button type="button" class="btn sekundaer klein" data-anhang-akte="${i}">In Kundenakte</button>` : ''}${/^image\/(jpeg|png|webp)$/.test(a.mime) || a.mime === 'application/pdf' || istXmlDatei({ name: a.name, type: a.mime }) ? `<button type="button" class="btn sekundaer klein" data-anhang-beleg="${i}">🧾 Eingangsrechnung</button>` : ''}</span></div>`).join('')}</div>` : ''}`;
 
   const anhangBlob = async (a) => new Blob([base64urlBytes(a.daten || await mail.anhang(id, a.anhangId))], { type: a.mime });
   view.querySelectorAll('[data-anhang-zeigen]').forEach((b) => b.addEventListener('click', async () => {
@@ -1475,6 +1479,8 @@ async function renderProjekte(modus = startModus) {
     const eingaenge = buero ? faelligeEingaenge(belege, heuteIso()) : [];
     const bestBald = buero ? bestellungenBald(bestellUebersicht(bestellungen, heuteIso(), { nurOffen: true }), heuteIso()) : [];
     const fristen = buero ? fristenVorschau(startFristen({ projekte, kunden, kundenById, inventar, vertraege: vertraegeListe }), heuteIso()) : [];
+    // Guten-Morgen-Push: Übersicht der nächsten Tage beim Server ablegen (nur mit Push-Abo)
+    if (buero) morgenAbgleich(morgenPlanBuero({ woche, belege, fristen, vorname, heute: heuteIso() }), heuteIso());
     const wochenHtml = `<section class="woche-streifen" aria-label="Nächste 7 Tage">
       <div class="label"><span>Nächste 7 Tage</span><a href="#/plantafel">Plantafel ›</a></div>
       <div class="ws-tage">${woche.map((d) => `<a class="ws-tag${d.heute ? ' ist-heute' : ''}${d.wochenende || d.feiertag ? ' ist-frei' : ''}${d.anzahl ? '' : ' ist-leer'}" href="#/plantafel" title="${esc([formatDatum(d.datum), d.feiertag, d.anzahl ? `${d.anzahl} ${d.anzahl === 1 ? 'Einsatz' : 'Einsätze'}: ${d.einsaetze.map((e) => e.titel).slice(0, 4).join(', ')}` : 'nichts eingeplant', d.abwesend ? `${d.abwesend} abwesend` : ''].filter(Boolean).join(' · '))}">
@@ -1489,7 +1495,7 @@ async function renderProjekte(modus = startModus) {
     const teamHtml = buero && teamAktiv.length ? `<div class="team-heute">
       ${teamH.arbeitstag || teamH.eingeplant.length ? `
       ${teamH.eingeplant.length ? `<div class="th-gruppe"><span class="th-label">Im Einsatz</span>${teamH.eingeplant.map((m) => person(m)).join('')}</div>` : ''}
-      ${teamH.frei.length ? `<div class="th-gruppe"><span class="th-label">Noch frei</span>${teamH.frei.map((m) => person(m, '', 'th-frei')).join('')}<a class="text-knopf" href="#/plantafel">einplanen ›</a></div>` : ''}` : '<div class="th-gruppe"><span class="th-label">Wochenende</span><span class="mute klein">niemand eingeplant</span></div>'}
+      ${teamH.frei.length ? `<div class="th-gruppe"><span class="th-label">Noch frei</span>${teamH.frei.map((m) => `<button type="button" class="th-person th-frei th-knopf" data-frei-ma="${esc(m.id)}" title="${esc(`${m.name || 'Mitarbeiter'} heute einplanen`)}"><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span>${esc(String(m.name || 'Mitarbeiter').split(' ')[0])} <small aria-hidden="true">＋</small></button>`).join('')}<span class="mute klein th-tipp">antippen zum Einplanen</span></div>` : ''}` : '<div class="th-gruppe"><span class="th-label">Wochenende</span><span class="mute klein">niemand eingeplant</span></div>'}
       ${teamH.abwesend.length ? `<div class="th-gruppe"><span class="th-label">Abwesend</span>${teamH.abwesend.map((x) => person(x.m, `${ABW_ICON[x.art] || ''} ${x.label}${x.halb ? ' (½ Tag)' : x.bis > heuteIso() ? ` bis ${formatDatum(x.bis).slice(0, 6)}` : ''}`, 'th-weg')).join('')}</div>` : ''}
     </div>` : '';
     const nae = einsaetzeHeute.length ? null : naechsterEinsatz(eintraegeAlle, heuteIso());
@@ -1506,6 +1512,31 @@ async function renderProjekte(modus = startModus) {
         + (fristen.length > 6 ? `<p class="mute klein fristen-mehr">+ ${fristen.length - 6} weitere</p>` : '')
         : '<div class="leer-karte"><p class="mute">Keine Wartungen, Prüfungen oder Fahrzeugtermine in den nächsten 14 Tagen.</p></div>'}</div>
     </div>` : '';
+    const layout = startLayout(startLayoutLesen());
+    const startTeile = {
+      braucht: brauchtHtml || `<div><div class="label"><span>Braucht dich</span></div><div class="karte leer-karte" style="margin-bottom:22px"><p class="mute">Nichts offen – alles erledigt. ✓</p></div></div>`,
+      baustelle: `<section class="baustelle-heute" aria-label="Heute auf der Baustelle">
+          <div class="label"><span>Heute auf der Baustelle${einsaetzeHeute.length ? ` <small>${einsaetzeHeute.length}</small>` : ''}</span>
+            <span class="label-rechts">${teamAktiv.length > 1 ? `<select id="bh-wer" class="klein-select" aria-label="Mitarbeiter wählen"><option value="">Alle Mitarbeiter</option>${teamAktiv.map((m) => `<option value="${esc(m.id)}">${esc(m.name || 'Mitarbeiter')}</option>`).join('')}</select>` : ''}<a href="#/plantafel">Plantafel ›</a></span></div>
+          <div class="karte bh-karte"><div id="heute-karte"></div><div id="bh-liste"></div>${teamHtml}</div>
+        </section>`,
+      woche: wochenHtml,
+      angebote: `<div>
+          <div class="label"><span>Offene Angebote${angeboteOffen.length ? ` <small>${angeboteOffen.length}</small>` : ''}</span><a href="#/angebote">Alle anzeigen</a></div>
+          <div class="karte" style="margin-bottom:22px">${angeboteOffen.length ? angeboteOffen.slice(0, 4).map((p) => `
+            <a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="zeile-main"><span class="zeile-titel ellipsis">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc([kundenName(kundenById[p.kundeId]), p.angebot.nummer, p.angebot.datum ? `seit ${tageSeit(p.angebot.datum)} Tagen` : ''].filter(Boolean).join(' · '))}</span></span><span class="betrag">${esc(formatEuro(summen(p.angebot.positionen || p.ergebnis?.positionen || [], steuerFuer(betrieb, p)).netto))}</span></a>`).join('')
+            : '<div class="leer-karte"><p class="mute">Keine offenen Angebote</p><button type="button" class="btn sekundaer" data-neu="angebot">📄 Angebot erstellen</button></div>'}</div>
+        </div>`,
+      rechnungen: `<div>
+          <div class="label"><span>Offene Rechnungen${postenOffen.length ? ` <small>${postenOffen.length}</small>` : ''}</span><a href="#/rechnungen">Alle anzeigen</a></div>
+          <div class="karte" style="margin-bottom:22px">${postenOffen.length ? postenOffen.slice(0, 4).map((o) => `
+            <a class="zeile" href="#/p/${encodeURIComponent(o.projekt.id)}"><span class="zeile-main"><span class="zeile-titel ellipsis">${esc(`${o.art === 'abschlag' ? 'Abschlag' : 'Rechnung'} ${o.beleg.nummer || ''}`)}</span><span class="zeile-sub ${o.ueberfaellig ? 'rot' : ''}">${esc([kundenName(kundenById[o.projekt.kundeId]) || anzeigeTitel(o.projekt), o.ueberfaellig ? `überfällig seit ${o.ueberfaellig} Tag${o.ueberfaellig === 1 ? '' : 'en'}` : o.beleg.faelligAm ? `fällig ${formatDatum(o.beleg.faelligAm)}` : ''].filter(Boolean).join(' · '))}</span></span><span class="betrag">${esc(formatEuro(o.betrag))}</span></a>`).join('')
+            : `<div class="leer-karte"><p class="mute">Keine offenen Rechnungen</p>${tz.abrechenbarAnzahl ? '<a class="btn sekundaer" href="#/auftraege/fertig">🧾 Fertige Aufträge abrechnen</a>' : ''}</div>`}</div>
+        </div>`,
+      eingang: eingangHtml,
+      fristen: fristenHtml,
+      termine: termineHtml,
+    };
     view.innerHTML = `
     <div class="start-kopf">
       <div><h1 class="h1">${esc(begruessung(new Date().getHours()))}${vorname ? `, ${esc(vorname)}` : ''}</h1>
@@ -1517,21 +1548,15 @@ async function renderProjekte(modus = startModus) {
       </div>
     </div>
     ${hinweiseHtml}
-    <div class="kacheln start-zahlen">
+    ${layout.an('zahlen') ? `<div class="kacheln start-zahlen">
       ${kachel('Heute abrechenbar', formatEuro(tz.abrechenbar), tz.abrechenbarAnzahl ? `${tz.abrechenbarAnzahl} Auftr${tz.abrechenbarAnzahl === 1 ? 'ag' : 'äge'} fertig, ohne Rechnung` : 'Fertige Aufträge erscheinen hier', false, '#/auftraege/fertig')}
       ${kachel('Termine heute', tz.termine ? `${tz.erledigt}/${tz.termine}` : '0', tz.termine ? 'erledigt' : 'Heute ist nichts eingeplant', false, '#/plantafel')}
       ${kachel('Eingeplant', stdText(tz.geplantMin), tz.eingeplant ? `${tz.eingeplant} Mitarbeiter heute` : teamAktiv.length ? 'Niemand eingeplant' : 'Team unter Mitarbeiter anlegen', false, '#/plantafel')}
       ${kachel('Erfasste Zeit', stdText(tz.erfasstMin), tz.laufen ? `${tz.laufen} Stempeluhr${tz.laufen === 1 ? ' läuft' : 'en laufen'}` : 'heute gebucht', false, '#/team')}
-    </div>
+    </div>` : ''}
     <div class="start-raster">
       <div class="start-haupt">
-        ${brauchtHtml || `<div><div class="label"><span>Braucht dich</span></div><div class="karte leer-karte" style="margin-bottom:22px"><p class="mute">Nichts offen – alles erledigt. ✓</p></div></div>`}
-        <section class="baustelle-heute" aria-label="Heute auf der Baustelle">
-          <div class="label"><span>Heute auf der Baustelle${einsaetzeHeute.length ? ` <small>${einsaetzeHeute.length}</small>` : ''}</span>
-            <span class="label-rechts">${teamAktiv.length > 1 ? `<select id="bh-wer" class="klein-select" aria-label="Mitarbeiter wählen"><option value="">Alle Mitarbeiter</option>${teamAktiv.map((m) => `<option value="${esc(m.id)}">${esc(m.name || 'Mitarbeiter')}</option>`).join('')}</select>` : ''}<a href="#/plantafel">Plantafel ›</a></span></div>
-          <div class="karte bh-karte"><div id="heute-karte"></div><div id="bh-liste"></div>${teamHtml}</div>
-        </section>
-        ${wochenHtml}
+        ${layout.haupt.map((id) => startTeile[id] || '').join('')}
         ${onboardingHtml}
       </div>
       <aside class="start-seite">
@@ -1540,21 +1565,8 @@ async function renderProjekte(modus = startModus) {
         <div id="portal-post"></div>
         <div id="chat-post"></div>
         <div id="anfragen"></div>
-        <div>
-          <div class="label"><span>Offene Angebote${angeboteOffen.length ? ` <small>${angeboteOffen.length}</small>` : ''}</span><a href="#/angebote">Alle anzeigen</a></div>
-          <div class="karte" style="margin-bottom:22px">${angeboteOffen.length ? angeboteOffen.slice(0, 4).map((p) => `
-            <a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="zeile-main"><span class="zeile-titel ellipsis">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc([kundenName(kundenById[p.kundeId]), p.angebot.nummer, p.angebot.datum ? `seit ${tageSeit(p.angebot.datum)} Tagen` : ''].filter(Boolean).join(' · '))}</span></span><span class="betrag">${esc(formatEuro(summen(p.angebot.positionen || p.ergebnis?.positionen || [], steuerFuer(betrieb, p)).netto))}</span></a>`).join('')
-            : '<div class="leer-karte"><p class="mute">Keine offenen Angebote</p><button type="button" class="btn sekundaer" data-neu="angebot">📄 Angebot erstellen</button></div>'}</div>
-        </div>
-        <div>
-          <div class="label"><span>Offene Rechnungen${postenOffen.length ? ` <small>${postenOffen.length}</small>` : ''}</span><a href="#/rechnungen">Alle anzeigen</a></div>
-          <div class="karte" style="margin-bottom:22px">${postenOffen.length ? postenOffen.slice(0, 4).map((o) => `
-            <a class="zeile" href="#/p/${encodeURIComponent(o.projekt.id)}"><span class="zeile-main"><span class="zeile-titel ellipsis">${esc(`${o.art === 'abschlag' ? 'Abschlag' : 'Rechnung'} ${o.beleg.nummer || ''}`)}</span><span class="zeile-sub ${o.ueberfaellig ? 'rot' : ''}">${esc([kundenName(kundenById[o.projekt.kundeId]) || anzeigeTitel(o.projekt), o.ueberfaellig ? `überfällig seit ${o.ueberfaellig} Tag${o.ueberfaellig === 1 ? '' : 'en'}` : o.beleg.faelligAm ? `fällig ${formatDatum(o.beleg.faelligAm)}` : ''].filter(Boolean).join(' · '))}</span></span><span class="betrag">${esc(formatEuro(o.betrag))}</span></a>`).join('')
-            : `<div class="leer-karte"><p class="mute">Keine offenen Rechnungen</p>${tz.abrechenbarAnzahl ? '<a class="btn sekundaer" href="#/auftraege/fertig">🧾 Fertige Aufträge abrechnen</a>' : ''}</div>`}</div>
-        </div>
-        ${eingangHtml}
-        ${fristenHtml}
-        ${termineHtml}
+        ${layout.seite.map((id) => startTeile[id] || '').join('')}
+        <button type="button" class="text-knopf start-anpassen" id="start-anpassen">⚙ Startseite anpassen</button>
       </aside>
     </div>`;
   } else {
@@ -1564,6 +1576,17 @@ async function renderProjekte(modus = startModus) {
     const monate = zArt === 'monat' ? [] : umsatzMonate(projekte, zr);
     const maxM = Math.max(1, ...monate.map((m) => m.netto));
     let aus = null;
+    // Jahresziel (Umsatz netto, je Jahr in den Firmendaten)
+    const jzJahr = heuteIso().slice(0, 4);
+    const jz = jahresziel({ ziel: betrieb.jahresziele?.[jzJahr], umsatz: kennzahlenZeitraum(projekte, { ...startZeitraum('jahr', heuteIso()), heute: heuteIso() }).umsatz, heute: heuteIso() });
+    const jahreszielHtml = jz ? `<div class="karte jahresziel-karte">
+        <div class="label"><span>Jahresziel ${jzJahr}</span><button type="button" class="text-knopf" id="jz-aendern">Ändern</button></div>
+        <div class="jz-kopf"><b>${esc(formatEuro(jz.umsatz))}</b><span class="mute">von ${esc(formatEuro(jz.ziel))} · ${jz.prozent} %</span></div>
+        <div class="jz-balken" role="img" aria-label="${esc(`${jz.prozent} % des Jahresziels erreicht`)}"><span style="width:${(jz.anteil * 100).toFixed(1)}%"></span><i style="left:${(jz.sollAnteil * 100).toFixed(1)}%" title="${esc(`Soll bis heute: ${formatEuro(jz.soll)}`)}"></i></div>
+        <p class="jz-text">${jz.erreicht ? `🎉 Ziel erreicht – ${esc(formatEuro(jz.umsatz - jz.ziel))} darüber.` : (jz.restMonate === 1 ? `Noch <b>${esc(formatEuro(jz.fehlt))}</b> bis zum Jahresende.` : `Noch <b>${esc(formatEuro(jz.fehlt))}</b> – das sind <b>${esc(formatEuro(jz.proMonat))} je Monat</b> in den restlichen ${jz.restMonate} Monaten (dieser Monat zählt mit).`)}
+          ${jz.erreicht ? '' : `<span class="${jz.vorsprung >= 0 ? 'jz-gut' : 'jz-hinten'}">${jz.vorsprung >= 0 ? `${esc(formatEuro(jz.vorsprung))} vor Plan` : `${esc(formatEuro(-jz.vorsprung))} hinter Plan`}</span>`}</p>
+        <p class="mute klein" style="margin:0">Umsatz = Rechnungen ${jzJahr}, netto. Plan = Ziel gleichmäßig übers Jahr verteilt (Strich im Balken).</p>
+      </div>` : `<div class="karte jahresziel-karte jz-leer"><div class="label"><span>Jahresziel ${jzJahr}</span></div><p class="mute" style="margin:4px 0 10px">Lege ein Umsatzziel fürs Jahr fest – dann siehst du hier, wie weit du bist und wie viel je Monat noch nötig ist.</p><button type="button" class="btn sekundaer" id="jz-aendern">🎯 Jahresziel festlegen</button></div>`;
     try { aus = team.some((m) => !m.ausgeschieden) ? kapazitaetWochen({ mitarbeiter: team, eintraege: eintraegeAlle, start: heuteIso(), wochen: 1, land: betrieb.bundesland || 'NW' })[0]?.summe : null; } catch { aus = null; }
     view.innerHTML = `
     <div class="start-kopf">
@@ -1578,6 +1601,7 @@ async function renderProjekte(modus = startModus) {
       ${kachel('Offene Angebote', formatEuro(kzz.angeboteOffen), kzz.angeboteOffenAnzahl ? `${kzz.angeboteOffenAnzahl} Angebot${kzz.angeboteOffenAnzahl === 1 ? '' : 'e'} · netto` : 'Erscheint nach dem ersten Angebot', false, '#/angebote')}
       ${kachel('Auslastung diese Woche', aus?.auslastung == null ? '–' : `${aus.auslastung} %`, aus?.auslastung == null ? 'Erscheint, sobald dein Team angelegt ist' : `${String(aus.geplant).replace('.', ',')} von ${String(aus.verfuegbar).replace('.', ',')} Personentagen verplant`, false, '#/kapazitaet')}
     </div>
+    ${jahreszielHtml}
     <div class="uebersicht-zeile">
       ${monate.length ? `<div class="karte umsatz-karte"><div class="label"><span>Umsatz je Monat</span><span>netto</span></div>
         <div class="umsatz-balken" role="img" aria-label="Umsatz je Monat">${monate.map((m) => `<div class="ub-spalte" title="${esc(`${m.monat}: ${formatEuro(m.netto)}`)}"><span class="ub-balken" style="height:${Math.round((m.netto / maxM) * 100)}%"></span><span class="ub-monat">${esc(MONAT_KURZ[Number(m.monat.slice(5, 7)) - 1])}</span></div>`).join('')}</div></div>` : ''}
@@ -1716,6 +1740,35 @@ async function renderProjekte(modus = startModus) {
   view.querySelectorAll('[data-neu]').forEach((b) => b.addEventListener('click', () => auftragNeuSheet(b.dataset.neu)));
   view.querySelectorAll('.start-aktionen [data-neu-wahl]').forEach((b) => b.addEventListener('click', () => neuWahlSheet()));
   view.querySelectorAll('input[name="zeitraum"]').forEach((r) => r.addEventListener('change', () => { localStorage.setItem('kk-zeitraum', r.value); renderProjekte(); }));
+  view.querySelector('#jz-aendern')?.addEventListener('click', () => {
+    const jahr = heuteIso().slice(0, 4);
+    const alt = Number(betrieb.jahresziele?.[jahr]) || 0;
+    const sh = sheet(`<h3>🎯 Jahresziel ${jahr}</h3><form id="jz-form">
+      <label class="feld"><span>Umsatzziel netto (€)</span><input name="ziel" inputmode="decimal" placeholder="z. B. 250.000" value="${alt ? esc(formatMenge(alt)) : ''}"></label>
+      <p class="mute klein">Gilt für den ganzen Betrieb. Zählt Rechnungen mit Rechnungsdatum ${jahr}, netto. Leer lassen entfernt das Ziel.</p>
+      <button class="btn block" type="submit">Speichern</button></form>`);
+    sh.querySelector('#jz-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const roh = String(new FormData(e.target).get('ziel') || '').replace(/[€\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+      const wert = roh ? Number(roh) : 0;
+      if (roh && !(wert > 0 && wert < 1e9)) { toast('Bitte einen Betrag eingeben, z. B. 250000.', 'fehler'); return; }
+      const ziele = { ...(betrieb.jahresziele || {}) };
+      ziele[jahr] = wert ? Math.round(wert) : 0; // 0 = kein Ziel (Firestore führt Felder zusammen)
+      await speichereBetrieb({ jahresziele: ziele });
+      schliesseSheet();
+      toast(wert ? 'Jahresziel gespeichert.' : 'Jahresziel entfernt.');
+      renderProjekte();
+    });
+  });
+  view.querySelector('#start-anpassen')?.addEventListener('click', () => startAnpassenSheet());
+  // „Noch frei“: Mitarbeiter direkt für heute einplanen (Auftrag, Störung oder freier Termin)
+  view.querySelectorAll('[data-frei-ma]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const [kiP, kk, termine, ma] = await Promise.all([store.list('projekte'), store.list('kunden'), tafel.termine().catch(() => []), tafel.mitarbeiter().catch(() => [])]);
+      await plantafelPlanen(heuteIso(), b.dataset.freiMa, { ma, termine, kiP, kk });
+    } catch (err) { toast(err.message, 'fehler'); } finally { b.disabled = false; }
+  }));
   if (heuteModus) baustelleHeute(view, { einsaetze: einsaetzeHeute, projekte, naechster: einsaetzeHeute.length ? null : naechsterEinsatz(eintraegeAlle, heuteIso()) });
   view.querySelector('#versand-offen')?.addEventListener('click', () => versandSheet());
   view.querySelector('#nachfass-offen')?.addEventListener('click', () => nachfassSheet());
@@ -1767,6 +1820,47 @@ function startFristen({ projekte, kunden, kundenById, inventar, vertraege }) {
     }
   } catch (err) { console.warn('Fristen:', err.message); }
   return liste;
+}
+
+/** Startseite anpassen: pro Gerät gespeichert (localStorage). */
+function startLayoutLesen() {
+  try { return JSON.parse(localStorage.getItem('kk-start-layout') || '{}') || {}; } catch { return {}; }
+}
+function startAnpassenSheet() {
+  let stand = startLayout(startLayoutLesen());
+  let reihe = stand.alle.map((b) => b.id);
+  const aus = new Set(stand.alle.filter((b) => !b.an).map((b) => b.id));
+  const SPALTE = { oben: 'Oben', haupt: 'Linke Spalte (auf dem Handy oben)', seite: 'Rechte Spalte (auf dem Handy darunter)' };
+  const s = sheet('<h3>Startseite anpassen</h3><p class="mute klein" style="margin-top:-6px">Bereiche ein- oder ausblenden und die Reihenfolge ändern. Gilt für dieses Gerät.</p><div id="sa-liste"></div><div class="reihe" style="margin-top:14px"><button type="button" class="btn sekundaer" id="sa-zurueck">Zurücksetzen</button><button type="button" class="btn" id="sa-fertig">Fertig</button></div>');
+  const zeichne = () => {
+    stand = startLayout({ reihenfolge: reihe, aus: [...aus] });
+    s.querySelector('#sa-liste').innerHTML = Object.keys(SPALTE).map((sp) => {
+      const liste = stand.alle.filter((b) => b.spalte === sp);
+      return `<p class="label" style="margin:14px 0 6px"><span>${esc(SPALTE[sp])}</span></p><div class="karte">${liste.map((b, i) => `<div class="zeile sa-zeile">
+        <label class="check" style="flex:1;margin:0"><input type="checkbox" data-sa-an="${esc(b.id)}" ${b.an ? 'checked' : ''}> <span>${esc(b.name)}</span></label>
+        ${liste.length > 1 ? `<button type="button" class="rund klein-rund" data-sa-hoch="${esc(b.id)}" aria-label="${esc(b.name)} nach oben" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" class="rund klein-rund" data-sa-runter="${esc(b.id)}" aria-label="${esc(b.name)} nach unten" ${i === liste.length - 1 ? 'disabled' : ''}>↓</button>` : ''}
+      </div>`).join('')}</div>`;
+    }).join('');
+  };
+  const speichere = () => { localStorage.setItem('kk-start-layout', JSON.stringify({ reihenfolge: reihe, aus: [...aus] })); ansichtVeraltet = true; };
+  zeichne();
+  s.addEventListener('change', (e) => {
+    const id = e.target.dataset?.saAn;
+    if (!id) return;
+    if (e.target.checked) aus.delete(id); else aus.add(id);
+    speichere();
+  });
+  s.addEventListener('click', (e) => {
+    const hoch = e.target.closest('[data-sa-hoch]')?.dataset.saHoch;
+    const runter = e.target.closest('[data-sa-runter]')?.dataset.saRunter;
+    if (!hoch && !runter) return;
+    reihe = startVerschieben(reihe, hoch || runter, hoch ? -1 : 1);
+    speichere();
+    zeichne();
+    s.querySelector(`[data-sa-${hoch ? 'hoch' : 'runter'}="${hoch || runter}"]:not([disabled])`)?.focus();
+  });
+  s.querySelector('#sa-zurueck').addEventListener('click', () => { localStorage.removeItem('kk-start-layout'); ansichtVeraltet = true; reihe = START_BEREICHE.map((b) => b.id); aus.clear(); zeichne(); });
+  s.querySelector('#sa-fertig').addEventListener('click', () => schliesseSheet());
 }
 
 function baustelleHeute(host, { einsaetze, projekte, naechster = null }) {
@@ -15045,6 +15139,7 @@ async function renderProfil() {
     <div class="karte">
       <button type="button" class="zeile" id="export"><span class="zeile-main"><span class="zeile-titel">Alle Daten exportieren</span><span class="zeile-sub">Als JSON-Datei (DSGVO-Auskunft, Sicherung, Umzug${werkoraTeam() ? ' – mit Mitarbeitern, Terminen und Zeiten aus Werkora' : ''})</span></span></button>
       ${mitarbeiterModus ? '' : '<label class="zeile" id="import-zeile"><span class="zeile-main"><span class="zeile-titel">Daten aus Sicherung übernehmen</span><span class="zeile-sub">Export-Datei einlesen, z. B. beim Umzug in eine eigene Installation</span></span><input type="file" id="import" accept="application/json,.json" hidden></label>'}
+      <label class="zeile" for="thema-wahl"><span class="zeile-main"><span class="zeile-titel">🌓 Darstellung</span><span class="zeile-sub">Hell, dunkel oder automatisch wie das Gerät</span></span><select id="thema-wahl" class="klein-select">${Object.entries(THEMEN).map(([k, v]) => `<option value="${k}" ${themaLesen() === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       ${nutzer.demo || nutzer.ohneLogin ? '' : '<button type="button" class="zeile" id="push-einstellungen"><span class="zeile-main"><span class="zeile-titel">🔔 Benachrichtigungen aufs Handy</span><span class="zeile-sub">Meldungen von der Baustelle, Kunde hat reagiert, neue Anfragen</span></span><span class="pfeil">›</span></button>'}
       ${nutzer.demo || nutzer.ohneLogin ? '' : '<button type="button" class="zeile" id="logout"><span class="zeile-main"><span class="zeile-titel">Abmelden</span></span></button>'}
       ${gemeinsam() ? '' : `<button type="button" class="zeile" id="loeschen"><span class="zeile-main"><span class="zeile-titel rot">${nutzer.demo ? 'Demo-Daten löschen' : nurDatenLoeschen() ? 'Alle Daten löschen' : 'Konto und alle Daten löschen'}</span></span></button>`}
@@ -15113,6 +15208,7 @@ async function renderProfil() {
     } catch (err) { toast(`Abgebrochen: ${err.message}`, 'fehler'); }
   });
   view.querySelector('#push-einstellungen')?.addEventListener('click', () => oeffnePushEinstellungen());
+  view.querySelector('#thema-wahl')?.addEventListener('change', (e) => themaSetzen(e.target.value));
   view.querySelector('#logout')?.addEventListener('click', async () => { if (!(await abmeldenSicher())) return; nutzer = null; betrieb = null; rolle = null; mitarbeiterModus = false; geheZu('#/'); });
   view.querySelector('#loeschen')?.addEventListener('click', async () => {
     if (!(await bestaetigen(`Wirklich ALLE Daten (Projekte, Kunden, Preise, Firmendaten)${nurDatenLoeschen() ? '' : ' und das Konto'} endgültig löschen? Das kann nicht rückgängig gemacht werden.`, { ja: 'Alles löschen' }))) return;
@@ -17810,14 +17906,14 @@ async function renderEingang() {
   const projektById = Object.fromEntries(projekte.map((p) => [p.id, p]));
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Eingangsrechnungen</h1>
-    <p class="mute">Rechnungen von Großhändlern, Subunternehmern und Lieferanten: fotografieren oder als PDF wählen, die KI liest Lieferant, Nummer, Beträge und Fälligkeit aus. Einem Projekt zugeordnet zählen sie in dessen Nachkalkulation.</p>
+    <p class="mute">Rechnungen von Großhändlern, Subunternehmern und Lieferanten: fotografieren oder als PDF wählen, die KI liest Lieferant, Nummer, Beträge und Fälligkeit aus. E-Rechnungen (XRechnung als XML, ZUGFeRD/Factur-X als PDF) liest die App direkt aus der Datei – ohne KI. Einem Projekt zugeordnet zählen sie in dessen Nachkalkulation.</p>
     ${belege.length ? `<div class="kacheln">
       <div class="kachel"><span class="kachel-titel">Offen</span><b>${esc(formatEuro(u.offenBrutto))}</b><span class="kachel-sub">${u.anzahlOffen} Rechnung${u.anzahlOffen === 1 ? '' : 'en'}, brutto</span></div>
       <div class="kachel ${u.anzahlUeberfaellig ? 'warn' : ''}"><span class="kachel-titel">Überfällig</span><b>${esc(formatEuro(u.ueberfaelligBrutto))}</b><span class="kachel-sub">${u.anzahlUeberfaellig} Rechnung${u.anzahlUeberfaellig === 1 ? '' : 'en'}</span></div>
       <div class="kachel"><span class="kachel-titel">Diesen Monat</span><b>${esc(formatEuro(u.monatNetto))}</b><span class="kachel-sub">netto eingekauft</span></div>
     </div>` : ''}
     <div class="reihe" style="margin-bottom:14px">
-      <label class="btn block" style="margin:0">📷 Rechnung erfassen<input type="file" id="eg-datei" hidden accept="image/*,application/pdf"></label>
+      <label class="btn block" style="margin:0">📷 Rechnung erfassen<input type="file" id="eg-datei" hidden accept="image/*,application/pdf,.xml,application/xml,text/xml"></label>
       <button type="button" class="btn sekundaer block" id="eg-hand" style="margin:0">＋ Ohne KI</button>
     </div>
     ${belege.length ? `<div class="chips" style="margin-bottom:10px">${[['alle', 'Alle'], ['offen', 'Offen'], ['bezahlt', 'Bezahlt'], ['ohne', `Ohne Projekt${u.ohneProjekt ? ` (${u.ohneProjekt})` : ''}`]].map(([k, l]) => `<button type="button" class="chip ${eingangFilter === k ? 'aktiv' : 'grau'}" data-eg-filter="${k}">${esc(l)}</button>`).join('')}</div>` : ''}
@@ -17865,7 +17961,38 @@ async function belegDatei(file) {
 }
 
 /** Foto/PDF → KI liest aus → Formular vorausgefüllt (gespeichert wird erst mit „Speichern“). */
+/** E-Rechnung in der Datei? → { d, xml } · keine → null · Fehler → wirft mit verständlicher Meldung. */
+async function eRechnungAusDatei(file) {
+  if (istXmlDatei(file)) {
+    if (file.size > 5 * 1024 * 1024) throw new Error('Die XML-Datei ist größer als 5 MB.');
+    const xml = await file.text();
+    return { d: liesERechnung(xml), xml };
+  }
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
+    if (file.size > 25 * 1024 * 1024) return null;
+    const { pdfLibLaden } = await import('./pdf.js');
+    const xml = await xmlAusPdf(new Uint8Array(await file.arrayBuffer()), await pdfLibLaden());
+    if (!xml) return null;
+    try { return { d: liesERechnung(xml), xml }; } catch (err) { console.warn('ZUGFeRD-XML nicht lesbar:', err.message); return null; }
+  }
+  return null;
+}
+
 async function belegMitKi(file, { projektId = '', quelle = '', lieferant = '' } = {}) {
+  // E-Rechnung (XRechnung/ZUGFeRD): Angaben direkt aus der Datei, ohne KI
+  let er = null;
+  try { er = await eRechnungAusDatei(file); } catch (err) { toast(err.message, 'fehler'); return; }
+  if (er) {
+    let vorlage;
+    try { vorlage = belegVorlageAusERechnung(er.d, { erlaubteSaetze: BELEG_STEUERSAETZE }); } catch (err) { toast(err.message, 'fehler'); return; }
+    const kontext = await belegKontext();
+    vorlage.eRechnung = { format: er.d.format, ustId: er.d.lieferantUstId, iban: er.d.iban, verwendungszweck: er.d.verwendungszweck, zahlbetrag: er.d.zahlbetrag };
+    vorlage.projektId = projektId || projektVorschlag(vorlage, kontext.projekte, kontext.kunden)?.id || '';
+    const name = file.name || (istXmlDatei(file) ? 'e-rechnung.xml' : 'rechnung.pdf');
+    const datei = { dataUrl: '', blob: file, name, quelle: 'erechnung' };
+    belegSheet(null, kontext, { vorlage, datei, eRechnung: er.d });
+    return;
+  }
   let datei;
   try { datei = await belegDatei(file); } catch (err) { toast(err.message, 'fehler'); return; }
   if (quelle) datei.quelle = quelle;
@@ -17884,7 +18011,28 @@ async function belegMitKi(file, { projektId = '', quelle = '', lieferant = '' } 
   belegSheet(null, kontext, { vorlage, datei, erkannt: !!erkannt });
 }
 
-function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei = null, erkannt = false } = {}) {
+/** E-Rechnung lesbar darstellen (wie ein Rechnungsblatt). */
+function eRechnungHtml(d) {
+  const z = (n) => formatEuro(Number(n) || 0);
+  return `<div class="er-blatt">
+      <p class="er-titel"><b>${esc(d.gutschrift ? 'Gutschrift' : 'Rechnung')} ${esc(d.rechnungsnummer || '')}</b> <span class="mute klein">${esc(d.format)}</span></p>
+      <div class="er-kopf"><div><span class="mute klein">Von</span><b>${esc(d.lieferant || '–')}</b>${d.lieferantAdresse ? `<span>${esc(d.lieferantAdresse)}</span>` : ''}${d.lieferantUstId ? `<span class="mute klein">USt-IdNr. ${esc(d.lieferantUstId)}</span>` : ''}</div>
+        <div><span class="mute klein">An</span><b>${esc(d.kaeufer || '–')}</b>${d.leitwegId ? `<span class="mute klein">Käuferreferenz ${esc(d.leitwegId)}</span>` : ''}</div></div>
+      <div class="er-daten">${[['Rechnungsdatum', formatDatum(d.datum)], ['Fällig', d.faelligAm ? formatDatum(d.faelligAm) : ''], ['Leistung', [d.leistungVon, d.leistungBis].filter(Boolean).map(formatDatum).join(' – ')], ['Bestellung', d.bestellnummer]].filter(([, v]) => v).map(([k, v]) => `<span><small class="mute">${esc(k)}</small>${esc(v)}</span>`).join('')}</div>
+      <table class="er-pos"><thead><tr><th>Position</th><th class="r">Menge</th><th class="r">Einzel</th><th class="r">Gesamt</th></tr></thead>
+        <tbody>${d.positionen.map((p) => `<tr><td>${esc(p.bezeichnung)}${p.artikelnummer ? `<small class="mute"> · ${esc(p.artikelnummer)}</small>` : ''}</td><td class="r">${p.menge ? esc(`${formatMenge(p.menge)} ${p.einheit || ''}`) : ''}</td><td class="r">${p.einzelpreis ? esc(z(p.einzelpreis)) : ''}</td><td class="r">${esc(z(p.betrag))}</td></tr>`).join('')}</tbody></table>
+      <div class="er-summe">
+        <span>Netto</span><b>${esc(z(d.netto))}</b>
+        ${d.steuerTeile.map((t) => `<span>${t.kategorie === 'AE' ? 'Steuerschuldnerschaft des Leistungsempfängers' : `USt ${String(t.satz).replace('.', ',')} %`}</span><b>${esc(z(t.steuer))}</b>`).join('') || `<span>USt</span><b>${esc(z(d.steuer))}</b>`}
+        <span>Gesamt</span><b>${esc(z(d.brutto))}</b>
+        ${d.vorausbezahlt ? `<span>Bereits gezahlt</span><b>− ${esc(z(d.vorausbezahlt))}</b><span><b>Zu zahlen</b></span><b>${esc(z(d.zahlbetrag))}</b>` : ''}
+      </div>
+      ${d.iban || d.zahlungsbedingung ? `<p class="klein">${d.iban ? `Bankverbindung: <b>${esc(d.iban.replace(/(.{4})/g, '$1 ').trim())}</b>${d.verwendungszweck ? ` · Verwendungszweck: ${esc(d.verwendungszweck)}` : ''}` : ''}${d.zahlungsbedingung ? `<br>${esc(d.zahlungsbedingung)}` : ''}</p>` : ''}
+      ${d.notiz ? `<p class="mute klein">${esc(d.notiz)}</p>` : ''}
+    </div>`;
+}
+
+function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei = null, erkannt = false, eRechnung = null } = {}) {
   const neu = !beleg;
   const d = beleg || { datum: heuteIso(), steuersatz: 19, art: 'material', status: 'offen', ...vorlage, datum: vorlage.datum || heuteIso() };
   const zahlFeld = (v) => (v === undefined || v === null || v === '' ? '' : String(v).replace('.', ','));
@@ -17895,9 +18043,11 @@ function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei =
   const s = sheet(`
     <h3>${neu ? 'Eingangsrechnung erfassen' : esc(d.lieferant || 'Eingangsrechnung')}</h3>
     ${erkannt ? '<p class="hinweis-band klein">Von der KI ausgelesen – bitte kurz prüfen, besonders Beträge und Datum.</p>' : ''}
+    ${eRechnung ? `<p class="hinweis-band ok klein">✓ E-Rechnung erkannt: ${esc(eRechnung.format)} – alle Angaben direkt aus der Datei, ohne KI.${eRechnung.positionen.length ? ` ${eRechnung.positionen.length} Position${eRechnung.positionen.length === 1 ? '' : 'en'}.` : ''}</p><details class="er-details"><summary>🧾 Rechnung lesbar ansehen</summary>${eRechnungHtml(eRechnung)}</details>` : ''}
+    ${!eRechnung && d.eRechnung ? `<p class="mute klein">E-Rechnung: ${esc(d.eRechnung.format)}${d.eRechnung.iban ? ` · IBAN ${esc(d.eRechnung.iban)}` : ''}${d.eRechnung.verwendungszweck ? ` · Verwendungszweck ${esc(d.eRechnung.verwendungszweck)}` : ''}</p>` : ''}
     ${vorschau ? `<img src="${esc(vorschau)}" alt="Rechnung" style="max-width:100%;max-height:220px;object-fit:contain;border-radius:10px;margin-bottom:10px">` : ''}
     ${datei && !vorschau ? `<p class="mute klein">📄 ${esc(datei.name)}</p>` : ''}
-    ${d.datei?.url ? '<button type="button" class="btn sekundaer block" id="bf-ansehen" style="margin-bottom:10px">📄 Beleg ansehen</button>' : ''}
+    ${d.datei?.url ? `<button type="button" class="btn sekundaer block" id="bf-ansehen" style="margin-bottom:10px">${d.quelle === 'erechnung' ? '🧾 E-Rechnung ansehen' : '📄 Beleg ansehen'}</button>` : ''}
     <form id="bf">
       <label class="feld"><span>Lieferant</span><input name="lieferant" value="${esc(d.lieferant || '')}" placeholder="z. B. Elektrogroßhandel" required></label>
       <div class="reihe">
@@ -18010,7 +18160,7 @@ function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei =
         eingabe = { ...eingabe, bauabzug: { betrag: r.betrag, auszahlung: r.auszahlung, anmeldenBis: r.anmeldenBis } };
       }
     }
-    const neuBeleg = belegAusEingabe({ ...eingabe, positionen: positionen.length ? positionen : undefined, kommission: d.kommission, quelle: d.quelle }, { ...(beleg || {}), id });
+    const neuBeleg = belegAusEingabe({ ...eingabe, positionen: positionen.length ? positionen : undefined, kommission: d.kommission, quelle: d.quelle, eRechnung: d.eRechnung }, { ...(beleg || {}), id });
     if (neu) {
       const doppelt = belegDoppelt(neuBeleg, belege);
       if (doppelt && !warnungGezeigt) {
@@ -18055,7 +18205,14 @@ function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei =
       route({ scroll: window.scrollY });
     } catch (err) { toast(err.message, 'fehler'); }
   });
-  s.querySelector('#bf-ansehen')?.addEventListener('click', () => oeffneDatei(d.datei.url));
+  s.querySelector('#bf-ansehen')?.addEventListener('click', async () => {
+    // Gespeicherte XRechnung (XML): lesbar anzeigen statt den Quelltext zu öffnen
+    if (d.quelle === 'erechnung' && /xml/i.test(`${d.datei.mime} ${d.datei.name}`)) {
+      const knopf = s.querySelector('#bf-ansehen');
+      try { knopf.outerHTML = `<div class="er-details">${eRechnungHtml(liesERechnung(await (await fetch(d.datei.url)).text()))}</div>`; return; } catch (err) { console.warn('E-Rechnung anzeigen:', err.message); }
+    }
+    oeffneDatei(d.datei.url);
+  });
   s.querySelector('#bf-weg')?.addEventListener('click', async () => {
     if (!(await bestaetigen('Diese Eingangsrechnung löschen? Sie zählt dann auch nicht mehr in der Nachkalkulation.', { ja: 'Löschen' }))) return;
     try {

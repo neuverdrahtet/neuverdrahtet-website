@@ -53,8 +53,10 @@ export function belegAusEingabe(e = {}, alt = {}) {
     notiz: text(e.notiz, 500),
     status,
     bezahltAm: status === 'bezahlt' ? (iso(e.bezahltAm) || iso(alt.bezahltAm) || '') : '',
-    positionen: Array.isArray(e.positionen) ? e.positionen.slice(0, 30) : (alt.positionen || []),
-    quelle: ['foto', 'pdf', 'postfach', 'hand'].includes(e.quelle) ? e.quelle : (alt.quelle || 'hand'),
+    positionen: Array.isArray(e.positionen) ? e.positionen.slice(0, e.quelle === 'erechnung' ? 100 : 30) : (alt.positionen || []),
+    quelle: ['foto', 'pdf', 'postfach', 'hand', 'erechnung'].includes(e.quelle) ? e.quelle : (alt.quelle || 'hand'),
+    // Zusatzangaben aus einer E-Rechnung (XRechnung/ZUGFeRD)
+    ...(e.eRechnung ? { eRechnung: { format: text(e.eRechnung.format, 40), ustId: text(e.eRechnung.ustId, 30), iban: text(e.eRechnung.iban, 40), verwendungszweck: text(e.eRechnung.verwendungszweck, 140), zahlbetrag: rund(e.eRechnung.zahlbetrag) } } : alt.eRechnung ? { eRechnung: alt.eRechnung } : {}),
   };
 }
 

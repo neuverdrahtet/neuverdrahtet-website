@@ -791,6 +791,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       if (pfad === '/api/push/status') return json(200, await dienst.status(nutzer, body), headers);
       if (pfad === '/api/push/abmelden') return json(200, await dienst.abmelden(nutzer, body), headers);
       if (pfad === '/api/push/senden') return json(200, await dienst.sende(nutzer, body), headers);
+      if (pfad === '/api/push/morgen') return json(200, await dienst.morgenSpeichern(nutzer, body), headers);
       return json(404, { error: 'Nicht gefunden.' }, headers);
     } catch (err) {
       const status = err.status || 500;
@@ -959,6 +960,15 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
   }
 }
 
+/** Guten-Morgen-Übersicht: täglicher Cron-Lauf (wrangler.toml [triggers]), nur mit gemeinsamem Bestand. */
+export async function morgenLauf(env, { fetchFn = fetch, jetzt = new Date() } = {}) {
+  const dienst = pushDienst(env, { fetchFn });
+  if (!dienst || !env.GEMEINSAMER_BESTAND) return { gesendet: 0 };
+  const heute = jetzt.toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+  return dienst.morgenVerteilen(env.GEMEINSAMER_BESTAND, heute);
+}
+
 export default {
   fetch: (request, env) => handle(request, env),
+  scheduled: (event, env, ctx) => ctx.waitUntil(morgenLauf(env).catch((err) => console.warn('Guten Morgen:', err?.message || err))),
 };

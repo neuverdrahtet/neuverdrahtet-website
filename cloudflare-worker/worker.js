@@ -181,7 +181,7 @@
  *   gleichzeitig scharf geschaltet werden sollen.
  */
 
-import { handle as handleBergerKiApi } from './berger-ki/worker.js';
+import { handle as handleBergerKiApi, morgenLauf as bergerKiMorgenLauf } from './berger-ki/worker.js';
 import { rollenPruefung, bergerKiRolle } from './berger-ki/zugang.js';
 
 const DEFAULT_ALLOWED_ORIGINS = [
@@ -6970,6 +6970,41 @@ async function runJarvisWorkerHealthCheck(env) {
 // Eigene CORS-Behandlung (Authorization-Header), deshalb VOR dem normalen
 // OPTIONS/APP_SECRET-Ablauf in fetch() abgezweigt.
 // ---------------------------------------------------------------------------
+/** Einstellungen für die Berger-KI-API (gemeinsam für fetch und den Cron-Lauf). */
+function bergerKiEnv(env, serviceAccount) {
+  return {
+    ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
+    ALLOWED_ORIGINS: env.ALLOWED_ORIGINS,
+    MODEL_ID: env.BERGER_KI_MODEL_ID || env.MODEL_ID,
+    FIREBASE_PROJECT_ID: serviceAccount?.project_id || 'neuverdrahtet-verwaltung',
+    FIREBASE_SERVICE_ACCOUNT_JSON: env.FIREBASE_SERVICE_ACCOUNT_JSON,
+    // Abos + VAPID-Schlüssel: Sammlung ohne Regel in firestore.rules -> für Apps gesperrt
+    PUSH_SAMMLUNG: 'bergerKiIntern',
+    PUSH_KONTAKT: 'https://neuverdrahtet.com',
+    FIRESTORE_SAMMLUNG: 'bergerKi',
+    GEMEINSAMER_BESTAND: 'gemeinsam',
+    KONTEN_SAMMLUNG: 'bergerKiKonten',
+    LINK_SAMMLUNG: 'bergerKiLinks',
+    TERMIN_SAMMLUNG: 'bergerKiTermine',
+    // Online bezahlen: Stripe-Schlüssel des Betriebs liegt in PUSH_SAMMLUNG (gesperrt)
+    RECHNUNG_SAMMLUNG: 'bergerKiRechnungen',
+    PORTAL_SAMMLUNG: 'bergerKiPortale',
+  };
+}
+
+/** Guten-Morgen-Übersicht der Berger KI: im täglichen Cron-Lauf (05:00 UTC = 6/7 Uhr in Berlin). */
+async function runBergerKiMorgen(env) {
+  try {
+    let serviceAccount = null;
+    try { serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON || 'null'); } catch { serviceAccount = null; }
+    if (!serviceAccount) return;
+    const r = await bergerKiMorgenLauf(bergerKiEnv(env, serviceAccount));
+    console.log('Berger KI Guten Morgen:', JSON.stringify(r));
+  } catch (err) {
+    console.warn('Berger KI Guten Morgen:', err?.message || err);
+  }
+}
+
 async function handleBergerKi(request, env) {
   let serviceAccount = null;
   try { serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON || 'null'); } catch { serviceAccount = null; }
@@ -7000,30 +7035,14 @@ async function handleBergerKi(request, env) {
     if (!rolle) return null;
     return { bestand: 'gemeinsam', rolle, mitarbeiterId: konto?.mitarbeiterId || werkora?.mitarbeiterId || '' };
   };
-  return handleBergerKiApi(request, {
-    ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
-    ALLOWED_ORIGINS: env.ALLOWED_ORIGINS,
-    MODEL_ID: env.BERGER_KI_MODEL_ID || env.MODEL_ID,
-    FIREBASE_PROJECT_ID: serviceAccount?.project_id || 'neuverdrahtet-verwaltung',
-    FIREBASE_SERVICE_ACCOUNT_JSON: env.FIREBASE_SERVICE_ACCOUNT_JSON,
-    // Abos + VAPID-Schlüssel: Sammlung ohne Regel in firestore.rules -> für Apps gesperrt
-    PUSH_SAMMLUNG: 'bergerKiIntern',
-    PUSH_KONTAKT: 'https://neuverdrahtet.com',
-    FIRESTORE_SAMMLUNG: 'bergerKi',
-    GEMEINSAMER_BESTAND: 'gemeinsam',
-    KONTEN_SAMMLUNG: 'bergerKiKonten',
-    LINK_SAMMLUNG: 'bergerKiLinks',
-    TERMIN_SAMMLUNG: 'bergerKiTermine',
-    // Online bezahlen: Stripe-Schlüssel des Betriebs liegt in PUSH_SAMMLUNG (gesperrt)
-    RECHNUNG_SAMMLUNG: 'bergerKiRechnungen',
-    PORTAL_SAMMLUNG: 'bergerKiPortale',
-  }, { pruefeZugang, praefix: '/berger-ki', pushKonto });
+  return handleBergerKiApi(request, bergerKiEnv(env, serviceAccount), { pruefeZugang, praefix: '/berger-ki', pushKonto });
 }
 
 export default {
   /** Cloudflare Cron Trigger - siehe Dashboard -> dieser Worker -> Settings -> Triggers -> Cron Triggers. */
   async scheduled(event, env, ctx) {
     ctx.waitUntil(runTagescheck(env));
+    ctx.waitUntil(runBergerKiMorgen(env)); // Berger KI: Guten-Morgen-Push (nur an Geräte, die es eingeschaltet haben)
     // Läuft bewusst im selben (einzigen) Cron-Trigger statt mit einem
     // zweiten eigenen Trigger - Cloudflare Workers Free begrenzt Cron-
     // Trigger auf 5 PRO ACCOUNT (nicht pro Worker), ein zweiter Trigger

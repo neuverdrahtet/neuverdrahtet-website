@@ -14,7 +14,8 @@ import { meldung, MELDUNG_ARTEN, meldungPush, stempelQrLesen } from './baustelle
 import { starteScanner, kameraMoeglich } from './scan.js';
 import { markiereFoto } from './markieren.js';
 import { online, istAusstehend, istNetzFehler } from './offline.js';
-import { pushMelde, oeffnePushEinstellungen } from './push.js';
+import { pushMelde, oeffnePushEinstellungen, morgenAbgleich } from './push.js';
+import { morgenPlanMitarbeiter } from './start.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, CHAT_SAMMLUNG } from './chat.js';
 import { oeffneChat } from './chat-ansicht.js';
 import { FAHRT_ARTEN, FAHRT_ART_NAME, fahrt, fahrtenVon, naechsterKmStand, fahrtVorschlaege } from './fahrtenbuch.js';
@@ -305,6 +306,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
     .sort((a, b) => String(a.start).localeCompare(String(b.start))).slice(0, 10);
   const bTitel = Object.fromEntries(baustellen.map((b) => [b.id, b.titel]));
   const stopps = stoppsHeute({ termine, baustellen, heute });
+  if (eigen) morgenAbgleich(morgenPlanMitarbeiter({ termine, baustellen, vorname: String(name || '').trim().split(/\s+/)[0] || '', heute }), heute);
   const tourLinks = mapsLinks('', stopps.map((s) => s.adresse));
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}
     ${uwOffen.length ? `<div class="karte uw-offen"><p style="margin:0 0 6px"><b>🦺 ${esc(tx('Unterweisungen'))}</b> <span class="marke warn">${esc(tx('{n} offen', { n: uwOffen.length }))}</span></p>${uwOffen.map((u) => `<a class="zeile" href="#/unterweisung/${encodeURIComponent(u.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(u.titel)}</span><span class="zeile-sub">${esc(formatDatum(u.datum))} · ${esc(tx('Bitte lesen und unterschreiben'))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}

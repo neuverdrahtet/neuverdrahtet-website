@@ -15,6 +15,7 @@ const TEXTE = {
   einplanung: ['Ich wurde eingeplant', 'Neuer oder geänderter Termin für mich'],
   chat: ['Chat-Nachrichten', 'Neue Nachricht zu einer Baustelle (Büro ↔ Team)'],
   aufgabe: ['Mir wurde eine Aufgabe zugewiesen', 'Jemand im Büro weist dir eine Aufgabe zu'],
+  morgen: ['Guten Morgen', 'Jeden Morgen gegen 6 Uhr (Sommerzeit 7 Uhr): deine Termine und was ansteht'],
 };
 
 const istIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -140,4 +141,24 @@ export async function oeffnePushEinstellungen() {
     toast(tx('Benachrichtigungen aus.'), 'ok');
     schliesseSheet();
   });
+}
+
+/**
+ * Guten-Morgen-Übersicht der nächsten Tage beim Server ablegen (der verschickt sie
+ * morgens). Nur mit Push-Abo auf diesem Gerät, nur bei Änderungen, Fehler still.
+ */
+export async function morgenAbgleich(tage, heute) {
+  try {
+    if (DEMO_MODUS || !('serviceWorker' in navigator) || typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+    const sub = await (await registrierung()).pushManager.getSubscription();
+    if (!sub) return false;
+    const schluessel = `${heute}|${JSON.stringify(tage)}`;
+    if (localStorage.getItem('kk-morgen') === schluessel) return false;
+    await ki.push.morgen({ heute, tage });
+    localStorage.setItem('kk-morgen', schluessel);
+    return true;
+  } catch (err) {
+    console.warn('Guten-Morgen-Übersicht:', err?.message || err);
+    return false;
+  }
 }

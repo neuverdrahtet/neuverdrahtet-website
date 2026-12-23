@@ -1448,6 +1448,51 @@ a.kachel:hover { box-shadow: 0 0 0 1.5px var(--akzent), var(--schatten); }
   .th-label { width: 100%; }
 }
 
+/* „Noch frei“ antippen */
+.th-knopf { border: 1px dashed var(--akzent); color: inherit; font: inherit; font-size: 13.5px; cursor: pointer; }
+.th-knopf:hover, .th-knopf:focus-visible { background: var(--akzent-hell); }
+.th-knopf small { color: var(--akzent); font-weight: 700; }
+.th-tipp { margin-left: 2px; }
+
+/* Jahresziel */
+.jahresziel-karte { padding: 4px 16px 16px; margin: 0 0 14px; }
+.jahresziel-karte .label { margin-left: 0; margin-right: 0; }
+.jz-kopf { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 2px 0 10px; }
+.jz-kopf b { font-size: 26px; letter-spacing: -.01em; }
+.jz-balken { position: relative; height: 12px; border-radius: 99px; background: var(--linie); overflow: visible; }
+.jz-balken span { display: block; height: 100%; border-radius: 99px; background: var(--akzent); }
+.jz-balken i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 2px; opacity: .7; }
+.jz-text { margin: 12px 0 6px; }
+.jz-gut, .jz-hinten { display: inline-block; margin-left: 6px; font-size: 13px; font-weight: 600; padding: 1px 8px; border-radius: 99px; }
+.jz-gut { background: #dcfce7; color: #166534; }
+.jz-hinten { background: #fef3c7; color: #92400e; }
+html.dunkel .jz-gut { background: #14301f; color: #93d8ab; }
+html.dunkel .jz-hinten { background: #362c12; color: #f2d48f; }
+
+/* Startseite anpassen */
+.start-anpassen { display: block; margin: 4px auto 18px; color: var(--mute); }
+.sa-zeile { gap: 6px; }
+.sa-zeile .rund:disabled { opacity: .35; }
+
+/* E-Rechnung lesbar */
+.er-details { margin: 0 0 12px; border: 1px solid var(--linie); border-radius: 14px; background: var(--karte); }
+.er-details > summary { cursor: pointer; padding: 12px 14px; font-weight: 600; list-style: none; }
+.er-details > summary::-webkit-details-marker { display: none; }
+.er-details[open] > summary { border-bottom: 1px solid var(--linie); }
+.er-blatt { padding: 14px; font-size: 14px; }
+.er-titel { margin: 0 0 10px; }
+.er-kopf { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 12px; }
+.er-kopf > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.er-daten { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 12px; }
+.er-daten span { display: flex; flex-direction: column; }
+.er-pos { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 10px; }
+.er-pos th { text-align: left; font-weight: 600; color: var(--mute); border-bottom: 1px solid var(--linie); padding: 6px 4px; }
+.er-pos td { border-bottom: 1px solid var(--linie); padding: 6px 4px; vertical-align: top; }
+.er-pos .r { text-align: right; white-space: nowrap; }
+.er-summe { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; justify-items: end; margin: 6px 0 10px; }
+.er-summe > span { justify-self: end; color: var(--mute); }
+@media (max-width: 520px) { .er-kopf { grid-template-columns: 1fr; } .er-pos th:nth-child(3), .er-pos td:nth-child(3) { display: none; } }
+
 /* ---------------------------------------------------------------------------
    Große Bildschirme (z. B. 27"/32" mit 1440p oder 4K bei 100 %): alles
    gleichmäßig vergrößern, damit Schrift und Abstände so wirken wie auf einem
@@ -1467,3 +1512,62 @@ html { zoom: var(--z); }
 @media (min-width: 1400px) {
   .start-raster { grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); gap: 0 30px; }
 }
+
+/* ---------------------------------------------------------------------------
+   Dunkler Modus: automatisch nach Systemeinstellung, oder fest über
+   Konto › Darstellung (html[data-thema] = hell | dunkel, gesetzt von app.js).
+   Papierflächen (Unterschrift, Briefkopf, Zeichnungen, Pläne) bleiben weiß.
+--------------------------------------------------------------------------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-thema="hell"]) {
+    --bg: #121615; --karte: #1b201e; --text: #e7ebe8; --mute: #9aa39e; --linie: #2e3633;
+    --akzent: #2b8c83; --akzent-hell: #183a37; --rot: #f07167; --gold: #e0b157;
+    --schatten: 0 1px 2px rgba(0, 0, 0, .45), 0 6px 20px rgba(0, 0, 0, .35);
+    color-scheme: dark;
+  }
+}
+:root[data-thema="dunkel"] {
+  --bg: #121615; --karte: #1b201e; --text: #e7ebe8; --mute: #9aa39e; --linie: #2e3633;
+  --akzent: #2b8c83; --akzent-hell: #183a37; --rot: #f07167; --gold: #e0b157;
+  --schatten: 0 1px 2px rgba(0, 0, 0, .45), 0 6px 20px rgba(0, 0, 0, .35);
+  color-scheme: dark;
+}
+/* Ab hier: html.dunkel (von app.js gesetzt, folgt Einstellung und System) */
+html.dunkel a, html.dunkel .chip, html.dunkel .text-knopf, html.dunkel .tabbar a.aktiv { color: #74cbc1; }
+html.dunkel .chip.aktiv { background: #c2453a; color: #fff; }
+html.dunkel .chip.grau { color: var(--text); }
+html.dunkel .btn, html.dunkel .tabbar .tab-neu { color: #fff; }
+html.dunkel .btn.sekundaer { color: var(--text); }
+html.dunkel .tabbar { background: rgba(27, 32, 30, .92); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+html.dunkel .sheet-bg { background: rgba(0, 0, 0, .6); }
+html.dunkel .toast { background: #2e3633; color: var(--text); }
+html.dunkel .karte-flaeche { background: #1f2624; }
+html.dunkel .kf-kachel { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.7); }
+/* Hinweise und Marken: gelb, rot, grün, blau, grau, orange */
+html.dunkel .hinweis-band, html.dunkel .pos-annahme, html.dunkel .marke, html.dunkel .netz-hinweis.offline, html.dunkel .frist-datum.warn,
+html.dunkel .aufgabe-einbehalt .aufgabe-icon, html.dunkel .aufgabe-nachfassen .aufgabe-icon, html.dunkel .kap-mittel { background: #362c12; color: #f2d48f; border-color: #5a4a1c; }
+html.dunkel .btn.gefahr, html.dunkel .status-abgelehnt, html.dunkel .zahl-status.warn, html.dunkel .marke.rot, html.dunkel .aufgabe-mahnen .aufgabe-icon,
+html.dunkel .aufgabe-mangel .aufgabe-icon, html.dunkel .pr-marke.mangel, html.dunkel .frist-datum.rot, html.dunkel .kap-ueber { background: #3b1e1c; color: #f5a59d; }
+html.dunkel .status-angenommen, html.dunkel .status-bezahlt, html.dunkel .marke.ok, html.dunkel .zahl-status.ok, html.dunkel .pr-marke.ok,
+html.dunkel .hinweis-band.ok, html.dunkel .summe-box, html.dunkel .kap-frei { background: #14301f; color: #93d8ab; border-color: #1f4a30; }
+html.dunkel .status-versendet, html.dunkel .status-berechnet, html.dunkel .netz-hinweis, html.dunkel .pos-variante-text { background: #18263f; color: #a3c0f3; border-color: #26395c; }
+html.dunkel .marke.grau, html.dunkel .pr-marke.offen, html.dunkel .wahl-marke, html.dunkel .liq-posten, html.dunkel .plan-mini, html.dunkel .mappe-foto > span { background: #262c2a; color: #b7beba; }
+html.dunkel .hinweis-band.warn, html.dunkel .tour-punkt.knapp, html.dunkel .marke.warn, html.dunkel .summe-box.warn, html.dunkel .kap-voll { background: #3a2414; color: #f3bb8c; border-color: #5c3a20; }
+html.dunkel .chat-msg.buero:not(.eigen) { background: #2a2617; }
+/* Eingabefelder mit fester weißer Fläche */
+html.dunkel .pr-punkt select, html.dunkel .foto-knopf, html.dunkel .tour-kopf select, html.dunkel .regie-zeile input, html.dunkel .plan-zeile input, html.dunkel .bs-teil,
+html.dunkel .bs-teil-kopf select, html.dunkel .bs-teil-kopf input, html.dunkel .bs-teil-werte input { background: var(--karte); color: var(--text); border-color: var(--linie); }
+/* Textfarben, die auf dunklem Grund zu dunkel sind */
+html.dunkel .nt-angenommen, html.dunkel .quelle-zeile small.quote.gut, html.dunkel .pv-angebot b.ok, html.dunkel .ma-zeile.erledigt b, html.dunkel .zahl.gruen { color: #7fd19c; }
+html.dunkel .zahl.rot { color: #f5a59d; }
+html.dunkel .zahl.gelb { color: #f2c36b; }
+html.dunkel .bs-hinweis { color: #93b4f5; }
+/* Papierflächen bleiben hell, Text darauf dunkel */
+html.dunkel .unterschrift-feld, html.dunkel .sig-vorschau, html.dunkel .logo-papier, html.dunkel .vp-zeichnung, html.dunkel .uw-sig, html.dunkel .plan-rahmen { color: #1d2321; }
+html.dunkel .pt-eintrag { background: var(--karte); }
+html.dunkel .kap-name { background: var(--bg); }
+html.dunkel .kennzahlen .zahl.rot, html.dunkel .kachel.warn b, html.dunkel .nt-abgelehnt, html.dunkel .sk-meldung.mangel, html.dunkel .link-btn, html.dunkel .betrag.minus,
+html.dunkel .kap-konflikt, html.dunkel .quelle-zeile small.quote.schwach, html.dunkel .mengen-zeile .rot, html.dunkel .zeile b.rot, html.dunkel .sf-ueber td, html.dunkel .gefahr-text { color: #f5a59d; }
+html.dunkel .kennzahlen .zahl.warn, html.dunkel .einheit-warn, html.dunkel .sk-meldung.hinweis, html.dunkel .bs-hinweis.warn, html.dunkel .mengen-warn .zeile-sub { color: #f2c36b; }
+html.dunkel .pos-variante .pos-kopf > span:last-child { color: var(--mute); }
+html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); }
