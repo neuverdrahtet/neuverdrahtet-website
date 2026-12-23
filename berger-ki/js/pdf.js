@@ -2307,3 +2307,124 @@ export async function leitungsbedarfPdf({ projekt, r, betrieb, kunde, preise = {
   }
   return { blob: await fertig(doc, betrieb), dateiname: `Leitungsbedarf_${dateiTeil(anzeigeTitel(p)).slice(0, 40)}.pdf` };
 }
+
+/** Formen aus verteilerplaner.js (rect/line/text in Pixeln) ins PDF zeichnen. */
+function zeichneFormen(doc, { w, h, formen }, x0, y0, maxB, maxH) {
+  const s = Math.min(maxB / w, maxH / h);
+  const pt = s * 72 / 25.4;
+  for (const f of formen) {
+    if (f.t === 'rect') {
+      const fill = f.fill && f.fill !== 'none';
+      const stroke = f.stroke !== 'none';
+      if (fill) doc.setFillColor(f.fill);
+      if (stroke) doc.setDrawColor(f.stroke || '#000000');
+      doc.setLineWidth(0.8 * s).setLineDashPattern(f.dash ? [3 * s, 2 * s] : [], 0);
+      const art = fill && stroke ? 'FD' : fill ? 'F' : 'S';
+      if (f.r) doc.roundedRect(x0 + f.x * s, y0 + f.y * s, f.w * s, f.h * s, f.r * s, f.r * s, art);
+      else doc.rect(x0 + f.x * s, y0 + f.y * s, f.w * s, f.h * s, art);
+      doc.setLineDashPattern([], 0);
+    } else if (f.t === 'line') {
+      doc.setDrawColor('#111827').setLineWidth((f.w || 1) * s).line(x0 + f.x1 * s, y0 + f.y1 * s, x0 + f.x2 * s, y0 + f.y2 * s);
+    } else {
+      doc.setFont('helvetica', f.bold ? 'bold' : 'normal').setFontSize(f.s * pt).setTextColor(f.color || '#111827');
+      const x = x0 + f.x * s;
+      const y = y0 + f.y * s;
+      if (f.rot) {
+        // SVG rotate(-90) mit text-anchor end: Text endet am Punkt und läuft nach oben
+        const len = doc.getTextWidth(f.text);
+        const start = f.anchor === 'end' ? len : f.anchor === 'middle' ? len / 2 : 0;
+        doc.text(f.text, x, y + start, { angle: 90 });
+      } else {
+        doc.text(f.text, x, y, { align: f.anchor === 'middle' ? 'center' : f.anchor === 'end' ? 'right' : 'left' });
+      }
+    }
+  }
+  doc.setTextColor(0).setDrawColor(0);
+  return h * s;
+}
+
+/** Verteiler- und Zählerschrankplanung: Ansichten, Schaltpläne, Legenden, Stückliste. */
+export async function verteilerplanPdf({ projekt, plan, betrieb, kunde, preise = {} }) {
+  const vp = await import('./verteilerplaner.js');
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await mitEingebettetenSchriften(doc);
+  const p = projekt || { ergebnis: { betreff: 'Verteilerplanung' } };
+  const o = plan.optionen;
+  const titelZeile = (titel, quer = false) => {
+    if (titel) doc.setFont('helvetica', 'bold').setFontSize(13).setTextColor(...dunkel).text(titel, RAND, 16);
+    doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(...grau).text([betrieb.firmenname, p.ergebnis?.betreff || anzeigeTitel(p), formatDatum(new Date().toISOString().slice(0, 10))].filter(Boolean).join(' · '), quer ? 277 : RAND + BREITE, 16, { align: 'right' });
+    doc.setTextColor(0);
+  };
+  // Seite 1: Übersicht und Zählerschrank
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = baustellenKopf(doc, { titel: 'Verteiler- und Zählerschrankplanung', projekt: p, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Zählerschrank', plan.zaehlerschrank.text]] });
+  const zs = plan.orte.find((x) => x.art === 'zs');
+  doc.autoTable({
+    startY: y,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Standort', 'Zuleitung', 'Reihen', 'Stromkreise', 'TE belegt']],
+    body: plan.orte.map((x) => [x.art === 'zs' ? 'Zählerschrank (Verteilerfeld)' : x.name, x.zuleitung, `${x.reihen.length} × ${o.teReihe} TE`, String(x.kreise.length), `${x.teBelegt} von ${x.teGesamt}`]),
+    theme: 'plain',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.6 },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+  });
+  y = doc.lastAutoTable.finalY + 6;
+  doc.setFontSize(8.5).setTextColor(...grau).text(doc.splitTextToSize(`Außenleiter einphasige Kreise: ${plan.orte.map((x) => `${x.name} L1 ${x.aussenleiter[0]} / L2 ${x.aussenleiter[1]} / L3 ${x.aussenleiter[2]}`).join(' · ')}. Folgeseiten: Ansichten, Übersichtsschaltpläne, Legende und Stückliste.`, BREITE), RAND, y);
+  fusszeile(doc, betrieb, RAND, grau);
+  doc.addPage('a4', 'landscape');
+  titelZeile('Ansicht Zählerschrank', true);
+  zeichneFormen(doc, vp.zaehlerschrankAnsicht(plan.zaehlerschrank, zs, o), RAND, 22, 257, 180);
+  for (const ort of plan.orte.filter((x) => x.art === 'uv')) {
+    doc.addPage('a4', 'portrait');
+    titelZeile(`Ansicht ${ort.name}`);
+    zeichneFormen(doc, vp.verteilerAnsicht(ort, o), RAND, 24, BREITE, 240);
+    fusszeile(doc, betrieb, RAND, grau);
+  }
+  // Schaltpläne quer
+  for (const ort of plan.orte.filter((x) => x.kreise.length)) {
+    doc.addPage('a4', 'landscape');
+    titelZeile('', true);
+    zeichneFormen(doc, vp.schaltplan(ort, o), RAND, 22, 257, 178);
+  }
+  // Legenden
+  doc.addPage('a4', 'portrait');
+  titelZeile('Legende und Stromkreisliste');
+  y = 26;
+  for (const ort of plan.orte.filter((x) => x.kreise.length)) {
+    doc.autoTable({
+      startY: y,
+      margin: { left: RAND, right: RAND, bottom: 28 },
+      head: [[{ content: `${ort.name} · ${ort.reihen.length} Reihen à ${o.teReihe} TE · Zuleitung ${ort.zuleitung}`, colSpan: 6, styles: { fillColor: [243, 244, 246], textColor: 0 } }], ['Kennz.', 'Stromkreis', 'Schutz', 'FI', 'Phase', 'Leitung']],
+      body: ort.kreise.map((k) => [k.kennz, k.bezeichnung, k.schutz, k.fi || '–', k.phase, k.leitung]),
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.5, lineColor: [200, 200, 200], lineWidth: 0.2, textColor: 0 },
+      headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+      columnStyles: { 0: { cellWidth: 16, fontStyle: 'bold' }, 2: { cellWidth: 16 }, 3: { cellWidth: 16 }, 4: { cellWidth: 16 }, 5: { cellWidth: 32 } },
+      didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+    });
+    y = doc.lastAutoTable.finalY + 8;
+  }
+  // Stückliste
+  const mitPreis = plan.material.some((m) => preise[m.bezeichnung] > 0);
+  doc.autoTable({
+    startY: y,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Menge', 'Stückliste', ...(mitPreis ? ['Einzelpreis', 'Betrag'] : [])]],
+    body: plan.material.map((m) => [`${m.menge} ${m.einheit}`, m.bezeichnung, ...(mitPreis ? [preise[m.bezeichnung] > 0 ? formatEuro(preise[m.bezeichnung]) : '', preise[m.bezeichnung] > 0 ? formatEuro(Math.round(m.menge * preise[m.bezeichnung] * 100) / 100) : ''] : [])]),
+    theme: 'plain',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.5 },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 20 }, 2: { halign: 'right', cellWidth: 26 }, 3: { halign: 'right', cellWidth: 26 } },
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+  y = doc.lastAutoTable.finalY + 6;
+  doc.setFontSize(8).setTextColor(...grau);
+  for (const t of [...plan.hinweise, 'Planungshilfe: Zählerschrank vereinfacht nach VDE-AR-N 4100. Selektivität, Kurzschlussfestigkeit, Strombelastbarkeit, Herstellervorgaben und die TAB des Netzbetreibers sind gesondert zu prüfen.']) {
+    const z = doc.splitTextToSize(t, BREITE);
+    if (y + z.length * 3.8 > 268) { doc.addPage('a4', 'portrait'); fusszeile(doc, betrieb, RAND, grau); y = 20; }
+    doc.text(z, RAND, y);
+    y += z.length * 3.8 + 1.5;
+  }
+  return { blob: await fertig(doc, betrieb), dateiname: `Verteilerplanung_${dateiTeil(anzeigeTitel(p)).slice(0, 40)}.pdf` };
+}
