@@ -35,6 +35,27 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const grenzen = { monteure: [0, 200], lohn: [0, 500], wochenstunden: [1, 80], arbeitstage: [1, 7], urlaub: [0, 100], feiertage: [0, 30], krank: [0, 200],
   unproduktiv: [0, 90], lohnnebenkosten: [0, 150], inhaberStunden: [0, 4000], wagnis: [0, 100], gewinn: [0, 200], materialgemeinkosten: [0, 200] };
 
+/** Lohngruppen: Anzahl und Stundenlohn je Gruppe → Monteure und gewichteter Mittellohn. */
+export const LOHNGRUPPEN = [
+  ['meister', 'Meister'],
+  ['geselle', 'Geselle'],
+  ['helfer', 'Helfer'],
+  ['azubi', 'Azubi'],
+];
+const LG_NAME = Object.fromEntries(LOHNGRUPPEN);
+
+/** Lohngruppen aus gespeichertem Stand (Liste) oder Formular (lg_<id>_anzahl / lg_<id>_lohn). */
+function lohngruppenAus(e = {}) {
+  const gespeichert = Array.isArray(e.lohngruppen) ? Object.fromEntries(e.lohngruppen.map((g) => [g.id, g])) : {};
+  return LOHNGRUPPEN.map(([id, name]) => {
+    const anzahl = zahl(e[`lg_${id}_anzahl`] ?? gespeichert[id]?.anzahl, 0);
+    const lohn = zahl(e[`lg_${id}_lohn`] ?? gespeichert[id]?.lohn, 0);
+    if (anzahl < 0 || anzahl > 200) throw new Error(`${name}: Anzahl zwischen 0 und 200.`);
+    if (lohn < 0 || lohn > 500) throw new Error(`${name}: Stundenlohn zwischen 0 und 500 €.`);
+    return { id, name, anzahl: Math.round(anzahl * 10) / 10, lohn: r2(lohn) };
+  });
+}
+
 /** Eingabe der Gemeinkosten und Inhaber-Stunden: pro Monat (× 12) oder pro Jahr. */
 export const ZEITRAEUME = { monat: { titel: 'pro Monat', faktor: 12, kurz: 'Monat' }, jahr: { titel: 'pro Jahr', faktor: 1, kurz: 'Jahr' } };
 export const zeitraumVon = (e) => (e?.zeitraum === 'monat' ? 'monat' : 'jahr');
@@ -73,7 +94,40 @@ export function vsEingabe(e = {}) {
   }
   raus.gemeinkosten = gk;
   raus.zeitraum = zeitraumVon(e);
+  // Mit Lohngruppen: Monteure = Summe der Anzahl, Lohn = nach Köpfen gewichteter Mittellohn
+  const mit = e.mitLohngruppen === true || e.mitLohngruppen === 'on' || e.mitLohngruppen === 'true';
+  if (mit) {
+    const gruppen = lohngruppenAus(e);
+    const aktiv = gruppen.filter((g) => g.anzahl > 0);
+    if (!aktiv.length) throw new Error('Bitte bei mindestens einer Lohngruppe die Anzahl eintragen.');
+    if (aktiv.some((g) => !(g.lohn > 0))) throw new Error(`${aktiv.find((g) => !(g.lohn > 0)).name}: bitte den Stundenlohn eintragen.`);
+    const koepfe = aktiv.reduce((n, g) => n + g.anzahl, 0);
+    raus.mitLohngruppen = true;
+    raus.lohngruppen = gruppen.filter((g) => g.anzahl > 0 || g.lohn > 0);
+    raus.monteure = Math.round(koepfe * 10) / 10;
+    raus.lohn = r2(aktiv.reduce((n, g) => n + g.anzahl * g.lohn, 0) / koepfe);
+  } else {
+    // Werte merken, auch wenn gerade ohne Lohngruppen gerechnet wird
+    try {
+      const g = lohngruppenAus(e).filter((x) => x.anzahl > 0 || x.lohn > 0);
+      if (g.length) raus.lohngruppen = g;
+    } catch { /* ungültige Gruppenwerte stören die einfache Rechnung nicht */ }
+  }
   return raus;
+}
+
+/**
+ * Kostensatz je Lohngruppe (ohne Wagnis und Gewinn): Lohnkosten der Gruppe
+ * auf ihre verrechenbaren Stunden plus Gemeinkosten je verrechenbare Stunde
+ * des Betriebs. Für den Bausteinrechner.
+ */
+function lohngruppenSaetze(e, { bezahlt, produktivJe, produktiv, gemeinkosten }) {
+  if (!e.mitLohngruppen || !(produktivJe > 0) || !(produktiv > 0)) return [];
+  const zuschlag = (1 + e.wagnis / 100) * (1 + e.gewinn / 100);
+  return e.lohngruppen.filter((g) => g.anzahl > 0).map((g) => {
+    const kostensatz = (g.lohn * bezahlt * (1 + e.lohnnebenkosten / 100)) / produktivJe + gemeinkosten / produktiv;
+    return { id: g.id, name: g.name || LG_NAME[g.id] || g.id, anzahl: g.anzahl, lohn: g.lohn, kostensatz: r2(kostensatz), satz: r2(kostensatz * zuschlag) };
+  });
 }
 
 /**
@@ -113,6 +167,7 @@ export function verrechnungssatz(eingabe = {}) {
     selbstkosten: r2(selbstkosten), satz: r2(satz), satzGerundet: Math.ceil(satz * 2) / 2,
     materialaufschlag: Math.round(materialaufschlag * 10) / 10,
     umsatzZiel: r2(satz * produktiv),
+    ...(e.mitLohngruppen ? { mittellohn: e.lohn, lohngruppen: lohngruppenSaetze(e, { bezahlt, produktivJe, produktiv, gemeinkosten }) } : {}),
   };
 }
 

@@ -49,6 +49,8 @@ export function brEingabe(e = {}) {
     raus[k] = n;
   }
   raus.personen = Math.round(raus.personen);
+  // Lohngruppe aus dem Stundensatz-Rechner (Kostensatz kommt von dort)
+  if (e.lohngruppe) raus.lohngruppe = txt(e.lohngruppe, 30);
   raus.material = (Array.isArray(e.material) ? e.material : [])
     .map((m) => ({ bezeichnung: txt(m.bezeichnung, 200), menge: zahl(m.menge, 1), einheit: txt(m.einheit, 12) || 'Stk.', ek: zahl(m.ek, 0) }))
     .filter((m) => m.bezeichnung || m.ek > 0)
@@ -133,4 +135,71 @@ export function bausteinAusRechnung(r, { titel, einheit = 'Stk.', gruppe = '' } 
   if (r.sonstiges > 0) teile.push({ art: 'sonstiges', bezeichnung: n > 1 ? 'Entsorgung (anteilig)' : 'Entsorgung', menge: 1, einheit: 'psch.', preis: r2((r.sonstiges * z) / n) });
   if (!teile.length) throw new Error('Nichts zu übernehmen – bitte Arbeitszeit oder Material eintragen.');
   return { titel: txt(titel, 120), einheit: txt(einheit, 12) || 'Stk.', gruppe: txt(gruppe, 60), teile };
+}
+
+// ---------------------------------------------------------------------------
+// Bausteine sammelweise neu kalkulieren: alle mit dem Rechner erstellten
+// Bausteine (b.kalkulation) mit den aktuellen Zuschlägen und – wo eine
+// Artikelnummer hinterlegt ist – den aktuellen Einkaufspreisen.
+// ---------------------------------------------------------------------------
+export const BR_ZUSCHLAEGE = { kostensatz: 'Kostensatz Lohn', kmSatz: 'Kosten je km', mgk: 'Materialgemeinkosten', wagnis: 'Wagnis', gewinn: 'Gewinn' };
+
+/**
+ * Neue Kalkulation eines Bausteins. vorgaben = { kostensatz, kmSatz, mgk, wagnis, gewinn }
+ * (fehlende bleiben wie im Baustein), artikel(m) → { ek } | null für Material mit
+ * Artikelnummer, preisVon(b) → aktueller Preis je Einheit (bausteinPreis).
+ * Liefert null für Bausteine ohne Rechner-Kalkulation.
+ */
+export function bausteinNeuKalkulation(b, { vorgaben = {}, artikel = null, ekAktualisieren = true, preisVon = null, steuersatz = 19, kostensatzFuer = null } = {}) {
+  if (!b?.kalkulation) return null;
+  const k = b.kalkulation;
+  const zuschlagAenderungen = [];
+  const neu = { ...k };
+  // Bausteine mit Lohngruppe nehmen den aktuellen Kostensatz ihrer Gruppe
+  const gruppe = k.lohngruppe && kostensatzFuer ? kostensatzFuer(k.lohngruppe) : null;
+  for (const f of Object.keys(BR_ZUSCHLAEGE)) {
+    const wert = f === 'kostensatz' && gruppe ? gruppe.kostensatz : (vorgaben[f] === undefined || vorgaben[f] === null || vorgaben[f] === '' ? null : zahl(vorgaben[f], k[f]));
+    if (wert === null) continue;
+    if (zahl(k[f], BR_STANDARD[f]) !== wert) zuschlagAenderungen.push({ feld: f, name: f === 'kostensatz' && gruppe ? `Kostensatz ${gruppe.name}` : BR_ZUSCHLAEGE[f], alt: zahl(k[f], BR_STANDARD[f]), neu: wert });
+    neu[f] = wert;
+  }
+  const lohngruppeFehlt = !!k.lohngruppe && !!kostensatzFuer && !gruppe;
+  const ekAenderungen = [];
+  neu.material = (k.material || []).map((m) => {
+    if (!ekAktualisieren || !m.artikelNr || !artikel) return { ...m };
+    const a = artikel(m);
+    if (!a || !(a.ek > 0)) return { ...m };
+    const ek = r4(a.ek);
+    if (Math.abs(ek - zahl(m.ek, 0)) >= 0.005) ekAenderungen.push({ bezeichnung: m.bezeichnung, alt: zahl(m.ek, 0), neu: ek });
+    return { ...m, ek };
+  });
+  try {
+    const r = bausteinRechnung(neu, { steuersatz });
+    const e = bausteinAusRechnung(r, { titel: b.titel, einheit: b.einheit, gruppe: b.gruppe });
+    const alt = preisVon ? preisVon(b) : null;
+    const neuPreis = preisVon ? preisVon({ ...b, teile: e.teile }) : r.jeEinheit;
+    const altPreis = alt ?? null;
+    return {
+      id: b.id, titel: b.titel, einheit: b.einheit || 'Stk.',
+      alt: altPreis, neu: neuPreis,
+      diff: altPreis == null ? null : r2(neuPreis - altPreis),
+      prozent: altPreis > 0 ? r2(((neuPreis - altPreis) / altPreis) * 100) : null,
+      eingabe: { ...r.eingabe, material: r.eingabe.material.map((m, i) => ({ ...m, ...(neu.material[i]?.artikelNr ? { artikelNr: neu.material[i].artikelNr, lieferant: neu.material[i].lieferant || '', ...(neu.material[i].lieferantId ? { lieferantId: neu.material[i].lieferantId } : {}) } : {}) })) },
+      teile: e.teile,
+      zuschlagAenderungen, ekAenderungen,
+      ...(gruppe ? { lohngruppe: gruppe.name } : {}),
+      ...(lohngruppeFehlt ? { hinweis: 'Lohngruppe nicht mehr im Stundensatz-Rechner – mit dem Kostensatz oben gerechnet' } : {}),
+      geaendert: Math.abs((neuPreis ?? 0) - (altPreis ?? 0)) >= 0.005 || zuschlagAenderungen.length > 0 || ekAenderungen.length > 0,
+    };
+  } catch (err) {
+    return { id: b.id, titel: b.titel, einheit: b.einheit || 'Stk.', fehler: err.message };
+  }
+}
+
+/** Alle Bausteine mit Rechner-Kalkulation, größte Preisänderung zuerst. */
+export function bausteineNeuKalkulieren(liste = [], opts = {}) {
+  return liste.filter((b) => b && !b._geloescht && b.kalkulation)
+    .map((b) => bausteinNeuKalkulation(b, opts))
+    .filter(Boolean)
+    .sort((a, b) => Math.abs(b.diff || 0) - Math.abs(a.diff || 0) || String(a.titel).localeCompare(String(b.titel), 'de'));
 }

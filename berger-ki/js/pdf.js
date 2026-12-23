@@ -7,6 +7,7 @@ import {
   aufmassPositionen, aufmassFormel, aufmassWert, aufmassMenge,
   steuerFuer, belegSteuer, steuerHinweis,
   VARIANTEN, variantenBetrag, variantenText, alternativBezug, variantenPositionen, summenMitWahl,
+  rabattVon, nachlassVon, skontoVon,
 } from './logik.js';
 import { planZeilen } from './zahlungsplan.js';
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
@@ -393,11 +394,12 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   };
   // Englisch: übersetzter Positionstext, falls vorhanden und aktuell
   const texteVon = (pos) => (en && posTextEn(pos)) || pos;
-  const posText = (pos) => { const x = texteVon(pos); return `${x.beschreibung ? `${x.bezeichnung}\n${x.beschreibung}` : x.bezeichnung}${variantenZeile(pos)}`; };
+  const rabattZeile = (pos) => (rabattVon(pos) ? `\n${tt(`abzgl. ${fM(rabattVon(pos))} % Rabatt`, `less ${fM(rabattVon(pos))}% discount`)}` : '');
+  const posText = (pos) => { const x = texteVon(pos); return `${x.beschreibung ? `${x.bezeichnung}\n${x.beschreibung}` : x.bezeichnung}${rabattZeile(pos)}${variantenZeile(pos)}`; };
   if (projekt.gaeb && !istAbschlag && detailgrad !== 'abschnitte') {
     // Leistungsverzeichnis (GAEB): Reihenfolge und Ordnungszahlen wie im LV
     let bereich = null;
-    positionen.forEach((pos) => {
+    positionen.filter((pos) => pos.art !== 'nachlass').forEach((pos) => {
       const b = pos.gaeb ? pos.bereich || '' : tt('Zusätzliche Leistungen', 'Additional work');
       if (b !== bereich) {
         bereich = b;
@@ -449,11 +451,15 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   if (y > 240) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = OBEN; }
   const s = summen(positionen, steuer);
   const bb = istRechnung ? belegBetraege(re) : null;
-  const sumZeilen = steuer.kleinunternehmer
+  // Nachlass aufs Ganze: Zwischensumme und Abzug über der Summe
+  const nl = nachlassVon(positionen);
+  const nlZeilen = nl ? [[tt('Zwischensumme netto', 'Subtotal (net)'), fE(nl.basis)], [en ? (nl.prozent ? `Discount ${fM(nl.prozent)}%` : 'Discount') : nl.label, fE(-nl.betrag)]] : [];
+  const sumZeilen = [...nlZeilen];
+  sumZeilen.push(...(steuer.kleinunternehmer
     ? [[tt('Gesamtbetrag', 'Total'), fE(s.netto)]]
     : steuer.steuerart === '13b'
       ? [[tt('Summe netto', 'Net total'), fE(s.netto)], [tt('Umsatzsteuer', 'VAT'), fE(0), tt('Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)', 'Reverse charge (Section 13b UStG)')], [istSchluss ? tt('Gesamtleistung netto', 'Total services, net') : tt('Gesamtbetrag netto', 'Total, net'), fE(s.netto)]]
-      : [[tt('Summe netto', 'Net total'), fE(s.netto)], [tt(`zzgl. ${fM(steuer.steuersatz)} % MwSt.`, `plus ${fM(steuer.steuersatz)}% VAT`), fE(s.steuer)], [istSchluss ? tt('Gesamtleistung', 'Total services') : tt('Gesamtbetrag', 'Total'), fE(s.brutto)]];
+      : [[tt('Summe netto', 'Net total'), fE(s.netto)], [tt(`zzgl. ${fM(steuer.steuersatz)} % MwSt.`, `plus ${fM(steuer.steuersatz)}% VAT`), fE(s.steuer)], [istSchluss ? tt('Gesamtleistung', 'Total services') : tt('Gesamtbetrag', 'Total'), fE(s.brutto)]]));
   // Schlussrechnung: Abschläge mit Netto und Steuer absetzen (§ 14 Abs. 5 UStG)
   const abzugZeilen = [];
   if (istSchluss || (istStorno && (re.abschlaege || []).length)) {
@@ -541,7 +547,10 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     else if (istRechnung) {
       if (onlineBezahlt) schluss.push(`The amount of ${fE(onlineBezahlt.betrag)} was paid online on ${fD(onlineBezahlt.datum)}. Thank you – there is nothing left to pay.`);
       else if (lastschrift) schluss.push(vorabInfoEn({ betrag: bb.zahlbetrag, faelligAm: re.faelligAm || re.datum, mandat: kunde.sepa, betrieb }));
-      else schluss.push(Number(re.zahlungszielTage) === 0
+      else if (skontoVon(re)) {
+        const sk = skontoVon(re);
+        schluss.push(`Please transfer the amount of ${fE(bb.zahlbetrag)} by ${fD(re.faelligAm)} to the account below, quoting invoice number ${re.nummer}. If paid by ${fD(sk.bis)}, you may deduct a ${fM(sk.prozent)}% early payment discount (${fE(sk.abzug)}) and transfer ${fE(sk.zahlbetrag)}.`);
+      } else schluss.push(Number(re.zahlungszielTage) === 0
         ? `Please transfer the amount of ${fE(bb.zahlbetrag)} immediately without deduction to the account below, quoting invoice number ${re.nummer}.`
         : `Please transfer the amount of ${fE(bb.zahlbetrag)} by ${fD(re.faelligAm)} without deduction to the account below, quoting invoice number ${re.nummer}.`);
       if (!steuer.kleinunternehmer && kunde && !kunde.firma) schluss.push('As a private individual, you are required to keep this invoice for two years (Section 14b (1) sentence 5 UStG).');
@@ -563,7 +572,10 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     const betrag = fE(bb.zahlbetrag);
     if (onlineBezahlt) schluss.push(`Den Betrag von ${fE(onlineBezahlt.betrag)} haben Sie am ${fD(onlineBezahlt.datum)} bereits online bezahlt. Vielen Dank – es ist nichts mehr zu überweisen.`);
     else if (lastschrift) schluss.push(vorabInfo({ betrag: bb.zahlbetrag, faelligAm: re.faelligAm || re.datum, mandat: kunde.sepa, betrieb }));
-    else schluss.push(Number(re.zahlungszielTage) === 0
+    else if (skontoVon(re)) {
+      const sk = skontoVon(re);
+      schluss.push(`Bitte überweisen Sie den Betrag von ${betrag} bis zum ${fD(re.faelligAm)} unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto. Bei Zahlung bis zum ${fD(sk.bis)} dürfen Sie ${fM(sk.prozent)} % Skonto (${fE(sk.abzug)}) abziehen und überweisen dann ${fE(sk.zahlbetrag)}.`);
+    } else schluss.push(Number(re.zahlungszielTage) === 0
       ? `Bitte überweisen Sie den Betrag von ${betrag} sofort ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`
       : `Bitte überweisen Sie den Betrag von ${betrag} bis zum ${fD(re.faelligAm)} ohne Abzug unter Angabe der Rechnungsnummer ${re.nummer} auf das unten genannte Konto.`);
     // § 14 Abs. 4 Nr. 9 UStG: Hinweis auf die Aufbewahrungspflicht bei Privatkunden

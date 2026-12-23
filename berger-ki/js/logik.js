@@ -162,7 +162,7 @@ export function alleFragenBeantwortet(p) {
 }
 
 export function artVon(pos) {
-  if (['arbeit', 'material', 'sonstiges'].includes(pos?.art)) return pos.art;
+  if (['arbeit', 'material', 'sonstiges', 'nachlass'].includes(pos?.art)) return pos.art;
   return /^std/i.test(pos?.einheit || '') ? 'arbeit' : 'material';
 }
 
@@ -199,9 +199,65 @@ export function rundeCent(x) {
   return (Math.sign(c) * Math.round(Math.abs(c))) / 100 || 0;
 }
 
+// ---------------------------------------------------------------------------
+// Rabatt je Position (pos.rabatt in %) und Nachlass aufs Ganze: eine eigene
+// Zeile { art: 'nachlass', bezeichnung, nachlassProzent | nachlassBetrag },
+// die summen() von der Zwischensumme abzieht. Sie steht nicht in den
+// Abschnitten (gruppiere), sondern als eigene Zeile über der Summe.
+// ---------------------------------------------------------------------------
+const zahlWert = (v) => Number(String(v ?? '').replace(',', '.'));
+/** Rabatt einer Position in Prozent (0–100). */
+export function rabattVon(pos) {
+  const r = zahlWert(pos?.rabatt);
+  return Number.isFinite(r) && r > 0 ? Math.min(100, r) : 0;
+}
+export const istNachlass = (pos) => pos?.art === 'nachlass';
+/** Betrag ohne Rabatt (Menge × Einzelpreis). */
+export const bruttoPositionsBetrag = (pos) => rundeCent((Number(pos.menge) || 0) * (Number(pos.einzelpreis) || 0));
+/** Einzelpreis nach Rabatt (für Anzeige und E-Rechnung). */
+export const nettoEinzelpreis = (pos) => Math.round((Number(pos.einzelpreis) || 0) * (1 - rabattVon(pos) / 100) * 10000) / 10000;
+const rabattiert = (pos) => rundeCent((Number(pos.menge) || 0) * (Number(pos.einzelpreis) || 0) * (1 - rabattVon(pos) / 100));
+
 export function positionsBetrag(pos) {
+  if (istNachlass(pos)) return 0; // Nachlass zieht summen() ab
   if (pos.ohneGb || VARIANTEN[pos.variante]) return 0; // Bedarfs-/Alternativposition: nicht in der Summe
-  return rundeCent((Number(pos.menge) || 0) * (Number(pos.einzelpreis) || 0));
+  return rabattiert(pos);
+}
+
+/**
+ * Nachlass aufs Ganze: { pos, basis (Zwischensumme), prozent, betrag (positiv), text }
+ * oder null. Ein fester Betrag ist höchstens so groß wie die Zwischensumme.
+ */
+export function nachlassVon(positionen) {
+  const pos = (positionen || []).find(istNachlass);
+  if (!pos) return null;
+  const basis = rundeCent((positionen || []).reduce((n, x) => n + positionsBetrag(x), 0));
+  const p = zahlWert(pos.nachlassProzent);
+  const prozent = Number.isFinite(p) && p > 0 ? Math.min(100, p) : 0;
+  const fest = zahlWert(pos.nachlassBetrag);
+  // Storno (negative Mengen): Nachlass mit umgekehrtem Vorzeichen
+  const vz = basis < 0 ? -1 : 1;
+  const betrag = prozent ? rundeCent(basis * prozent / 100) : vz * Math.min(Math.abs(basis), Number.isFinite(fest) && fest > 0 ? rundeCent(fest) : 0);
+  if (!betrag) return null;
+  const text = String(pos.bezeichnung || '').trim() || 'Nachlass';
+  return { pos, basis, prozent, betrag, text, label: prozent ? `${text} ${formatMenge(prozent)} %` : text };
+}
+
+/** Nachlass-Zeile setzen (prozent oder betrag) bzw. mit null entfernen. */
+export function mitNachlass(positionen, nachlass, { id = 'nachlass' } = {}) {
+  const ohne = (positionen || []).filter((x) => !istNachlass(x));
+  if (!nachlass) return ohne;
+  const prozent = zahlWert(nachlass.prozent);
+  const betrag = zahlWert(nachlass.betrag);
+  const zeile = { id: nachlass.id || id, art: 'nachlass', bezeichnung: String(nachlass.text || 'Nachlass').trim().slice(0, 120) || 'Nachlass', menge: 1, einheit: 'psch.', einzelpreis: 0 };
+  if (nachlass.art === 'prozent') {
+    if (!(prozent > 0 && prozent <= 100)) throw new Error('Nachlass: bitte zwischen 0 und 100 % eingeben.');
+    zeile.nachlassProzent = Math.round(prozent * 100) / 100;
+  } else {
+    if (!(betrag > 0)) throw new Error('Nachlass: bitte einen Betrag über 0 € eingeben.');
+    zeile.nachlassBetrag = rundeCent(betrag);
+  }
+  return [...ohne, zeile];
 }
 
 // ---------------------------------------------------------------------------
@@ -213,7 +269,7 @@ export const VARIANTEN = { bedarf: 'Bedarfsposition', alternativ: 'Alternativpos
 
 /** Betrag einer Bedarfs-/Alternativposition, falls sie gewählt wird. */
 export function variantenBetrag(pos) {
-  return rundeCent((Number(pos.menge) || 0) * (Number(pos.einzelpreis) || 0));
+  return rabattiert(pos);
 }
 
 /** Eigene Bedarfs-/Alternativpositionen (nicht die aus einem GAEB-LV). */
@@ -302,7 +358,8 @@ export function steuerFuer(betrieb = {}, projekt = null) {
 export const belegSteuer = (b = {}) => ({ steuersatz: Number(b.steuersatz) || 0, kleinunternehmer: !!b.kleinunternehmer, steuerart: b.steuerart || '' });
 
 export function summen(positionen, { steuersatz = 19, kleinunternehmer = false } = {}) {
-  const netto = rundeCent((positionen || []).reduce((n, pos) => n + positionsBetrag(pos), 0));
+  const nl = nachlassVon(positionen);
+  const netto = rundeCent((positionen || []).reduce((n, pos) => n + positionsBetrag(pos), 0) - (nl?.betrag || 0));
   const steuer = kleinunternehmer ? 0 : rundeCent(netto * ((Number(steuersatz) || 0) / 100));
   return { netto, steuer, brutto: rundeCent(netto + steuer) };
 }
@@ -336,6 +393,7 @@ export function gruppiere(positionen) {
   if (!hatGliederung(positionen)) return gruppiereNachArt(positionen);
   const gruppen = new Map();
   (positionen || []).forEach((pos, index) => {
+    if (istNachlass(pos)) return;
     const t = abschnittVon(pos) || OHNE_ABSCHNITT;
     if (!gruppen.has(t)) gruppen.set(t, []);
     gruppen.get(t).push({ pos, index });
@@ -421,12 +479,63 @@ export function naechsteRechnungsnummer(betrieb, jetzt = new Date()) {
  * festgeschrieben: spätere Änderungen an der Kalkulation ändern die
  * ausgestellte Rechnung nicht mehr.
  */
-export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, zahlungszielTage, bericht = '', stundenUebernehmen = false } = {}, jetzt = new Date()) {
+/**
+ * Skonto-Bedingung prüfen: { prozent, tage } oder null (0 % = kein Skonto).
+ * Die Skontofrist darf nicht länger als das Zahlungsziel sein.
+ */
+export function skontoBedingung({ prozent, tage } = {}, zahlungszielTage = Infinity) {
+  const p = zahlWert(prozent);
+  if (!(p > 0)) return null;
+  if (p > 20) throw new Error('Skonto: höchstens 20 %.');
+  const t = Math.round(zahlWert(tage));
+  if (!(t >= 1)) throw new Error('Skonto: bitte die Frist in Tagen angeben.');
+  if (t > zahlungszielTage) throw new Error('Die Skontofrist darf nicht länger als das Zahlungsziel sein.');
+  return { prozent: Math.round(p * 100) / 100, tage: t };
+}
+
+/** Skonto eines Belegs: { prozent, tage, bis, basis, abzug, zahlbetrag } oder null. */
+export function skontoVon(beleg = {}) {
+  const sk = beleg.skonto;
+  if (!sk || !(Number(sk.prozent) > 0) || beleg.storno) return null;
+  const basis = belegBetraege(beleg).zahlbetrag;
+  if (!(basis > 0)) return null;
+  const abzug = rundeCent(basis * Number(sk.prozent) / 100);
+  return { prozent: Number(sk.prozent), tage: Number(sk.tage) || 0, bis: sk.bis || plusTage(beleg.datum, Number(sk.tage) || 0), basis, abzug, zahlbetrag: rundeCent(basis - abzug) };
+}
+
+/** Skontosatz als Text: „Bei Zahlung bis 10.01.2027 abzüglich 2 % Skonto: 980,00 €“. */
+export function skontoText(beleg) {
+  const sk = skontoVon(beleg);
+  if (!sk) return '';
+  return `Bei Zahlung bis ${formatDatum(sk.bis)} abzüglich ${formatMenge(sk.prozent)} % Skonto (${formatEuro(sk.abzug)}): ${formatEuro(sk.zahlbetrag)}.`;
+}
+
+/**
+ * Hat der Kunde bei dieser Zahlung Skonto gezogen? Ja, wenn innerhalb der
+ * Frist bezahlt und der Betrag zwischen „offen minus Skonto“ (± 5 Cent) und
+ * knapp unter „offen“ liegt. Liefert { grund, abzug } oder null.
+ */
+export function skontoErkannt(beleg, offen, zahlung = {}) {
+  const sk = skontoVon(beleg);
+  if (!sk) return null;
+  const betrag = rundeCent(zahlWert(zahlung.betrag));
+  const o = rundeCent(Number(offen) || 0);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(zahlung.datum || '') || zahlung.datum > sk.bis) return null;
+  const minimum = rundeCent(o * (1 - sk.prozent / 100)) - 0.05;
+  if (!(betrag >= minimum && betrag < o - 0.004)) return null;
+  return { grund: `Skonto ${formatMenge(sk.prozent)} %`, abzug: rundeCent(o - betrag) };
+}
+
+export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, zahlungszielTage, bericht = '', stundenUebernehmen = false, skontoProzent, skontoTage } = {}, jetzt = new Date()) {
   const zeiten = projekt.zeiten || [];
   const uebernehmen = (stundenUebernehmen === true || stundenUebernehmen === 'on') && zeitStunden(zeiten) > 0;
   // Beauftragte Nachträge werden mit abgerechnet
-  const positionen = [...(uebernehmen ? stundenAusZeiterfassung(projekt.ergebnis?.positionen || [], zeiten, betrieb) : projekt.ergebnis?.positionen || []), ...nachtragsPositionen(projekt)]
-    .filter((pos) => !VARIANTEN[pos.variante]);
+  let haupt = (uebernehmen ? stundenAusZeiterfassung(projekt.ergebnis?.positionen || [], zeiten, betrieb) : projekt.ergebnis?.positionen || []).filter((pos) => !VARIANTEN[pos.variante]);
+  const nachtraege = nachtragsPositionen(projekt).filter((pos) => !VARIANTEN[pos.variante] && !istNachlass(pos));
+  // Prozent-Nachlass gilt fürs Angebot: mit Nachträgen als fester Betrag
+  const nlAngebot = nachtraege.length ? nachlassVon(haupt) : null;
+  if (nlAngebot?.prozent) haupt = haupt.map((pos) => (istNachlass(pos) ? { ...pos, bezeichnung: `${nlAngebot.label} auf das Angebot`.slice(0, 120), nachlassProzent: undefined, nachlassBetrag: nlAngebot.betrag } : pos));
+  const positionen = [...haupt, ...nachtraege];
   if (!positionen.length) throw new Error('Ohne Positionen kann keine Rechnung erstellt werden.');
   if (projekt.rechnung) throw new Error('Dieses Projekt hat schon eine Rechnung.');
   const abschlaege = aktiveAbschlaege(projekt).map((a) => ({ nummer: a.nummer, datum: a.datum, ...belegBetraege(a) }));
@@ -435,6 +544,7 @@ export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, z
   const faellig = new Date(jetzt);
   faellig.setDate(faellig.getDate() + tage);
   const heute = isoDatum(jetzt);
+  const skonto = skontoBedingung({ prozent: skontoProzent ?? betrieb.skontoProzent, tage: skontoTage ?? betrieb.skontoTage }, tage);
   const von = leistungVon || leistungBis || heute;
   const bis = leistungBis || von;
   return {
@@ -457,6 +567,7 @@ export function erstelleRechnung(projekt, betrieb, { leistungVon, leistungBis, z
         // Schlussrechnung: bereits gestellte Abschlagsrechnungen werden abgezogen (§ 14 Abs. 5 UStG)
         abschlaege: abschlaege.map(({ nummer: n, datum, netto, steuer, brutto }) => ({ nummer: n, datum, netto, steuer, brutto })),
         zeitBestaetigung: uebernehmen && zeitBestaetigungGueltig(projekt) ? projekt.zeitBestaetigung : null,
+        ...(skonto ? { skonto: { ...skonto, bis: plusTage(heute, skonto.tage) } } : {}),
         mahnungen: [],
       },
     },
@@ -1290,7 +1401,7 @@ const LINK_BETRIEB = ['firmenname', 'inhaber', 'strasse', 'plz', 'ort', 'telefon
   'iban', 'bic', 'bank', 'kontoinhaber', 'kleinunternehmer', 'steuersatz', 'logoDataUrl', 'logoPosition', 'logoGroesse',
   'angebotSchlusstext', 'widerrufText', 'agbText'];
 const LINK_KUNDE = ['firma', 'anrede', 'vorname', 'nachname', 'strasse', 'plz', 'ort', 'kundennummer'];
-const LINK_POSITION = ['id', 'art', 'gewerk', 'bezeichnung', 'beschreibung', 'einheit', 'menge', 'einzelpreis', 'aufmass', 'variante', 'alternativZu', 'abschnitt'];
+const LINK_POSITION = ['id', 'art', 'gewerk', 'bezeichnung', 'beschreibung', 'einheit', 'menge', 'einzelpreis', 'aufmass', 'variante', 'alternativZu', 'abschnitt', 'rabatt', 'nachlassProzent', 'nachlassBetrag'];
 
 const nimm = (obj, felder) => Object.fromEntries(felder.filter((f) => obj?.[f] !== undefined && obj?.[f] !== null && obj?.[f] !== '').map((f) => [f, obj[f]]));
 
@@ -1501,7 +1612,8 @@ export function lexwareAngebot(p, betrieb, contactId) {
   if (!p.angebot) throw new Error('Bitte zuerst das Angebot erstellen.');
   const st = steuerFuer(betrieb, p);
   const satz = st.steuersatz;
-  const alle = (p.ergebnis?.positionen || []).filter((pos) => Number(pos.menge) > 0);
+  const alle = (p.ergebnis?.positionen || []).filter((pos) => Number(pos.menge) > 0 && !istNachlass(pos));
+  const nl = nachlassVon(p.ergebnis?.positionen || []);
   const item = (pos) => ({
     type: 'custom',
     name: kuerze(pos.bezeichnung || 'Position', 255),
@@ -1509,6 +1621,7 @@ export function lexwareAngebot(p, betrieb, contactId) {
     quantity: Math.round(Number(pos.menge) * 10000) / 10000,
     unitName: kuerze(pos.einheit || 'Stk.', 20),
     unitPrice: { currency: 'EUR', netAmount: Math.round(Number(pos.einzelpreis) * 10000) / 10000, taxRatePercentage: satz },
+    ...(rabattVon(pos) ? { discountPercentage: rabattVon(pos) } : {}),
   });
   // Alternativen hängen als Unterposition an ihrer Bezugsposition, Bedarfspositionen sind "optional"
   const unter = (pos) => alle.filter((x) => alternativBezug(alle, x)?.id === pos.id).map((x) => ({ ...item(x), alternative: true }));
@@ -1528,7 +1641,7 @@ export function lexwareAngebot(p, betrieb, contactId) {
     expirationDate: lexZeit(p.angebot.gueltigBis || p.angebot.datum),
     address: { contactId },
     lineItems,
-    totalPrice: { currency: 'EUR' },
+    totalPrice: { currency: 'EUR', ...(nl ? (nl.prozent ? { totalDiscountPercentage: nl.prozent } : { totalDiscountAbsolute: nl.betrag }) : {}) },
     taxConditions: { taxType: LEXWARE_STEUERART[st.kleinunternehmer ? 'klein' : st.steuerart] || 'net' },
     title: 'Angebot',
     introduction: kuerze([p.ergebnis?.betreff, p.ergebnis?.einleitung].filter(Boolean).join('\n\n'), 2000),

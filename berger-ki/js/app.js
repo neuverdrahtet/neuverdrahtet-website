@@ -28,6 +28,7 @@ import {
   einbehalt, EINBEHALT_ARTEN, startUebersicht, BOARD_SPALTEN, boardSpalte, statusFuerSpalte, suche,
   zaehlerAus, zaehlerZusammen, aenderungskonflikt, STEUERARTEN, steuerFuer, NUMMERN_FORMATE, naechsteAngebotsnummer, naechsteRechnungsnummer, naechsteKundennummer,
   VARIANTEN, variantenBetrag, variantenPositionen, variantenText, variantenWahlUebernehmen,
+  rundeCent, rabattVon, istNachlass, nachlassVon, mitNachlass, nettoEinzelpreis, bruttoPositionsBetrag, skontoVon, skontoText, skontoErkannt, skontoBedingung,
   werkoraKunde, kundeAusWerkora, werkoraAngebot, lexwareKontakt, lexwareSuchname, lexwareKontaktPasst, lexwareAngebot, lexwareBeleg, mitBelegFeldern, alleRechnungsbelege,
 } from './logik.js';
 import { unterschreibenLassen } from './unterschrift.js';
@@ -36,6 +37,8 @@ import { regieFormular, regieZusammenfassung } from './regie-ansicht.js';
 import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
 import { ZAHLUNGSPLAN_VORLAGEN, zahlungsplan, planAusVorlage, ratenStand, naechsteRate, planAenderbar, planSumme, anzahlungFuerLink, anzahlungUebernehmen } from './zahlungsplan.js';
 import { NACHFASS_MODI, NACHFASS_TEXT_STANDARD, nachfassEinstellungen, nachfassFaellig, nachfassMail, mitNachfassung, nachfassStand } from './nachfassen.js';
+import { basisNummer, versionVon, versionsNummer, kannNeueVersion, neueAngebotsversion, projektMitVersion, versionsVergleich } from './angebotsversionen.js';
+import { MAHNLAUF_MODI, mahnlaufEinstellungen, mahnsperre, mahnlaufFaellig, mahnlaufListe, mahnlaufGesperrt, mahnlaufMail, mahnlaufStand } from './mahnlauf.js';
 import { links, terminLinks, rechnungLinks, portale, umfrageLinks } from './links.js';
 import { TERMIN_ERINNERUNG_MODI, terminErinnerungModus, terminErinnerungenFaellig, terminErinnerungText, terminZeitText, telefonRoh } from './kundeninfo.js';
 import { UMFRAGE_KRITERIEN, umfrageFaellig, umfrageAbTagen, umfrageNachricht, umfrageLinkInhalt, umfrageAntwortUebernehmen, umfrageAuswertung, umfrageSchnitt } from './zufriedenheit.js';
@@ -105,11 +108,11 @@ import {
 import { istMitarbeiterRolle, stempelQrUrl, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
-  einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv, dekodiere, artikelNachNr,
+  einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv, dekodiere, artikelNachNr, artikelFuerMaterial,
 } from './datanorm.js';
-import { GEMEINKOSTEN, STANDARD as VS_STANDARD, verrechnungssatz, satzVergleich, vsVorschlag, ZEITRAEUME, zeitraumVon, jahresWerte, imZeitraum, vsEingabe } from './verrechnungssatz.js';
+import { GEMEINKOSTEN, LOHNGRUPPEN, STANDARD as VS_STANDARD, verrechnungssatz, satzVergleich, vsVorschlag, ZEITRAEUME, zeitraumVon, jahresWerte, imZeitraum, vsEingabe } from './verrechnungssatz.js';
 import { MANDAT_ARTEN, glaeubigerIdGueltig, mandat as sepaMandat, mandatsReferenz, mandatNutzbar, einzugsDatum, lastschriftKandidaten, painXml, mandatText } from './sepa.js';
-import { BR_STANDARD, kostensatzVorschlag, bausteinRechnung, bausteinAusRechnung } from './bausteinrechner.js';
+import { BR_STANDARD, BR_ZUSCHLAEGE, brEingabe, kostensatzVorschlag, bausteinRechnung, bausteinAusRechnung, bausteineNeuKalkulieren } from './bausteinrechner.js';
 import { TEIL_ARTEN, baustein as bausteinAusEingabe, bausteinPreis, positionenAusBaustein, bausteinEinfuegen, bausteinAusPositionen, BAUSTEIN_BEISPIELE } from './bausteine.js';
 import {
   ARTEN, NETZFORMEN, SCHUTZ, RCD_TYPEN, BESICHTIGUNG, ERPROBUNG, bewerteStromkreis, bewertePruefung, zsGrenze,
@@ -361,6 +364,8 @@ function route({ scroll = 0 } = {}) {
     benutzer: [renderBenutzer, ''],
     eingang: [renderEingang, ''],
     rechnungen: [renderAusgangsrechnungen, ''],
+    bausteinpreise: [renderBausteinpreise, ''],
+    mahnlauf: [renderMahnlauf, ''],
     aufgaben: [renderAufgaben, ''],
     gewaehrleistung: [renderGewaehrleistung, ''],
     netzanmeldungen: [renderNetzanmeldungen, ''],
@@ -1217,6 +1222,16 @@ async function renderProjekte() {
     if (mail.bereit()) setTimeout(() => automatischNachfassen(), 0);
   }
   const nachfassOffen = mail.bereit() ? [] : nachfassListe;
+  // Mahnlauf: fällige Stufen; automatisch gesendete nicht zusätzlich als Aufgabe
+  const mlModus = mitarbeiterModus ? 'aus' : mahnlaufEinstellungen(betrieb).modus;
+  const mahnFaellig = mlModus === 'aus' ? [] : mahnlaufListe(projekte, kundenById, { betrieb, heute: heuteIso() });
+  const mahnAuto = mlModus === 'senden' && mail.bereit();
+  const mahnOffen = mahnAuto ? mahnFaellig.filter((x) => !x.f.an) : mahnFaellig;
+  if (mahnFaellig.length) {
+    const nummern = new Set(mahnFaellig.map((x) => x.posten.projekt.id));
+    for (let i = aufgaben.length - 1; i >= 0; i--) if (aufgaben[i].art === 'mahnen' && nummern.has(aufgaben[i].projekt.id)) aufgaben.splice(i, 1);
+  }
+  if (mahnAuto && mahnFaellig.some((x) => x.f.an)) setTimeout(() => automatischMahnen(), 0);
   const kalOffen = kalEinst().auto && kalEinst().offen && !kalender.bereit();
   const invFaellig = inventarFaellig(inventar, heuteIso());
   const anlFaellig = mitarbeiterModus ? [] : anlagenUebersicht(kunden, heuteIso(), { nurFaellig: true });
@@ -1259,11 +1274,12 @@ async function renderProjekte() {
     <div id="portal-post"></div>
     <div id="chat-post"></div>
     <div id="anfragen"></div>
-    ${aufgaben.length || vHinweis || versandOffen.length || nachfassOffen.length || kalOffen || invFaellig.length || anlFaellig.length || asHinweise.length || azHinweise.length || todoFaellig.length ? `<div>
-      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length}</span></div>
+    ${aufgaben.length || vHinweis || versandOffen.length || nachfassOffen.length || mahnOffen.length || kalOffen || invFaellig.length || anlFaellig.length || asHinweise.length || azHinweise.length || todoFaellig.length ? `<div>
+      <div class="label"><span>Braucht dich</span><span>${aufgaben.length + (vHinweis ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length}</span></div>
       <div class="karte" style="margin-bottom:22px">
         ${kalOffen ? '<div class="zeile aufgabe aufgabe-kalender"><button type="button" class="zeile-link" id="kalender-offen"><span class="aufgabe-icon" aria-hidden="true">🗓</span><span class="zeile-main"><span class="zeile-titel">Termine in den Google-Kalender übertragen</span><span class="zeile-sub">Termine wurden geändert · Google-Verbindung abgelaufen</span></span></button><span class="pfeil">›</span></div>' : ''}
         ${versandOffen.length ? `<div class="zeile aufgabe aufgabe-versand"><button type="button" class="zeile-link" id="versand-offen"><span class="aufgabe-icon" aria-hidden="true">✉️</span><span class="zeile-main"><span class="zeile-titel">${versandOffen.length} Rechnung${versandOffen.length === 1 ? '' : 'en'} per E-Mail senden</span><span class="zeile-sub">${esc(versandOffen.map((x) => x.beleg.nummer).slice(0, 4).join(', '))} · Google-Verbindung fehlte</span></span></button><span class="pfeil">›</span></div>` : ''}
+        ${mahnOffen.length ? `<div class="zeile aufgabe aufgabe-mahnlauf"><a class="zeile-link" href="#/mahnlauf"><span class="aufgabe-icon" aria-hidden="true">🔁</span><span class="zeile-main"><span class="zeile-titel">${mahnOffen.length === 1 ? `${esc(mahnOffen[0].f.titel)} ${esc(mahnOffen[0].posten.beleg.nummer)} fällig` : `${mahnOffen.length} Mahnungen fällig`}</span><span class="zeile-sub">${esc(formatEuro(mahnOffen.reduce((n, x) => n + x.posten.betrag, 0)))} offen · ${mahnAuto ? 'ohne E-Mail-Adresse – PDF senden' : 'prüfen und mit einem Klick freigeben'}</span></span><span class="pfeil">›</span></a></div>` : ''}
         ${nachfassOffen.length ? `<div class="zeile aufgabe aufgabe-nachfassen"><button type="button" class="zeile-link" id="nachfass-offen"><span class="aufgabe-icon" aria-hidden="true">📨</span><span class="zeile-main"><span class="zeile-titel">${nachfassOffen.length} Angebot${nachfassOffen.length === 1 ? '' : 'e'} automatisch nachfassen</span><span class="zeile-sub">${esc(nachfassOffen.map((x) => x.projekt.angebot.nummer).slice(0, 4).join(', '))} · Erinnerung per E-Mail · Google-Verbindung fehlt</span></span></button><span class="pfeil">›</span></div>` : ''}
         ${invFaellig.length ? `<div class="zeile aufgabe aufgabe-inventar"><a class="zeile-link" href="#/inventar"><span class="aufgabe-icon" aria-hidden="true">📦</span><span class="zeile-main"><span class="zeile-titel">${invFaellig.length === 1 ? esc(invFaellig[0].titel) : `${invFaellig.length} Punkte bei Lager, Werkzeug & Fahrzeugen`}</span><span class="zeile-sub">${esc(invFaellig.slice(0, 3).map((f) => (f.art === 'auffuellen' ? f.titel : f.art === 'nachbestellen' ? `${f.eintrag.name}: Bestand niedrig` : `${f.titel} ${f.ueberfaellig ? 'überfällig' : `am ${formatDatum(f.datum)}`}`)).join(' · '))}</span></span></a><span class="pfeil">›</span></div>` : ''}
         ${todoFaellig.slice(0, 5).map((a) => `<div class="zeile aufgabe aufgabe-todo"><button type="button" class="zeile-link" data-todo="${esc(a.id)}"><span class="aufgabe-icon" aria-hidden="true">${a.faellig < heuteIso() ? '⏰' : '✅'}</span><span class="zeile-main"><span class="zeile-titel">${a.wichtig ? '❗ ' : ''}${esc(a.titel)}</span><span class="zeile-sub">${esc([fristText(a, heuteIso()), a.zustaendigName, a.kundeId ? kundenName(kunden.find((k) => k.id === a.kundeId)) : ''].filter(Boolean).join(' · '))}</span></span></button><button type="button" class="rund klein-rund" data-todo-ok="${esc(a.id)}" aria-label="Erledigt">✓</button></div>`).join('')}
@@ -2125,12 +2141,14 @@ async function renderProjekt(id) {
             <button type="button" class="pos ${VARIANTEN[ps.variante] ? 'pos-variante' : ''}" data-i="${index}">
               <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${VARIANTEN[ps.variante] ? `(${esc(formatEuro(variantenBetrag(ps)))})` : esc(formatEuro(positionsBetrag(ps)))} <span class="pos-stift" aria-hidden="true">✎</span></span></span>
               ${VARIANTEN[ps.variante] ? `<span class="pos-variante-text">${esc(variantenText(pos, ps))}</span>` : ''}
-              <span class="pos-sub">${ps.aufmass?.length ? '📏 ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${ps.katalogAuto ? '🏬 ' : ''}${esc(ps.quelle)}` : ''}</span>
+              <span class="pos-sub">${ps.aufmass?.length ? '📏 ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${rabattVon(ps) ? ` − ${esc(formatMenge(rabattVon(ps)))} % Rabatt` : ''}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${ps.katalogAuto ? '🏬 ' : ''}${esc(ps.quelle)}` : ''}</span>
               ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
               ${ps.annahme ? `<span class="pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${esc(ps.annahme)}</span>` : ''}
             </button>`).join('')}
         </div>`).join('') || '<p class="mute">Keine Positionen.</p>'}
       <div class="reihe" style="margin-top:14px"><button type="button" class="btn sekundaer" id="pos-neu">＋ Position</button><button type="button" class="btn sekundaer" id="baustein-neu">🧱 Baustein einfügen</button></div>
+      ${!p.gaeb && pos.some((x) => !istNachlass(x)) ? `<button type="button" class="btn sekundaer block" id="nachlass" style="margin-top:10px">％ ${nachlassVon(pos) ? `Nachlass: ${esc(nachlassVon(pos).label)} (−${esc(formatEuro(nachlassVon(pos).betrag))})` : 'Nachlass auf das Angebot'}</button>` : ''}
+      ${p.angebot?.versendetAm && p.status === 'versendet' && kannNeueVersion(p).ja ? `<p class="mute klein" style="margin-top:8px">📑 Angebot ${esc(p.angebot.nummer)} ist schon beim Kunden. Änderungen hier ändern dieses Angebot – <button type="button" class="mappe-link" id="version-hier">vorher neue Version (V${versionVon(p.angebot) + 1}) anlegen</button>, dann bleibt der versendete Stand erhalten.</p>` : ''}
       ${!p.gaeb && pos.length > 1 ? `<button type="button" class="btn sekundaer block" id="gliederung" style="margin-top:10px">📑 ${hatGliederung(pos) ? `Gliederung bearbeiten · ${titelListe(pos).length} Titel` : 'Gliederung mit Titeln und Zwischensummen'}</button>` : ''}
       ${aufmassPositionen(p).length ? '<button type="button" class="btn sekundaer block" id="aufmass-pdf" style="margin-top:10px">📏 Aufmaßblatt (PDF)</button>' : ''}
       ${materialListe(p).length ? '<button type="button" class="btn sekundaer block" id="abgleich" style="margin-top:10px">🏬 Materialpreise mit Großhandel abgleichen</button>' : ''}
@@ -2138,6 +2156,8 @@ async function renderProjekt(id) {
       <div class="summen">
         ${gruppen.map((g) => `<div class="summe"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></div>`).join('')}
         ${variantenPositionen(pos).length ? `<div class="summe mute"><span>${variantenPositionen(pos).length} Bedarfs-/Alternativposition${variantenPositionen(pos).length === 1 ? '' : 'en'} (nicht enthalten, netto)</span><span>${esc(formatEuro(variantenPositionen(pos).reduce((n, x) => n + variantenBetrag(x), 0)))}</span></div>` : ''}
+        ${nachlassVon(pos) ? `<div class="summe trenn"><span>Zwischensumme</span><span>${esc(formatEuro(nachlassVon(pos).basis))}</span></div>
+          <div class="summe"><span>${esc(nachlassVon(pos).label)}</span><span>−${esc(formatEuro(nachlassVon(pos).betrag))}</span></div>` : ''}
         ${betrieb.kleinunternehmer ? '' : `
           <div class="summe trenn"><span>Netto</span><span>${esc(formatEuro(sum.netto))}</span></div>
           <div class="summe"><span>${steuerArt === '13b' ? 'USt. schuldet Leistungsempfänger (§ 13b)' : `MwSt. ${esc(formatMenge(sum.steuersatz))} %`}</span><span>${esc(formatEuro(sum.steuer))}</span></div>`}
@@ -2242,6 +2262,8 @@ async function renderProjekt(id) {
   view.querySelector('#menue').addEventListener('click', () => projektMenue(p));
   view.querySelectorAll('.pos').forEach((el) => el.addEventListener('click', () => bearbeitePosition(p, Number(el.dataset.i))));
   view.querySelector('#pos-neu')?.addEventListener('click', () => bearbeitePosition(p, -1));
+  view.querySelector('#nachlass')?.addEventListener('click', () => nachlassSheet(p));
+  view.querySelector('#version-hier')?.addEventListener('click', async () => neueVersionSheet(p, p.kundeId ? await store.get('kunden', p.kundeId) : null));
   view.querySelector('#baustein-neu')?.addEventListener('click', () => bausteinEinfuegenSheet(p));
   view.querySelector('#gliederung')?.addEventListener('click', () => gliederungSheet(p));
   view.querySelector('#gaeb-x84')?.addEventListener('click', () => gaebExport(p));
@@ -2666,6 +2688,10 @@ async function rechnungDialog(projekt) {
         <label class="feld"><span>bis</span><input name="leistungBis" type="date" value="${esc(tage[tage.length - 1] || heute)}"></label>
       </div>
       <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" step="1" inputmode="numeric" value="${esc(betrieb.zahlungszielTage ?? 14)}"></label>
+      <div class="reihe">
+        <label class="feld"><span>Skonto (%)</span><input name="skontoProzent" type="number" min="0" max="20" step="any" inputmode="decimal" value="${esc(Number(betrieb.skontoProzent) > 0 ? betrieb.skontoProzent : '')}" placeholder="kein Skonto"></label>
+        <label class="feld"><span>bei Zahlung binnen (Tage)</span><input name="skontoTage" type="number" min="1" step="1" inputmode="numeric" value="${esc(betrieb.skontoTage ?? 7)}"></label>
+      </div>
       ${aktiveAbschlaege(projekt).length ? `<p class="zahl-status"><span>Schlussrechnung: abgezogen werden ${aktiveAbschlaege(projekt).map((a) => esc(a.nummer)).join(', ')}</span><b>− ${esc(formatEuro(aktiveAbschlaege(projekt).reduce((n, a) => n + belegBetraege(a).gesamt, 0)))}</b></p>` : ''}
       ${istStunden ? `<label class="check"><input type="checkbox" name="stundenUebernehmen" checked> <span>Arbeitszeit aus der Zeiterfassung abrechnen: <b>${esc(formatMenge(istStunden))} Std.</b>${sollStunden ? ` (kalkuliert ${esc(formatMenge(sollStunden))} Std.)` : ''}</span></label>` : ''}
       <label class="feld"><span>Arbeitsbericht (steht auf der Rechnung, optional)</span><textarea name="bericht" rows="6" placeholder="Was wurde gemacht? Oder Stichworte eingeben und von der KI schreiben lassen.">${istKundendienst(projekt) ? esc((projekt.regieberichte || []).filter((r) => r.unterschrift).sort((a, b) => a.datum.localeCompare(b.datum)).map((r) => r.arbeiten).join('\n')) : ''}</textarea></label>
@@ -2754,7 +2780,7 @@ function gutschriftDialog(p) {
 
 /** Lieferschein: Positionen (vorausgewählt Material) mit Mengen wählen. */
 function lieferscheinDialog(p) {
-  const pos = (p.rechnung?.positionen || p.angebot?.positionen || p.ergebnis?.positionen || []).filter((x) => x.art !== 'arbeit' || !p.ergebnis?.positionen?.some((y) => y.art === 'material'));
+  const pos = (p.rechnung?.positionen || p.angebot?.positionen || p.ergebnis?.positionen || []).filter((x) => !istNachlass(x)).filter((x) => x.art !== 'arbeit' || !p.ergebnis?.positionen?.some((y) => y.art === 'material'));
   const s = sheet(`
     <h3>Lieferschein erstellen</h3>
     <p class="mute" style="margin-top:-8px">Gelieferte Positionen mit Mengen, ohne Preise. Mengen bei Teillieferung anpassen.</p>
@@ -3167,7 +3193,7 @@ async function dokumentSheet(p, typ, beleg = null) {
       ${offen ? `<div class="reihe" style="margin-bottom:12px">
         <button type="button" class="btn sekundaer" id="bezahlt">💶 Zahlung erfassen</button>
         <button type="button" class="btn ${ueberfaelligTage ? 'warn' : 'sekundaer'}" id="mahnen" ${ueberfaelligTage ? '' : 'disabled title="Erst nach Fälligkeit"'}>⚠ Mahnen</button>
-      </div>${zahlLinkBlock(dok)}` : ''}
+      </div>${mahnsperreZeile(p, dok, kunde)}${zahlLinkBlock(dok)}` : ''}
       ${bezahlt && dok.zahlung?.quelle === 'online' && !(dok.teilzahlungen || []).length ? `<p class="mute klein" style="margin-top:-6px">💳 ${esc(dok.zahlung.name)} am ${esc(formatDatum(dok.zahlung.datum))}</p>` : ''}
       ${(dok.mahnungen || []).length ? `<div class="karte" style="margin-bottom:12px">${dok.mahnungen.map((m, i) => `
         <button type="button" class="zeile" data-mahnung="${i}"><span class="zeile-main"><span class="zeile-titel">${esc(m.titel)} vom ${esc(formatDatum(m.datum))}</span><span class="zeile-sub">${esc(formatEuro(m.gesamt))} · Frist ${esc(formatDatum(m.frist))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}` : ''}
@@ -3175,6 +3201,7 @@ async function dokumentSheet(p, typ, beleg = null) {
       ? `<p class="zahl-status ok"><span>✍ Auftrag unterschrieben</span><b>${esc(dok.unterschrift.name)}, ${esc(formatDatum(dok.unterschrift.datum))}</b></p>`
       : `<button type="button" class="btn sekundaer block" id="unterschreiben" style="margin-bottom:12px">✍ Auftrag jetzt unterschreiben lassen</button>${linkBlock(p)}`) : ''}
     ${!istRechnung && (dok.unterschrift || ['angenommen', 'berechnet', 'bezahlt'].includes(p.status)) ? '<button type="button" class="btn sekundaer block" id="ab-pdf" style="margin-bottom:12px">📄 Auftragsbestätigung (PDF)</button>' : ''}
+    ${!istRechnung && !beleg ? versionenBlock(p) : ''}
     ${belegSprache(kunde) === 'en' && !istStorno ? englischBlock(p, dok, istRechnung) : ''}
     <div class="segment" role="radiogroup" aria-label="Detailgrad">
       <label><input type="radio" name="detail" value="einzelpreise" checked><span>Alle Positionen</span></label>
@@ -3239,10 +3266,12 @@ async function dokumentSheet(p, typ, beleg = null) {
     return t;
   };
   if (!istRechnung) bindeLinkBlock(s, () => p, kunde, () => s.querySelector('input[name="detail"]:checked').value, texteVorbereiten);
+  if (!istRechnung && !beleg) bindeVersionenBlock(s, p, kunde);
   s.querySelector('#bezahlt')?.addEventListener('click', () => zahlungDialog(p, dok, {
     danach: (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok),
   }));
   s.querySelector('#mahnen')?.addEventListener('click', () => mahnDialog(p, dok, kunde));
+  s.querySelector('#mahnsperre')?.addEventListener('click', () => mahnsperreDialog(p, dok, (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok)));
   bindeZahlLinkBlock(s, () => p, () => dok, kunde, (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok));
   s.querySelectorAll('[data-mahnung]').forEach((b) => b.addEventListener('click', () => mahnungSheet(p, dok, dok.mahnungen[Number(b.dataset.mahnung)], kunde)));
   const pdf = async () => {
@@ -3430,6 +3459,97 @@ function bindeAnbindung(s, holeP, holeDok, art, kunde, pdf) {
 // ---------------------------------------------------------------------------
 // Angebot per Link
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Angebotsversionen (Logik in angebotsversionen.js)
+// ---------------------------------------------------------------------------
+function versionenBlock(p) {
+  const alte = p.angebotVersionen || [];
+  const k = kannNeueVersion(p);
+  if (!alte.length && !(k.ja && (p.angebot?.versendetAm || p.status === 'abgelehnt'))) return '';
+  const version = versionVon(p.angebot);
+  return `<div class="karte versionen-block" style="margin-bottom:12px;padding:10px 12px">
+    <div class="zeile-titel">📑 Version ${version}${alte.length ? ` · ersetzt ${esc(alte.at(-1).nummer)} vom ${esc(formatDatum(alte.at(-1).datum))}` : ''}</div>
+    ${alte.length ? `<div style="margin-top:6px">${alte.slice().reverse().map((v) => `<div class="zeile" style="padding:6px 0">
+      <span class="zeile-main"><span class="zeile-titel">V${esc(String(v.version || 1))} · ${esc(v.nummer)}</span><span class="zeile-sub">${esc(formatDatum(v.datum))} · ${esc(formatEuro(v.netto))} netto${v.versendetAm ? ' · versendet' : ''}${v.link?.status === 'abgelehnt' || v.abgelehnt ? ' · abgelehnt' : ''}${v.grund ? ` · ${esc(v.grund)}` : ''}</span></span>
+      <button type="button" class="btn sekundaer klein-btn" data-version-pdf="${esc(v.nummer)}">PDF</button>
+      <button type="button" class="btn sekundaer klein-btn" data-version-vergleich="${esc(v.nummer)}">Vergleich</button></div>`).join('')}</div>` : ''}
+    ${k.ja ? `<button type="button" class="btn sekundaer block" id="neue-version" style="margin-top:8px">＋ Neue Version (V${version + 1}) erstellen</button>
+    <p class="mute klein" style="margin:6px 0 0">Der bisherige Stand bleibt als V${version} erhalten. ${p.angebotLink?.status === 'offen' ? 'Der Kundenlink zeigt danach die neue Version.' : ''}</p>` : `<p class="mute klein" style="margin:6px 0 0">${esc(k.grund)}</p>`}
+  </div>`;
+}
+
+function bindeVersionenBlock(s, p, kunde) {
+  s.querySelector('#neue-version')?.addEventListener('click', () => neueVersionSheet(p, kunde));
+  s.querySelectorAll('[data-version-pdf]').forEach((b) => b.addEventListener('click', async () => {
+    const v = (p.angebotVersionen || []).find((x) => x.nummer === b.dataset.versionPdf);
+    if (!v) return;
+    b.disabled = true;
+    try {
+      const { blob, dateiname } = await (await import('./pdf.js')).angebotPdf({ projekt: projektMitVersion(p, v), betrieb, kunde, detailgrad: 'einzelpreise', schlusstext: schlusstextFuerBeleg(betrieb, 'angebot', p.angebot), anhaenge: [] });
+      await plattform.speichere(blob, dateiname);
+    } catch (err) { toast(err.message || 'PDF fehlgeschlagen', 'fehler'); } finally { b.disabled = false; }
+  }));
+  s.querySelectorAll('[data-version-vergleich]').forEach((b) => b.addEventListener('click', () => {
+    const v = (p.angebotVersionen || []).find((x) => x.nummer === b.dataset.versionVergleich);
+    if (v) versionsVergleichSheet(p, v, kunde);
+  }));
+}
+
+function neueVersionSheet(p, kunde) {
+  const version = versionVon(p.angebot) + 1;
+  const linkOffen = p.angebotLink?.status === 'offen';
+  const s = sheet(`
+    <h3>Neue Angebotsversion</h3>
+    <p class="mute" style="margin-top:-8px">${esc(p.angebot.nummer)} wird als V${version - 1} eingefroren. Die neue Version heißt <b>${esc(versionsNummer(basisNummer(p.angebot), version))}</b>, hat das heutige Datum und eine neue Gültigkeit. Danach die Positionen wie gewohnt ändern.</p>
+    <form id="nvf">
+      <label class="feld"><span>Grund (optional, nur für dich)</span><input name="grund" maxlength="200" placeholder="z. B. Kunde möchte Wallbox statt Steckdose"></label>
+      ${linkOffen ? '<p class="mute klein">Der offene Kundenlink zeigt sofort den Stand der neuen Version (gleiche Adresse). Nach dem Ändern der Positionen „Neu erstellen“ tippen, damit der Kunde die Änderungen sieht.</p>' : ''}
+      ${p.status === 'versendet' || p.status === 'abgelehnt' ? '<p class="mute klein">Das Projekt geht zurück auf „kalkuliert“; automatisches Nachfassen beginnt neu, sobald die neue Version versendet ist.</p>' : ''}
+      <button class="btn block" type="submit">V${version} erstellen</button>
+    </form>`);
+  s.querySelector('#nvf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const d = formularDaten(e.target);
+      const aktuell = (await store.get('projekte', p.id)) || p;
+      let neu = await speichereProjekt(neueAngebotsversion(aktuell, betrieb, { grund: d.grund }));
+      if (neu.angebotLink?.status === 'offen' && links.verfuegbar) {
+        try { neu = await angebotLinkSchreiben(neu, kunde, { behalteToken: true }); } catch (err) { toast(`Kundenlink: ${err.message}`, 'fehler'); }
+      }
+      toast(`Version ${versionVon(neu.angebot)} erstellt (${neu.angebot.nummer})`, 'ok');
+      schliesseSheet();
+      dokumentSheet(neu, 'angebot');
+    } catch (err) { btn.disabled = false; toast(err.message, 'fehler'); }
+  });
+}
+
+function versionsVergleichSheet(p, v, kunde) {
+  const steuer = steuerFuer(betrieb, p);
+  const jetzt = p.angebot.positionen || p.ergebnis?.positionen || [];
+  const vg = versionsVergleich(v.positionen || [], jetzt, steuer);
+  const ART = { neu: ['＋', 'neu'], entfernt: ['−', 'entfernt'], geaendert: ['✎', 'geändert'], gleich: ['', ''] };
+  const pm = (x) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${formatEuro(Math.abs(x))}`;
+  sheet(`
+    <h3>Vergleich: V${esc(String(v.version || 1))} → V${esc(String(versionVon(p.angebot)))}</h3>
+    <p class="mute" style="margin-top:-8px">${esc(v.nummer)} (${esc(formatDatum(v.datum))}) mit dem aktuellen Stand von ${esc(p.angebot.nummer)}</p>
+    <div class="kennzahlen" style="margin-bottom:12px">
+      <div class="kennzahl"><span>Netto vorher</span><b>${esc(formatEuro(vg.netto.alt))}</b></div>
+      <div class="kennzahl"><span>Netto jetzt</span><b>${esc(formatEuro(vg.netto.neu))}</b></div>
+      <div class="kennzahl ${vg.netto.diff > 0 ? 'warn' : vg.netto.diff < 0 ? 'ok' : ''}"><span>Differenz</span><b>${esc(pm(vg.netto.diff))}</b></div>
+    </div>
+    <p class="mute klein">${vg.anzahl.neu} neu · ${vg.anzahl.geaendert} geändert · ${vg.anzahl.entfernt} entfernt${vg.nachlass ? ` · ${esc(vg.nachlass.label)}: ${esc(formatEuro(vg.nachlass.alt))} → ${esc(formatEuro(vg.nachlass.neu))}` : ''}</p>
+    <div class="karte versions-vergleich">${vg.zeilen.filter((z) => z.art !== 'gleich').map((z) => {
+      const pos = z.neu || z.alt;
+      const detail = z.art === 'geaendert'
+        ? z.aenderungen.map((a) => a === 'Menge' ? `Menge ${formatMenge(z.alt.menge)} → ${formatMenge(z.neu.menge)}` : a === 'Preis' ? `Preis ${formatEuro(z.alt.einzelpreis)} → ${formatEuro(z.neu.einzelpreis)}` : a === 'Rabatt' ? `Rabatt ${formatMenge(z.alt.rabatt || 0)} % → ${formatMenge(z.neu.rabatt || 0)} %` : a === 'Text' ? 'Text geändert' : a).join(' · ')
+        : `${formatMenge(pos.menge)} ${pos.einheit || ''} × ${formatEuro(pos.einzelpreis)}`;
+      return `<div class="zeile vv-${z.art}"><span class="aufgabe-icon" aria-hidden="true">${ART[z.art][0]}</span><span class="zeile-main"><span class="zeile-titel">${esc(pos.bezeichnung || '')}</span><span class="zeile-sub">${esc(ART[z.art][1])} · ${esc(detail)}</span></span><b class="betrag">${esc(pm(rundeCent(z.betragNeu - z.betragAlt)))}</b></div>`;
+    }).join('') || '<p class="mute" style="padding:12px">Keine Änderungen an den Positionen.</p>'}</div>
+    <p class="mute klein">Brutto ${esc(formatEuro(vg.brutto.alt))} → ${esc(formatEuro(vg.brutto.neu))}.</p>`);
+}
+
 function linkBlock(p) {
   if (!links.verfuegbar) return '';
   const l = p.angebotLink;
@@ -3476,6 +3596,40 @@ async function sendeLink(p, art) {
   }
 }
 
+/**
+ * Kundenlink zum Angebot anlegen. Mit behalteToken wird ein offener Link mit
+ * dem aktuellen Stand neu geschrieben (gleiche Adresse für den Kunden, z. B.
+ * nach einer neuen Angebotsversion); sonst gibt es einen neuen Schlüssel.
+ */
+async function angebotLinkSchreiben(p, kunde, { detailgrad = 'einzelpreise', t = null, behalteToken = false } = {}) {
+  if (!kunde) throw new Error('Bitte zuerst einen Kunden auswählen.');
+  const alterToken = p.angebotLink?.status === 'offen' ? p.angebotLink.token : '';
+  if (alterToken) await links.loesche(alterToken);
+  const token = behalteToken && alterToken ? alterToken : links.neuerToken();
+  // Kunde sieht denselben Schlusstext und dieselben Anhänge wie im PDF
+  const texte = await aktuelleRechtstexte();
+  const linkBetrieb = { ...betrieb, angebotSchlusstext: t?.schlusstext ?? schlusstextFuerBeleg(betrieb, 'angebot', p.angebot), agbText: texte.agb.text, widerrufText: texte.widerruf.text };
+  const inhalt = { ...linkInhalt(p, linkBetrieb, kunde, { detailgrad }), anhaenge: t?.wahl?.anhaenge || anhangVorschlag({ betrieb, kunde, typ: 'angebot', beleg: p.angebot }) };
+  if (!inhalt.anhaenge.agb) delete inhalt.betrieb.agbText;
+  if (!inhalt.anhaenge.widerruf) delete inhalt.betrieb.widerrufText;
+  // Zahlungsplan + Stripe: erste Rate gleich nach der Online-Annahme bezahlbar
+  let anzahlung = null;
+  if ((p.zahlungsplan || []).length > 1 && betrieb.anzahlungOnline !== false) {
+    try {
+      anzahlung = anzahlungFuerLink(p, betrieb, { stripeAktiv: !!(await holeStripeStatus()).aktiv, seite: new URL('angebot.html', location.href).href });
+      if (anzahlung) inhalt.zahlUrl = `${await kiServerBasis()}/api/zahlung`;
+    } catch { anzahlung = null; }
+    if (anzahlung) inhalt.anzahlung = anzahlung;
+  }
+  await links.erstelle(token, nutzer.uid, { ...inhalt, meldeUrl: await pushMeldeUrl() });
+  return speichereProjekt({
+    ...p,
+    status: ['kalkuliert', 'entwurf', 'fragen'].includes(p.status) ? 'versendet' : p.status,
+    angebot: { ...p.angebot, versendetAm: p.angebot.versendetAm || heuteIso() },
+    angebotLink: { token, status: 'offen', erstelltAm: new Date().toISOString(), ablaufAm: inhalt.ablaufAm, kennung: positionenKennung(p.ergebnis?.positionen || []), ...(anzahlung ? { anzahlung: { status: 'offen', betrag: anzahlung.betrag, rateId: anzahlung.rateId } } : {}) },
+  });
+}
+
 function bindeLinkBlock(s, holeP, kunde, detailgrad, texteVorbereiten) {
   s.querySelectorAll('[data-link]').forEach((btn) => btn.addEventListener('click', async () => {
     const art = btn.dataset.link;
@@ -3485,31 +3639,7 @@ function bindeLinkBlock(s, holeP, kunde, detailgrad, texteVorbereiten) {
       if (art === 'neu') {
         if (!kunde) throw new Error('Bitte zuerst einen Kunden auswählen.');
         const t = await texteVorbereiten();
-        p = holeP();
-        if (p.angebotLink?.status === 'offen') await links.loesche(p.angebotLink.token);
-        const token = links.neuerToken();
-        // Kunde sieht denselben Schlusstext und dieselben Anhänge wie im PDF
-        const texte = await aktuelleRechtstexte();
-        const linkBetrieb = { ...betrieb, angebotSchlusstext: t.schlusstext ?? schlusstextFuerBeleg(betrieb, 'angebot', p.angebot), agbText: texte.agb.text, widerrufText: texte.widerruf.text };
-        const inhalt = { ...linkInhalt(p, linkBetrieb, kunde, { detailgrad: detailgrad() }), anhaenge: t.wahl?.anhaenge || anhangVorschlag({ betrieb, kunde, typ: 'angebot', beleg: p.angebot }) };
-        if (!inhalt.anhaenge.agb) delete inhalt.betrieb.agbText;
-        if (!inhalt.anhaenge.widerruf) delete inhalt.betrieb.widerrufText;
-        // Zahlungsplan + Stripe: erste Rate gleich nach der Online-Annahme bezahlbar
-        let anzahlung = null;
-        if ((p.zahlungsplan || []).length > 1 && betrieb.anzahlungOnline !== false) {
-          try {
-            anzahlung = anzahlungFuerLink(p, betrieb, { stripeAktiv: !!(await holeStripeStatus()).aktiv, seite: new URL('angebot.html', location.href).href });
-            if (anzahlung) inhalt.zahlUrl = `${await kiServerBasis()}/api/zahlung`;
-          } catch { anzahlung = null; }
-          if (anzahlung) inhalt.anzahlung = anzahlung;
-        }
-        await links.erstelle(token, nutzer.uid, { ...inhalt, meldeUrl: await pushMeldeUrl() });
-        const neu = await speichereProjekt({
-          ...p,
-          status: ['kalkuliert', 'entwurf', 'fragen'].includes(p.status) ? 'versendet' : p.status,
-          angebot: { ...p.angebot, versendetAm: p.angebot.versendetAm || heuteIso() },
-          angebotLink: { token, status: 'offen', erstelltAm: new Date().toISOString(), ablaufAm: inhalt.ablaufAm, kennung: positionenKennung(p.ergebnis?.positionen || []), ...(anzahlung ? { anzahlung: { status: 'offen', betrag: anzahlung.betrag, rateId: anzahlung.rateId } } : {}) },
-        });
+        const neu = await angebotLinkSchreiben(holeP(), kunde, { detailgrad: detailgrad(), t });
         dokumentSheet(neu, 'angebot');
         toast('Link erstellt – jetzt „Link senden“ tippen', 'ok');
       } else if (art === 'weg') {
@@ -4013,7 +4143,8 @@ async function renderAusgangsrechnungen() {
       <label class="feld" style="max-width:150px"><span>Jahr</span><select id="re-jahr"></select></label>
     </div>
     <div id="re-liste"></div>
-    <button type="button" class="btn sekundaer block" id="re-csv" style="margin-top:14px">⬇ Liste als CSV (Excel, Steuerberater)</button>
+    <a class="btn sekundaer block" href="#/mahnlauf" style="margin-top:14px">🔁 Mahnlauf${mahnlaufEinstellungen(betrieb).modus === 'aus' ? '' : ` (${esc(MAHNLAUF_MODI[mahnlaufEinstellungen(betrieb).modus].split(/[,–]/)[0].trim())})`}</a>
+    <button type="button" class="btn sekundaer block" id="re-csv" style="margin-top:8px">⬇ Liste als CSV (Excel, Steuerberater)</button>
     ${kunden.some((k) => k.sepa?.aktiv) ? '<button type="button" class="btn sekundaer block" id="re-lastschrift" style="margin-top:8px">🏦 SEPA-Lastschrift einreichen</button>' : ''}`;
   view.querySelector('#re-lastschrift')?.addEventListener('click', () => lastschriftSheet());
   view.querySelectorAll('[data-rf]').forEach((b) => b.addEventListener('click', () => { st.stand = b.dataset.rf; zeichne(); }));
@@ -6027,7 +6158,7 @@ function zahlungenListe(dok) {
  * Zahlung auf Rechnung/Abschlag buchen (Teil- oder Vollzahlung). Liefert
  * { projekt, voll, rest, ueberzahlt } oder null, wenn nichts (mehr) offen ist.
  */
-async function bucheEingang(projektId, nummer, zahlung, { ausbuchen = null, extra = {} } = {}) {
+async function bucheEingang(projektId, nummer, zahlung, { ausbuchen = null, extra = {}, skontoAuto = true } = {}) {
   const p = await store.get('projekte', projektId);
   const b = p && belegAus(p, nummer);
   if (!b || b.storno) return null;
@@ -6035,7 +6166,10 @@ async function bucheEingang(projektId, nummer, zahlung, { ausbuchen = null, extr
   if (istRechnung ? p.status === 'bezahlt' : b.bezahlt) return null;
   const posten = offenePosten([p]).find((o) => o.beleg.nummer === nummer);
   if (!posten) return null;
-  const r = zahlungBuchen(b, posten.betrag, zahlung, { ausbuchen });
+  // Pünktlich mit Skontoabzug bezahlt: Rest als Skonto ausbuchen
+  const skonto = !ausbuchen && skontoAuto ? skontoErkannt(b, posten.betrag, zahlung) : null;
+  const r = zahlungBuchen(b, posten.betrag, zahlung, { ausbuchen: ausbuchen || skonto });
+  r.skonto = skonto;
   let neu = mitBeleg(p, b, () => ({ ...r.beleg, ...extra }));
   if (istRechnung && r.voll) neu = { ...neu, status: 'bezahlt' };
   return { ...r, projekt: await speichereProjekt(neu) };
@@ -6069,9 +6203,21 @@ function zahlungDialog(p, dok, { danach } = {}) {
       ${istRechnung && !posten.gezahlt && !posten.gutschrift ? '<button type="button" class="btn sekundaer block" id="ze-einbehalt" style="margin-top:8px">Bezahlt mit Einbehalt (Sicherheit/Gewährleistung) …</button>' : ''}
     </form>`);
   const form = s.querySelector('#zef');
+  let restGewaehlt = false;
+  form.querySelectorAll('input[name="rest"]').forEach((r) => r.addEventListener('change', () => { restGewaehlt = true; }));
+  const sk = skontoVon(dok);
+  if (sk && !posten.gezahlt) {
+    s.querySelector('#zef').insertAdjacentHTML('afterbegin', `<p class="mute klein" style="margin-top:0">Skonto: ${esc(formatMenge(sk.prozent))} % bis ${esc(formatDatum(sk.bis))} – mit Skonto ${esc(formatEuro(rundeCent(offen * (1 - sk.prozent / 100))))} <button type="button" class="link-knopf" id="ze-skonto">Betrag einsetzen</button></p>`);
+    s.querySelector('#ze-skonto').addEventListener('click', () => { form.betrag.value = rundeCent(offen * (1 - sk.prozent / 100)).toFixed(2); restGewaehlt = false; aktualisiere(); });
+  }
   const aktualisiere = () => {
     const b = Number(String(form.betrag.value).replace(',', '.')) || 0;
     const rest = Math.round((offen - b) * 100) / 100;
+    const erkannt = skontoErkannt(dok, offen, { betrag: b, datum: form.datum.value });
+    if (erkannt && !restGewaehlt) {
+      form.querySelector('input[name="rest"][value="ausbuchen"]').checked = true;
+      if (!form.grund.value || /^Skonto/.test(form.grund.value)) form.grund.value = erkannt.grund;
+    }
     s.querySelector('#ze-rest').hidden = !(rest > 0.004 && b > 0);
     s.querySelector('#ze-info').innerHTML = `<span>Danach noch offen</span><b>${esc(formatEuro(Math.max(0, rest)))}</b>`;
     const aus = form.querySelector('input[name="rest"]:checked').value === 'ausbuchen';
@@ -6087,7 +6233,7 @@ function zahlungDialog(p, dok, { danach } = {}) {
     const d = formularDaten(form);
     try {
       const aus = d.rest === 'ausbuchen' ? { grund: d.grund } : null;
-      const r = await bucheEingang(p.id, dok.nummer, { datum: d.datum, betrag: d.betrag, name: 'Zahlungseingang', quelle: 'manuell' }, { ausbuchen: aus });
+      const r = await bucheEingang(p.id, dok.nummer, { datum: d.datum, betrag: d.betrag, name: 'Zahlungseingang', quelle: 'manuell' }, { ausbuchen: aus, skontoAuto: false });
       if (!r) throw new Error('Für diesen Beleg ist nichts mehr offen.');
       schliesseSheet();
       toast(r.voll ? (r.ueberzahlt ? `Bezahlt – ${formatEuro(r.ueberzahlt)} zu viel gezahlt, bitte erstatten oder verrechnen` : 'Als bezahlt gebucht') : `Teilzahlung gebucht – noch offen ${formatEuro(r.rest)}`, r.ueberzahlt ? 'fehler' : 'ok');
@@ -6776,7 +6922,7 @@ function renderAutomatik() {
   const b = betrieb;
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Automatik: Versand & Buchhaltung</h1>
-    <p class="mute">Was nach dem Erstellen einer Rechnung von selbst passieren soll – auch bei Vertragsrechnungen, die automatisch entstehen – und wie unbeantwortete Angebote nachgefasst werden.</p>
+    <p class="mute">Was nach dem Erstellen einer Rechnung von selbst passieren soll – auch bei Vertragsrechnungen, die automatisch entstehen – wie unbeantwortete Angebote nachgefasst und überfällige Rechnungen gemahnt werden.</p>
     <form id="amf">
       <div class="label">E-Mail an den Kunden</div>
       <label class="feld"><span>Rechnungen automatisch senden</span><select name="autoMail">${Object.entries(AUTO_MAIL).map(([k, v]) => `<option value="${k}" ${(b.autoMail || 'aus') === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
@@ -6793,6 +6939,21 @@ function renderAutomatik() {
       <label class="feld"><span>Betreff</span><input name="nachfassBetreff" value="${esc(b.nachfassBetreff || '')}" placeholder="Unser Angebot {nummer}: {projekt}"></label>
       <label class="feld"><span>Text</span><textarea name="nachfassText" rows="9" placeholder="${esc(NACHFASS_TEXT_STANDARD)}">${esc(b.nachfassText || '')}</textarea></label>
       <p class="mute klein">Platzhalter: {anrede}, {nummer}, {datum}, {gueltig}, {betrag}, {projekt}, {link} (Absatz mit dem Angebotslink, falls einer offen ist), {telefon}, {absender}, {firma}. Leer = Standardtext. Erinnert wird nur bei Angeboten mit Status „versendet“, solange sie gültig sind und der Kunde eine E-Mail-Adresse hat – gezählt ab dem Versand bzw. der letzten Erinnerung oder deinem „✓ Nachgefasst“. Gesendet wird, sobald die Übersicht geöffnet ist und Google verbunden ist; sonst steht es unter „Braucht dich“. Je Angebot abschaltbar.</p>
+      <div class="label">Mahnlauf</div>
+      <label class="feld"><span>Überfällige Rechnungen</span><select name="mahnlauf">${Object.entries(MAHNLAUF_MODI).map(([k, v]) => `<option value="${k}" ${mahnlaufEinstellungen(b).modus === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <div class="reihe">
+        <label class="feld"><span>Erinnerung nach Fälligkeit (Tage)</span><input name="mahnlaufTage0" type="number" min="1" max="90" step="1" inputmode="numeric" value="${esc(mahnlaufEinstellungen(b).tage[0])}"></label>
+        <label class="feld"><span>1. Mahnung danach (Tage)</span><input name="mahnlaufTage1" type="number" min="1" max="90" step="1" inputmode="numeric" value="${esc(mahnlaufEinstellungen(b).tage[1])}"></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>Letzte Mahnung danach (Tage)</span><input name="mahnlaufTage2" type="number" min="1" max="90" step="1" inputmode="numeric" value="${esc(mahnlaufEinstellungen(b).tage[2])}"></label>
+        <label class="feld"><span>Automatisch bis</span><select name="mahnlaufBisStufe">${MAHNSTUFEN.map((m) => `<option value="${m.stufe}" ${mahnlaufEinstellungen(b).bisStufe === m.stufe ? 'selected' : ''}>${esc(m.titel)}</option>`).join('')}</select></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>Nicht mahnen unter (€)</span><input name="mahnlaufMinBetrag" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(mahnlaufEinstellungen(b).minBetrag)}"></label>
+        <label class="check" style="align-self:end"><input type="checkbox" name="mahnlaufZinsen" ${b.mahnlaufZinsen ? 'checked' : ''}> <span>Verzugszinsen ab der 1. Mahnung</span></label>
+      </div>
+      <p class="mute klein" style="margin-top:-4px">Jede Stufe frühestens nach Ablauf der Frist der vorigen Mahnung. Teilzahlungen und Gutschriften werden abgezogen; Rechnungen oder Kunden mit Mahnsperre bleiben außen vor. „Automatisch senden“ läuft beim Öffnen der Übersicht über dein Google-Konto (PDF im Anhang); Kunden ohne E-Mail erscheinen unter „Braucht dich“. Gebühr und Frist wie in den Firmendaten. Keine Rechtsberatung. <a href="#/mahnlauf">Mahnlauf ansehen</a></p>
       <div class="label">Termin-Erinnerung an Kunden</div>
       <label class="feld"><span>Am Werktag vor dem Termin</span><select name="terminErinnerung">${Object.entries(TERMIN_ERINNERUNG_MODI).map(([k, v]) => `<option value="${k}" ${terminErinnerungModus(b) === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <p class="mute klein" style="margin-top:-4px">Erinnert an Projekttermine von morgen (freitags bis Montag) mit Uhrzeit, Ort und Monteur. Automatisch gesendet wird beim Öffnen der Übersicht über dein Google-Konto; Kunden ohne E-Mail erscheinen unter „Braucht dich“ (WhatsApp/SMS).</p>
@@ -6844,6 +7005,11 @@ function renderAutomatik() {
       nachfassMax: nachfassEinstellungen({ nachfassMax: d.nachfassMax }).max,
       nachfassBetreff: d.nachfassBetreff || '', nachfassText: d.nachfassText || '',
       terminErinnerung: TERMIN_ERINNERUNG_MODI[d.terminErinnerung] ? d.terminErinnerung : 'hinweis',
+      mahnlauf: MAHNLAUF_MODI[d.mahnlauf] ? d.mahnlauf : 'aus',
+      mahnlaufTage: mahnlaufEinstellungen({ mahnlaufTage: [d.mahnlaufTage0, d.mahnlaufTage1, d.mahnlaufTage2] }).tage,
+      mahnlaufBisStufe: mahnlaufEinstellungen({ mahnlaufBisStufe: d.mahnlaufBisStufe }).bisStufe,
+      mahnlaufMinBetrag: mahnlaufEinstellungen({ mahnlaufMinBetrag: d.mahnlaufMinBetrag }).minBetrag,
+      mahnlaufZinsen: !!d.mahnlaufZinsen,
       ...(lexware.verfuegbar ? { autoLexware: !!d.autoLexware } : {}),
     });
     toast('Gespeichert', 'ok');
@@ -6970,6 +7136,166 @@ function mahnungSheet(p, dok, m, kunde) {
     kunde,
     erzeuge: async () => (await import('./pdf.js')).mahnungPdf({ projekt: p, betrieb, kunde, beleg: dok, mahnung: m }),
     mail: { betreff: `${m.titel} zur Rechnung ${dok.nummer}`, text: `Guten Tag,\n\nanbei erhalten Sie unsere ${m.titel} zur Rechnung ${dok.nummer}. Bitte überweisen Sie den offenen Betrag von ${formatEuro(m.gesamt)} bis zum ${formatDatum(m.frist)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Automatischer Mahnlauf (Logik in mahnlauf.js)
+// ---------------------------------------------------------------------------
+function mahnsperreZeile(p, dok, kunde) {
+  const heute = heuteIso();
+  const sk = mahnsperre(kunde, heute);
+  const sb = mahnsperre(dok, heute);
+  const sperrText = (x) => `${x.grund ? `: ${esc(x.grund)}` : ''}${x.bis ? ` (bis ${esc(formatDatum(x.bis))})` : ''}`;
+  const stand = !sk && !sb && mahnlaufEinstellungen(betrieb).modus !== 'aus'
+    ? mahnlaufStand(offenePosten([p], heute).find((o) => o.beleg.nummer === dok.nummer), { betrieb, kunde, heute }) : '';
+  return `<p class="mute klein" style="margin:-4px 0 12px">${sk ? `⛔ Mahnsperre beim Kunden${sperrText(sk)} · ` : sb ? `⛔ Mahnsperre${sperrText(sb)} · ` : stand ? `🔁 ${esc(stand)} · ` : ''}<button type="button" class="mappe-link" id="mahnsperre">${sb ? 'Mahnsperre aufheben' : 'Mahnsperre für diese Rechnung'}</button></p>`;
+}
+
+function mahnsperreDialog(p, dok, danach) {
+  const aktiv = mahnsperre(dok, heuteIso());
+  const s = sheet(`
+    <h3>Mahnsperre: ${esc(dok.nummer)}</h3>
+    <p class="mute" style="margin-top:-8px">Gesperrte Rechnungen nimmt der Mahnlauf nicht mit, z. B. bei Reklamation, Ratenzahlung oder Zusage des Kunden. Von Hand mahnen geht weiterhin. Für alle Rechnungen eines Kunden: Mahnsperre in den Kundendaten.</p>
+    <form id="msf">
+      <label class="feld"><span>Grund (optional)</span><input name="grund" value="${esc(aktiv?.grund || '')}" placeholder="z. B. Reklamation offen, Ratenzahlung vereinbart" maxlength="120"></label>
+      <label class="feld"><span>Gesperrt bis (leer = bis auf Weiteres)</span><input name="bis" type="date" value="${esc(aktiv?.bis || '')}"></label>
+      <button class="btn block" type="submit">${aktiv ? 'Mahnsperre ändern' : 'Mahnsperre setzen'}</button>
+      ${aktiv ? '<button class="btn sekundaer block" type="button" id="ms-weg" style="margin-top:8px">Mahnsperre aufheben</button>' : ''}
+    </form>`);
+  const speichere = async (wert) => {
+    const neu = await speichereProjekt(mitBeleg(p, dok, (b) => {
+      const { mahnsperre: _alt, ...rest } = b;
+      return wert ? { ...rest, mahnsperre: wert } : rest;
+    }));
+    schliesseSheet();
+    toast(wert ? 'Mahnsperre gesetzt' : 'Mahnsperre aufgehoben', 'ok');
+    danach?.(neu);
+  };
+  s.querySelector('#msf').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    if (d.bis && d.bis < heuteIso()) { toast('Das Datum liegt in der Vergangenheit.', 'fehler'); return; }
+    speichere({ grund: String(d.grund || '').trim().slice(0, 120), ...(d.bis ? { bis: d.bis } : {}), am: heuteIso() }).catch((err) => toast(err.message, 'fehler'));
+  });
+  s.querySelector('#ms-weg')?.addEventListener('click', () => speichere(null).catch((err) => toast(err.message, 'fehler')));
+}
+
+/**
+ * Erstellt für einen fälligen Eintrag die Mahnung und sendet sie, wenn
+ * gewünscht und möglich, per E-Mail mit PDF. Liefert { projekt, mahnung, gesendet }
+ * oder null, wenn der Posten inzwischen nicht mehr fällig ist.
+ */
+async function mahnlaufEintrag(projektId, nummer, { senden = false } = {}) {
+  const p = await store.get('projekte', projektId);
+  if (!p) return null;
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId) : null;
+  const heute = heuteIso();
+  const o = offenePosten([p], heute).find((x) => x.beleg.nummer === nummer);
+  const f = o ? mahnlaufFaellig(o, { betrieb, kunde, heute }) : { ja: false };
+  if (!f.ja) return null;
+  const e = mahnlaufEinstellungen(betrieb);
+  const m = erstelleMahnung(o.beleg, { betrieb, kunde, stufe: f.stufe, zinsen: e.zinsen && f.stufe > 1, gutschrift: gutschriftSumme(p, nummer) });
+  let gespeichert = await speichereProjekt(mitBeleg(p, o.beleg, (b) => ({ ...b, mahnungen: [...(b.mahnungen || []), { ...m, mahnlauf: true }] })));
+  let mahnung = { ...m, mahnlauf: true };
+  if (senden && f.an && mail.bereit()) {
+    const dok = belegAus(gespeichert, nummer);
+    const pdf = await (await import('./pdf.js')).mahnungPdf({ projekt: gespeichert, betrieb, kunde, beleg: dok, mahnung });
+    const { betreff, text } = mahnlaufMail({ betrieb, kunde, projekt: gespeichert, beleg: dok, mahnung, art: o.art, mitSignatur: signaturAktiv() });
+    await sendeMail({ an: f.an, betreff, text, antwortAn: betrieb.email || '', anhaenge: [{ name: pdf.dateiname, mime: 'application/pdf', blob: pdf.blob }] });
+    mahnung = { ...mahnung, versendetAm: new Date().toISOString(), versendetAn: f.an };
+    gespeichert = await speichereProjekt(mitBeleg(gespeichert, dok, (b) => ({ ...b, mahnungen: [...(b.mahnungen || []).slice(0, -1), mahnung] })));
+    return { projekt: gespeichert, mahnung, kunde, gesendet: true };
+  }
+  return { projekt: gespeichert, mahnung, kunde, gesendet: false };
+}
+
+let mahnlaufLaeuft = false;
+/** Beim Öffnen der Übersicht (Modus „senden“): fällige Mahnungen per E-Mail senden, höchstens 10 je Durchgang. */
+async function automatischMahnen() {
+  if (mahnlaufLaeuft || !mail.bereit() || mahnlaufEinstellungen(betrieb).modus !== 'senden') return 0;
+  mahnlaufLaeuft = true;
+  let n = 0;
+  try {
+    const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+    const liste = mahnlaufListe(projekte, kunden, { betrieb, heute: heuteIso() }).filter((x) => x.f.an).slice(0, 10);
+    for (const x of liste) {
+      try {
+        const r = await mahnlaufEintrag(x.posten.projekt.id, x.posten.beleg.nummer, { senden: true });
+        if (r?.gesendet) n++;
+      } catch (err) {
+        toast(`Mahnlauf ${x.posten.beleg.nummer}: ${err.message}`, 'fehler');
+        break;
+      }
+    }
+  } finally { mahnlaufLaeuft = false; }
+  if (n) {
+    toast(`🔁 Mahnlauf: ${n} Mahnung${n === 1 ? '' : 'en'} per E-Mail gesendet`, 'ok');
+    if (!plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route();
+  }
+  return n;
+}
+
+async function renderMahnlauf() {
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const heute = heuteIso();
+  const e = mahnlaufEinstellungen(betrieb);
+  const liste = mahnlaufListe(projekte, kunden, { betrieb, heute });
+  const gesperrt = mahnlaufGesperrt(projekte, kunden, { betrieb, heute });
+  const kannMail = mail.verfuegbar;
+  view.innerHTML = `${kopf({ zurueck: '#/rechnungen' })}
+    <h1 class="h1">🔁 Mahnlauf</h1>
+    <p class="mute">Überfällige Rechnungen und Abschläge, für die heute die nächste Stufe dran ist: Zahlungserinnerung ${e.tage[0]} Tage nach Fälligkeit, 1. Mahnung ${e.tage[1]} Tage danach, letzte Mahnung nach weiteren ${e.tage[2]} Tagen${e.bisStufe < 3 ? ` (bis „${esc(MAHNSTUFEN[e.bisStufe - 1].titel)}“)` : ''} – frühestens nach Ablauf der letzten Frist. Teilzahlungen und Gutschriften sind abgezogen.</p>
+    ${e.modus === 'aus' ? '<p class="hinweis-band">Der Mahnlauf ist aus. Einschalten unter <a href="#/automatik">Automatik › Mahnlauf</a> – die Liste unten zeigt trotzdem, was fällig wäre.</p>' : ''}
+    ${liste.length ? `<div class="label"><span>Heute fällig</span><span>${liste.length}</span></div>
+    <form id="mlf"><div class="karte">${liste.map((x, i) => `<label class="zeile">
+      <input type="checkbox" name="w" value="${i}" checked>
+      <span class="zeile-main"><span class="zeile-titel">${esc(x.f.titel)} · ${esc(x.posten.beleg.nummer)} · ${esc(formatEuro(x.posten.betrag))}</span>
+      <span class="zeile-sub">${esc(kundenName(x.kunde) || anzeigeTitel(x.posten.projekt))} · fällig seit ${esc(formatDatum(x.posten.beleg.faelligAm))}${x.posten.gezahlt > 0 ? ` · ${esc(formatEuro(x.posten.gezahlt))} angezahlt` : ''}${x.posten.gutschrift > 0 ? ` · Gutschrift ${esc(formatEuro(x.posten.gutschrift))}` : ''} · ${x.f.an ? `✉️ ${esc(x.f.an)}` : 'keine E-Mail – PDF'}</span></span></label>`).join('')}</div>
+      ${kannMail ? `<label class="check" style="margin-top:10px"><input type="checkbox" name="senden" checked> <span>Per E-Mail mit PDF senden (über dein Google-Konto${mail.bereit() ? '' : ', wird gleich abgefragt'}); ohne E-Mail-Adresse gibt es das PDF zum Herunterladen</span></label>` : ''}
+      <p class="mute klein">Gebühr wie im Mahndialog vorgeschlagen (Firmenkunden einmalig 40 € Pauschale ab der 1. Mahnung, Privatkunden ${esc(formatEuro(Number(String(betrieb.mahngebuehr ?? 2.5).replace(',', '.')) || 0))})${e.zinsen ? ', Verzugszinsen ab der 1. Mahnung' : ''}, Frist ${esc(String(betrieb.mahnFristTage ?? 7))} Tage. Keine Rechtsberatung.</p>
+      <button class="btn block" type="submit">Ausgewählte freigeben</button>
+    </form>` : '<div class="leer"><p>✓ Heute ist keine Mahnung fällig.</p></div>'}
+    <div id="ml-ergebnis"></div>
+    ${gesperrt.length ? `<div class="label" style="margin-top:18px"><span>Mahnsperre</span><span>${gesperrt.length}</span></div>
+    <div class="karte">${gesperrt.map((x) => `<a class="zeile" href="#/p/${encodeURIComponent(x.posten.projekt.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(x.posten.beleg.nummer)} · ${esc(formatEuro(x.posten.betrag))}</span><span class="zeile-sub">${esc(kundenName(x.kunde) || anzeigeTitel(x.posten.projekt))} · ${esc(x.f.grund)}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
+    <a class="btn sekundaer block" href="#/automatik" style="margin-top:16px">Einstellungen ändern</a>`;
+  const form = view.querySelector('#mlf');
+  form?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const gewaehlt = [...form.querySelectorAll('input[name="w"]:checked')].map((c) => liste[Number(c.value)]);
+    if (!gewaehlt.length) { toast('Nichts ausgewählt.', 'info'); return; }
+    const senden = !!form.querySelector('input[name="senden"]')?.checked;
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      if (senden && gewaehlt.some((x) => x.f.an) && !mail.bereit()) await mail.verbinden();
+      const erg = [];
+      for (const x of gewaehlt) {
+        try {
+          const r = await mahnlaufEintrag(x.posten.projekt.id, x.posten.beleg.nummer, { senden });
+          if (r) erg.push(r);
+        } catch (err) { toast(`${x.posten.beleg.nummer}: ${err.message}`, 'fehler'); break; }
+      }
+      const gesendet = erg.filter((r) => r.gesendet).length;
+      toast(`${erg.length} Mahnung${erg.length === 1 ? '' : 'en'} erstellt${gesendet ? `, ${gesendet} per E-Mail gesendet` : ''}`, 'ok');
+      form.remove();
+      const ohne = erg.filter((r) => !r.gesendet);
+      view.querySelector('#ml-ergebnis').innerHTML = `<div class="label"><span>Erledigt</span><span>${erg.length}</span></div><div class="karte">${erg.map((r, i) => {
+        return `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(r.mahnung.titel)} · ${esc(formatEuro(r.mahnung.gesamt))}</span><span class="zeile-sub">${esc(kundenName(r.kunde) || anzeigeTitel(r.projekt))} · ${r.gesendet ? `✓ gesendet an ${esc(r.mahnung.versendetAn)}` : 'PDF herunterladen und versenden'}</span></span>${r.gesendet ? '' : `<button type="button" class="btn sekundaer klein-btn" data-ml-pdf="${i}">PDF</button>`}</div>`;
+      }).join('')}</div>${ohne.length ? '<p class="mute klein">Ohne E-Mail: PDF herunterladen und per Post oder WhatsApp schicken.</p>' : ''}`;
+      view.querySelectorAll('[data-ml-pdf]').forEach((b) => b.addEventListener('click', async () => {
+        const r = erg[Number(b.dataset.mlPdf)];
+        b.disabled = true;
+        try {
+          const dok = [r.projekt.rechnung, ...(r.projekt.abschlaege || [])].find((d) => d && (d.mahnungen || []).some((m) => m.datum === r.mahnung.datum && m.stufe === r.mahnung.stufe && m.gesamt === r.mahnung.gesamt));
+          const { blob, dateiname } = await (await import('./pdf.js')).mahnungPdf({ projekt: r.projekt, betrieb, kunde: r.kunde, beleg: dok, mahnung: r.mahnung });
+          await plattform.speichere(blob, dateiname);
+        } catch (err) { toast(err.message || 'PDF fehlgeschlagen', 'fehler'); } finally { b.disabled = false; }
+      }));
+    } catch (err) {
+      toast(err.message || 'Mahnlauf fehlgeschlagen', 'fehler');
+    } finally { btn.disabled = false; }
   });
 }
 
@@ -9058,7 +9384,9 @@ function projektMenue(p) {
 
 /** Gliederung: Titel anlegen, Positionen zuordnen, Reihenfolge, Vorschlag nach Räumen. */
 function gliederungSheet(p, entwurf = null) {
-  let liste = entwurf || (p.ergebnis?.positionen || []);
+  // Nachlass gehört zu keinem Titel: beim Gliedern außen vor, beim Speichern wieder ans Ende
+  const nachlassZeilen = (p.ergebnis?.positionen || []).filter(istNachlass);
+  let liste = (entwurf || (p.ergebnis?.positionen || [])).filter((x) => !istNachlass(x));
   let leer = []; // neue Titel, denen noch keine Position zugeordnet ist
   const gesperrt = !!p.angebot?.unterschrift;
   const zeichne = () => {
@@ -9152,13 +9480,65 @@ function gliederungSheet(p, entwurf = null) {
     zeichne();
   });
   const speichere = async (positionen, text) => {
-    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
+    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: [...positionen.filter((x) => !istNachlass(x)), ...nachlassZeilen] } });
     schliesseSheet();
     toast(text, 'ok');
     route();
   };
   s.querySelector('#gl-speichern').addEventListener('click', () => speichere(liste, 'Gliederung gespeichert'));
   s.querySelector('#gl-weg').addEventListener('click', () => speichere(gliederungAufheben(liste), 'Gliederung entfernt'));
+}
+
+/** Nachlass aufs ganze Angebot: Prozent oder fester Betrag (netto). */
+function nachlassSheet(p) {
+  const pos = p.ergebnis?.positionen || [];
+  const nl = nachlassVon(pos);
+  const z = nl?.pos || {};
+  const art = z.nachlassBetrag && !z.nachlassProzent ? 'betrag' : 'prozent';
+  const s = sheet(`
+    <h3>％ Nachlass</h3>
+    <p class="mute" style="margin-top:-8px">Wird von der Zwischensumme netto abgezogen und steht als eigene Zeile über der Summe – im PDF, im Kundenlink, in der Rechnung und in der E-Rechnung.</p>
+    <form id="nlf">
+      <div class="segment" role="radiogroup" aria-label="Art">
+        <label><input type="radio" name="art" value="prozent" ${art === 'prozent' ? 'checked' : ''}><span>Prozent</span></label>
+        <label><input type="radio" name="art" value="betrag" ${art === 'betrag' ? 'checked' : ''}><span>Betrag (€ netto)</span></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span id="nl-einheit">${art === 'prozent' ? 'Nachlass (%)' : 'Nachlass (€ netto)'}</span><input name="wert" type="number" step="any" min="0" inputmode="decimal" value="${esc(String(art === 'prozent' ? (z.nachlassProzent ?? '') : (z.nachlassBetrag ?? '')))}" required></label>
+        <label class="feld"><span>Text</span><input name="text" maxlength="120" value="${esc(z.bezeichnung || 'Nachlass')}" placeholder="z. B. Treuerabatt"></label>
+      </div>
+      <p class="zahl-status" id="nl-info"></p>
+      <button class="btn block" type="submit">Speichern</button>
+      ${nl || z.id ? '<button type="button" class="btn gefahr block" id="nl-weg" style="margin-top:10px">Nachlass entfernen</button>' : ''}
+    </form>`);
+  const form = s.querySelector('#nlf');
+  const eingabe = () => { const d = formularDaten(form); return { art: d.art, prozent: d.wert, betrag: d.wert, text: d.text }; };
+  const info = () => {
+    const art2 = form.querySelector('input[name="art"]:checked').value;
+    s.querySelector('#nl-einheit').textContent = art2 === 'prozent' ? 'Nachlass (%)' : 'Nachlass (€ netto)';
+    try {
+      const neu = nachlassVon(mitNachlass(pos, eingabe()));
+      s.querySelector('#nl-info').innerHTML = neu ? `<span>${esc(formatEuro(neu.basis))} − ${esc(formatEuro(neu.betrag))}</span><b>${esc(formatEuro(rundeCent(neu.basis - neu.betrag)))} netto</b>` : '';
+    } catch (err) { s.querySelector('#nl-info').textContent = err.message; }
+  };
+  form.addEventListener('input', info);
+  form.addEventListener('change', info);
+  info();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const positionen = mitNachlass(pos, eingabe(), { id: z.id || uid() });
+      await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen } });
+      schliesseSheet();
+      toast('Nachlass gespeichert', 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#nl-weg')?.addEventListener('click', async () => {
+    await speichereProjekt({ ...p, ergebnis: { ...p.ergebnis, positionen: mitNachlass(pos, null) } });
+    schliesseSheet();
+    route();
+  });
 }
 
 function bearbeitePosition(p, index, vorbelegt = null) {
@@ -9184,6 +9564,10 @@ function bearbeitePosition(p, index, vorbelegt = null) {
         <label class="feld" id="ek-feld" ${pos.art === 'arbeit' ? 'hidden' : ''}><span>EK je Einheit (€)</span><input name="ek" type="number" step="any" min="0" inputmode="decimal" value="${esc(Number(pos.ek) > 0 ? pos.ek : '')}" placeholder="${esc(pos.art === 'material' && Number(pos.einzelpreis) > 0 ? formatMenge(positionsEk({ ...pos, ek: 0 }, betrieb).ek) : '')}"></label>
       </div>
       <p class="mute klein" id="ek-info" ${pos.art === 'arbeit' ? 'hidden' : ''} style="margin-top:-6px">EK nur für deine Nachkalkulation, erscheint nicht im Angebot.</p>
+      <div class="reihe">
+        <label class="feld"><span>Rabatt (%)</span><input name="rabatt" type="number" step="any" min="0" max="100" inputmode="decimal" value="${esc(rabattVon(pos) || '')}" placeholder="0"></label>
+        <p class="mute klein" id="rabatt-info" style="align-self:end;margin:0 0 14px"></p>
+      </div>
       ${p.gaeb && pos.gaeb ? '' : `<label class="feld"><span>Im Angebot</span><select name="variante">
         <option value="">Normale Position (in der Summe)</option>
         <option value="bedarf" ${pos.variante === 'bedarf' ? 'selected' : ''}>Bedarfsposition (nicht in der Summe)</option>
@@ -9209,6 +9593,14 @@ function bearbeitePosition(p, index, vorbelegt = null) {
       if (!vorhanden) s.querySelector('[name="einzelpreis"]').value = betrieb.stundensatz;
     }
   });
+  const rabattInfo = () => {
+    const f = s.querySelector('#f');
+    const probe = { menge: Number(f.menge.value) || 0, einzelpreis: Number(f.einzelpreis.value) || 0, rabatt: f.rabatt.value };
+    const r = rabattVon(probe);
+    s.querySelector('#rabatt-info').textContent = r ? `${formatEuro(bruttoPositionsBetrag(probe))} − ${formatMenge(r)} % = ${formatEuro(positionsBetrag(probe))}` : '';
+  };
+  ['menge', 'einzelpreis', 'rabatt'].forEach((n) => s.querySelector(`[name="${n}"]`).addEventListener('input', rabattInfo));
+  rabattInfo();
   s.querySelector('[name="variante"]')?.addEventListener('change', (e) => {
     s.querySelector('#alt-feld').hidden = e.target.value !== 'alternativ';
     s.querySelector('#variante-info').hidden = !e.target.value;
@@ -9217,13 +9609,14 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     e.preventDefault();
     const d = formularDaten(e.target);
     const { katalogAuto, variante: vAlt, alternativZu: _az, ...bisher } = pos; // bearbeitet = geprüft
-    const { ek: ekEingabe, variante: vEingabe = vAlt || '', alternativZu: azEingabe = '', ...rest } = d;
-    const { ek: ekAlt, ...ohneEk } = bisher;
+    const { ek: ekEingabe, variante: vEingabe = vAlt || '', alternativZu: azEingabe = '', rabatt: rabattEingabe = '', ...rest } = d;
+    const rabatt = rabattVon({ rabatt: rabattEingabe });
+    const { ek: ekAlt, rabatt: _rabattAlt, ...ohneEk } = bisher;
     const ek = rest.art === 'arbeit' ? 0 : Number(ekEingabe) || 0;
     const variante = VARIANTEN[vEingabe] ? vEingabe : '';
     const alternativZu = variante === 'alternativ' ? azEingabe : '';
     const id = pos.id || uid();
-    const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), ...(variante ? { variante } : {}), ...(alternativZu ? { alternativZu } : {}), id, menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0 };
+    const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), ...(variante ? { variante } : {}), ...(alternativZu ? { alternativZu } : {}), id, menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0, ...(rabatt ? { rabatt } : {}) };
     if ('abschnitt' in d) { if (titelText(d.abschnitt)) neu.abschnitt = titelText(d.abschnitt); else delete neu.abschnitt; }
     let positionen = p.ergebnis.positionen.slice();
     if (vorhanden) positionen[index] = neu; else positionen.push(neu);
@@ -9309,7 +9702,15 @@ async function renderStundensatz() {
       <p class="mute klein" style="margin-top:0">${zr === 'monat' ? 'Gemeinkosten und Inhaber-Stunden als Monatswerte – gerechnet wird mit dem Zwölffachen. Urlaub, Feiertage und Krankheit bleiben Tage pro Jahr.' : 'Gemeinkosten und Inhaber-Stunden als Jahreswerte.'}</p>
       <h2 class="h2">👷 Monteure</h2>
       <div class="karte vs-gruppe">
+        <label class="check"><input type="checkbox" name="mitLohngruppen" ${w.mitLohngruppen ? 'checked' : ''}> <span>Mit Lohngruppen rechnen (Meister, Geselle, Helfer, Azubi)</span></label>
+        <div id="vs-lg" ${w.mitLohngruppen ? '' : 'hidden'}>
+          <div class="vs-lg-kopf"><span></span><small>Anzahl</small><small>Stundenlohn brutto €/Std.</small></div>
+          ${LOHNGRUPPEN.map(([id, name]) => { const g = (w.lohngruppen || []).find((x) => x.id === id) || {}; return `<div class="vs-lg-zeile"><span>${esc(name)}</span><span class="vs-eingabe"><input class="eingabe" name="lg_${id}_anzahl" inputmode="decimal" value="${esc(zahlText(g.anzahl ?? ''))}" placeholder="0" aria-label="${esc(name)} Anzahl"><small>P.</small></span><span class="vs-eingabe"><input class="eingabe" name="lg_${id}_lohn" inputmode="decimal" value="${esc(zahlText(g.lohn ?? ''))}" placeholder="0,00" aria-label="${esc(name)} Stundenlohn"><small>€</small></span></div>`; }).join('')}
+          <p class="mute klein" id="vs-lg-info" style="margin:6px 0 10px">Azubi: monatliche Vergütung ÷ ca. 173 Std. Monteure und Mittellohn ergeben sich aus den Gruppen; im Bausteinrechner wählst du dann je Leistung die Lohngruppe.</p>
+        </div>
+        <div id="vs-einfach" ${w.mitLohngruppen ? 'hidden' : ''}>
         <div class="reihe">${feld('monteure', 'Anzahl produktive Mitarbeiter', 'Pers.', vorschlag.monteure ? `laut Team: ${vorschlag.monteure}` : '')}${feld('lohn', 'Ø Stundenlohn brutto', '€/Std.', vorschlag.lohn ? `Ø aus ${vorschlag.lohnAnzahl} Akte${vorschlag.lohnAnzahl === 1 ? '' : 'n'}: ${esc(formatEuro(vorschlag.lohn))}` : '')}</div>
+        </div>
         <div class="reihe">${feld('wochenstunden', 'Wochenstunden', 'Std.')}${feld('arbeitstage', 'Arbeitstage pro Woche', 'Tage')}</div>
         <div class="reihe">${feld('urlaub', 'Urlaub', 'Tage/Jahr')}${feld('feiertage', 'Feiertage an Arbeitstagen', 'Tage/Jahr')}</div>
         <div class="reihe">${feld('krank', 'Krankheit (Ø)', 'Tage/Jahr')}${feld('unproduktiv', 'Nicht verrechenbar', '%', 'Fahrt, Lager, Aufräumen, Gewährleistung')}</div>
@@ -9356,6 +9757,10 @@ async function renderStundensatz() {
           <tr><td><b>Umsatzziel Arbeitszeit im Monat</b></td><td><b>${esc(euro(r.umsatzZiel / 12))}</b></td></tr>
           <tr><td>Verrechenbare Stunden im Monat</td><td>${esc(formatMenge(Math.round(r.produktiv / 12)))} Std.</td></tr>
         </tbody></table>
+        ${r.lohngruppen?.length ? `<h3 class="h3" style="margin:14px 0 6px">Je Lohngruppe</h3><table class="vs-tabelle vs-lg-tabelle"><thead><tr><th></th><th>Kostensatz</th><th>Verrechnungssatz</th></tr></thead><tbody>
+          ${r.lohngruppen.map((g) => `<tr><td>${esc(g.name)} <small class="mute">${esc(formatMenge(g.anzahl))} × ${esc(euro(g.lohn))}</small></td><td>${esc(euro(g.kostensatz))}</td><td><b>${esc(euro(g.satz))}</b></td></tr>`).join('')}
+          <tr><td>Mittellohn (gewichtet)</td><td colspan="2">${esc(euro(r.mittellohn))} je Std. · ${esc(formatMenge(r.eingabe.monteure))} Pers.</td></tr>
+        </tbody></table><p class="mute klein" style="margin-top:4px">Kostensatz = Lohnkosten der Gruppe je verrechenbare Stunde + Gemeinkosten je Stunde. Der Bausteinrechner nimmt ihn, wenn du dort die Lohngruppe wählst.</p>` : ''}
         ${v ? `<p class="vs-vergleich ${v.reicht ? 'ok' : v.deckt ? 'warn' : 'rot'}">Aktuell kalkulierst du mit <b>${esc(euro(v.aktuell))}</b>. ${esc(v.text)}${v.jahr ? ` Aufs Jahr: ${v.jahr > 0 ? '+' : '−'}${esc(euro(Math.abs(v.jahr)))}.` : ''}</p>` : ''}
         <button type="button" class="btn block" id="vs-satz">Stundensatz ${esc(euro(r.satzGerundet))} übernehmen</button>
         <p class="mute klein" style="margin:12px 0 6px">Materialaufschlag aus Materialgemeinkosten, Wagnis und Gewinn: <b>${esc(formatMenge(r.materialaufschlag))} %</b> (aktuell ${esc(formatMenge(Number(betrieb.materialaufschlag) || 0))} %).</p>
@@ -9391,6 +9796,10 @@ async function renderStundensatz() {
     clearTimeout(merken);
     merken = setTimeout(() => { try { const r = verrechnungssatz(eingabe()); speichereBetrieb({ kalkulationsgrundlage: { ...r.eingabe, gespeichertAm: new Date().toISOString() } }).catch(() => {}); } catch { /* ungültig: nicht speichern */ } }, 1200);
   });
+  form.querySelector('[name="mitLohngruppen"]').addEventListener('change', (ev) => {
+    view.querySelector('#vs-lg').hidden = !ev.target.checked;
+    view.querySelector('#vs-einfach').hidden = ev.target.checked;
+  });
   form.addEventListener('submit', (e) => e.preventDefault());
   view.querySelector('#vs-belege')?.addEventListener('click', () => {
     form.querySelector('[name="gk_sonstiges"]').value = zahlText(imZeitraum(vorschlag.gemeinkostenBelege, zr));
@@ -9402,14 +9811,19 @@ async function renderStundensatz() {
 // ---------------------------------------------------------------------------
 // Bausteinrechner (Logik in bausteinrechner.js)
 
-function brVorgaben() {
-  // Zuschläge: zuletzt im Rechner benutzt, sonst aus dem Stundensatz-Rechner, sonst Standard
+/** Zuschläge aus dem Stundensatz-Rechner (sonst aus dem Stundensatz bzw. Standard). */
+function brAusStundensatzRechner() {
   let rechner = null;
   try { if (betrieb.kalkulationsgrundlage) { const r = verrechnungssatz(betrieb.kalkulationsgrundlage); if (r.ok) rechner = r; } } catch { /* ungültiger Stand */ }
   const wagnis = rechner?.eingabe.wagnis ?? BR_STANDARD.wagnis;
   const gewinn = rechner?.eingabe.gewinn ?? BR_STANDARD.gewinn;
   const ks = kostensatzVorschlag({ selbstkosten: rechner?.selbstkosten, stundensatz: betrieb.stundensatz, wagnis, gewinn });
-  const v = { ...BR_STANDARD, kostensatz: ks.satz, wagnis, gewinn, mgk: rechner?.eingabe.materialgemeinkosten ?? BR_STANDARD.mgk };
+  return { v: { ...BR_STANDARD, kostensatz: ks.satz, wagnis, gewinn, mgk: rechner?.eingabe.materialgemeinkosten ?? BR_STANDARD.mgk }, ks, rechner };
+}
+
+function brVorgaben() {
+  // Zuschläge: zuletzt im Rechner benutzt, sonst aus dem Stundensatz-Rechner, sonst Standard
+  const { v, ks } = brAusStundensatzRechner();
   const gemerkt = betrieb.bausteinrechner || {};
   for (const k of ['kostensatz', 'kmSatz', 'mgk', 'wagnis', 'gewinn']) if (gemerkt[k] != null) v[k] = gemerkt[k];
   const quelle = gemerkt.kostensatz != null ? 'zuletzt im Bausteinrechner benutzt'
@@ -9422,6 +9836,12 @@ async function renderBausteinrechner(id) {
   const alt = id ? await store.get('bausteine', decodeURIComponent(id)).catch(() => null) : null;
   const { v, quelle } = brVorgaben();
   const w = { ...v, ...(alt?.kalkulation || {}) };
+  // Lohngruppen aus dem Stundensatz-Rechner: Kostensatz je Gruppe
+  const lgs = brAusStundensatzRechner().rechner?.lohngruppen || [];
+  if (!alt && betrieb.bausteinrechner?.lohngruppe) w.lohngruppe = betrieb.bausteinrechner.lohngruppe;
+  const lgAktiv = lgs.find((g) => g.id === w.lohngruppe);
+  if (lgAktiv) w.kostensatz = lgAktiv.kostensatz;
+  else delete w.lohngruppe;
   const st = { material: (w.material || []).map((m) => ({ ...m })) };
   if (!st.material.length) st.material.push({ bezeichnung: '', menge: 1, einheit: 'Stk.', ek: '' });
   const zt = (n) => (n === '' || n == null ? '' : String(n).replace('.', ','));
@@ -9458,7 +9878,8 @@ async function renderBausteinrechner(id) {
       </div>
       <h2 class="h2">📈 Kostensatz und Zuschläge</h2>
       <div class="karte vs-gruppe">
-        ${feld('kostensatz', 'Kostensatz Lohn je Stunde', '€/Std.', esc(quelle) + (/ohne Wagnis/.test(quelle) ? '' : ' · ohne Wagnis und Gewinn'))}
+        ${lgs.length ? `<label class="feld"><span>Lohngruppe</span><select name="lohngruppe"><option value="">Eigener Kostensatz</option>${lgs.map((g) => `<option value="${esc(g.id)}" ${w.lohngruppe === g.id ? 'selected' : ''}>${esc(g.name)} – ${esc(formatEuro(g.kostensatz))}/Std.</option>`).join('')}</select><small class="mute">aus dem Stundensatz-Rechner; „Neu berechnen“ übernimmt spätere Änderungen der Gruppe</small></label>` : ''}
+        ${feld('kostensatz', 'Kostensatz Lohn je Stunde', '€/Std.', lgAktiv ? `Kostensatz der Lohngruppe ${esc(lgAktiv.name)} · ohne Wagnis und Gewinn` : esc(quelle) + (/ohne Wagnis/.test(quelle) ? '' : ' · ohne Wagnis und Gewinn'))}
         ${feld('mgk', 'Materialgemeinkosten', '%', 'Einkauf, Lager, Transport, Verschnitt')}
         <div class="reihe">${feld('wagnis', 'Wagnis', '%')}${feld('gewinn', 'Gewinn', '%')}</div>
       </div>
@@ -9485,7 +9906,7 @@ async function renderBausteinrechner(id) {
       katalogSucheSheet({
         vorschlag: st.material[i].bezeichnung,
         onWahl: (a) => {
-          st.material[i] = { ...st.material[i], bezeichnung: st.material[i].bezeichnung || a.text, einheit: a.einheit || st.material[i].einheit, ek: a.ek, artikelNr: a.nr, lieferant: a.lieferant || '' };
+          st.material[i] = { ...st.material[i], bezeichnung: st.material[i].bezeichnung || a.text, einheit: a.einheit || st.material[i].einheit, ek: a.ek, artikelNr: a.nr, lieferant: a.lieferant || '', ...(a.lieferantId ? { lieferantId: a.lieferantId } : {}) };
           zeigeMaterial(); zeichne();
         },
       });
@@ -9542,19 +9963,115 @@ async function renderBausteinrechner(id) {
     try {
       const e = bausteinAusRechnung(letzte, { titel: d.titel, einheit: d.einheit, gruppe: d.gruppe });
       const b = bausteinAusEingabe(e, { alt, id: uid(), uidFn: uid });
-      b.kalkulation = { ...letzte.eingabe, material: st.material.filter((m) => m.bezeichnung || m.ek).map((m, i) => ({ ...letzte.eingabe.material[i], ...(m.artikelNr ? { artikelNr: m.artikelNr, lieferant: m.lieferant || '' } : {}) })) };
+      b.kalkulation = { ...letzte.eingabe, material: st.material.filter((m) => m.bezeichnung || m.ek).map((m, i) => ({ ...letzte.eingabe.material[i], ...(m.artikelNr ? { artikelNr: m.artikelNr, lieferant: m.lieferant || '', ...(m.lieferantId ? { lieferantId: m.lieferantId } : {}) } : {}) })) };
       await store.put('bausteine', b);
       const k = letzte.eingabe;
-      await speichereBetrieb({ bausteinrechner: { kostensatz: k.kostensatz, kmSatz: k.kmSatz, mgk: k.mgk, wagnis: k.wagnis, gewinn: k.gewinn } }).catch(() => {});
+      const gemerktAlt = betrieb.bausteinrechner || {};
+      await speichereBetrieb({ bausteinrechner: { kostensatz: k.lohngruppe ? gemerktAlt.kostensatz ?? k.kostensatz : k.kostensatz, kmSatz: k.kmSatz, mgk: k.mgk, wagnis: k.wagnis, gewinn: k.gewinn, lohngruppe: k.lohngruppe || '' } }).catch(() => {});
       toast(`Baustein „${b.titel}“ gespeichert – ${formatEuro(bausteinPreis(b, await bausteinKontext()).gesamt)} je ${b.einheit}`, 'ok');
       geheZu('#/bausteine');
     } catch (err) { toast(err.message, 'fehler'); }
   };
   view.querySelector('#br-plus').addEventListener('click', () => { sammleMaterial(); st.material.push({ bezeichnung: '', menge: 1, einheit: 'Stk.', ek: '' }); zeigeMaterial(); matBox.querySelector('.bs-teil:last-child [name=m_bezeichnung]').focus(); });
+  const lgWahl = form.querySelector('[name="lohngruppe"]');
+  lgWahl?.addEventListener('input', () => {
+    const g = lgs.find((x) => x.id === lgWahl.value);
+    if (g) form.kostensatz.value = String(g.kostensatz).replace('.', ',');
+  });
+  form.kostensatz.addEventListener('input', () => {
+    const g = lgs.find((x) => x.id === lgWahl?.value);
+    if (g && Math.abs(Number(String(form.kostensatz.value).replace(',', '.')) - g.kostensatz) > 0.004) lgWahl.value = '';
+  });
   form.addEventListener('input', zeichne);
   form.addEventListener('submit', (e) => e.preventDefault());
   zeigeMaterial();
   zeichne();
+}
+
+/** Alle mit dem Bausteinrechner kalkulierten Bausteine mit aktuellen Zuschlägen und EKs neu berechnen. */
+async function renderBausteinpreise() {
+  const [liste, ctx, kat] = await Promise.all([ladeBausteine(), bausteinKontext(), katalogDaten().catch(() => ({ index: [] }))]);
+  const kalkuliert = liste.filter((b) => b.kalkulation);
+  const { v: vorgabe } = brVorgaben();
+  const { v: ausRechner, rechner } = brAusStundensatzRechner();
+  const zt = (n) => (n === '' || n == null ? '' : String(n).replace('.', ','));
+  const EINHEIT = { kostensatz: '€/Std.', kmSatz: '€/km', mgk: '%', wagnis: '%', gewinn: '%' };
+  const st = { auswahl: null, ergebnis: [] };
+  view.innerHTML = `${kopf({ zurueck: '#/bausteine' })}
+    <h1 class="h1">Bausteine neu berechnen</h1>
+    <p class="mute" style="margin-top:-12px">Alle ${kalkuliert.length} mit dem Bausteinrechner erstellten Bausteine mit diesen Zuschlägen und – wo eine Artikelnummer hinterlegt ist – den aktuellen Einkaufspreisen aus deinen Preislisten. Zeiten und Mengen bleiben, wie sie sind. Erst die Vorschau prüfen, dann übernehmen.</p>
+    ${kalkuliert.length ? `<form id="bpf">
+      <div class="karte vs-gruppe">
+        ${Object.entries(BR_ZUSCHLAEGE).map(([k, name]) => `<label class="feld vs-feld"><span>${esc(name)}</span><span class="vs-eingabe"><input name="${k}" inputmode="decimal" value="${esc(zt(vorgabe[k]))}"><small>${EINHEIT[k]}</small></span></label>`).join('')}
+        ${rechner ? `<button type="button" class="mappe-link" id="bp-rechner" style="margin:4px 0 8px">Werte aus dem Stundensatz-Rechner einsetzen (Kostensatz ${esc(formatEuro(ausRechner.kostensatz))}/Std.)</button>` : '<p class="mute klein">Tipp: Im <a href="#/stundensatz">Stundensatz-Rechner</a> ermittelst du den Kostensatz je Lohnstunde.</p>'}
+        ${kalkuliert.some((b) => b.kalkulation.lohngruppe) ? `<p class="mute klein">Bausteine mit Lohngruppe rechnen mit dem Kostensatz ihrer Gruppe aus dem Stundensatz-Rechner${(rechner?.lohngruppen || []).length ? ` (${esc(rechner.lohngruppen.map((g) => `${g.name} ${formatEuro(g.kostensatz)}`).join(', '))})` : ''}, nicht mit dem Kostensatz oben.</p>` : ''}
+        <label class="check"><input type="checkbox" name="ek" checked> <span>Einkaufspreise aus den Preislisten aktualisieren (Material mit Artikelnummer)</span></label>
+      </div>
+      <div id="bp-vorschau" style="margin-top:14px"></div>
+    </form>` : '<div class="leer"><p>Noch keine Bausteine aus dem Bausteinrechner. Nur diese lassen sich neu berechnen, weil nur bei ihnen Zeiten, Material-EK und Zuschläge gespeichert sind.</p><a class="btn sekundaer" href="#/bausteinrechner">Zum Bausteinrechner</a></div>'}`;
+  const form = view.querySelector('#bpf');
+  if (!form) return;
+  const box = view.querySelector('#bp-vorschau');
+  const artikel = (m) => artikelFuerMaterial(kat.index, m);
+  const preisVon = (b) => bausteinPreis(b, ctx).gesamt;
+  const lgs = rechner?.lohngruppen || [];
+  const kostensatzFuer = (id) => lgs.find((g) => g.id === id) || null;
+  const pm = (x) => `${x > 0 ? '+' : x < 0 ? '−' : '±'}${formatEuro(Math.abs(x))}`;
+  const zeichne = () => {
+    const d = formularDaten(form);
+    const vorgaben = Object.fromEntries(Object.keys(BR_ZUSCHLAEGE).map((k) => [k, d[k]]));
+    st.ergebnis = bausteineNeuKalkulieren(kalkuliert, { vorgaben, artikel, ekAktualisieren: !!d.ek, preisVon, steuersatz: Number(betrieb.steuersatz) || 19, kostensatzFuer });
+    if (!st.auswahl) st.auswahl = new Set(st.ergebnis.filter((x) => !x.fehler && x.geaendert).map((x) => x.id));
+    const geaendert = st.ergebnis.filter((x) => !x.fehler && Math.abs(x.diff || 0) >= 0.005);
+    const fehler = st.ergebnis.filter((x) => x.fehler);
+    box.innerHTML = `<div class="label"><span>Vorschau</span><span>${geaendert.length} von ${st.ergebnis.length} mit neuem Preis</span></div>
+      <div class="karte">${st.ergebnis.map((x) => x.fehler
+        ? `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub warn-text">⚠ ${esc(x.fehler)}</span></span></div>`
+        : `<label class="zeile"><input type="checkbox" data-bp="${esc(x.id)}" ${st.auswahl.has(x.id) ? 'checked' : ''} ${x.geaendert ? '' : 'disabled'}>
+          <span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub">${esc(formatEuro(x.alt))} → <b>${esc(formatEuro(x.neu))}</b> je ${esc(x.einheit)}${x.ekAenderungen.length ? ` · 🏬 ${x.ekAenderungen.length} EK neu` : ''}${x.zuschlagAenderungen.length ? ` · ${esc(x.zuschlagAenderungen.map((z) => z.name).join(', '))}` : ''}${x.lohngruppe && !x.zuschlagAenderungen.some((z) => z.feld === 'kostensatz') ? ` · ${esc(x.lohngruppe)}` : ''}${x.hinweis ? ` · ⚠ ${esc(x.hinweis)}` : ''}${x.geaendert ? '' : ' · unverändert'}</span></span>
+          <b class="betrag ${x.diff > 0 ? '' : x.diff < 0 ? 'ok-text' : 'mute'}">${Math.abs(x.diff || 0) >= 0.005 ? `${esc(pm(x.diff))}${x.prozent != null ? `<small class="mute"> ${x.prozent > 0 ? '+' : ''}${esc(formatMenge(x.prozent))} %</small>` : ''}` : '–'}</b></label>`).join('')}</div>
+      ${fehler.length ? `<p class="mute klein">${fehler.length} Baustein${fehler.length === 1 ? '' : 'e'} ließ${fehler.length === 1 ? '' : 'en'} sich nicht berechnen – im Bausteinrechner öffnen und prüfen.</p>` : ''}
+      <button type="button" class="btn block" id="bp-uebernehmen" style="margin-top:12px" ${st.auswahl.size ? '' : 'disabled'}>${st.auswahl.size} Baustein${st.auswahl.size === 1 ? '' : 'e'} übernehmen</button>
+      <p class="mute klein">Angebote, in denen ein Baustein schon steht, ändern sich nicht. Die Zuschläge werden für den Bausteinrechner gemerkt.</p>`;
+    box.querySelectorAll('[data-bp]').forEach((c) => c.addEventListener('change', () => { if (c.checked) st.auswahl.add(c.dataset.bp); else st.auswahl.delete(c.dataset.bp); zeichne(); }));
+    box.querySelector('#bp-uebernehmen').addEventListener('click', uebernehmen);
+  };
+  const uebernehmen = async () => {
+    const wahl = st.ergebnis.filter((x) => !x.fehler && st.auswahl.has(x.id));
+    if (!wahl.length) return;
+    const btn = box.querySelector('#bp-uebernehmen');
+    btn.disabled = true;
+    try {
+      const jetzt = new Date().toISOString();
+      for (const x of wahl) {
+        const alt = kalkuliert.find((b) => b.id === x.id);
+        const b = bausteinAusEingabe({ titel: alt.titel, beschreibung: alt.beschreibung, einheit: alt.einheit, gruppe: alt.gruppe, teile: x.teile }, { alt, uidFn: uid, jetzt });
+        b.kalkulation = x.eingabe;
+        b.neuBerechnetAm = jetzt;
+        await store.put('bausteine', b);
+      }
+      const d = formularDaten(form);
+      const z = brEingabe(Object.fromEntries(Object.keys(BR_ZUSCHLAEGE).map((k) => [k, d[k]])));
+      await speichereBetrieb({ bausteinrechner: { ...(betrieb.bausteinrechner || {}), kostensatz: z.kostensatz, kmSatz: z.kmSatz, mgk: z.mgk, wagnis: z.wagnis, gewinn: z.gewinn } }).catch(() => {});
+      toast(`${wahl.length} Baustein${wahl.length === 1 ? '' : 'e'} neu berechnet`, 'ok');
+      geheZu('#/bausteine');
+    } catch (err) { btn.disabled = false; toast(err.message, 'fehler'); }
+  };
+  view.querySelector('#bp-rechner')?.addEventListener('click', () => {
+    for (const k of Object.keys(BR_ZUSCHLAEGE)) if (k !== 'kmSatz') form[k].value = zt(ausRechner[k]);
+    st.auswahl = null;
+    zeichne();
+  });
+  let warte;
+  form.addEventListener('input', (e) => {
+    if (e.target.matches('[data-bp]')) return;
+    clearTimeout(warte);
+    warte = setTimeout(() => {
+      try { st.auswahl = null; zeichne(); } catch (err) { box.innerHTML = `<p class="warn-text">${esc(err.message)}</p>`; }
+    }, 250);
+  });
+  form.addEventListener('submit', (e) => e.preventDefault());
+  try { zeichne(); } catch (err) { box.innerHTML = `<p class="warn-text">${esc(err.message)}</p>`; }
 }
 
 async function renderBausteine() {
@@ -9563,7 +10080,8 @@ async function renderBausteine() {
     ${kopf({ zurueck: '#/profil', rechts: '<button type="button" class="rund primaer" id="bs-neu" aria-label="Neuer Baustein">＋</button>' })}
     <h1 class="h1">Leistungsbausteine</h1>
     <p class="mute" style="margin-top:-12px">Wiederkehrende Leistungen aus Material, Arbeitszeit und Sonstigem – im Projekt mit „🧱 Baustein einfügen“ und Anzahl ins Angebot. Material mit Großhandelsartikel folgt dem aktuellen Einkaufspreis (+ ${esc(formatMenge(betrieb.materialaufschlag || 0))} % Aufschlag), Arbeit deinem Stundensatz (${esc(formatEuro(ctx.stundensatz))}).</p>
-    <a class="btn sekundaer block" href="#/bausteinrechner" style="margin-bottom:14px">🧾 Neuen Baustein mit dem Bausteinrechner kalkulieren</a>
+    <a class="btn sekundaer block" href="#/bausteinrechner" style="margin-bottom:${liste.some((b) => b.kalkulation) ? 8 : 14}px">🧾 Neuen Baustein mit dem Bausteinrechner kalkulieren</a>
+    ${liste.some((b) => b.kalkulation) ? `<a class="btn sekundaer block" href="#/bausteinpreise" style="margin-bottom:14px">🔄 Alle ${liste.filter((b) => b.kalkulation).length} kalkulierten Bausteine neu berechnen</a>` : ''}
     ${liste.length ? `<div class="karte">${liste.map((b) => bausteinZeileHtml(b, bausteinPreis(b, ctx))).join('')}</div>`
       : `<div class="karte" style="padding:14px"><p style="margin-top:0">Noch keine Bausteine.</p><button type="button" class="btn sekundaer block" id="bs-beispiele">Beispiele übernehmen (Steckdose, Lichtauslass, Netzwerkdose)</button><p class="mute klein">Preise in den Beispielen sind Platzhalter – bitte anpassen oder Artikel aus deinem Großhandelskatalog zuordnen.</p></div>`}`;
   view.querySelector('#bs-neu').addEventListener('click', () => bausteinEditor(null));
@@ -10209,6 +10727,13 @@ function kundenFormular(k = {}) {
         <label class="feld"><span>USt-IdNr. des Kunden</span><input name="ustId" value="${esc(k.ustId)}" placeholder="DE123456789"></label>
         <label class="feld"><span>Leitweg-ID / Käuferreferenz</span><input name="leitwegId" value="${esc(k.leitwegId)}" placeholder="z. B. Bestellnummer oder Leitweg-ID (Behörden)"></label>
       </details>
+      <details class="mehr-felder" ${k.mahnsperre ? 'open' : ''}><summary>Mahnsperre${k.mahnsperre ? ' (aktiv)' : ''}</summary>
+        <label class="check"><input type="checkbox" name="mahnsperreAn" ${k.mahnsperre ? 'checked' : ''}> <span>Diesen Kunden nicht automatisch mahnen (Mahnlauf)</span></label>
+        <div class="reihe">
+          <label class="feld"><span>Grund</span><input name="mahnsperreGrund" maxlength="120" value="${esc(k.mahnsperre?.grund || '')}" placeholder="z. B. Stammkunde, Ratenzahlung"></label>
+          <label class="feld"><span>bis (optional)</span><input name="mahnsperreBis" type="date" value="${esc(k.mahnsperre?.bis || '')}"></label>
+        </div>
+      </details>
       ${felderFuer(betrieb, 'kunde').length ? `<div class="label">Weitere Angaben</div>${feldEingaben(felderFuer(betrieb, 'kunde'), k.felder)}` : ''}
       <button class="btn block" type="submit">Speichern</button>
     </form>`;
@@ -10234,7 +10759,11 @@ function kundeAusFormular(form, alt = {}) {
   if (!d.firma && !d.nachname && !d.vorname) throw new Error('Bitte Firma oder Namen eingeben.');
   // Einwilligung/Widerspruch für Werbe-Mails mit Datum festhalten (Nachweis)
   if ((d.werbung || '') !== (alt.werbung || '')) d.werbungAm = heuteIso();
-  return mitFeldwerten({ ...alt, ...d, id: alt.id || uid(), erstelltAm: alt.erstelltAm || new Date().toISOString() }, felderFuer(betrieb, 'kunde'), roh);
+  // Mahnsperre für den Mahnlauf (optional befristet)
+  const { mahnsperreAn, mahnsperreGrund, mahnsperreBis, ...daten } = d;
+  const { mahnsperre: _alteSperre, ...altOhne } = alt;
+  const sperre = mahnsperreAn ? { grund: String(mahnsperreGrund || '').trim().slice(0, 120), ...(mahnsperreBis ? { bis: mahnsperreBis } : {}), am: alt.mahnsperre?.am || heuteIso() } : null;
+  return mitFeldwerten({ ...altOhne, ...daten, ...(sperre ? { mahnsperre: sperre } : {}), id: alt.id || uid(), erstelltAm: alt.erstelltAm || new Date().toISOString() }, felderFuer(betrieb, 'kunde'), roh);
 }
 
 function waehleKunde(p, kunden, { danach } = {}) {
@@ -11606,6 +12135,11 @@ function renderFirma() {
       <p class="mute klein">Schlusstexte, AGB und Widerrufsbelehrung: <a href="#/texte">Menü → Schlusstexte, AGB & Widerruf</a></p>
       <div class="label">Rechnung</div>
       <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" step="1" min="0" inputmode="numeric" value="${esc(b.zahlungszielTage ?? 14)}"></label>
+      <div class="reihe">
+        <label class="feld"><span>Skonto-Vorgabe (%)</span><input name="skontoProzent" type="number" step="any" min="0" max="20" inputmode="decimal" value="${esc(Number(b.skontoProzent) > 0 ? b.skontoProzent : '')}" placeholder="kein Skonto"></label>
+        <label class="feld"><span>Skontofrist (Tage)</span><input name="skontoTage" type="number" step="1" min="1" inputmode="numeric" value="${esc(b.skontoTage ?? 7)}"></label>
+      </div>
+      <p class="mute klein" style="margin-top:-6px">Wird bei jeder neuen Rechnung vorgeschlagen und lässt sich dort ändern. Zahlt der Kunde pünktlich mit Abzug, bucht die App den Rest als Skonto aus.</p>
       <div class="label">Bewertungen</div>
       <label class="feld"><span>Link zu deinen Bewertungen (z. B. Google)</span><input name="bewertungLink" type="url" inputmode="url" value="${esc(b.bewertungLink || '')}" placeholder="https://g.page/r/…/review"></label>
       <p class="mute klein" style="margin-top:-4px">Im Google-Unternehmensprofil unter „Nach Rezensionen fragen“ den Link kopieren. Nach bezahlter Rechnung erinnert dich die Startseite, den Kunden um eine Bewertung zu bitten.</p>
@@ -14613,7 +15147,8 @@ async function bankPosten() {
   const kundeById = Object.fromEntries(kunden.map((k) => [k.id, k]));
   const ausgang = offenePosten(projekte.filter((p) => !p._geloescht)).filter((o) => o.beleg?.nummer && o.betrag > 0).map((o) => {
     const k = kundeById[o.projekt.kundeId];
-    return { art: o.art, projektId: o.projekt.id, nummer: o.beleg.nummer, betrag: o.betrag, name: [kundenName(k), k?.firma].filter(Boolean).join(' '), anzeige: kundenName(k), titel: o.projekt.titel || o.projekt.angebot?.betreff || '' };
+    const sk = !o.gezahlt ? skontoVon(o.beleg) : null;
+    return { art: o.art, projektId: o.projekt.id, nummer: o.beleg.nummer, betrag: o.betrag, ...(sk ? { skonto: { betrag: rundeCent(o.betrag * (1 - sk.prozent / 100)), bis: sk.bis, prozent: sk.prozent } } : {}), name: [kundenName(k), k?.firma].filter(Boolean).join(' '), anzeige: kundenName(k), titel: o.projekt.titel || o.projekt.angebot?.betreff || '' };
   });
   const eingang = belege.filter((b) => !b._geloescht && b.status !== 'bezahlt' && b.brutto > 0)
     .map((b) => ({ art: 'beleg', belegId: b.id, nummer: b.rechnungsnummer || '', betrag: b.brutto, name: b.lieferant || '', titel: 'Eingangsrechnung' }));
@@ -14744,6 +15279,7 @@ async function bucheZahlung(posten, umsatz) {
   // Weniger als offen: Teilzahlung, der Rest bleibt offen
   const r = await bucheEingang(p.id, posten.nummer, zahlung);
   if (!r) return false;
+  if (r.skonto) toast(`${posten.nummer}: bezahlt mit ${r.skonto.grund} – ${formatEuro(r.skonto.abzug)} ausgebucht`, 'ok');
   if (!r.voll) toast(`${posten.nummer}: Teilzahlung ${formatEuro(zahlung.betrag)} – noch offen ${formatEuro(r.rest)}`);
   if (r.ueberzahlt) toast(`${posten.nummer}: ${formatEuro(r.ueberzahlt)} zu viel gezahlt – bitte erstatten oder verrechnen`, 'fehler');
   return true;

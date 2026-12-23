@@ -217,17 +217,19 @@ export function zuordnen(umsaetze, { ausgang = [], eingang = [] } = {}) {
     const betrag = Math.abs(u.betrag);
     const kandidaten = posten.map((p) => {
       const nr = nummerImZweck(p.nummer, `${u.zweck} ${u.name}`);
-      const gleich = Math.abs(rund(p.betrag) - betrag) < 0.005;
+      // Pünktlich mit Skontoabzug bezahlt zählt wie der volle Betrag
+      const mitSkonto = !!p.skonto && u.betrag > 0 && (!u.datum || u.datum <= p.skonto.bis) && Math.abs(rund(p.skonto.betrag) - betrag) < 0.055;
+      const gleich = Math.abs(rund(p.betrag) - betrag) < 0.005 || mitSkonto;
       const name = namePasst(u.name, p.name) || (u.betrag > 0 && namePasst(u.zweck, p.name));
       const punkte = (nr ? 10 : 0) + (gleich ? 5 : 0) + (name ? 3 : 0);
-      return { posten: p, nr, gleich, name, punkte };
+      return { posten: p, nr, gleich, name, punkte, mitSkonto };
     }).filter((k) => k.nr || (k.gleich && k.name) || k.gleich).sort((a, b) => b.punkte - a.punkte);
     const bester = kandidaten[0];
     if (!bester) return { umsatz: u, kandidaten: [], vorschlag: null, sicher: false };
     // Sicher: Nummer und Betrag passen, oder Betrag + Name eindeutig
     const gleichAuf = kandidaten.filter((k) => k.punkte === bester.punkte).length > 1;
     const sicher = !gleichAuf && bester.gleich && (bester.nr || bester.name);
-    const grund = [bester.nr && 'Nummer im Verwendungszweck', bester.gleich && 'Betrag passt', bester.name && 'Name passt'].filter(Boolean).join(', ')
+    const grund = [bester.nr && 'Nummer im Verwendungszweck', bester.gleich && (bester.mitSkonto ? `Betrag passt mit ${String(bester.posten.skonto.prozent).replace('.', ',')} % Skonto` : 'Betrag passt'), bester.name && 'Name passt'].filter(Boolean).join(', ')
       + (!bester.gleich ? ` – Betrag weicht ab (${rund(bester.posten.betrag).toFixed(2).replace('.', ',')} € offen)` : '');
     return { umsatz: u, kandidaten: kandidaten.map((k) => k.posten), vorschlag: gleichAuf && !bester.nr ? null : bester.posten, sicher, grund };
   });
