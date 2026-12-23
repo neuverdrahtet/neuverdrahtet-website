@@ -10,6 +10,7 @@ import {
   rabattVon, nachlassVon, skontoVon,
 } from './logik.js';
 import { planZeilen } from './zahlungsplan.js';
+import { pvRechnung, AUSRICHTUNGEN } from './pv.js';
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
 import { girocodeFuerBeleg, qrMatrix } from './girocode.js';
 import { perLastschrift, vorabInfo } from './sepa.js';
@@ -624,6 +625,10 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     zeichneUnterschrift(doc, u, RAND, y + 9, { beschriftung: u ? tt('Auftraggeber (digital unterschrieben)', 'Customer (signed digitally)') : tt('Ort, Datum, Unterschrift Auftraggeber', 'Place, date, customer signature'), grau, en });
   }
 
+  // PV-Wirtschaftlichkeit (Schätzung) als eigene Seite im Angebot
+  if ((typ === 'angebot' || typ === 'nachtrag') && !en && projekt.pvRechnung?.eingabe) {
+    try { zeichnePvSeite(doc, pvRechnung(projekt.pvRechnung.eingabe), { betrieb, RAND, BREITE, dunkel, grau }); } catch { /* unvollständige Eingabe */ }
+  }
   // Anhänge (AGB, Widerrufsbelehrung) als eigene Seiten
   zeichneAnhaenge(doc, opts.anhaenge, { betrieb, RAND, BREITE, dunkel, grau });
 
@@ -663,6 +668,64 @@ export async function anhangPdf({ betrieb, anhaenge }) {
 }
 
 /** Hängt Textseiten an (Zeilen mit „## “ werden Zwischenüberschriften). */
+/** Seite „Wirtschaftlichkeit Ihrer PV-Anlage (Schätzung)“. */
+function zeichnePvSeite(doc, r, { betrieb, RAND, BREITE, dunkel, grau }) {
+  const e = r.eingabe;
+  const de = (n, st = 0) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: st, minimumFractionDigits: st }).format(n);
+  doc.addPage();
+  fusszeile(doc, betrieb, RAND, grau);
+  let y = 30;
+  doc.setFontSize(15).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Wirtschaftlichkeit Ihrer PV-Anlage (Schätzung)', RAND, y);
+  y += 7;
+  doc.setFontSize(9).setFont('helvetica', 'normal').setTextColor(...grau)
+    .text(doc.splitTextToSize(`${de(e.kwp, 2)} kWp · ${AUSRICHTUNGEN[e.ausrichtung].name}, ${de(e.neigung)}° Neigung${e.speicher ? ` · Speicher ${de(e.speicher, 1)} kWh` : ' · ohne Speicher'} · Verbrauch ${de(e.verbrauch)} kWh/Jahr`, BREITE), RAND, y);
+  y += 9;
+  const kacheln = [
+    ['Ertrag pro Jahr', `${de(r.ertrag)} kWh`],
+    ['Eigenverbrauch', `${de(r.eigen)} kWh (${r.eigenverbrauchsquote} %)`],
+    ['Autarkie', `${r.autarkie} %`],
+    ['Ersparnis im 1. Jahr', formatEuro(r.ersparnisJahr1)],
+    ['Amortisation', r.amortisation ? `ca. ${de(r.amortisation, 1)} Jahre` : 'nicht innerhalb von 20 Jahren'],
+    ['Ergebnis nach 20 Jahren', formatEuro(r.gewinn20)],
+  ];
+  const w = (BREITE - 8) / 3;
+  kacheln.forEach(([t, v], i) => {
+    const x = RAND + (i % 3) * (w + 4);
+    const yy = y + Math.floor(i / 3) * 22;
+    doc.setFillColor(243, 244, 246).roundedRect(x, yy, w, 18, 2, 2, 'F');
+    doc.setFontSize(8).setTextColor(...grau).text(t, x + 3, yy + 6);
+    doc.setFontSize(11.5).setFont('helvetica', 'bold').setTextColor(0).text(doc.splitTextToSize(v, w - 6)[0], x + 3, yy + 13.5);
+    doc.setFont('helvetica', 'normal');
+  });
+  y += 50;
+  // Balken: kumuliertes Ergebnis je Jahr
+  const max = Math.max(...r.jahre.map((j) => Math.abs(j.kumuliert)), 1);
+  const hoehe = 50;
+  const mitte = y + hoehe / 2;
+  doc.setFontSize(9).setTextColor(0).text('Kumuliertes Ergebnis (Ersparnis minus Investition)', RAND, y - 3);
+  doc.setDrawColor(200).line(RAND, mitte, RAND + BREITE, mitte);
+  const bw = BREITE / r.jahre.length;
+  r.jahre.forEach((j, i) => {
+    const h = (Math.abs(j.kumuliert) / max) * (hoehe / 2);
+    doc.setFillColor(...(j.kumuliert >= 0 ? [22, 101, 52] : [185, 28, 28]));
+    doc.rect(RAND + i * bw + 0.6, j.kumuliert >= 0 ? mitte - h : mitte, bw - 1.2, h, 'F');
+    if ((i + 1) % 5 === 0) doc.setFontSize(7).setTextColor(...grau).text(String(j.jahr), RAND + i * bw + bw / 2, y + hoehe + 4, { align: 'center' });
+  });
+  y += hoehe + 12;
+  doc.setFontSize(9).setTextColor(0).text('Annahmen', RAND, y);
+  y += 5;
+  const annahmen = [
+    `Spezifischer Ertrag ${de(e.spezErtrag)} kWh/kWp, Minderleistung 0,5 % pro Jahr`,
+    `Strompreis ${de(e.strompreis, 1)} ct/kWh, Steigerung ${de(e.preissteigerung, 1)} % pro Jahr`,
+    `Einspeisevergütung ${de(e.verguetung, 2)} ct/kWh, Einspeisung ca. ${de(r.einspeisung)} kWh/Jahr`,
+    `Investition ${formatEuro(e.investition)}, Betriebskosten ${de(e.betriebskosten, 1)} % pro Jahr`,
+  ];
+  doc.setFontSize(8.5).setTextColor(...grau);
+  annahmen.forEach((t) => { doc.text(`• ${t}`, RAND, y); y += 4.6; });
+  y += 4;
+  doc.setFontSize(8).text(doc.splitTextToSize('Unverbindliche Schätzung mit einem vereinfachten Modell (kein Lastprofil, keine Wetterdaten). Tatsächliche Erträge, Verbrauch, Strompreise und Vergütung können abweichen. Keine Steuer- oder Finanzberatung.', BREITE), RAND, y);
+}
+
 function zeichneAnhaenge(doc, anhaenge, { betrieb, RAND, BREITE, dunkel, grau }) {
   for (const anhang of anhaenge || []) {
     doc.addPage();
@@ -2130,4 +2193,53 @@ export async function stempelAushangPdf({ projekt, betrieb, url, adresse = '' })
   doc.text(anleitung, 105, Math.max(y + 4, 250), { align: 'center', lineHeightFactor: 1.5 });
   doc.setFontSize(7.5).text('Hängt der Aushang nicht mehr an der Baustelle, im Projekt einen neuen Code erzeugen – der alte gilt dann nicht mehr.', 105, 287, { align: 'center' });
   return { blob: doc.output('blob'), dateiname: `QR-Stempeln_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
+}
+
+/** Verteiler-Beschriftung (Seite 1, zum Ausschneiden) und Stromkreisliste (Seite 2). */
+export async function verteilerPdf({ projekt, pr, betrieb, kunde }) {
+  const { verteilerGruppen, verteilerZeilen } = await import('./verteiler.js');
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await mitEingebettetenSchriften(doc);
+  const gruppen = verteilerGruppen(pr.stromkreise || []);
+  const zeilen = verteilerZeilen(pr.stromkreise || []);
+  // Seite 1: Legende für die Verteilertür
+  doc.setDrawColor(150).setLineDashPattern([2, 1.5], 0);
+  const hoehe = Math.min(260, 24 + zeilen.length * 7.2);
+  doc.rect(RAND, 18, BREITE, hoehe);
+  doc.setLineDashPattern([], 0);
+  doc.setFontSize(7).setTextColor(...grau).text('Entlang der gestrichelten Linie ausschneiden', RAND, 15);
+  doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(0).text(`Verteiler ${pr.anlage || ''}`.trim(), RAND + 4, 27);
+  doc.setFontSize(8).setFont('helvetica', 'normal').setTextColor(...grau).text([betrieb.firmenname, betrieb.telefon, `Stand ${formatDatum(pr.datum || new Date().toISOString().slice(0, 10))}`].filter(Boolean).join(' · '), RAND + BREITE - 4, 27, { align: 'right' });
+  doc.autoTable({
+    startY: 31,
+    margin: { left: RAND + 3, right: RAND + 3 },
+    head: [['Nr.', 'Stromkreis', 'Schutz', 'FI']],
+    body: zeilen.map((z) => [z.nr, z.bezeichnung, z.schutz, z.fi]),
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 11, cellPadding: 1.6, lineColor: [180, 180, 180], lineWidth: 0.2, textColor: 0 },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 16, fontStyle: 'bold' }, 2: { cellWidth: 24 }, 3: { cellWidth: 18 } },
+  });
+  // Seite 2: Stromkreisliste
+  doc.addPage();
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = baustellenKopf(doc, { titel: 'Stromkreisliste', projekt, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Anlage', pr.anlage || ''], ['Stand', formatDatum(pr.datum)]] });
+  const body = [];
+  for (const g of gruppen) {
+    body.push([{ content: g.titel, colSpan: 4, styles: { fontStyle: 'bold', fillColor: [243, 244, 246] } }]);
+    for (const z of g.kreise) body.push([z.nr, z.bezeichnung, z.schutz, z.leitung]);
+  }
+  doc.autoTable({
+    startY: y,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Nr.', 'Stromkreis', 'Schutz', 'Leitung']],
+    body,
+    theme: 'plain',
+    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: { top: 1.8, bottom: 1.8, left: 1.5, right: 1.5 } },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 16 }, 2: { cellWidth: 26 }, 3: { cellWidth: 42 } },
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+  return { blob: await fertig(doc, betrieb), dateiname: `Verteiler_${dateiTeil(pr.anlage || anzeigeTitel(projekt)).slice(0, 40)}_${pr.datum || ''}.pdf` };
 }
