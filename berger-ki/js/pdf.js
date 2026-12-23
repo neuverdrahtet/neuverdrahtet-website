@@ -2627,3 +2627,57 @@ export async function datennetzPdf({ projekt, plan, betrieb, kunde }) {
     hinweise: plan.hinweise,
   });
 }
+
+export async function waermepumpePdf({ projekt, w, material = [], betrieb, kunde }) {
+  const d = (v) => String(v).replace('.', ',');
+  const el = w.elektro;
+  const zeilen = [
+    ['Heizlast', `${d(w.heizlast)} kW`, w.herleitung],
+    ['Warmwasser', `${d(w.wwKw)} kW`, `${w.eingabe.personen} Personen × 0,25 kW`],
+    ...(w.eingabe.zuschlag ? [['Zuschlag', `${d(w.eingabe.zuschlag)} kW`, '']] : []),
+    ...(w.sperrFaktor > 1 ? [['Sperrzeit', `× ${d(w.sperrFaktor)}`, `${d(w.eingabe.sperrzeit)} h/Tag`]] : []),
+    ['Auslegungsleistung', `${d(w.bedarf)} kW`, `Normaußentemperatur ${w.eingabe.normAussen} °C`],
+    ['Wärmepumpe', `${w.nenn} kW`, `${w.bauartName}${w.eingabe.bauart !== 'sole' ? ', bei A2/W35' : ''}`],
+    ['Bivalenzpunkt', `${d(w.biv)} °C`, `bei ${w.eingabe.normAussen} °C ca. ${d(w.beiNat)} kW (${w.deckung} %), Rest Heizstab`],
+    ['Heizstab', w.heizstab ? `${w.heizstab} kW` : '–', 'Spitzenlast, Estrichtrocknung, Notbetrieb'],
+    ['Pufferspeicher', `${w.puffer} l`, ''],
+    ['Warmwasserspeicher', `${w.wwSpeicher} l`, ''],
+    ['Jahresarbeitszahl', `ca. ${d(w.jaz)}`, VORLAUF_NAME[w.eingabe.vorlauf] || ''],
+    ['Strombedarf', `ca. ${w.stromJahr.toLocaleString('de-DE')} kWh/a`, `Wärme ca. ${w.waermeJahr.toLocaleString('de-DE')} kWh/a`],
+  ];
+  const elektro = [
+    ['Verdichter', `max. ${d(el.pVerdichter)} kW, ${d(el.iVerdichter)} A`, `LS C${el.sichV}, NYM-J 5×${d(el.qV)} mm², ${d(el.laenge)} m`],
+    ...(el.heizstab ? [['Heizstab', `${el.heizstab} kW, ${d(el.iStab)} A`, `LS B${el.sichS}, NYM-J 5×${d(el.qS)} mm²`]] : []),
+    ['Zählung', w.eingabe.zaehler === 'eigen' ? 'eigener WP-Zähler' : 'Haushaltszähler', '§ 14a EnWG: Steuerbox/Smart-Meter-Gateway'],
+    ...(w.schall ? [['Schall', `L_WA ${d(w.schall.lwa)} dB(A)`, `nachts ${w.schall.grenze} dB(A) ab ca. ${d(w.schall.noetig)} m${w.schall.beiAbstand !== null ? `; bei ${d(w.eingabe.abstand)} m ca. ${d(w.schall.beiAbstand)} dB(A)` : ''}`]] : []),
+  ];
+  return planungsPdf({
+    titel: 'Wärmepumpe – Auslegung', projekt, betrieb, kunde, dateiname: 'Waermepumpe',
+    zusatz: [['Wärmepumpe', `${w.bauartName} ${w.nenn} kW${w.heizstab ? ` + Heizstab ${w.heizstab} kW` : ''}`], ['Heizlast', `${d(w.heizlast)} kW (überschlägig)`]],
+    abschnitte: [
+      { head: [['Auslegung', 'Wert', 'Herleitung']], body: zeilen, spalten: { 0: { cellWidth: 40, fontStyle: 'bold' }, 1: { cellWidth: 34 } } },
+      ...(w.raeume.length ? [{ head: [['Raum', 'Fläche', 'Solltemperatur', 'Heizlast']], body: w.raeume.map((r) => [r.name, `${d(r.flaeche)} m²`, `${r.ti} °C`, `${r.w} W`]), spalten: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } }, klein: true }] : []),
+      { head: [['Elektroanschluss', 'Leistung', 'Ausführung']], body: elektro, spalten: { 0: { cellWidth: 40, fontStyle: 'bold' }, 1: { cellWidth: 40 } } },
+      ...(material.length ? [{ head: [['Menge', 'Material / Leistung']], body: material.map((m) => [`${String(m.menge).replace('.', ',')} ${m.einheit}`, m.bezeichnung]), spalten: { 0: { cellWidth: 22, halign: 'right' } }, klein: true }] : []),
+    ],
+    hinweise: w.hinweise,
+    fussText: 'Überschlägige Auslegung nach Richtwerten. Ersetzt keine raumweise Heizlastberechnung nach DIN EN 12831 und keine Auslegung nach Herstellerdaten; Angaben zu § 14a EnWG und TA Lärm ohne Gewähr, keine Rechtsberatung.',
+  });
+}
+const VORLAUF_NAME = { fbh: 'Fußbodenheizung 35 °C', nt: 'Heizkörper 45 °C', hk: 'Heizkörper 55 °C' };
+
+export async function klimaPdf({ projekt, k, material = [], betrieb, kunde }) {
+  const d = (v) => String(v).replace('.', ',');
+  const RI = { N: 'Nord', O: 'Ost', S: 'Süd', W: 'West', D: 'Dach' };
+  return planungsPdf({
+    titel: 'Klimaanlage – Planung', projekt, betrieb, kunde, dateiname: 'Klima',
+    zusatz: [['System', `${k.system === 'multi' ? 'Multisplit' : 'Single-Split'}, ${k.raeume.length} Innengerät${k.raeume.length === 1 ? '' : 'e'}, ${k.eingabe.kaeltemittel}`], ['Kühllast', `${d(Math.round(k.summeLast / 100) / 10)} kW gesamt (überschlägig)`]],
+    abschnitte: [
+      { head: [['Raum', 'Fläche', 'Fenster', 'Kühllast', 'Innengerät', 'Leitung']], body: k.raeume.map((r) => [`${r.name}${r.dach ? '\nunter dem Dach' : ''}`, `${d(r.flaeche)} m²`, r.fenster ? `${d(r.fenster)} m² ${RI[r.richtung]}` : '–', `${r.last.w} W`, `${d(r.innen)} kW`, `${d(r.leitung)} m\n${r.rohr}`]), spalten: { 1: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } } },
+      { head: [['Außengerät', 'Kältemittel', 'Elektroanschluss']], body: k.aussen.map((a) => [a.art, `ca. ${d(a.fuellung)} kg${a.nachfuellen ? ` (Nachfüllen ${d(a.nachfuellen)} kg)` : ''}${a.co2 ? `\n${d(a.co2.t)} t CO₂-Äq.` : ''}`, `${a.phasen === 3 ? '400' : '230'} V, ${d(a.strom)} A\nLS C${a.sicherung}, NYM-J ${a.phasen === 3 ? 5 : 3}×${d(a.q)} mm²`]) },
+      ...(material.length ? [{ head: [['Menge', 'Material / Leistung']], body: material.map((m) => [`${String(m.menge).replace('.', ',')} ${m.einheit}`, m.bezeichnung]), spalten: { 0: { cellWidth: 22, halign: 'right' } }, klein: true }] : []),
+    ],
+    hinweise: k.hinweise,
+    fussText: 'Überschlägige Kühllast nach Richtwerten; ersetzt keine Berechnung nach VDI 2078 und keine Herstellerauslegung. Keine Rechtsberatung.',
+  });
+}
