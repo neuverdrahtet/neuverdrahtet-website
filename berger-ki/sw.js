@@ -2,7 +2,7 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v74';
+const CACHE = 'kk-v75';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg',
@@ -12,7 +12,7 @@ const DATEIEN = [
   './js/geo.js', './js/regie.js', './js/regie-ansicht.js', './js/varianten-ansicht.js', './js/nachfassen.js', './js/zahlungsplan.js', './js/kassenbuch.js', './js/liquiditaet.js', './js/briefpapier.js', './js/kapazitaet.js', './js/subunternehmer.js', './js/serienmail.js', './js/plaene.js', './js/planbild.js', './js/anlagen.js', './js/bestellungen.js', './js/kundendienst.js', './js/aufgaben.js', './js/rechnungsliste.js', './js/kontaktverlauf.js', './js/ortung.js', './js/dokumente.js', './js/gewaehrleistung.js', './js/scan.js', './js/netzanmeldung.js', './js/arbeitsschutz.js',
   './js/vob.js',
   './js/quellen.js',
-  './js/bausteine.js',
+  './js/bausteine.js', './js/bausteinrechner.js',
   './js/arbeitszeit.js',
   './js/verrechnungssatz.js',
   './js/sepa.js', './js/projektmappe.js', './js/belegsprache.js', './js/zufriedenheit.js', './js/kunde-umfrage.js', './js/kundeninfo.js',
