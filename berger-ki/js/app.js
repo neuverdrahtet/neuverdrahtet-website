@@ -20033,7 +20033,7 @@ async function warenkorbEmpfangen(xml, info = {}) {
     <h3>🛒 Warenkorb von ${esc(lieferantName)}</h3>
     <p class="mute" style="margin-top:-8px">${wk.positionen.length} Artikel · ${esc(formatEuro(wk.summe))} netto${wk.rueckgabe === 'bestellung' ? ' · im Shop bestellt' : ''}${wk.kommission ? ` · ${esc(wk.kommission)}` : ''}</p>
     ${wk.hinweise.map((h) => `<p class="hinweis-band klein">${esc(h)}</p>`).join('')}
-    <div class="karte" style="max-height:40vh;overflow:auto">${wk.positionen.map((p, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(formatMenge(p.menge))} ${esc(p.einheit)} ${esc(p.kurztext || p.artikelnummer)}</span>
+    <div class="karte" style="max-height:calc(40vh / var(--z, 1));overflow:auto">${wk.positionen.map((p, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(formatMenge(p.menge))} ${esc(p.einheit)} ${esc(p.kurztext || p.artikelnummer)}</span>
       <span class="zeile-sub">${esc([p.artikelnummer ? `Art.-Nr. ${p.artikelnummer}` : '', p.ek != null ? `EK ${formatEuro(p.ek)}/${p.einheit}` : 'ohne Preis', zuordnung[i].artikel ? `Lager: ${zuordnung[i].artikel.name}` : '', p.hinweis].filter(Boolean).join(' · '))}</span></span>
       <span class="betrag">${p.summe != null ? esc(formatEuro(p.summe)) : '–'}</span></div>`).join('')}</div>
     <form id="wkf" style="margin-top:12px">

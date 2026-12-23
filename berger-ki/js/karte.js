@@ -37,18 +37,21 @@ export function passendeAnsicht(punkte, breite, hoehe, { rand = 48, max = 15, le
 }
 
 /** Sichtbare Kacheln für eine Ansicht (Position in px relativ zur linken oberen Ecke). */
-export function sichtbareKacheln({ lat, lng, z }, breite, hoehe) {
+export function sichtbareKacheln({ lat, lng, z }, breite, hoehe, { scharf = false } = {}) {
+  // scharf: Kacheln der nächsten Zoomstufe in halber Größe (für hochauflösende bzw. vergrößerte Anzeige)
+  const tz = scharf && z < 19 ? z + 1 : z;
+  const groesse = KACHEL / 2 ** (tz - z);
   const cx = lngX(lng, z);
   const cy = latY(lat, z);
   const links = cx - breite / 2;
   const oben = cy - hoehe / 2;
-  const n = 2 ** z;
+  const n = 2 ** tz;
   const liste = [];
-  for (let ty = Math.floor(oben / KACHEL); ty <= Math.floor((oben + hoehe) / KACHEL); ty += 1) {
+  for (let ty = Math.floor(oben / groesse); ty <= Math.floor((oben + hoehe) / groesse); ty += 1) {
     if (ty < 0 || ty >= n) continue;
-    for (let tx = Math.floor(links / KACHEL); tx <= Math.floor((links + breite) / KACHEL); tx += 1) {
+    for (let tx = Math.floor(links / groesse); tx <= Math.floor((links + breite) / groesse); tx += 1) {
       const x = ((tx % n) + n) % n;
-      liste.push({ z, x, y: ty, left: Math.round(tx * KACHEL - links), top: Math.round(ty * KACHEL - oben), url: `https://tile.openstreetmap.org/${z}/${x}/${ty}.png` });
+      liste.push({ z: tz, x, y: ty, groesse, left: Math.round(tx * groesse - links), top: Math.round(ty * groesse - oben), url: `https://tile.openstreetmap.org/${tz}/${x}/${ty}.png` });
     }
   }
   return liste;
@@ -79,13 +82,15 @@ export function zeichneKarte(el, { punkte = [], hoehe = 360, leer = DEUTSCHLAND,
   let ansicht = null;
   let gewaehlt = -1;
   const groesse = () => ({ b: Math.max(200, el.clientWidth || 600), h: hoehe });
+  // Vergrößerung der Seite (CSS zoom auf großen Bildschirmen): Mauswege in Kartenpixel umrechnen
+  const faktor = () => { const w = el.getBoundingClientRect().width; return w && el.offsetWidth ? w / el.offsetWidth : 1; };
   const zeichne = () => {
     const { b, h } = groesse();
     if (!ansicht) ansicht = passendeAnsicht(liste, b, h, { leer });
-    const kacheln = sichtbareKacheln(ansicht, b, h);
+    const kacheln = sichtbareKacheln(ansicht, b, h, { scharf: (window.devicePixelRatio || 1) * faktor() >= 1.5 });
     const marker = liste.map((p, i) => ({ p, i, pos: Number.isFinite(p.lat) ? punktPosition(p, ansicht, b, h) : null })).filter((m) => m.pos && m.pos.left > -20 && m.pos.left < b + 20 && m.pos.top > -20 && m.pos.top < h + 20);
     const info = gewaehlt >= 0 ? liste[gewaehlt] : null;
-    el.innerHTML = `<div class="kf-ebene">${kacheln.map((k) => `<img class="kf-kachel" src="${k.url}" alt="" draggable="false" loading="lazy" style="left:${k.left}px;top:${k.top}px">`).join('')}</div>
+    el.innerHTML = `<div class="kf-ebene">${kacheln.map((k) => `<img class="kf-kachel" src="${k.url}" alt="" draggable="false" loading="lazy" style="left:${k.left}px;top:${k.top}px;width:${k.groesse}px;height:${k.groesse}px">`).join('')}</div>
       ${marker.map((m) => `<button type="button" class="kf-marker ${m.i === gewaehlt ? 'an' : ''}" data-i="${m.i}" style="left:${m.pos.left}px;top:${m.pos.top}px;--f:${escH(m.p.farbe || 'var(--akzent)')}" aria-label="${escH(m.p.titel)}"><span>${escH(m.p.nr ?? '')}</span></button>`).join('')}
       ${info ? `<div class="kf-info"><b>${escH(info.titel)}</b>${info.sub ? `<span>${escH(info.sub)}</span>` : ''}${info.href ? `<a href="${escH(info.href)}">Öffnen ›</a>` : ''}</div>` : ''}
       <div class="kf-zoom"><button type="button" data-z="1" aria-label="Vergrößern">+</button><button type="button" data-z="-1" aria-label="Verkleinern">−</button><button type="button" data-z="0" aria-label="Alle Einsätze zeigen" title="Alle zeigen">⤢</button></div>
@@ -95,13 +100,13 @@ export function zeichneKarte(el, { punkte = [], hoehe = 360, leer = DEUTSCHLAND,
   let zug = null;
   el.addEventListener('pointerdown', (e) => {
     if (e.target.closest('button, a')) return;
-    zug = { x: e.clientX, y: e.clientY, a: ansicht, bewegt: false };
+    zug = { x: e.clientX, y: e.clientY, a: ansicht, bewegt: false, f: faktor() };
     el.setPointerCapture?.(e.pointerId);
   });
   el.addEventListener('pointermove', (e) => {
     if (!zug) return;
-    const dx = e.clientX - zug.x;
-    const dy = e.clientY - zug.y;
+    const dx = (e.clientX - zug.x) / zug.f;
+    const dy = (e.clientY - zug.y) / zug.f;
     if (!zug.bewegt && Math.abs(dx) + Math.abs(dy) < 4) return;
     zug.bewegt = true;
     const ebene = el.querySelector('.kf-ebene');
@@ -110,7 +115,7 @@ export function zeichneKarte(el, { punkte = [], hoehe = 360, leer = DEUTSCHLAND,
   });
   const loslassen = (e) => {
     if (!zug) return;
-    if (zug.bewegt) { ansicht = verschiebe(zug.a, e.clientX - zug.x, e.clientY - zug.y); zeichne(); }
+    if (zug.bewegt) { ansicht = verschiebe(zug.a, (e.clientX - zug.x) / zug.f, (e.clientY - zug.y) / zug.f); zeichne(); }
     zug = null;
   };
   el.addEventListener('pointerup', loslassen);
@@ -119,7 +124,8 @@ export function zeichneKarte(el, { punkte = [], hoehe = 360, leer = DEUTSCHLAND,
     if (e.target.closest('button, a')) return;
     const r = el.getBoundingClientRect();
     const { b, h } = groesse();
-    ansicht = zoome(verschiebe(ansicht, b / 2 - (e.clientX - r.left), h / 2 - (e.clientY - r.top)), 1);
+    const f = faktor();
+    ansicht = zoome(verschiebe(ansicht, b / 2 - (e.clientX - r.left) / f, h / 2 - (e.clientY - r.top) / f), 1);
     zeichne();
   });
   el.addEventListener('click', (e) => {

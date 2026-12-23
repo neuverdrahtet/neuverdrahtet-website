@@ -22,7 +22,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
+  min-height: calc(100vh / var(--z, 1));
 }
 body.sheet-offen { overflow: hidden; }
 a { color: var(--akzent); }
@@ -109,7 +109,7 @@ body.ohne-tabs .view { padding-bottom: calc(40px + var(--unten)); }
 
 /* Eingabe neue Kalkulation */
 .editor {
-  width: 100%; min-height: 44vh; border: 0; background: transparent; resize: none; outline: none;
+  width: 100%; min-height: calc(44vh / var(--z, 1)); border: 0; background: transparent; resize: none; outline: none;
   font-size: 19px; line-height: 1.5; padding: 10px 2px;
 }
 .editor::placeholder { color: #a5aaa5; }
@@ -148,7 +148,7 @@ body.ohne-tabs .view { padding-bottom: calc(40px + var(--unten)); }
 .fehler { color: var(--rot); font-size: 14px; margin: 10px 0 0; }
 
 /* Login */
-.login { max-width: 420px; margin: 6vh auto 0; }
+.login { max-width: 420px; margin: calc(6vh / var(--z, 1)) auto 0; }
 .login-logo { width: 64px; height: 64px; border-radius: 20px; background: var(--akzent); color: #fff; font-size: 36px; font-weight: 800; display: grid; box-shadow: inset 0 -6px 0 var(--gold); place-items: center; }
 .login-links { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; font-size: 15px; text-align: center; }
 
@@ -166,7 +166,7 @@ body.ohne-tabs .view { padding-bottom: calc(40px + var(--unten)); }
 .fuss { display: flex; justify-content: flex-end; margin-top: 22px; }
 
 /* Laden */
-.laden { text-align: center; padding: 18vh 20px 0; color: var(--mute); }
+.laden { text-align: center; padding: calc(18vh / var(--z, 1)) 20px 0; color: var(--mute); }
 .spinner { width: 46px; height: 46px; margin: 0 auto 22px; border-radius: 50%; border: 4px solid var(--akzent-hell); border-top-color: var(--akzent); animation: dreh 0.9s linear infinite; }
 @keyframes dreh { to { transform: rotate(360deg); } }
 
@@ -227,7 +227,7 @@ img.avatar { background: #fff; box-shadow: inset 0 0 0 1px var(--linie); }
 /* Sheet */
 .sheet-bg { position: fixed; inset: 0; z-index: 50; background: rgba(15, 25, 20, .4); display: flex; align-items: flex-end; justify-content: center; animation: einblenden .15s; }
 .sheet {
-  width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; background: var(--bg);
+  width: 100%; max-width: 640px; max-height: calc(92vh / var(--z, 1)); overflow-y: auto; background: var(--bg);
   border-radius: 24px 24px 0 0; padding: 8px 18px calc(24px + var(--unten)); animation: hoch .2s ease-out;
 }
 .sheet h3 { font-size: 20px; margin: 10px 0 14px; }
@@ -288,7 +288,7 @@ img.avatar { background: #fff; box-shadow: inset 0 0 0 1px var(--linie); }
 .marke.grau { background: #f1f5f9; color: #64748b; }
 .zeile.notiz { align-items: flex-start; text-align: left; }
 .notiz-text { white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }
-.akte-bild { width: 100%; max-height: 62vh; object-fit: contain; border-radius: 16px; background: #000; }
+.akte-bild { width: 100%; max-height: calc(62vh / var(--z, 1)); object-fit: contain; border-radius: 16px; background: #000; }
 a.chip { text-decoration: none; }
 
 /* Unterschrift, Zahlungsstatus, Mahnwesen */
@@ -340,7 +340,7 @@ a.chip { text-decoration: none; }
 .kunde-kopf { display: flex; justify-content: center; padding: 8px 0 18px; }
 .kunde-logo { max-height: 64px; max-width: 70%; object-fit: contain; }
 .kunde-firma { font-size: 20px; font-weight: 800; color: var(--akzent); }
-.kunde-leer { text-align: center; padding-top: 12vh; }
+.kunde-leer { text-align: center; padding-top: calc(12vh / var(--z, 1)); }
 .kunde-symbol { font-size: 44px; margin-bottom: 10px; }
 .kunde-fuss { text-align: center; margin-top: 36px; }
 .link-block { margin-bottom: 12px; }
@@ -385,7 +385,7 @@ a.chip { text-decoration: none; }
   .projekt-liste { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .projekt-liste .projekt { margin: 0; height: 100%; }
   .uebersicht-kopf { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 18px; }
-  .sheet { max-width: 640px; max-height: 88vh; padding-left: 24px; padding-right: 24px; }
+  .sheet { max-width: 640px; max-height: calc(88vh / var(--z, 1)); padding-left: 24px; padding-right: 24px; }
   .tabbar a { min-width: 104px; }
 }
 
@@ -413,7 +413,7 @@ a.chip { text-decoration: none; }
   body.angemeldet .tabbar .nur-breit { display: flex; }
   body.angemeldet .tabbar .tab-menue .zaehler { display: none; }
   body.angemeldet .view { margin-left: 232px; margin-right: 0; max-width: none; padding: calc(26px + env(safe-area-inset-top, 0px)) 40px 48px; }
-  body.angemeldet .view > * { max-width: 1120px; margin-inline: auto; }
+  body.angemeldet .view > * { max-width: 1440px; margin-inline: auto; }
   body.angemeldet .toasts { left: 232px; }
   body.angemeldet .sheet-bg { padding-left: 232px; }
 }
@@ -618,7 +618,7 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 .einladung-karte form { margin-top: 8px; }
 
 /* Großhandelskatalog */
-.treffer-liste { max-height: 55vh; overflow-y: auto; }
+.treffer-liste { max-height: calc(55vh / var(--z, 1)); overflow-y: auto; }
 .zeile.treffer .zeile-titel { white-space: normal; }
 .abgleich { padding: 10px 0; border-top: 1px solid var(--linie); }
 .abgleich-pos { display: flex; flex-direction: column; margin-bottom: 6px; }
@@ -783,7 +783,7 @@ body.mk-offen { overflow: hidden; }
 .chip.neu { background: var(--akzent); color: #fff; }
 .chip.klein { min-height: 0; padding: 1px 8px; font-size: 12px; vertical-align: middle; }
 .chat-sheet { display: flex; flex-direction: column; }
-.chat-liste { flex: 1; min-height: 200px; max-height: 58vh; overflow-y: auto; padding: 6px 2px 10px; display: flex; flex-direction: column; gap: 6px; }
+.chat-liste { flex: 1; min-height: 200px; max-height: calc(58vh / var(--z, 1)); overflow-y: auto; padding: 6px 2px 10px; display: flex; flex-direction: column; gap: 6px; }
 .chat-leer { margin: auto 0; text-align: center; }
 .chat-tag { align-self: center; font-size: 12px; color: var(--mute); background: var(--karte); border-radius: 99px; padding: 2px 10px; margin: 6px 0 2px; box-shadow: inset 0 0 0 1px var(--linie); }
 .chat-msg { align-self: flex-start; max-width: 82%; background: var(--karte); border-radius: 16px 16px 16px 4px; padding: 7px 11px 5px; box-shadow: inset 0 0 0 1px var(--linie); overflow-wrap: anywhere; }
@@ -861,7 +861,7 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 #ansage-mic.aktiv { background: #dc2626; color: #fff; border-color: #dc2626; }
 
 /* Preisliste prüfen */
-.pl-liste { padding: 4px 10px; max-height: 52vh; overflow: auto; }
+.pl-liste { padding: 4px 10px; max-height: calc(52vh / var(--z, 1)); overflow: auto; }
 .pl-zeile { display: grid; grid-template-columns: auto 1fr 6.5em; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--linie, #e5e5e5); }
 .pl-zeile:last-child { border-bottom: 0; }
 .pl-mitte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -979,7 +979,7 @@ a.fahrten-karte { display: flex; text-decoration: none; color: inherit; }
 .plan-kopf { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .plan-werkzeug { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
 .plan-werkzeug .btn { flex: 1; }
-.plan-rahmen { overflow: auto; max-height: 70vh; border: 1px solid var(--linie, #e5e5e5); border-radius: 12px; background: #fff; -webkit-overflow-scrolling: touch; }
+.plan-rahmen { overflow: auto; max-height: calc(70vh / var(--z, 1)); border: 1px solid var(--linie, #e5e5e5); border-radius: 12px; background: #fff; -webkit-overflow-scrolling: touch; }
 .plan-rahmen.setzen { cursor: crosshair; outline: 2px solid var(--akzent, #12715b); }
 .plan-flaeche { position: relative; min-width: 100%; }
 .plan-flaeche img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-select: none; }
@@ -1410,3 +1410,23 @@ a.kachel:hover { box-shadow: 0 0 0 1.5px var(--akzent), var(--schatten); }
 .alle-projekte { margin-bottom: 22px; }
 @media (min-width: 1100px) { body.angemeldet .nur-schmal-block { display: none; } }
 .al-filter .chip { font-size: 14px; padding: 7px 13px; }
+
+/* ---------------------------------------------------------------------------
+   Große Bildschirme (z. B. 27"/32" mit 1440p oder 4K bei 100 %): alles
+   gleichmäßig vergrößern, damit Schrift und Abstände so wirken wie auf einem
+   Laptop. Schrift und Symbole bleiben dabei gestochen scharf (Vektor), die
+   Karte lädt dann feinere Kacheln. Breakpoints richten sich weiter nach der
+   echten Fensterbreite.
+   --------------------------------------------------------------------------- */
+:root { --z: 1; }
+html { zoom: var(--z); }
+@media (min-width: 1800px) and (min-height: 900px) { :root { --z: 1.1; } }
+@media (min-width: 2100px) and (min-height: 1050px) { :root { --z: 1.25; } }
+@media (min-width: 2500px) and (min-height: 1250px) { :root { --z: 1.45; } }
+@media (min-width: 2900px) and (min-height: 1450px) { :root { --z: 1.65; } }
+@media (min-width: 3300px) and (min-height: 1650px) { :root { --z: 1.85; } }
+@media (min-width: 3700px) and (min-height: 1850px) { :root { --z: 2; } }
+@media print { :root { --z: 1; } }
+@media (min-width: 1400px) {
+  .start-raster { grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); gap: 0 30px; }
+}
