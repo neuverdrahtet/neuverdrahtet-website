@@ -1448,6 +1448,54 @@ a.kachel:hover { box-shadow: 0 0 0 1.5px var(--akzent), var(--schatten); }
   .th-label { width: 100%; }
 }
 
+/* Sprachbefehl (Mitarbeiter) */
+.sb-mic.aktiv { background: #dc2626; border-color: #dc2626; animation: sb-puls 1.2s ease-in-out infinite; }
+@keyframes sb-puls { 50% { opacity: .75; } }
+.sb-vorschau { min-height: 1.4em; margin: 4px 0 12px; font-weight: 600; }
+.sb-vorschau.ok { color: var(--akzent); }
+.sb-vorschau.warn { color: #b45309; }
+html.dunkel .sb-vorschau.warn { color: #fbbf24; }
+
+/* Wochenbericht */
+.wb-woche { display: flex; align-items: center; gap: 12px; margin: 6px 0 16px; }
+.wb-kacheln { margin-bottom: 18px; }
+.wb-kacheln .kachel-sub b { color: #b91c1c; }
+html.dunkel .wb-kacheln .kachel-sub b { color: #f87171; }
+
+/* Produktive Stunden */
+.pd-karte { padding: 16px; margin-bottom: 10px; }
+.pd-kopf { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.pd-quote { font-size: 26px; }
+.pd-quote.minus { color: #b45309; }
+.pd-balken { position: relative; display: flex; height: 12px; border-radius: 999px; overflow: visible; background: var(--linie, #e7e2d8); margin: 10px 0; }
+.pd-balken span { height: 100%; }
+.pd-balken span:first-child { border-radius: 999px 0 0 999px; }
+.pd-balken span:last-child { border-radius: 0 999px 999px 0; }
+.pd-balken span:only-child { border-radius: 999px; }
+.pd-balken i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text, #1c1917); opacity: .5; }
+.pd-auftrag { background: var(--akzent); }
+.pd-fahrt { background: #f59e0b; }
+.pd-lager { background: #8b5cf6; }
+.pd-buero { background: #3b82f6; }
+.pd-sonstiges { background: #a8a29e; }
+.pd-legende { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13.5px; }
+.pd-legende i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.pd-person .zeile-main { width: 100%; }
+.pd-person .pd-balken { height: 8px; margin: 8px 0 2px; }
+
+/* Stundenbudget */
+.budget-karte { padding: 14px 16px; margin-bottom: 18px; }
+.budget-kopf { display: flex; justify-content: space-between; align-items: baseline; }
+.budget-kopf b { font-size: 20px; }
+.budget-balken { position: relative; height: 10px; border-radius: 999px; background: var(--linie, #e7e2d8); margin: 10px 0 8px; overflow: visible; }
+.budget-balken span { display: block; height: 100%; border-radius: 999px; background: var(--akzent); }
+.budget-balken i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text, #1c1917); opacity: .45; }
+.budget-warnung .budget-balken span { background: #d97706; }
+.budget-ueber .budget-balken span { background: #dc2626; }
+.budget-ueber .budget-kopf b { color: #b91c1c; }
+.budget-text { margin: 0 0 4px; font-size: 14.5px; }
+html.dunkel .budget-ueber .budget-kopf b { color: #f87171; }
+
 /* „Noch frei“ antippen */
 .th-knopf { border: 1px dashed var(--akzent); color: inherit; font: inherit; font-size: 13.5px; cursor: pointer; }
 .th-knopf:hover, .th-knopf:focus-visible { background: var(--akzent-hell); }
@@ -1571,3 +1619,7 @@ html.dunkel .kap-konflikt, html.dunkel .quelle-zeile small.quote.schwach, html.d
 html.dunkel .kennzahlen .zahl.warn, html.dunkel .einheit-warn, html.dunkel .sk-meldung.hinweis, html.dunkel .bs-hinweis.warn, html.dunkel .mengen-warn .zeile-sub { color: #f2c36b; }
 html.dunkel .pos-variante .pos-kopf > span:last-child { color: var(--mute); }
 html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); }
+
+/* Hausakte */
+.ha-zahlen { white-space: nowrap; margin-left: 8px; }
+@media (max-width: 480px) { .ha-zahlen { display: none; } }

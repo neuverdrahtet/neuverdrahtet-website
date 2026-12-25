@@ -42,6 +42,16 @@ bestehende tägliche Cron-Trigger dieses Workers (05:00 UTC, siehe `scheduled()`
 in `../worker.js`) ruft `runBergerKiMorgen()` auf und verschickt den Tag an die
 Geräte, die „Guten Morgen“ eingeschaltet haben – kein zusätzlicher Trigger.
 
+„Stundenbudget“: Das Büro legt Soll- und Ist-Stunden der laufenden Aufträge unter
+`bergerKiIntern/gemeinsam/budget/{projekt}` ab (`/berger-ki/api/push/budget`),
+die Mitarbeiter-App meldet beim Stoppen der Stempeluhr die Minuten
+(`/berger-ki/api/push/budget-zeit`). Bei 80 % und 100 % geht je Stufe einmal eine
+Nachricht an Admin und Büro.
+
+„Wochenbericht“: Das Büro legt die Kurzfassung der Vorwoche unter
+`bergerKiIntern/gemeinsam/woche/{uid}` ab (`/berger-ki/api/push/woche`). Derselbe
+Cron-Lauf verschickt sie montags, einmal je Person.
+
 „Neue Anfrage“: Der Formular-Worker `neuverdrahtet-kostenschaetzer` ruft nach dem
 Speichern der Anfrage `/berger-ki/api/push/anfrage` über die Service-Bindung
 `KI_ANGEBOTE` auf (siehe dessen `wrangler.toml`).

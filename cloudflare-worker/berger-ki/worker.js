@@ -792,6 +792,9 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       if (pfad === '/api/push/abmelden') return json(200, await dienst.abmelden(nutzer, body), headers);
       if (pfad === '/api/push/senden') return json(200, await dienst.sende(nutzer, body), headers);
       if (pfad === '/api/push/morgen') return json(200, await dienst.morgenSpeichern(nutzer, body), headers);
+      if (pfad === '/api/push/budget') return json(200, await dienst.budgetAbgleich(nutzer, body), headers);
+      if (pfad === '/api/push/budget-zeit') return json(200, await dienst.budgetZeit(nutzer, body), headers);
+      if (pfad === '/api/push/woche') return json(200, await dienst.wocheSpeichern(nutzer, body), headers);
       return json(404, { error: 'Nicht gefunden.' }, headers);
     } catch (err) {
       const status = err.status || 500;
@@ -960,12 +963,17 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
   }
 }
 
-/** Guten-Morgen-Übersicht: täglicher Cron-Lauf (wrangler.toml [triggers]), nur mit gemeinsamem Bestand. */
+/**
+ * Täglicher Cron-Lauf (wrangler.toml [triggers]), nur mit gemeinsamem Bestand:
+ * Guten-Morgen-Übersicht, montags zusätzlich der Wochenbericht.
+ */
 export async function morgenLauf(env, { fetchFn = fetch, jetzt = new Date() } = {}) {
   const dienst = pushDienst(env, { fetchFn });
   if (!dienst || !env.GEMEINSAMER_BESTAND) return { gesendet: 0 };
   const heute = jetzt.toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
-  return dienst.morgenVerteilen(env.GEMEINSAMER_BESTAND, heute);
+  const r = await dienst.morgenVerteilen(env.GEMEINSAMER_BESTAND, heute);
+  const woche = await dienst.wocheVerteilen(env.GEMEINSAMER_BESTAND, heute).catch((err) => { console.warn('Wochenbericht:', err?.message || err); return { gesendet: 0, personen: 0 }; });
+  return woche.personen ? { ...r, woche } : r;
 }
 
 export default {

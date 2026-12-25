@@ -56,6 +56,9 @@ export const ki = {
     abmelden: (body) => anfrage('/api/push/abmelden', { method: 'POST', body }),
     senden: (body) => anfrage('/api/push/senden', { method: 'POST', body }),
     morgen: (body) => anfrage('/api/push/morgen', { method: 'POST', body }),
+    budget: (body) => anfrage('/api/push/budget', { method: 'POST', body }),
+    budgetZeit: (body) => anfrage('/api/push/budget-zeit', { method: 'POST', body }),
+    woche: (body) => anfrage('/api/push/woche', { method: 'POST', body }),
   },
   /** Online bezahlen: Stripe-Konto des Betriebs (Schlüssel bleibt beim Server, siehe worker/zahlung.js) */
   zahlung: {
