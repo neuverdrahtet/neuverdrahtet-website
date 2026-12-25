@@ -14,8 +14,10 @@ import { meldung, MELDUNG_ARTEN, meldungPush, stempelQrLesen } from './baustelle
 import { starteScanner, kameraMoeglich } from './scan.js';
 import { markiereFoto } from './markieren.js';
 import { online, istAusstehend, istNetzFehler } from './offline.js';
-import { pushMelde, oeffnePushEinstellungen, morgenAbgleich } from './push.js';
+import { pushMelde, oeffnePushEinstellungen, morgenAbgleich, budgetZeitMelden } from './push.js';
 import { morgenPlanMitarbeiter } from './start.js';
+import { befehlAus, befehlBeschreibung } from './sprachbefehl.js';
+import { plattform } from './plattform.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, CHAT_SAMMLUNG } from './chat.js';
 import { oeffneChat } from './chat-ansicht.js';
 import { FAHRT_ARTEN, FAHRT_ART_NAME, fahrt, fahrtenVon, naechsterKmStand, fahrtVorschlaege } from './fahrtenbuch.js';
@@ -107,18 +109,21 @@ function stempelKarte(laufend, baustellen, { hier = '' } = {}) {
     return `<div class="karte stempel-karte laeuft">
       <div class="stempel-info"><span class="stempel-punkt"></span><span><b>${esc(tx('Arbeitszeit läuft'))}</b><span class="mute klein">${esc(tx('seit {zeit} Uhr', { zeit: laufend.startzeit }))}${b ? ` · ${esc(b.titel)}` : laufend.taetigkeit ? ` · ${esc(laufend.taetigkeit)}` : ''}</span></span><b class="stempel-uhr" id="stempel-uhr">${esc(std(laufMinuten(laufend)))}</b></div>
       <button type="button" class="btn gefahr block" id="stempel-stopp">■ ${esc(tx('Arbeit beenden'))}</button>
+      <button type="button" class="btn sekundaer block" data-sprachbefehl data-hier="${esc(hier)}" style="margin-top:8px">🎙️ ${esc(tx('Sprachbefehl'))}</button>
       ${kameraMoeglich() ? `<button type="button" class="btn sekundaer block" data-qr-scan style="margin-top:8px">📷 ${esc(tx('QR an der Baustelle scannen'))}</button>` : ''}</div>`;
   }
   return `<div class="karte stempel-karte">
     <button type="button" class="btn block" id="stempel-start" data-hier="${esc(hier)}">▶ ${esc(tx('Arbeit beginnen'))}${hier ? ` (${esc(tx('hier'))})` : ''}</button>
+    <button type="button" class="btn sekundaer block" data-sprachbefehl data-hier="${esc(hier)}" style="margin-top:8px">🎙️ ${esc(tx('Sprachbefehl'))}</button>
     ${kameraMoeglich() ? `<button type="button" class="btn sekundaer block" data-qr-scan style="margin-top:8px">📷 ${esc(tx('QR an der Baustelle scannen'))}</button>` : ''}
     <a href="#/zeiten" class="mute klein stempel-link">${esc(tx('Zeit nachtragen oder Woche ansehen'))} ›</a></div>`;
 }
 
 let stempelTakt = null;
 const ORTUNG_HINWEIS = 'Beim Stempeln wird einmalig dein Standort gespeichert, damit das Büro sieht, an welcher Baustelle du warst. Dazwischen wird nichts aufgezeichnet.';
-function bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten, neu }) {
+function bindeStempel({ view, nutzer, maId, name = '', laufend, baustellen, zeiten, neu }) {
   clearInterval(stempelTakt);
+  view.querySelector('[data-sprachbefehl]')?.addEventListener('click', (e) => sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hier: e.currentTarget.dataset.hier || '', neu }));
   const ortung = baustellen.some((b) => b.ortung);
   const uhr = view.querySelector('#stempel-uhr');
   if (laufend && uhr) stempelTakt = setInterval(() => { if (!uhr.isConnected) { clearInterval(stempelTakt); return; } uhr.textContent = std(laufMinuten(laufend)); }, 30000);
@@ -182,10 +187,92 @@ function bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten, neu }) 
         const d = formularDaten(ev.target);
         const ort = await standort;
         const fertig = stempelStopp(laufend, { pauseMinuten: d.pauseMinuten, beschreibung: d.beschreibung, ort });
-        if (fertig) { await store.put('zeiten', fertig); toast(tx('Gespeichert: {dauer}', { dauer: std(fertig.dauerMinuten) }), 'ok'); } else { await store.remove('zeiten', laufend.id); toast(tx('Unter einer Minute – nicht gespeichert')); }
+        if (fertig) { await store.put('zeiten', fertig); budgetZeitMelden(fertig.projektId, fertig.dauerMinuten); toast(tx('Gespeichert: {dauer}', { dauer: std(fertig.dauerMinuten) }), 'ok'); } else { await store.remove('zeiten', laufend.id); toast(tx('Unter einer Minute – nicht gespeichert')); }
         neu();
       } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
     });
+  });
+}
+
+/**
+ * Sprachbefehl: ansagen (oder tippen), Vorschau prüfen, ausführen.
+ * Zeit starten/beenden, Notiz, Mangel, Material – ohne KI, auf Deutsch.
+ */
+function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hier, neu }) {
+  const beispiele = ['Zeit starten Baustelle Müller', 'Feierabend, 30 Minuten Pause', 'Notiz: Dose im Flur fehlt', 'Material: 3 Rollen NYM 3x1,5', 'Mangel: FI löst aus'];
+  const s = sheet(`<h3>🎙️ ${esc(tx('Sprachbefehl'))}</h3>
+    <p class="mute klein" style="margin-top:-8px">${esc(tx('Auf Deutsch ansagen, z. B.:'))} ${beispiele.map((b) => `„${esc(b)}“`).join(' · ')}</p>
+    <button type="button" class="btn block sb-mic" id="sb-mic" hidden>🎙️ ${esc(tx('Jetzt sprechen'))}</button>
+    <label class="feld"><span>${esc(tx('Erkannt (zum Korrigieren antippen)'))}</span><textarea id="sb-text" rows="2" placeholder="${esc(beispiele[0])}"></textarea></label>
+    <p class="sb-vorschau" id="sb-vorschau" aria-live="polite"></p>
+    <button type="button" class="btn block" id="sb-ok" disabled>${esc(tx('Ausführen'))}</button>`);
+  const feld = s.querySelector('#sb-text');
+  const vorschau = s.querySelector('#sb-vorschau');
+  const ok = s.querySelector('#sb-ok');
+  const mic = s.querySelector('#sb-mic');
+  let befehl = { art: 'unbekannt' };
+  const ziel = () => (befehl.projektId || hier || laufend?.projektId || '');
+  const zeige = () => {
+    befehl = befehlAus(feld.value, { baustellen });
+    const braucht = ['notiz', 'mangel', 'material'].includes(befehl.art);
+    const b = baustellen.find((x) => x.id === ziel());
+    let warn = '';
+    if (befehl.art === 'stopp' && !laufend) warn = tx('Es läuft keine Zeit.');
+    if (befehl.art === 'start' && laufend && laufend.projektId === (befehl.projektId || '')) warn = tx('Deine Zeit läuft schon – erst stoppen.');
+    if (braucht && !b) warn = tx('Für welche Baustelle? Bitte auf der Baustelle öffnen oder die Zeit dort starten.');
+    vorschau.className = `sb-vorschau ${befehl.art === 'unbekannt' || warn ? 'warn' : 'ok'}`;
+    vorschau.textContent = !feld.value.trim() ? '' : befehl.art === 'unbekannt' ? tx('Nicht verstanden – bitte anders sagen oder tippen.')
+      : `${tx(befehlBeschreibung(befehl))}${braucht && b ? ` · ${b.titel}` : ''}${befehl.art === 'start' && laufend && !warn ? ` (${tx('vorherige Zeit wird beendet')})` : ''}${warn ? ` – ${warn}` : ''}`;
+    ok.disabled = !feld.value.trim() || befehl.art === 'unbekannt' || !!warn;
+  };
+  feld.addEventListener('input', zeige);
+  plattform.diktat().then((d) => {
+    if (!d || !mic.isConnected) return;
+    mic.hidden = false;
+    let aktiv = false;
+    mic.addEventListener('click', () => {
+      if (aktiv) { d.stoppe(); return; }
+      aktiv = true;
+      mic.classList.add('aktiv');
+      mic.textContent = `■ ${tx('Stopp')}`;
+      feld.value = '';
+      d.starte({
+        zwischen: (z) => { if (z) { feld.value = z; zeige(); } },
+        fertig: (f) => { feld.value = f; zeige(); d.stoppe(); },
+        ende: (fehler) => {
+          aktiv = false;
+          mic.classList.remove('aktiv');
+          mic.textContent = `🎙️ ${tx('Jetzt sprechen')}`;
+          if (fehler) toast(`${tx('Spracheingabe')}: ${fehler}`, 'fehler');
+        },
+      });
+    });
+    mic.click();
+  }).catch(() => {});
+  ok.addEventListener('click', async () => {
+    ok.disabled = true;
+    try {
+      if (befehl.art === 'start') {
+        if (laufend) {
+          const fertig = stempelStopp(laufend, { pauseMinuten: mindestPause(laufMinuten(laufend)) });
+          if (fertig) { await store.put('zeiten', fertig); budgetZeitMelden(fertig.projektId, fertig.dauerMinuten); } else await store.remove('zeiten', laufend.id);
+        }
+        await store.put('zeiten', stempelStart({ id: uid(), mitarbeiterId: maId, projektId: befehl.projektId || '', taetigkeit: befehl.taetigkeit ? tx(befehl.taetigkeit) : '', uid: nutzer.uid, laufend: zeiten.filter((z) => z.laeuft && z.id !== laufend?.id) }));
+        toast(`✓ ${tx('Arbeitszeit läuft')}${befehl.titel ? ` · ${befehl.titel}` : ''}`, 'ok');
+      } else if (befehl.art === 'stopp') {
+        const fertig = stempelStopp(laufend, { pauseMinuten: befehl.pause ?? mindestPause(laufMinuten(laufend)) });
+        if (fertig) { await store.put('zeiten', fertig); budgetZeitMelden(fertig.projektId, fertig.dauerMinuten); toast(tx('Gespeichert: {dauer}', { dauer: std(fertig.dauerMinuten) }), 'ok'); } else { await store.remove('zeiten', laufend.id); toast(tx('Unter einer Minute – nicht gespeichert')); }
+      } else {
+        const b = baustellen.find((x) => x.id === ziel());
+        const art = befehl.art === 'mangel' ? 'mangel' : 'notiz';
+        const text = befehl.art === 'material' ? `📦 ${tx('Material')}: ${String(befehl.menge).replace('.', ',')} ${befehl.einheit} ${befehl.artikel}` : befehl.text;
+        const m = meldung({ id: uid(), projektId: b.id, mitarbeiterId: maId, uid: nutzer.uid, name, art, daten: { text } });
+        await store.put('meldungen', m);
+        pushMelde('meldung', meldungPush(m, { titel: b.titel, text: meldungKurz(m, b) }));
+        toast(online() ? tx('Ans Büro gemeldet') : tx('{text} – wird gesendet, sobald wieder Netz da ist', { text: tx('Gespeichert') }), 'ok');
+      }
+      neu();
+    } catch (err) { ok.disabled = false; toast(fehlerText(err), 'fehler'); }
   });
 }
 
@@ -245,7 +332,7 @@ async function renderZeiten({ view, nutzer, maId, name, abmelden, wocheRoh }) {
     ${fw ? `<p class="mute klein">${esc(tx('Diese Woche ist freigegeben. Änderungen bitte im Büro melden.'))}</p>` : `<button type="button" class="btn sekundaer block" id="nachtragen" style="margin-top:14px">＋ ${esc(tx('Zeit nachtragen'))}</button>`}`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
   const neu = () => { schliesseSheet(); return renderZeiten({ view, nutzer, maId, name, abmelden, wocheRoh: woche }); };
-  bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten, neu });
+  bindeStempel({ view, nutzer, maId, name, laufend, baustellen, zeiten, neu });
   const bearbeite = (z) => {
     if (z && gesperrt(z, freigaben, maId)) { toast(tx('Diese Woche ist schon freigegeben – Änderungen bitte im Büro melden.')); return; }
     const tag = heuteIso() >= woche && heuteIso() <= bis ? heuteIso() : woche;
@@ -328,7 +415,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
       : `<div class="leer"><div class="leer-icon">🏗️</div><p>${esc(tx('Dir ist gerade keine Baustelle zugeteilt.'))}</p></div>`}
     <p class="mute klein">${esc(tx('Du siehst nur die Baustellen, denen dich das Büro zugeteilt hat – ohne Preise und Rechnungen.'))}</p>`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
-  if (eigen) bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten: zeitDaten.zeiten, neu: () => { schliesseSheet(); return renderListe({ view, nutzer, maId, name, eigen, abmelden }); } });
+  if (eigen) bindeStempel({ view, nutzer, maId, name, laufend, baustellen, zeiten: zeitDaten.zeiten, neu: () => { schliesseSheet(); return renderListe({ view, nutzer, maId, name, eigen, abmelden }); } });
 }
 
 async function meineOffenenUnterweisungen(maId) {
@@ -502,7 +589,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
       const laufend = zeiten.find((z) => z.laeuft);
       const baustellen = await baustellenFuer(maId);
       box.innerHTML = stempelKarte(laufend, baustellen, { hier: id });
-      bindeStempel({ view, nutzer, maId, laufend, baustellen, zeiten, neu });
+      bindeStempel({ view, nutzer, maId, name, laufend, baustellen, zeiten, neu });
     }).catch(() => {});
   }
   view.querySelector('#gb-ok')?.addEventListener('click', async (e) => {
@@ -625,7 +712,7 @@ async function renderStempelQr({ view, nutzer, maId, name, eigen, abmelden, foto
       ev.preventDefault();
       try {
         const fertig = stempelStopp(laufend, { pauseMinuten: formularDaten(ev.target).pauseMinuten, ort });
-        if (fertig) { await store.put('zeiten', fertig); toast(tx('Gespeichert: {dauer}', { dauer: std(fertig.dauerMinuten) }), 'ok'); } else await store.remove('zeiten', laufend.id);
+        if (fertig) { await store.put('zeiten', fertig); budgetZeitMelden(fertig.projektId, fertig.dauerMinuten); toast(tx('Gespeichert: {dauer}', { dauer: std(fertig.dauerMinuten) }), 'ok'); } else await store.remove('zeiten', laufend.id);
         schliesseSheet();
         weiter();
       } catch (err) { toast(fehlerText(err), 'fehler'); }
@@ -638,7 +725,7 @@ async function renderStempelQr({ view, nutzer, maId, name, eigen, abmelden, foto
     const ok = await bestaetigen(tx('Deine Zeit läuft noch seit {zeit} Uhr auf „{titel}“. Dort beenden und hier beginnen?', { zeit: laufend.startzeit, titel: andere?.titel || tx('Werkstatt / Büro / Sonstiges') }), { ja: tx('Wechseln'), nein: tx('Abbrechen'), gefahr: false });
     if (!ok) { await weiter(); return; }
     const fertig = stempelStopp(laufend, { pauseMinuten: mindestPause(laufMinuten(laufend)), ort });
-    if (fertig) await store.put('zeiten', fertig); else await store.remove('zeiten', laufend.id);
+    if (fertig) { await store.put('zeiten', fertig); budgetZeitMelden(fertig.projektId, fertig.dauerMinuten); } else await store.remove('zeiten', laufend.id);
     zeiten.splice(zeiten.indexOf(laufend), 1);
   }
   try {

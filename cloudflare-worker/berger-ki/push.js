@@ -7,6 +7,8 @@
 //   <Sammlung>/_schluessel                 VAPID-Schlüsselpaar (einmalig erzeugt)
 //   <Sammlung>/<bestand>/abos/<id>          ein Gerät (Endpunkt + Schlüssel, Rolle, Ereignisse)
 //   <Sammlung>/<bestand>/gemeldet/<key>     schon gemeldete Kunden-Ereignisse (nur einmal)
+//   <Sammlung>/<bestand>/budget/<projekt>   Stundenwächter je Auftrag (Soll/Ist in Minuten, Titel)
+//   <Sammlung>/<bestand>/woche/<uid>        Wochenbericht, den die App für Montag ablegt
 
 const enc = new TextEncoder();
 
@@ -32,8 +34,10 @@ export const EREIGNISSE = {
   chat: 'Chat-Nachrichten zu Baustellen',
   aufgabe: 'Mir wurde eine Aufgabe zugewiesen',
   morgen: 'Guten Morgen: kurze Übersicht über den Tag',
+  budget: 'Auftrag erreicht 80 % bzw. 100 % der kalkulierten Stunden',
+  woche: 'Wochenbericht am Montag: Umsatz, Angebote, offene Rechnungen, Stunden',
 };
-export const BUERO_EREIGNISSE = ['meldung', 'kunde', 'anfrage', 'aufgabe'];
+export const BUERO_EREIGNISSE = ['meldung', 'kunde', 'anfrage', 'aufgabe', 'budget', 'woche'];
 export const MITARBEITER_EREIGNISSE = ['einplanung', 'chat', 'morgen'];
 const MORGEN_TAGE = 7;
 const istTag = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
@@ -327,6 +331,24 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
   /** Ereignis nur einmal melden (Dokument anlegen, das es noch nicht gibt). */
   const einmal = (bestand, key) => db.setze(`${INTERN}/${bestand}/gemeldet/${key}`, { am: new Date(jetzt()).toISOString() }, { nurNeu: true });
 
+  /** Stundenwächter: höchste erreichte Stufe einmal ans Büro melden (80 % / 100 %). */
+  async function budgetPruefen(bestand, w, { ausser = '' } = {}) {
+    const soll = Number(w.sollMinuten) || 0;
+    if (!(soll > 0)) return { gesendet: 0 };
+    const prozent = Math.round(((Number(w.istMinuten) || 0) / soll) * 100);
+    const stufe = prozent >= 100 ? 100 : prozent >= 80 ? 80 : 0;
+    if (!stufe) return { gesendet: 0 };
+    const id = String(w.id).slice(0, 80);
+    const neu = await einmal(bestand, `budget-${id}-${stufe}`);
+    if (stufe === 100) await einmal(bestand, `budget-${id}-80`).catch(() => false);
+    if (!neu) return { gesendet: 0 };
+    const std = (m) => String(Math.round((m / 60) * 10) / 10).replace('.', ',');
+    const n = stufe === 100
+      ? { titel: `⏱ Stunden überschritten: ${kurz(w.titel, 50)}`, text: `${std(w.istMinuten)} von ${std(soll)} kalkulierten Std. (${prozent} %) – Nachtrag oder Nachkalkulation prüfen.` }
+      : { titel: `⏱ 80 % der Stunden: ${kurz(w.titel, 50)}`, text: `${std(w.istMinuten)} von ${std(soll)} kalkulierten Std. verbraucht (${prozent} %).` };
+    return verteile(bestand, (a) => istBuero(a.rolle) && a.uid !== ausser && (a.ereignisse || []).includes('budget'), nachrichtAus({ ...n, url: `#/p/${encodeURIComponent(id)}`, tag: `budget-${id.slice(0, 40)}` }));
+  }
+
   return {
     async schluessel() { return { publicKey: (await vapid()).publicKey, ereignisse: EREIGNISSE }; },
 
@@ -459,6 +481,71 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
         }
         if (!(await einmal(bestand, `morgen-${uid.slice(0, 40)}-${heute}`))) continue;
         const r = await verteile(bestand, (a) => a.uid === uid && (a.ereignisse || []).includes('morgen'), nachrichtAus({ ...t, tag: 'morgen' }));
+        gesendet += r.gesendet;
+        if (r.empfaenger) personen += 1;
+      }
+      return { gesendet, personen };
+    },
+
+    /**
+     * Stundenwächter abgleichen (nur Büro): Die App kennt Kalkulation und alle
+     * Zeiten und legt je laufendem Auftrag Soll/Ist ab; erreicht ein Auftrag 80 %
+     * oder 100 %, geht einmal ein Push ans Büro (nicht an das abgleichende Gerät).
+     */
+    async budgetAbgleich(nutzer, body) {
+      const k = await mitglied(nutzer.uid);
+      if (!istBuero(k.rolle)) throw Object.assign(new Error('Nur das Büro.'), { status: 403 });
+      const liste = (Array.isArray(body?.auftraege) ? body.auftraege : []).slice(0, 200)
+        .map((w) => ({ id: kurz(w?.id, 80), titel: kurz(w?.titel, 80) || 'Auftrag', sollMinuten: Math.max(0, Math.round(Number(w?.sollMinuten) || 0)), istMinuten: Math.max(0, Math.round(Number(w?.istMinuten) || 0)) }))
+        .filter((w) => /^[\w-]{1,80}$/.test(w.id) && w.sollMinuten > 0);
+      const basis = `${INTERN}/${k.bestand}/budget`;
+      const alt = await db.liste(basis);
+      const ids = new Set(liste.map((w) => w.id));
+      await Promise.all(alt.filter((a) => !ids.has(a.id)).map((a) => db.loesche(`${basis}/${a.id}`).catch(() => {})));
+      let gesendet = 0;
+      for (const w of liste) {
+        await db.setze(`${basis}/${w.id}`, { ...w, aktualisiert: new Date(jetzt()).toISOString() });
+        gesendet += (await budgetPruefen(k.bestand, w, { ausser: nutzer.uid })).gesendet || 0;
+      }
+      return { ok: true, auftraege: liste.length, gesendet };
+    },
+
+    /** Mitarbeiter hat Zeit auf einen Auftrag gestempelt: mitzählen und ggf. melden. */
+    async budgetZeit(nutzer, body) {
+      const k = await mitglied(nutzer.uid);
+      const id = kurz(body?.projektId, 80);
+      const minuten = Math.min(16 * 60, Math.max(0, Math.round(Number(body?.minuten) || 0)));
+      if (!/^[\w-]{1,80}$/.test(id) || !minuten) return { gesendet: 0 };
+      const pfad = `${INTERN}/${k.bestand}/budget/${id}`;
+      const w = await db.get(pfad);
+      if (!w) return { gesendet: 0 };
+      const ist = (Number(w.istMinuten) || 0) + minuten;
+      await db.aendere(pfad, { istMinuten: ist, aktualisiert: new Date(jetzt()).toISOString() });
+      return budgetPruefen(k.bestand, { ...w, id, istMinuten: ist });
+    },
+
+    /** Wochenbericht ablegen (nur Büro): der Cron-Lauf schickt ihn montags. */
+    async wocheSpeichern(nutzer, body) {
+      const k = await mitglied(nutzer.uid);
+      if (!istBuero(k.rolle)) throw Object.assign(new Error('Nur das Büro.'), { status: 403 });
+      const montag = istTag(body?.montag) ? body.montag : '';
+      const pfad = `${INTERN}/${k.bestand}/woche/${nutzer.uid}`;
+      if (!montag || !kurz(body?.titel, 80)) { await db.loesche(pfad); return { ok: true }; }
+      await db.setze(pfad, { uid: nutzer.uid, montag, ...nachrichtAus({ titel: body.titel, text: body.text, url: '#/wochenbericht', tag: 'woche' }), aktualisiert: new Date(jetzt()).toISOString() });
+      return { ok: true };
+    },
+
+    /** Vom Cron-Lauf am Montag: Wochenbericht an die Geräte dieser Person (einmal je Woche). */
+    async wocheVerteilen(bestand, heute) {
+      if (!bestand || !istTag(heute) || new Date(`${heute}T12:00:00Z`).getUTCDay() !== 1) return { gesendet: 0, personen: 0 };
+      const eintraege = await db.liste(`${INTERN}/${bestand}/woche`);
+      let gesendet = 0;
+      let personen = 0;
+      for (const e of eintraege.slice(0, 50)) {
+        const uid = String(e.uid || e.id || '');
+        if (!uid || e.montag !== heute) continue;
+        if (!(await einmal(bestand, `woche-${uid.slice(0, 40)}-${heute}`))) continue;
+        const r = await verteile(bestand, (a) => a.uid === uid && istBuero(a.rolle) && (a.ereignisse || []).includes('woche'), nachrichtAus({ titel: e.titel, text: e.text, url: '#/wochenbericht', tag: 'woche' }));
         gesendet += r.gesendet;
         if (r.empfaenger) personen += 1;
       }

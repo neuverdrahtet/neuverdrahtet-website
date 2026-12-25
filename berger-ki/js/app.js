@@ -55,6 +55,10 @@ import { TERMIN_ARTEN, freieSlots, slotsPruefen, terminLinkInhalt, reservierteSl
 import { werkora, lexware } from './anbindung.js';
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
 import { THEMEN, themaLesen, themaSetzen, themaStart } from './thema.js';
+import { hausakten, hausakte, adresseSchluessel } from './hausakte.js';
+import { stundenBudgets, stundenBudget, budgetText, budgetWaechter } from './budget.js';
+import { wochenbericht, wochenPush, vorwoche } from './wochenbericht.js';
+import { produktivAuswertung, zielAusBetrieb, ZEIT_ARTEN, zeitArt, stundenAus } from './produktiv.js';
 import { liesERechnung, belegVorlageAusERechnung, xmlAusPdf, istXmlDatei } from './erechnung-lesen.js';
 import { BELEG_ARTEN, BELEG_STEUERSAETZE, belegAusEingabe, belegDoppelt, projektVorschlag, belegeAlsEinkaeufe, mitBelegEinkaeufen, belegUebersicht, sortiereBelege, belegeCsv } from './eingang.js';
 import { leseKontoauszug, zuordnen, abgleichUebersicht, leseCamtSaldo } from './bank.js';
@@ -129,7 +133,7 @@ import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, S
 import { mail } from './mail.js';
 import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, antwortBetreff, zitat, postfachSuche, base64urlBytes, htmlZuText } from './postfach.js';
 import { lohnMonat, lohnUebersichtCsv, lohnEinzelnachweisCsv, lohnStundenzettel, lodasDatei, LOHN_ARTEN } from './lohn.js';
-import { pushMelde, pushMeldeUrl, pushEmpfang, oeffnePushEinstellungen, morgenAbgleich } from './push.js';
+import { pushMelde, pushMeldeUrl, pushEmpfang, oeffnePushEinstellungen, morgenAbgleich, budgetAbgleich, wocheAbgleich } from './push.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, chatVorschau, teamVeraltet, CHAT_SAMMLUNG } from './chat.js';
 import { oeffneChat, chatOffenFuer } from './chat-ansicht.js';
 import {
@@ -441,6 +445,9 @@ function route({ scroll = 0 } = {}) {
     fahrtenbuch: [renderFahrtenbuch, ''],
     tour: [renderTour, ''],
     kapazitaet: [renderKapazitaet, ''],
+    wochenbericht: [renderWochenbericht, ''],
+    hausakten: [renderHausakten, ''],
+    produktiv: [renderProduktiv, ''],
     zufriedenheit: [renderZufriedenheit, ''],
     subunternehmer: [renderSubunternehmer, ''],
     serienmail: [renderSerienmail, ''],
@@ -465,6 +472,8 @@ function route({ scroll = 0 } = {}) {
     render = () => renderProjekt(teile[1]);
   } else if (teile[0] === 'k' && teile[1]) {
     render = () => renderKunde(teile[1]);
+  } else if (teile[0] === 'hausakte' && teile[1]) {
+    render = () => renderHausakte(decodeURIComponent(teile[1]));
   } else if (teile[0] === 'p' && teile[1]) {
     render = teile[2] === 'fragen' ? () => renderFragen(teile[1]) : teile[2] === 'bauzeiten' ? () => renderBauzeiten(teile[1]) : teile[2] === 'plaene' ? () => renderPlaene(teile[1]) : teile[2] === 'plan' && teile[3] ? () => renderPlan(teile[1], teile[3]) : teile[2] === 'pruefung' && teile[3] ? () => renderPruefung(teile[1], teile[3]) : teile[2] === 'geraete' && teile[3] ? () => renderGeraetepruefung(teile[1], teile[3]) : teile[2] === 'protokoll' && teile[3] ? () => renderProtokoll(teile[1], teile[3]) : () => renderProjekt(teile[1]);
   } else if (PLANER_MIT_PROJEKT.has(teile[0]) && !teile[1]) {
@@ -925,6 +934,7 @@ function menue() {
     ] },
     { id: 'kunden', icon: '👥', titel: 'Kunden & Post', eintraege: [
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
+      { route: 'hausakten', icon: '🏠', titel: 'Hausakten', sub: 'Alles je Adresse: Aufträge, Anlagen, Prüfprotokolle, Fotos, Pläne – auch nach Eigentümerwechsel' },
       { route: 'anlagen', icon: '🔌', titel: 'Anlagen', sub: 'Zählerschrank, Wallbox, PV, Wärmepumpe … je Kunde mit Prüf- und Wartungsfristen' },
       mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
       mail.verfuegbar && { route: 'serienmail', icon: '📣', titel: 'Serien-Mail', sub: 'Info oder Angebot an ausgewählte Kunden – mit Platzhaltern und Werbe-Einwilligung' },
@@ -956,6 +966,7 @@ function menue() {
       { route: 'team', icon: '👷', titel: 'Team & Zeiten', kurz: 'Team & Zeiten', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge einplanen, Zeiten freigeben' },
       { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
       { route: 'kapazitaet', icon: '📊', titel: 'Kapazität', sub: 'Wer hat wann noch Luft? Verfügbare und verplante Tage je Woche, Auftragsbestand' },
+      { route: 'produktiv', icon: '⏱', titel: 'Produktive Stunden', kurz: 'Produktiv', sub: 'Stunden auf Aufträgen gegen Fahrt, Lager und Büro – Vergleich mit deinem Stundensatz' },
       { route: 'arbeitsschutz', icon: '🦺', titel: 'Arbeitsschutz', sub: 'Unterweisungen mit Unterschrift, Nachweise, Gefährdungsbeurteilung' },
       { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
     ] },
@@ -964,6 +975,7 @@ function menue() {
       { route: 'kasse', icon: '💶', titel: 'Kassenbuch', sub: 'Barkasse: Einnahmen und Ausgaben, Kassensturz, Monats-PDF und DATEV' },
       { route: 'bank', icon: '🏦', titel: 'Zahlungsabgleich', sub: 'Kontoauszug laden, Zahlungen Rechnungen zuordnen und als bezahlt buchen' },
       { route: 'liquiditaet', icon: '📈', titel: 'Liquiditätsvorschau', kurz: 'Liquidität', sub: 'Kontostand der nächsten Wochen aus offenen Rechnungen, Eingangsrechnungen, Verträgen und festen Kosten' },
+      { route: 'wochenbericht', icon: '📰', titel: 'Wochenbericht', sub: 'Die letzte Woche auf einen Blick: Umsatz, Eingang, Angebote, offene Rechnungen, Stunden' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, Angebotsquote, Anfragen nach Herkunft, Kalkulation vs. Ist' },
       { route: 'datev', icon: '📤', titel: 'DATEV-Export', sub: 'Ausgangs- und Eingangsrechnungen als Buchungsstapel fürs Steuerbüro' },
       { route: 'automatik', icon: '✉️', titel: 'Automatik: Versand & Buchhaltung', kurz: 'Automatik', sub: `Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}, Angebote nachfassen` },
@@ -1284,7 +1296,7 @@ async function renderProjekte(modus = startModus) {
   const kundenById = Object.fromEntries(kunden.map((k) => [k.id, k]));
   const [tafTermine, team, zeitenAlle] = await Promise.all([
     tafel.termine().catch(() => []), tafel.mitarbeiter().catch(() => []),
-    heuteModus ? zeitQuelle.liste().catch(() => []) : Promise.resolve([]),
+    heuteModus || !mitarbeiterModus ? zeitQuelle.liste().catch(() => []) : Promise.resolve([]),
   ]);
   const eintraegeAlle = plantafelEintraege({ termine: tafTermine, kiProjekte: projekte, kiKunden: kunden });
   const einsaetzeHeute = tagesEinsaetze({ eintraege: eintraegeAlle, mitarbeiter: team, heute: heuteIso() });
@@ -1340,6 +1352,13 @@ async function renderProjekte(modus = startModus) {
         ? { art: 'begehung', projekt: b.projekt, href: `#/altbau/${encodeURIComponent(b.projekt.id)}`, titel: `${b.anzahl} neue${b.anzahl === 1 ? 'r' : ''} Befund${b.anzahl === 1 ? '' : 'e'} aus der Begehung`, sub: `abgehakt von ${b.von}` }
         : { art: 'begehung', projekt: b.projekt, href: `#/altbau/${encodeURIComponent(b.projekt.id)}`, titel: 'Begehung ohne Sanierungsangebot', sub: `${b.anzahl} Befund${b.anzahl === 1 ? '' : 'e'} · Angebot daraus erstellen` });
     }
+    // Stundenbudget: laufende Aufträge ab 80 % der kalkulierten Stunden
+    const budgets = stundenBudgets({ projekte, zeiten: werkoraTeam() ? [] : zeitenAlle });
+    for (const b of budgets.filter((x) => x.stufe).slice(0, 5)) {
+      aufgaben.push({ art: 'budget', projekt: b.projekt, titel: b.stufe === 'ueber' ? 'Stundenbudget überschritten' : `${b.prozent} % der Stunden verbraucht`, sub: budgetText(b), warn: b.stufe === 'ueber' });
+    }
+    if (!werkoraTeam()) setTimeout(() => budgetAbgleich(budgetWaechter(budgets, anzeigeTitel)), 0);
+    if (heuteModus) setTimeout(() => wochenberichtAbgleich(projekte, zeitenAlle, team), 0);
     for (const x of stilleProjekte(projekte, heuteIso(), 30).slice(0, 5)) {
       aufgaben.push({ art: 'still', projekt: x.projekt, titel: `Seit ${x.tage} Tagen still`, sub: STATUS[x.projekt.status] || '' });
     }
@@ -1390,7 +1409,7 @@ async function renderProjekte(modus = startModus) {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤' };
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱' };
   const kachel = (titel, wert, sub, warn = false, href = '') => `<${href ? `a href="${href}"` : 'div'} class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</${href ? 'a' : 'div'}>`;
 
   const brauchtAnzahl = aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length;
@@ -2957,6 +2976,7 @@ async function renderProjekt(id) {
     <div class="chip-reihe">
       <button type="button" class="chip ${kunde ? '' : 'grau'}" id="kunde">👤 ${esc(kunde ? kundenName(kunde) : 'Kunde auswählen')}</button>
       ${kunde ? `<a class="chip" href="#/k/${encodeURIComponent(kunde.id)}">🗂 Kundenakte</a>` : ''}
+      ${kunde && adresseSchluessel(kunde) ? `<a class="chip" href="#/hausakte/${encodeURIComponent(adresseSchluessel(kunde))}" id="hausakte-chip">🏠 Hausakte</a>` : ''}
       ${mitarbeiterModus ? '' : herkunftChip(p)}
     </div>
     ${terminAbschnitt(p)}
@@ -3020,6 +3040,7 @@ async function renderProjekt(id) {
         ${steuerArt === 'pv' ? '<p class="mute klein" style="margin-top:-4px">0 % gilt für PV-Anlagen auf oder bei Wohngebäuden (bis 30 kWp gilt das als erfüllt) samt Speicher und Installation.</p>' : ''}`}
       <p class="mute klein">KI-Kalkulation – bitte vor dem Versand prüfen. Tippe auf eine Position, um sie zu ändern.</p>
       ${zeitAbschnitt(p, gruppen)}
+      ${p.status === 'angenommen' && !p.rechnung ? '<div id="budget-box"></div>' : ''}
       ${nachkalkulationAbschnitt(p, projektBelege)}
       ${vergabenAbschnitt(p, subs, projektBelege)}
       ${baustelleAbschnitt(p)}
@@ -3149,6 +3170,7 @@ async function renderProjekt(id) {
   });
   bindeZeiterfassung(p, kunden);
   bindeNachkalkulation(p, projektBelege);
+  zeichneBudget(view.querySelector('#budget-box'), p).catch((err) => console.warn('Stundenbudget:', err.message));
   bindeVergaben(p, subs);
   view.querySelector('#gutschrift-neu')?.addEventListener('click', () => gutschriftDialog(p));
   view.querySelectorAll('[data-gutschrift]').forEach((b) => b.addEventListener('click', () => dokumentSheet(p, 'storno', p.gutschriften[Number(b.dataset.gutschrift)])));
@@ -3270,6 +3292,21 @@ function zeitAbschnitt(p, gruppen) {
 }
 
 // ---------------------------------------------------------------------------
+/** Stundenbudget im laufenden Auftrag: kalkuliert vs. gearbeitet (Projekt- und Team-Zeiten). */
+async function zeichneBudget(box, p) {
+  if (!box) return;
+  const zeiten = werkoraTeam() ? [] : await zeitQuelle.liste().catch(() => []);
+  const b = stundenBudget(p, zeiten);
+  if (!box.isConnected || !b) return;
+  const breite = Math.min(100, b.prozent);
+  box.innerHTML = `<div class="karte budget-karte budget-${b.stufe || 'ok'}">
+    <div class="budget-kopf"><span class="label" style="margin:0">⏱ Stundenbudget</span><b>${b.prozent} %</b></div>
+    <div class="budget-balken" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${breite}" aria-label="Stunden verbraucht"><span style="width:${breite}%"></span>${b.prozent >= 80 ? '' : '<i style="left:80%" title="80 %"></i>'}</div>
+    <p class="budget-text">${esc(budgetText(b))}</p>
+    ${b.stufe === 'ueber' ? '<p class="mute klein">Mehrarbeit? Mit „Nachtrag“ dem Kunden anbieten – oder in der Nachkalkulation festhalten, woran es lag.</p>' : b.stufe ? '<p class="mute klein">Noch im Plan, aber knapp – rechtzeitig mit dem Team sprechen.</p>' : ''}
+  </div>`;
+}
+
 // Nachkalkulation: Erlös, Stunden, Material EK/VK, Einkäufe → Ergebnis je Projekt
 // ---------------------------------------------------------------------------
 const NK_ART = Object.fromEntries(EINKAUF_ARTEN);
@@ -14510,7 +14547,7 @@ async function renderKunde(id) {
     ${kopf({ zurueck: '#/kunden', rechts: '<button type="button" class="rund" id="bearbeiten" aria-label="Kunde bearbeiten">✎</button>' })}
     <h1 class="h1 h1-detail">${esc(kundenName(kunde))}</h1>
     ${person || kunde.kundennummer || kunde.datevKonto ? `<p class="mute" style="margin-top:-6px">${esc([person, kunde.kundennummer ? `Kunden-Nr. ${kunde.kundennummer}` : '', kunde.datevKonto ? `DATEV-Debitor ${kunde.datevKonto}` : ''].filter(Boolean).join(' · '))}</p>` : ''}
-    ${kontakt.length ? `<div class="karte">${kontakt.join('')}</div>` : '<p class="mute">Noch keine Kontaktdaten. Tippe oben auf ✎.</p>'}
+    ${kontakt.length ? `<div class="karte">${kontakt.join('')}${hausakteLink(kunde)}</div>` : '<p class="mute">Noch keine Kontaktdaten. Tippe oben auf ✎.</p>'}
     ${felderAnzeige(felderFuer(betrieb, 'kunde'), kunde) ? `<div class="karte" style="margin-top:10px">${felderAnzeige(felderFuer(betrieb, 'kunde'), kunde)}</div>` : ''}
     ${kunde.konditionen ? `<p class="kd-text">🤝 Konditionen: ${esc(konditionenText(kunde.konditionen))}</p>` : ''}
     ${!mitarbeiterModus && sammelKandidaten(projekte, id, betrieb).length >= 2 ? `<button type="button" class="btn sekundaer block" id="sammelrechnung" style="margin-top:10px">🧾 Sammelrechnung für ${sammelKandidaten(projekte, id, betrieb).length} offene Aufträge</button>` : ''}
@@ -17464,6 +17501,179 @@ async function renderKapazitaet() {
       <span class="betrag ${x.offen > 0 ? 'minus' : ''}">${x.offen > 0 ? `${esc(zahl(x.offen))} Std. offen` : '✓'}</span></a>`).join('') || '<p class="mute" style="padding:12px">Keine beauftragten, noch nicht abgerechneten Projekte.</p>'}</div>
     <p class="mute klein" style="margin-top:8px">Kalkulierte Stunden aus den Arbeitspositionen (Auftrag), gearbeitete aus der Zeiterfassung, eingeplante aus der Plantafel ab heute (Tage × Stunden pro Tag der eingeteilten Mitarbeiter).</p>`;
   view.querySelectorAll('[data-kap-wochen]').forEach((b) => b.addEventListener('click', () => { kapWochen = Number(b.dataset.kapWochen); route(); }));
+}
+
+// ---------------------------------------------------------------------------
+// Hausakte je Adresse (Logik in hausakte.js)
+// ---------------------------------------------------------------------------
+let haSuche = '';
+async function renderHausakten() {
+  const [kunden, projekte] = await Promise.all([store.list('kunden'), store.list('projekte')]);
+  const alle = hausakten(kunden, projekte);
+  const zeichne = () => {
+    const q = haSuche.trim().toLowerCase();
+    const liste = q ? alle.filter((h) => `${h.adresse} ${h.kunden.map(kundenName).join(' ')}`.toLowerCase().includes(q)) : alle;
+    view.querySelector('#ha-liste').innerHTML = liste.length ? liste.slice(0, 300).map((h) => `
+      <a class="zeile" href="#/hausakte/${encodeURIComponent(h.schluessel)}"><span class="aufgabe-icon" aria-hidden="true">🏠</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(h.adresse)}</span><span class="zeile-sub">${esc(h.kunden.map(kundenName).join(', '))}</span></span>
+        <span class="ha-zahlen mute klein">${h.kunden.length > 1 ? `<span class="marke">👥 ${h.kunden.length}</span> ` : ''}${h.projekte ? `${h.projekte} Auftr.` : ''}${h.anlagen ? ` · ${h.anlagen} Anl.` : ''}</span><span class="pfeil">›</span></a>`).join('')
+      : `<p class="mute" style="padding:12px">${alle.length ? 'Keine Adresse gefunden.' : 'Noch keine Kunden mit Straße, Hausnummer und PLZ.'}</p>`;
+  };
+  view.innerHTML = `${kopf({ zurueck: '#/kunden' })}<h1 class="h1">Hausakten</h1>
+    <p class="mute" style="margin-top:-6px">Alles zu einem Haus an einem Ort – Aufträge, Anlagen, Prüfprotokolle, Fotos, Pläne und Dokumente. Bleibt erhalten, wenn Eigentümer oder Mieter wechseln.</p>
+    <input class="suchfeld" id="ha-suche" type="search" placeholder="Straße, Ort oder Name …" value="${esc(haSuche)}" style="margin-bottom:10px">
+    <div class="karte" id="ha-liste"></div>
+    <p class="mute klein" style="margin-top:8px">Kunden mit derselben Anschrift (Straße, Hausnummer, PLZ – „Str.“ und „Straße“ gelten als gleich) landen in derselben Hausakte.</p>`;
+  zeichne();
+  view.querySelector('#ha-suche').addEventListener('input', (e) => { haSuche = e.target.value; zeichne(); });
+}
+
+async function renderHausakte(schluessel) {
+  const [kunden, projekte, akte] = await Promise.all([store.list('kunden'), store.list('projekte'), store.list('akte')]);
+  const h = hausakte(schluessel, { kunden, projekte, akte });
+  if (!h) throw new Error('Zu dieser Adresse gibt es keinen Kunden mehr.');
+  const projektNamen = new Map(h.projekte.map((p) => [p.id, anzeigeTitel(p)]));
+  const kiFotos = h.projekte.flatMap((p) => (p.bilder || []).map((url) => ({ url, projektId: p.id })));
+  const aktuell = h.kunden[0];
+  const heute = heuteIso();
+  const kz = (n, t) => `<div><span class="zahl">${n}</span><span>${t}</span></div>`;
+  view.innerHTML = `${kopf({ zurueck: '#/hausakten' })}
+    <h1 class="h1 h1-detail">🏠 ${esc(h.adresse)}</h1>
+    <p class="mute" style="margin-top:-6px"><a href="https://maps.apple.com/?q=${encodeURIComponent(h.adresse)}" target="_blank" rel="noopener">In Karten öffnen</a></p>
+    <div class="kennzahlen">${kz(h.projekte.length, "Aufträge")}${kz(h.anlagen.length, "Anlagen")}${kz(h.protokolle.length, "Protokolle")}${kz(h.fotos.length + h.dokumente.length, "Fotos &amp; Dok.")}</div>
+
+    <h2 class="h2">Kunden an dieser Adresse <small>${h.kunden.length}</small></h2>
+    <div class="karte">${h.kunden.map((k, i) => `<a class="zeile" href="#/k/${encodeURIComponent(k.id)}"><span class="aufgabe-icon" aria-hidden="true">${i === 0 ? '👤' : '🕘'}</span>
+      <span class="zeile-main"><span class="zeile-titel">${esc(kundenName(k))}${i === 0 && h.kunden.length > 1 ? ' <span class="marke">zuletzt beauftragt</span>' : ''}</span><span class="zeile-sub">${esc([k.telefon, k.email].filter(Boolean).join(' · ') || 'keine Kontaktdaten')}</span></span><span class="pfeil">›</span></a>`).join('')}</div>
+    ${h.kunden.length > 1 ? '<p class="mute klein" style="margin-top:6px">Frühere Eigentümer oder Mieter bleiben hier sichtbar – mit allem, was für sie an diesem Haus gemacht wurde.</p>' : ''}
+
+    <h2 class="h2">Aufträge <small>${h.projekte.length || ''}</small></h2>
+    ${h.projekte.length ? `<div class="karte">${h.projekte.map((p) => `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}">
+      <span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc(formatDatum(p.erstelltAm))} · ${esc(kundenName(h.kundeVon(p.kundeId) || {}))} · <span class="status status-${esc(p.status)}">${esc(STATUS[p.status] || p.status)}</span></span></span><span class="pfeil">›</span></a>`).join('')}</div>` : '<p class="mute">Noch keine Aufträge an dieser Adresse.</p>'}
+
+    <h2 class="h2">Anlagen <small>${h.anlagen.length || ''}</small></h2>
+    ${h.anlagen.length ? `<div class="karte">${h.anlagen.map((x) => anlageZeile(x.anlage, x.kunde)).join('')}</div>` : '<p class="mute">Keine Anlagen erfasst.</p>'}
+
+    <h2 class="h2">Prüfprotokolle <small>${h.protokolle.length || ''}</small></h2>
+    ${h.protokolle.length ? `<div class="karte">${h.protokolle.map((x) => `<a class="zeile" href="#/p/${encodeURIComponent(x.projekt.id)}/${x.art === 'pruefung' ? 'pruefung' : 'protokoll'}/${encodeURIComponent(x.id)}"><span class="aufgabe-icon" aria-hidden="true">${x.art === 'pruefung' ? '⚡' : '📝'}</span>
+      <span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub">${esc([x.datum ? formatDatum(x.datum) : '', anzeigeTitel(x.projekt), x.abgeschlossen ? 'abgeschlossen' : 'offen'].filter(Boolean).join(' · '))}</span></span>
+      ${x.naechste ? `<span class="marke ${x.naechste < heute ? 'warn' : 'grau'}">nächste ${esc(formatDatum(x.naechste))}</span>` : ''}<span class="pfeil">›</span></a>`).join('')}</div>` : '<p class="mute">Noch keine Prüf- oder Abnahmeprotokolle.</p>'}
+
+    <h2 class="h2">Pläne <small>${h.plaene.length || ''}</small></h2>
+    ${h.plaene.length ? `<div class="karte">${h.plaene.map((x) => `<a class="zeile" href="#/p/${encodeURIComponent(x.projekt.id)}/plan/${encodeURIComponent(x.plan.id)}"><span class="aufgabe-icon" aria-hidden="true">📐</span>
+      <span class="zeile-main"><span class="zeile-titel">${esc(x.plan.name || x.plan.titel || 'Plan')}</span><span class="zeile-sub">${esc(anzeigeTitel(x.projekt))}${(x.plan.pins || []).length ? ` · ${x.plan.pins.length} Markierungen` : ''}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : '<p class="mute">Keine Pläne hinterlegt.</p>'}
+
+    ${akteAbschnitt(h.akte, { kiFotos, projektNamen, leer: 'Noch keine Fotos oder Dokumente zu diesem Haus.' })}
+    <p class="mute klein">Neue Fotos und Dokumente landen bei ${esc(kundenName(aktuell))}.</p>`;
+  bindeAkte(h.akte, { kundeId: aktuell.id }, kiFotos, projektNamen);
+  view.querySelectorAll('[data-anlage]').forEach((b) => b.addEventListener('click', () => { location.hash = `#/k/${encodeURIComponent(b.dataset.kunde)}`; }));
+}
+
+/** Link zur Hausakte (Kunde oder Projekt), leer ohne vollständige Adresse. */
+function hausakteLink(kunde, sub = '') {
+  const s = kunde && adresseSchluessel(kunde);
+  return s ? `<a class="zeile" href="#/hausakte/${encodeURIComponent(s)}" id="hausakte-link"><span class="aufgabe-icon" aria-hidden="true">🏠</span><span class="zeile-main"><span class="zeile-titel">Hausakte</span><span class="zeile-sub">${esc(sub || 'Alles zu dieser Adresse – auch von früheren Bewohnern')}</span></span><span class="pfeil">›</span></a>` : '';
+}
+
+// ---------------------------------------------------------------------------
+// Wochenbericht (Logik in wochenbericht.js) und produktive Stunden (produktiv.js)
+// ---------------------------------------------------------------------------
+let wbZurueck = 0;
+let pdZeitraum = 'monat';
+
+/** Montag, an dem der Push kommt: heute (falls Montag) bzw. der nächste Montag. */
+function naechsterMontag(heute) {
+  const m = wochenStart(heute);
+  return m === heute ? heute : plusTageIso(m, 7);
+}
+
+/** Kurzfassung für den nächsten Montag beim Server ablegen (nur mit Push-Abo, nur bei Änderung). */
+function wochenberichtAbgleich(projekte, zeiten, mitarbeiter) {
+  try {
+    const montag = naechsterMontag(heuteIso());
+    const r = wochenbericht({ projekte, zeiten, mitarbeiter, betrieb, heute: montag, zielProduktiv: zielAusBetrieb(betrieb) });
+    return wocheAbgleich(wochenPush(r, montag));
+  } catch (err) { console.warn('Wochenbericht:', err.message); return false; }
+}
+
+async function renderWochenbericht() {
+  const [projekte, zeiten, ma] = await Promise.all([store.list('projekte'), werkoraTeam() ? Promise.resolve([]) : zeitQuelle.liste().catch(() => []), tafel.mitarbeiter().catch(() => [])]);
+  const stichtag = plusTageIso(wochenStart(heuteIso()), -7 * wbZurueck);
+  const r = wochenbericht({ projekte, zeiten, mitarbeiter: ma, betrieb, heute: stichtag, zielProduktiv: zielAusBetrieb(betrieb) });
+  const e = (n) => esc(formatEuro(n));
+  const diff = r.umsatz - r.umsatzVorher;
+  const kachel = (titel, wert, sub = '', klasse = '', href = '') => `<${href ? `a href="${href}"` : 'div'} class="kachel ${klasse}"><span class="kachel-titel">${esc(titel)}</span><b>${wert}</b>${sub ? `<span class="kachel-sub">${sub}</span>` : ''}</${href ? 'a' : 'div'}>`;
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Wochenbericht</h1>
+    <div class="wb-woche">
+      <button type="button" class="rund klein-rund" id="wb-zurueck" aria-label="Woche davor">‹</button>
+      <b>KW ${r.kw} · ${esc(formatDatum(r.von))} – ${esc(formatDatum(r.bis))}</b>
+      <button type="button" class="rund klein-rund" id="wb-vor" aria-label="Woche danach" ${wbZurueck ? '' : 'disabled'}>›</button>
+    </div>
+    <div class="label"><span>Letzte Woche</span></div>
+    <div class="kacheln wb-kacheln">
+      ${kachel('Umsatz (Rechnungen netto)', e(r.umsatz), `${r.rechnungen} Rechnung${r.rechnungen === 1 ? '' : 'en'}${r.umsatzVorher || r.umsatz ? ` · ${diff >= 0 ? '▲' : '▼'} ${e(Math.abs(diff))} zur Vorwoche` : ''}`)}
+      ${kachel('Zahlungseingang', e(r.eingang), 'bezahlte Rechnungen und Teilzahlungen (brutto)')}
+      ${kachel('Neue Angebote', String(r.angebote), e(r.angebotsvolumen))}
+      ${kachel('Gearbeitete Stunden', `${esc(formatMenge(r.stunden))} Std.`, r.produktiv === null ? 'keine Zeiten erfasst' : `${r.produktiv} % auf Aufträgen (Ziel ${r.zielProduktiv} %)`, r.produktiv !== null && r.produktiv < r.zielProduktiv - 5 ? 'warn' : '', '#/produktiv')}
+    </div>
+    <div class="label"><span>Stand heute</span></div>
+    <div class="kacheln wb-kacheln">
+      ${kachel('Offene Rechnungen', e(r.offen), `${r.offenAnzahl} offen${r.ueberfaellig ? ` · <b>${e(r.ueberfaellig)} überfällig</b>` : ''}`, r.ueberfaellig ? 'warn' : '', '#/rechnungen')}
+      ${kachel('Offene Angebote', e(r.angeboteOffen), `${r.angeboteOffenAnzahl} warten auf Antwort`, '', '#/angebote')}
+      ${kachel('Auftragsbestand', e(r.auftragsbestand), `${r.auftraege} laufende Aufträge`)}
+      ${kachel('Stundenbudget', r.budgetWarnungen ? `${r.budgetWarnungen} kritisch` : '✓ alles im Plan', r.budgetUeber ? `${r.budgetUeber} über den kalkulierten Stunden` : 'ab 80 % der kalkulierten Stunden', r.budgetUeber ? 'warn' : '', '#/')}
+      ${r.jahresziel ? kachel('Jahresziel', `${r.jahresziel.prozent} %`, r.jahresziel.vorsprung >= 0 ? `${e(r.jahresziel.vorsprung)} vor Plan` : `${e(-r.jahresziel.vorsprung)} hinter Plan`, r.jahresziel.vorsprung < 0 ? 'warn' : '', '#/uebersicht') : ''}
+    </div>
+    <p class="mute klein" style="margin-top:12px">📲 Montags früh kommt eine Kurzfassung als Benachrichtigung – einschalten unter Menü › Konto › Benachrichtigungen („Wochenbericht“). Gezählt wird, was die App beim letzten Öffnen kannte.</p>`;
+  view.querySelector('#wb-zurueck').addEventListener('click', () => { wbZurueck += 1; route(); });
+  view.querySelector('#wb-vor').addEventListener('click', () => { wbZurueck = Math.max(0, wbZurueck - 1); route(); });
+}
+
+function pdVonBis(art, heute) {
+  if (art === 'woche') return vorwoche(plusTageIso(wochenStart(heute), 7));
+  if (art === 'vorwoche') return vorwoche(heute);
+  if (art === 'jahr') return { von: `${heute.slice(0, 4)}-01-01`, bis: heute };
+  if (art === 'vormonat') {
+    const [j, m] = heute.split('-').map(Number);
+    const von = m === 1 ? `${j - 1}-12-01` : `${j}-${String(m - 1).padStart(2, '0')}-01`;
+    return { von, bis: plusTageIso(`${heute.slice(0, 7)}-01`, -1) };
+  }
+  return { von: `${heute.slice(0, 7)}-01`, bis: heute };
+}
+
+async function renderProduktiv() {
+  const [zeiten, ma] = await Promise.all([werkoraTeam() ? Promise.resolve([]) : zeitQuelle.liste().catch(() => []), tafel.mitarbeiter().catch(() => [])]);
+  const { von, bis } = pdVonBis(pdZeitraum, heuteIso());
+  const a = produktivAuswertung({ zeiten, mitarbeiter: ma, von, bis, zielProduktiv: zielAusBetrieb(betrieb) });
+  const b = a.betrieb;
+  const h = (min) => `${esc(formatMenge(stundenAus(min)))} Std.`;
+  const anteil = (min, ges) => (ges > 0 ? Math.round((min / ges) * 100) : 0);
+  const balken = (x) => `<div class="pd-balken" aria-hidden="true">${ZEIT_ARTEN.map(([k]) => (x[k] ? `<span class="pd-${k}" style="width:${anteil(x[k], x.gesamt)}%"></span>` : '')).join('')}<i style="left:${a.ziel}%"></i></div>`;
+  const zeitraeume = [['woche', 'Diese Woche'], ['vorwoche', 'Letzte Woche'], ['monat', 'Dieser Monat'], ['vormonat', 'Letzter Monat'], ['jahr', 'Dieses Jahr']];
+  const ohne = zeiten.filter((z) => !z._geloescht && z.datum >= von && z.datum <= bis && zeitArt(z) === 'sonstiges').length;
+  const hinweis = b.quote === null ? '' : b.abweichung >= 0
+    ? `✓ ${b.quote} % auf Aufträgen – im Rahmen deines Stundensatz-Rechners (${a.ziel} %).`
+    : `${b.quote} % auf Aufträgen – ${-b.abweichung} Punkte unter deinem Ansatz von ${a.ziel} % im Stundensatz-Rechner. ${a.groesster ? `Größter Block: ${esc(ZEIT_ARTEN.find(([k]) => k === a.groesster)[1])}.` : ''} Entweder die nicht verrechenbare Zeit senken oder den Ansatz im <a href="#/stundensatz">Stundensatz-Rechner</a> anpassen.`;
+  view.innerHTML = `${kopf({ zurueck: '#/profil' })}
+    <h1 class="h1">Produktive Stunden</h1>
+    <p class="mute">Gestempelte und erfasste Zeiten des Teams: auf einem Auftrag = produktiv; ohne Auftrag nach Tätigkeit sortiert (Fahrt, Lager/Material, Büro). Fahrt zur Baustelle auf einen Auftrag gestempelt zählt beim Auftrag.</p>
+    <div class="chips" style="margin:10px 0 14px">${zeitraeume.map(([k, t]) => `<button type="button" class="chip ${k === pdZeitraum ? 'aktiv' : ''}" data-pd="${k}">${t}</button>`).join('')}</div>
+    ${!b.gesamt ? '<div class="leer"><div class="leer-icon">⏱</div><p>Im Zeitraum sind keine Zeiten erfasst.</p></div>' : `
+    <div class="karte pd-karte">
+      <div class="pd-kopf"><span><b class="pd-quote ${b.abweichung < 0 ? 'minus' : ''}">${b.quote} %</b> auf Aufträgen</span><span class="mute">${h(b.gesamt)} gesamt · Ziel ${a.ziel} %</span></div>
+      ${balken(b)}
+      <div class="pd-legende">${ZEIT_ARTEN.map(([k, t, icon]) => `<span><i class="pd-${k}"></i>${icon} ${esc(t)}: <b>${h(b[k])}</b> (${anteil(b[k], b.gesamt)} %)</span>`).join('')}</div>
+      <p class="${b.abweichung < 0 ? 'hinweis-band warn' : 'mute'}" style="margin:12px 0 0">${hinweis}</p>
+    </div>
+    ${ohne ? `<p class="mute klein">${ohne} Zeit${ohne === 1 ? '' : 'en'} ohne Auftrag und ohne erkennbare Tätigkeit zählen unter „Sonstiges“. Tipp: Beim Stempeln ohne Baustelle die Tätigkeit wählen (Fahrt, Material holen, Werkstatt).</p>` : ''}
+    ${istAdmin() ? `
+    <div class="label" style="margin-top:18px"><span>Je Mitarbeiter</span><span>nur für Admins sichtbar</span></div>
+    <div class="karte">${a.personen.map((m) => `<div class="zeile pd-person">
+      <span class="zeile-main"><span class="zeile-titel">${esc(m.name)} · ${m.quote === null ? '–' : `${m.quote} %`}</span>
+      <span class="zeile-sub">${h(m.gesamt)} · Aufträge ${h(m.auftrag)} · Fahrt ${h(m.fahrt)} · Lager ${h(m.lager)} · Büro ${h(m.buero)}${m.sonstiges ? ` · Sonstiges ${h(m.sonstiges)}` : ''}</span>${balken(m)}</span></div>`).join('')}</div>
+    <p class="mute klein">Gedacht, um Abläufe zu verbessern (Fahrwege, Materialbeschaffung), nicht zur Leistungskontrolle einzelner. Gibt es einen Betriebsrat, hat er bei der Auswertung von Arbeitszeiten mitzubestimmen (§ 87 Abs. 1 Nr. 6 BetrVG) – keine Rechtsberatung.</p>` : '<p class="mute klein">Die Auswertung je Mitarbeiter sehen nur Admins.</p>'}`}`;
+  view.querySelectorAll('[data-pd]').forEach((x) => x.addEventListener('click', () => { pdZeitraum = x.dataset.pd; route(); }));
 }
 
 // ---------------------------------------------------------------------------

@@ -16,6 +16,8 @@ const TEXTE = {
   chat: ['Chat-Nachrichten', 'Neue Nachricht zu einer Baustelle (Büro ↔ Team)'],
   aufgabe: ['Mir wurde eine Aufgabe zugewiesen', 'Jemand im Büro weist dir eine Aufgabe zu'],
   morgen: ['Guten Morgen', 'Jeden Morgen gegen 6 Uhr (Sommerzeit 7 Uhr): deine Termine und was ansteht'],
+  budget: ['Stundenbudget', 'Ein Auftrag erreicht 80 % bzw. 100 % der kalkulierten Stunden'],
+  woche: ['Wochenbericht', 'Montags früh: Umsatz, Angebote, offene Rechnungen, Stunden der Vorwoche'],
 };
 
 const istIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -159,6 +161,54 @@ export async function morgenAbgleich(tage, heute) {
     return true;
   } catch (err) {
     console.warn('Guten-Morgen-Übersicht:', err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * Stundenwächter beim Server abgleichen (Büro): Soll/Ist je laufendem Auftrag,
+ * damit gestempelte Zeiten der Mitarbeiter mitgezählt werden und bei 80 %/100 %
+ * ein Push ans Büro geht. Unabhängig vom Abo dieses Geräts, nur bei Änderungen.
+ */
+export async function budgetAbgleich(auftraege) {
+  try {
+    if (DEMO_MODUS) return false;
+    const schluessel = JSON.stringify(auftraege);
+    if (localStorage.getItem('kk-budget') === schluessel) return false;
+    await ki.push.budget({ auftraege });
+    localStorage.setItem('kk-budget', schluessel);
+    return true;
+  } catch (err) {
+    console.warn('Stundenbudget:', err?.message || err);
+    return false;
+  }
+}
+
+/** Mitarbeiter hat Zeit auf einen Auftrag gestempelt: dem Stundenwächter melden (still). */
+export async function budgetZeitMelden(projektId, minuten) {
+  try {
+    if (DEMO_MODUS || !projektId || !(minuten > 0)) return false;
+    await ki.push.budgetZeit({ projektId, minuten: Math.round(minuten) });
+    return true;
+  } catch (err) {
+    console.warn('Stundenbudget:', err?.message || err);
+    return false;
+  }
+}
+
+/** Wochenbericht für Montag ablegen (nur mit Push-Abo auf diesem Gerät, nur bei Änderungen). */
+export async function wocheAbgleich(bericht) {
+  try {
+    if (DEMO_MODUS || !('serviceWorker' in navigator) || typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+    const sub = await (await registrierung()).pushManager.getSubscription();
+    if (!sub) return false;
+    const schluessel = JSON.stringify(bericht);
+    if (localStorage.getItem('kk-woche') === schluessel) return false;
+    await ki.push.woche(bericht);
+    localStorage.setItem('kk-woche', schluessel);
+    return true;
+  } catch (err) {
+    console.warn('Wochenbericht:', err?.message || err);
     return false;
   }
 }
