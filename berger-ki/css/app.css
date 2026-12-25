@@ -1623,3 +1623,7 @@ html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); 
 /* Hausakte */
 .ha-zahlen { white-space: nowrap; margin-left: 8px; }
 @media (max-width: 480px) { .ha-zahlen { display: none; } }
+
+/* Materialanforderungen */
+.ma-gruppe { margin-bottom: 12px; }
+.ma-zeile.ma-erledigt .zeile-titel, .ma-zeile.ma-bestellt .zeile-titel { color: var(--mute, #6b7280); }

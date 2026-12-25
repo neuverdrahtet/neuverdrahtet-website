@@ -17,6 +17,7 @@ import { online, istAusstehend, istNetzFehler } from './offline.js';
 import { pushMelde, oeffnePushEinstellungen, morgenAbgleich, budgetZeitMelden } from './push.js';
 import { morgenPlanMitarbeiter } from './start.js';
 import { befehlAus, befehlBeschreibung } from './sprachbefehl.js';
+import { materialText } from './materialanforderung.js';
 import { plattform } from './plattform.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, CHAT_SAMMLUNG } from './chat.js';
 import { oeffneChat } from './chat-ansicht.js';
@@ -265,7 +266,7 @@ function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hi
       } else {
         const b = baustellen.find((x) => x.id === ziel());
         const art = befehl.art === 'mangel' ? 'mangel' : 'notiz';
-        const text = befehl.art === 'material' ? `📦 ${tx('Material')}: ${String(befehl.menge).replace('.', ',')} ${befehl.einheit} ${befehl.artikel}` : befehl.text;
+        const text = befehl.art === 'material' ? materialText(befehl) : befehl.text;
         const m = meldung({ id: uid(), projektId: b.id, mitarbeiterId: maId, uid: nutzer.uid, name, art, daten: { text } });
         await store.put('meldungen', m);
         pushMelde('meldung', meldungPush(m, { titel: b.titel, text: meldungKurz(m, b) }));
