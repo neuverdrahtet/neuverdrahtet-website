@@ -159,6 +159,11 @@ export function faelligImHaus(h, { heute, tage = 60, typName = (t) => t } = {}) 
     if (a.aktiv === false || !a.naechste || a.naechste > bis || ruhe(a.angebotenAm)) continue;
     punkte.push({ art: 'anlage', titel: [typName(a.typ), a.bezeichnung].filter(Boolean).join(' – '), naechste: a.naechste, kunde, ref: { kundeId: kunde.id, anlageId: a.id } });
   }
+  // Herstellergarantie endet bald: Wartung/Prüfung vor Garantieende anbieten
+  for (const { anlage: a, kunde } of h.anlagen) {
+    if (a.aktiv === false || !a.garantieBis || a.garantieBis < heute || a.garantieBis > bis || ruhe(a.garantieAngebotenAm)) continue;
+    punkte.push({ art: 'garantie', titel: `${[typName(a.typ), a.bezeichnung].filter(Boolean).join(' – ')}: Herstellergarantie endet`, naechste: a.garantieBis, kunde, ref: { kundeId: kunde.id, anlageId: a.id, garantie: true } });
+  }
   const gesehen = new Set();
   for (const x of h.protokolle.filter((y) => y.art === 'pruefung' && y.abgeschlossen)) {
     if (gesehen.has(x.titel)) continue; // nur die jüngste Prüfung je Anlage
@@ -188,7 +193,7 @@ const datumDe = (iso) => (iso ? iso.split('-').reverse().join('.') : '');
 export function pruefAngebotMail({ kunde = {}, punkte = [], adresse = '', betrieb = {} }) {
   const name = ['Herr', 'Frau'].includes(kunde.anrede) ? `${kunde.anrede} ${kunde.nachname || ''}`.trim() : [kunde.vorname, kunde.nachname].filter(Boolean).join(' ');
   const anrede = kunde.nachname && name ? `Guten Tag ${name}` : 'Guten Tag';
-  const zeilen = punkte.map((p) => `- ${p.titel}: ${p.ueberfaellig ? 'war fällig am' : 'fällig am'} ${datumDe(p.naechste)}`).join('\n');
+  const zeilen = punkte.map((p) => (p.art === 'garantie' ? `- ${p.titel} am ${datumDe(p.naechste)} – gern prüfen wir die Anlage vorher, damit Sie eventuelle Mängel noch innerhalb der Garantie melden können` : `- ${p.titel}: ${p.ueberfaellig ? 'war fällig am' : 'fällig am'} ${datumDe(p.naechste)}`)).join('\n');
   return {
     betreff: `Anstehende Prüfung${punkte.length > 1 ? 'en' : ''} – ${adresse}`,
     text: `${anrede},\n\nfür das Objekt ${adresse} stehen laut unseren Unterlagen folgende Termine an:\n\n${zeilen}\n\nGern übernehmen wir das für Sie. Antworten Sie einfach auf diese E-Mail mit zwei, drei passenden Terminen${betrieb.telefon ? ` oder rufen Sie uns an: ${betrieb.telefon}` : ''} – auf Wunsch schicken wir vorab ein Angebot.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}`.trim(),

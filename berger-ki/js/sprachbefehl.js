@@ -18,6 +18,7 @@ const EINHEITEN = [
 // Schlüsselwörter je Sprache (klein geschrieben). Deutsch gilt immer zusätzlich.
 const WORTE = {
   de: {
+    zusatz: ['zusatz', 'zusatzarbeit', 'zusätzlich', 'zusaetzlich', 'nachtrag', 'extra'],
     notiz: ['notiz', 'notieren', 'merken', 'info'],
     mangel: ['mangel', 'mängel', 'maengel', 'problem', 'schaden', 'fehler'],
     material: ['material', 'bestellen', 'bestellung', 'brauche', 'wir brauchen', 'es fehlt', 'fehlt'],
@@ -31,6 +32,7 @@ const WORTE = {
     fuell: ['zeit', 'arbeit', 'arbeitszeit', 'jetzt', 'an', 'ich', 'mit', 'der', 'die'],
   },
   en: {
+    zusatz: ['extra work', 'additional work', 'additional', 'extra'],
     notiz: ['note', 'info'], mangel: ['defect', 'problem', 'fault', 'damage'], material: ['material', 'materials', 'order', 'we need', 'need'],
     rest: ['leftover', 'left over', 'return to stock', 'return'],
     tagebuch: ['diary', 'site diary', 'log', 'done today', 'today done'], foto: ['photo', 'picture', 'camera'],
@@ -38,6 +40,7 @@ const WORTE = {
     stopp: ['finish', 'finished', 'stop', 'clock out', 'end', 'done for today'], start: ['start', 'begin', 'clock in'], pause: ['break'], fuell: ['time', 'work', 'now', 'i', 'at', 'on', 'the'],
   },
   pl: {
+    zusatz: ['dodatkowa praca', 'dodatkowo', 'dodatek'],
     notiz: ['notatka', 'notuj', 'zanotuj', 'info'], mangel: ['usterka', 'problem', 'wada', 'uszkodzenie', 'błąd'], material: ['materiał', 'material', 'potrzebujemy', 'potrzebuję', 'brakuje', 'zamów'],
     rest: ['resztki', 'reszta', 'zostało', 'zwrot'],
     tagebuch: ['dziennik budowy', 'dziennik', 'dzisiaj zrobione', 'zrobione dzisiaj'], foto: ['zdjęcie', 'foto', 'aparat'],
@@ -45,6 +48,7 @@ const WORTE = {
     stopp: ['koniec', 'fajrant', 'stop', 'kończę', 'zakończ'], start: ['start', 'zaczynam', 'rozpocznij', 'początek', 'zacznij'], pause: ['przerwa', 'przerwy'], fuell: ['czas', 'pracy', 'praca', 'teraz', 'na', 'w', 'u', 'budowa'],
   },
   ro: {
+    zusatz: ['lucrare suplimentară', 'suplimentar', 'în plus'],
     notiz: ['notă', 'nota', 'notiță', 'info'], mangel: ['defect', 'problemă', 'problema', 'deteriorare', 'eroare'], material: ['material', 'materiale', 'avem nevoie', 'am nevoie', 'lipsește', 'comandă'],
     rest: ['rest', 'a rămas', 'au rămas', 'retur'],
     tagebuch: ['jurnal de șantier', 'jurnal', 'azi am făcut'], foto: ['poză', 'poza', 'fotografie', 'foto', 'cameră'],
@@ -52,6 +56,7 @@ const WORTE = {
     stopp: ['gata', 'stop', 'termin', 'sfârșit', 'final'], start: ['start', 'încep', 'pornește', 'începe'], pause: ['pauză', 'pauza'], fuell: ['timp', 'lucru', 'lucrul', 'acum', 'la', 'pe', 'șantier'],
   },
   tr: {
+    zusatz: ['ek iş', 'ilave iş', 'ilave', 'ekstra'],
     notiz: ['not', 'bilgi'], mangel: ['arıza', 'ariza', 'sorun', 'problem', 'hasar', 'hata', 'kusur'], material: ['malzeme', 'ihtiyacım var', 'lazım', 'gerekli', 'eksik', 'sipariş'],
     rest: ['artan', 'kalan', 'iade'],
     tagebuch: ['şantiye günlüğü', 'günlük', 'bugün yapılan'], foto: ['fotoğraf', 'foto', 'resim', 'kamera'],
@@ -59,6 +64,7 @@ const WORTE = {
     stopp: ['bitir', 'bitti', 'paydos', 'dur', 'stop', 'mesai bitti'], start: ['başla', 'başlat', 'başlıyorum', 'start'], pause: ['mola'], fuell: ['zaman', 'iş', 'şimdi', 'de', 'da', 'şantiye'],
   },
   ru: {
+    zusatz: ['дополнительная работа', 'дополнительно', 'доп работа'],
     notiz: ['заметка', 'записать', 'запиши', 'инфо'], mangel: ['дефект', 'проблема', 'неисправность', 'повреждение', 'ошибка'], material: ['материал', 'материалы', 'нужно', 'нужен', 'нужны', 'не хватает', 'заказать'],
     rest: ['остаток', 'осталось', 'возврат'],
     tagebuch: ['журнал', 'дневник', 'сегодня сделано'], foto: ['фото', 'фотография', 'снимок', 'камера'],
@@ -66,6 +72,7 @@ const WORTE = {
     stopp: ['конец', 'стоп', 'закончить', 'заканчиваю', 'хватит'], start: ['старт', 'начать', 'начинаю', 'начало'], pause: ['перерыв'], fuell: ['время', 'работа', 'работу', 'сейчас', 'на', 'в', 'у', 'объект'],
   },
   uk: {
+    zusatz: ['додаткова робота', 'додатково'],
     notiz: ['нотатка', 'записати', 'запиши', 'інфо'], mangel: ['дефект', 'проблема', 'несправність', 'пошкодження', 'помилка'], material: ['матеріал', 'матеріали', 'потрібно', 'потрібен', 'потрібні', 'не вистачає', 'замовити'],
     rest: ['залишок', 'залишилось', 'повернення'],
     tagebuch: ['журнал', 'щоденник', 'сьогодні зроблено'], foto: ['фото', 'фотографія', 'знімок', 'камера'],
@@ -73,6 +80,7 @@ const WORTE = {
     stopp: ['кінець', 'стоп', 'закінчити', 'закінчую', 'досить'], start: ['старт', 'почати', 'починаю', 'початок'], pause: ['перерва'], fuell: ['час', 'робота', 'роботу', 'зараз', 'на', 'в', 'у', 'об’єкт'],
   },
   hr: {
+    zusatz: ['dodatni rad', 'dodatno', 'ekstra'],
     notiz: ['bilješka', 'biljeska', 'zabilježi', 'info'], mangel: ['kvar', 'problem', 'greška', 'greska', 'oštećenje', 'nedostatak'], material: ['materijal', 'trebamo', 'trebam', 'fali', 'nedostaje', 'naruči'],
     rest: ['ostatak', 'ostalo', 'povrat'],
     tagebuch: ['građevinski dnevnik', 'dnevnik', 'danas napravljeno'], foto: ['fotografija', 'slika', 'foto', 'kamera'],
@@ -166,8 +174,10 @@ export function befehlAus(roh, { baustellen = [], sprache = 'de' } = {}) {
   const w = worte(sprache);
   const mitSprache = (b) => (sprache && sprache !== 'de' && WORTE[sprache] ? { ...b, sprache } : b);
 
-  // Notiz / Mangel / Material / Tagebuch / Foto: Schlüsselwort am Anfang
-  let x = amAnfang(text, w.notiz);
+  // Zusatzarbeit / Notiz / Mangel / Material / Tagebuch / Foto: Schlüsselwort am Anfang
+  let x = amAnfang(text, w.zusatz || []);
+  if (x !== null) return x ? mitSprache({ art: 'zusatz', text: x }) : { art: 'unbekannt' };
+  x = amAnfang(text, w.notiz);
   if (x !== null) return x ? mitSprache({ art: 'notiz', text: x }) : { art: 'unbekannt' };
   x = amAnfang(text, w.mangel);
   if (x !== null) return x ? mitSprache({ art: 'mangel', text: x }) : { art: 'unbekannt' };
@@ -221,6 +231,7 @@ export function naechsterTermin(baustellen = [], jetzt = new Date()) {
 export function befehlBeschreibung(b) {
   if (b.art === 'start') return b.titel ? `Zeit starten auf „${b.titel}“` : b.taetigkeit ? `Zeit starten: ${b.taetigkeit}` : 'Zeit starten (ohne Baustelle)';
   if (b.art === 'stopp') return b.pause !== null ? `Zeit beenden, ${b.pause} Minuten Pause` : 'Zeit beenden (gesetzliche Mindestpause)';
+  if (b.art === 'zusatz') return `Zusatzarbeit melden: ${b.text}`;
   if (b.art === 'notiz') return `Notiz ans Büro: ${b.text}`;
   if (b.art === 'mangel') return `Mangel melden: ${b.text}`;
   if (b.art === 'tagebuch') return `Bautagebuch: ${b.text}`;

@@ -719,6 +719,11 @@ button.zk-eintrag:hover { background: var(--akzent-hell); }
 /* Nachkalkulation */
 .nk-kopf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
 .nk-kopf > div { display: flex; flex-direction: column; gap: 2px; }
+.db-ampel { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; font-size: 14px; background: var(--flaeche-2, rgba(0,0,0,.04)); }
+.db-punkt { width: 12px; height: 12px; border-radius: 50%; flex: none; background: #9aa0a6; }
+.db-rot .db-punkt { background: #d93025; }
+.db-gelb .db-punkt { background: #f2a600; }
+.db-gruen .db-punkt { background: #1e8e3e; }
 .nk-kopf b { font-size: 18px; }
 .nk-minus { color: var(--rot); }
 .nk-tabelle { width: 100%; border-collapse: collapse; font-size: 14px; }
