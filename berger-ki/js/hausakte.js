@@ -194,3 +194,90 @@ export function pruefAngebotMail({ kunde = {}, punkte = [], adresse = '', betrie
     text: `${anrede},\n\nfür das Objekt ${adresse} stehen laut unseren Unterlagen folgende Termine an:\n\n${zeilen}\n\nGern übernehmen wir das für Sie. Antworten Sie einfach auf diese E-Mail mit zwei, drei passenden Terminen${betrieb.telefon ? ` oder rufen Sie uns an: ${betrieb.telefon}` : ''} – auf Wunsch schicken wir vorab ein Angebot.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}`.trim(),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Sanierungsbedarf je Haus: Hinweise aus Altbau-Begehungen, Prüfprotokollen
+// und Anlagen (z. B. „kein FI“, „Zählerschrank über 35 Jahre“). Nur aus den
+// eigenen Unterlagen – keine Prüfung vor Ort, keine Rechtsberatung.
+// ---------------------------------------------------------------------------
+export const SANIERUNG_PAUSE = 180; // Tage Ruhe nach einem Anschreiben
+const RANG = { sofort: 0, bald: 1, empfohlen: 2 };
+const istAuftragHaus = (p) => !!(p.angebot && (p.angebot.unterschrift || ['angenommen', 'berechnet', 'bezahlt'].includes(p.status) || p.rechnung));
+const posVon = (p) => [...(p.angebot?.positionen || p.ergebnis?.positionen || []), ...(p.nachtraege || []).filter((n) => n.angenommen).flatMap((n) => n.positionen || [])];
+// Woran man erkennt, dass ein späterer Auftrag den Befund erledigt hat
+const ERLEDIGT_MUSTER = {
+  zweileiter: /neu verlegen|neu verdrahten/i, stoff: /neu verdrahten|neu verlegen/i, alu: /aluminium/i,
+  kein_fi: /fehlerstrom|\bfi\b|\brcd\b/i, bad_fi: /fehlerstrom|\bfi\b|\brcd\b/i, schmelz: /leitungsschutzschalter/i,
+  zaehler: /zählerschrank|zählerplatz/i, verteiler: /verteiler/i, pa: /potentialausgleich|erdungsschiene/i,
+  erder: /erder/i, ues: /überspannung/i, rwm: /rauchwarnmelder|rauchmelder/i,
+};
+const jahreAlt = (iso, heute) => (iso ? (new Date(`${heute}T12:00:00Z`) - new Date(`${String(iso).slice(0, 10)}T12:00:00Z`)) / (365.25 * 864e5) : 0);
+
+/**
+ * Hinweise für ein Haus. altbau(eingabe) und pruefMaengel(pr) kommen aus
+ * altbau.js / pruefung.js (hier übergeben, damit die Hausakte schlank bleibt).
+ * Liefert [{ art, id, titel, grund, dringlichkeit, quelle, datum, kunde, ref, ueberfaellig? }].
+ */
+export function sanierungImHaus(h, { heute, altbau, pruefMaengel, typName = (t) => t } = {}) {
+  const punkte = [];
+  const ruht = (x) => x && (x.erledigt || (x.angebotenAm && plusTage(String(x.angebotenAm).slice(0, 10), SANIERUNG_PAUSE) > heute));
+  const beauftragt = h.projekte.filter(istAuftragHaus);
+  // Altbau-Begehungen: jeder Befund, solange kein späterer Auftrag ihn abdeckt
+  if (altbau) {
+    for (const p of h.projekte.filter((x) => x.altbau)) {
+      const r = altbau(p.altbau);
+      const ab = String(p.altbau.datum || p.erstelltAm || '').slice(0, 10);
+      for (const b of r.befunde) {
+        const id = `ab-${p.id}-${b.id}`;
+        if (ruht(p.sanierung?.[id])) continue;
+        const erledigt = beauftragt.some((q) => posVon(q).some((pos) => (q.id === p.id ? pos.abAus && String(pos.beschreibung || '').startsWith(b.text)
+          : String(q.erstelltAm || '').slice(0, 10) >= ab && (pos.abAus ? String(pos.beschreibung || '').startsWith(b.text) : ERLEDIGT_MUSTER[b.id]?.test(pos.bezeichnung || '')))));
+        if (erledigt) continue;
+        punkte.push({ art: 'altbau', id, titel: b.text, grund: b.grund || '', dringlichkeit: b.dringlichkeit, quelle: `Altbau-Begehung vom ${datumDe(ab)}`, datum: ab, kunde: h.kundeVon(p.kundeId) || h.kunden[0] || null, ref: { projektId: p.id, id } });
+      }
+    }
+  }
+  // Prüfprotokolle: Mängel der jüngsten abgeschlossenen Prüfung je Anlage
+  if (pruefMaengel) {
+    const gesehen = new Set();
+    for (const x of h.protokolle.filter((y) => y.art === 'pruefung' && y.abgeschlossen)) {
+      if (gesehen.has(x.titel)) continue;
+      gesehen.add(x.titel);
+      const pr = (x.projekt.pruefungen || []).find((y) => y.id === x.id);
+      if (!pr) continue;
+      pruefMaengel(pr).forEach((text, i) => {
+        const id = `pr-${pr.id}-${i}`;
+        if (ruht(x.projekt.sanierung?.[id])) return;
+        punkte.push({ art: 'pruefung', id, titel: text, grund: 'Bei der Prüfung festgestellt.', dringlichkeit: 'bald', quelle: `${x.titel.replace(/^Prüfprotokoll /, 'Prüfung ')} vom ${datumDe(x.datum)}`, datum: x.datum, kunde: h.kundeVon(x.projekt.kundeId) || h.kunden[0] || null, ref: { projektId: x.projekt.id, id } });
+      });
+    }
+  }
+  // Anlagen: Alter
+  for (const { anlage: a, kunde } of h.anlagen) {
+    if (a.aktiv === false) continue;
+    const alter = jahreAlt(a.inbetrieb, heute);
+    const regel = a.typ === 'rauchmelder' && alter >= 10 ? { titel: 'Rauchwarnmelder älter als 10 Jahre – Austausch', grund: 'Rauchwarnmelder sind auf etwa 10 Jahre ausgelegt; danach lassen Sensor und Batterie nach.', dringlichkeit: 'bald' }
+      : a.typ === 'verteilung' && alter >= 35 ? { titel: `${typName(a.typ)} über 35 Jahre alt`, grund: 'Für neue Verbraucher (Wallbox, Wärmepumpe, PV) verlangt der Netzbetreiber meist einen Zählerschrank nach aktueller TAB.', dringlichkeit: 'empfohlen' }
+        : null;
+    if (!regel) continue;
+    const id = `an-${a.id}-${a.typ}`;
+    if (ruht(a.sanierung?.[id])) continue;
+    punkte.push({ art: 'anlage', id, ...regel, titel: a.bezeichnung ? `${regel.titel} (${a.bezeichnung})` : regel.titel, quelle: `Anlage seit ${datumDe(String(a.inbetrieb).slice(0, 10))}`, datum: a.inbetrieb, kunde, ref: { kundeId: kunde.id, anlageId: a.id, id } });
+  }
+  return punkte.filter((p) => p.kunde).sort((a, b) => (RANG[a.dringlichkeit] ?? 3) - (RANG[b.dringlichkeit] ?? 3) || String(a.titel).localeCompare(String(b.titel), 'de'));
+}
+
+const DRINGLICH_TEXT = { sofort: 'Dringend (Sicherheit)', bald: 'Bald beheben', empfohlen: 'Empfehlung' };
+
+/** Mailentwurf mit den Hinweisen (wird vor dem Senden angezeigt und ist änderbar). */
+export function sanierungMail({ kunde = {}, punkte = [], adresse = '', betrieb = {} }) {
+  const name = ['Herr', 'Frau'].includes(kunde.anrede) ? `${kunde.anrede} ${kunde.nachname || ''}`.trim() : [kunde.vorname, kunde.nachname].filter(Boolean).join(' ');
+  const anrede = kunde.nachname && name ? `Guten Tag ${name}` : 'Guten Tag';
+  const gruppen = Object.keys(DRINGLICH_TEXT).map((d) => [d, punkte.filter((p) => p.dringlichkeit === d)]).filter(([, l]) => l.length);
+  const block = gruppen.map(([d, l]) => `${DRINGLICH_TEXT[d]}:\n${l.map((p) => `- ${p.titel}${p.grund ? `\n  ${p.grund}` : ''}`).join('\n')}`).join('\n\n');
+  const quellen = [...new Set(punkte.map((p) => p.quelle))].join(', ');
+  return {
+    betreff: `Hinweise zur Elektroanlage – ${adresse}`,
+    text: `${anrede},\n\nbei unseren Arbeiten am Objekt ${adresse} sind uns folgende Punkte aufgefallen (${quellen}):\n\n${block}\n\nGern besprechen wir mit Ihnen, was davon sinnvoll ist, und schicken Ihnen ein unverbindliches Angebot. Antworten Sie einfach auf diese E-Mail${betrieb.telefon ? ` oder rufen Sie uns an: ${betrieb.telefon}` : ''}.\n\nDie Hinweise stammen aus unseren Unterlagen; sie ersetzen keine Prüfung vor Ort.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}`.trim(),
+  };
+}

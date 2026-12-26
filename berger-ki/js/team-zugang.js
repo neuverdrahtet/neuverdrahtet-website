@@ -17,7 +17,7 @@ import { online, istAusstehend, istNetzFehler } from './offline.js';
 import { pushMelde, oeffnePushEinstellungen, morgenAbgleich, budgetZeitMelden } from './push.js';
 import { morgenPlanMitarbeiter } from './start.js';
 import { befehlAus, befehlBeschreibung, BEISPIELE, naechsterTermin as naechsterTerminAlle } from './sprachbefehl.js';
-import { materialText, ANFORDERUNG_STATUS as MA_STATUS } from './materialanforderung.js';
+import { materialText, restText, ANFORDERUNG_STATUS as MA_STATUS } from './materialanforderung.js';
 import { plattform } from './plattform.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, CHAT_SAMMLUNG } from './chat.js';
 import { oeffneChat } from './chat-ansicht.js';
@@ -189,10 +189,51 @@ function bindeStempel({ view, nutzer, maId, name = '', laufend, baustellen, zeit
         const ort = await standort;
         const fertig = stempelStopp(laufend, { pauseMinuten: d.pauseMinuten, beschreibung: d.beschreibung, ort });
         if (fertig) { await store.put('zeiten', fertig); budgetZeitMelden(fertig.projektId, fertig.dauerMinuten); toast(tx('Gespeichert: {dauer}', { dauer: std(fertig.dauerMinuten) }), 'ok'); } else { await store.remove('zeiten', laufend.id); toast(tx('Unter einer Minute – nicht gespeichert')); }
-        neu();
+        await neu();
+        if (fertig) tagesabschluss({ maId, projektId: fertig.projektId, baustellen });
       } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
     });
   });
+}
+
+/**
+ * Tagesabschluss nach „Zeit beenden“: Tagebuch, Fotos, Material, Mängel – je ein Tipp.
+ * Jeder Punkt öffnet das passende Formular auf der Baustelle; „Heute nicht mehr“ merkt es sich je Tag.
+ */
+const abschlussSchluessel = (maId) => `kk-tagesabschluss:${maId}:${heuteIso()}`;
+async function tagesabschluss({ maId, projektId, baustellen }) {
+  if (!projektId) return;
+  try { if (localStorage.getItem(abschlussSchluessel(maId))) return; } catch { /* privat */ }
+  const b = (await store.get('baustellen', projektId).catch(() => null)) || baustellen.find((x) => x.id === projektId);
+  if (!b) return;
+  const heute = heuteIso();
+  const meine = (await store.abfrage('meldungen', 'mitarbeiterId', '==', maId).catch(() => [])).filter((m) => m.projektId === projektId);
+  const heuteGemeldet = (art) => meine.some((m) => m.art === art && String(m.am || '').slice(0, 10) === heute);
+  const tagebuch = heuteGemeldet('tagebuch') || (b.tagebuch || []).some((e) => e.datum === heute);
+  const fotoHeute = heuteGemeldet('foto');
+  const pf = b.pflichtfotos?.punkte || [];
+  const pfGemeldet = new Set(meine.filter((m) => m.art === 'foto' && m.daten?.pflicht).map((m) => m.daten.pflicht));
+  const pfFehlen = pf.filter((x) => !x.erledigt && !pfGemeldet.has(x.id)).length;
+  const punkt = (aktion, icon, titel, sub, erledigt) => `<button type="button" class="zeile" data-abschluss="${aktion}"><span class="aufgabe-icon" aria-hidden="true">${erledigt ? '✅' : icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(titel)}</span>${sub ? `<span class="zeile-sub">${esc(sub)}</span>` : ''}</span><span class="pfeil">›</span></button>`;
+  const s = sheet(`<h3>🌙 ${esc(tx('Tagesabschluss'))}</h3>
+    <p class="mute klein" style="margin-top:-8px">${esc(b.titel)} · ${esc(tx('Noch etwas fürs Büro?'))}</p>
+    <div class="karte">
+      ${punkt('tagebuch', '📓', tx('Bautagebuch'), tagebuch ? tx('Heute schon eingetragen') : tx('Was wurde heute gemacht?'), tagebuch)}
+      ${punkt('foto', '📷', tx('Fotos'), pfFehlen ? tx('{n} Pflichtfotos fehlen', { n: pfFehlen }) : fotoHeute ? tx('Heute schon Fotos geschickt') : '', !pfFehlen && fotoHeute)}
+      ${punkt('material', '📦', tx('Material fehlt'), tx('Für morgen anfordern'))}
+      ${punkt('rest', '↩️', tx('Material übrig'), tx('Restmaterial melden'))}
+      ${punkt('mangel', '⚠', tx('Mangel melden'), '')}
+    </div>
+    <div class="reihe" style="margin-top:12px"><button type="button" class="btn" id="ta-fertig">✓ ${esc(tx('Alles erledigt'))}</button><button type="button" class="btn sekundaer" id="ta-spaeter">${esc(tx('Heute nicht mehr fragen'))}</button></div>`);
+  const merke = () => { try { localStorage.setItem(abschlussSchluessel(maId), '1'); } catch { /* privat */ } };
+  s.querySelector('#ta-fertig').addEventListener('click', () => { merke(); schliesseSheet(); });
+  s.querySelector('#ta-spaeter').addEventListener('click', () => { merke(); schliesseSheet(); });
+  s.querySelectorAll('[data-abschluss]').forEach((el) => el.addEventListener('click', () => {
+    schliesseSheet();
+    sessionStorage.setItem('kk-aktion', `${b.id}|${el.dataset.abschluss}`);
+    const ziel = `#/b/${encodeURIComponent(b.id)}`;
+    if (location.hash === ziel) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = ziel;
+  }));
 }
 
 /**
@@ -220,6 +261,7 @@ function sbBeschreibung(b) {
   if (b.art === 'mangel') return `${tx('Mangel melden')}: ${b.text}`;
   if (b.art === 'tagebuch') return `${tx('Bautagebuch')}: ${b.text}`;
   if (b.art === 'material') return `${tx('Material anfordern')}: ${zahlText(b.menge)} ${b.einheit} ${b.artikel}`;
+  if (b.art === 'rest') return `${tx('Restmaterial melden')}: ${zahlText(b.menge)} ${b.einheit} ${b.artikel}`;
   if (b.art === 'foto') return tx('Foto aufnehmen');
   if (b.art === 'termin') return tx('Nächster Termin');
   return tx(befehlBeschreibung(b));
@@ -253,7 +295,7 @@ function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hi
   const ziel = () => (befehl.projektId || hier || laufend?.projektId || '');
   const zeige = () => {
     befehl = befehlAus(feld.value, { baustellen, sprache: sprache() });
-    const braucht = ['notiz', 'mangel', 'material', 'tagebuch', 'foto'].includes(befehl.art);
+    const braucht = ['notiz', 'mangel', 'material', 'rest', 'tagebuch', 'foto'].includes(befehl.art);
     const b = baustellen.find((x) => x.id === ziel());
     let warn = '';
     if (befehl.art === 'stopp' && !laufend) warn = tx('Es läuft keine Zeit.');
@@ -318,10 +360,13 @@ function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hi
       } else if (befehl.art === 'stopp') {
         const fertig = stempelStopp(laufend, { pauseMinuten: befehl.pause ?? mindestPause(laufMinuten(laufend)) });
         if (fertig) { await store.put('zeiten', fertig); budgetZeitMelden(fertig.projektId, fertig.dauerMinuten); toast(tx('Gespeichert: {dauer}', { dauer: std(fertig.dauerMinuten) }), 'ok'); } else { await store.remove('zeiten', laufend.id); toast(tx('Unter einer Minute – nicht gespeichert')); }
+        await neu();
+        if (fertig) tagesabschluss({ maId, projektId: fertig.projektId, baustellen });
+        return;
       } else {
         const b = baustellen.find((x) => x.id === ziel());
         const art = befehl.art === 'mangel' ? 'mangel' : befehl.art === 'tagebuch' ? 'tagebuch' : 'notiz';
-        const text = befehl.art === 'material' ? materialText(befehl) : befehl.text;
+        const text = befehl.art === 'material' ? materialText(befehl) : befehl.art === 'rest' ? restText(befehl) : befehl.text;
         const daten = art === 'tagebuch' ? { datum: heuteIso(), arbeiten: text, sprache: befehl.sprache } : { text, sprache: befehl.sprache };
         const m = meldung({ id: uid(), projektId: b.id, mitarbeiterId: maId, uid: nutzer.uid, name, art, daten });
         await store.put('meldungen', m);
@@ -542,6 +587,8 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   const adresse = b.ort || [k?.strasse, [k?.plz, k?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const termine = (b.termine || []).filter((t) => t.datum >= heuteIso()).sort((x, y) => `${x.datum}${x.von}`.localeCompare(`${y.datum}${y.von}`));
   const maengelOffen = (b.maengel || []).filter((m) => m.status !== 'erledigt');
+  const pfUnterwegs = new Set([...offen, ...fotosWartend.map((e) => e.meldung)].filter((m) => m?.art === 'foto' && m.daten?.pflicht).map((m) => m.daten.pflicht));
+  const pflicht = (b.pflichtfotos?.punkte || []).map((x) => ({ ...x, status: x.erledigt ? 'erledigt' : pfUnterwegs.has(x.id) ? 'gemeldet' : '' }));
 
   view.innerHTML = `${kopfzeile(name)}
     <a href="#/" class="mute klein">‹ ${esc(tx('Meine Baustellen'))}</a>
@@ -558,10 +605,18 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
         <button type="button" class="btn sekundaer" id="mangel">⚠ ${esc(tx('Mangel'))}</button>
         <button type="button" class="btn sekundaer" id="notiz">✎ ${esc(tx('Notiz'))}</button>
       </div>
+      <div class="reihe">
+        <button type="button" class="btn sekundaer" id="material-fehlt">📦 ${esc(tx('Material fehlt'))}</button>
+        <button type="button" class="btn sekundaer" id="material-rest">↩️ ${esc(tx('Material übrig'))}</button>
+      </div>
       ${k && (k.mobil || k.telefon) ? `<button type="button" class="btn sekundaer block" id="unterwegs">🚐 ${esc(tx('Ich bin unterwegs'))}</button>` : ''}
       <button type="button" class="btn sekundaer block" id="regie">✍ ${esc(tx('Regiebericht mit Unterschrift'))}</button>
       <button type="button" class="btn sekundaer block" id="chat">💬 ${esc(tx('Chat mit dem Büro'))}</button>
     </div>
+
+    ${pflicht.length ? `<h2 class="h2" id="pflichtfotos">📷 ${esc(tx('Pflichtfotos'))} <small>${pflicht.filter((x) => x.status).length}/${pflicht.length}</small></h2>
+      <div class="karte">${pflicht.map((x) => (x.status ? `<div class="zeile"><span class="aufgabe-icon" aria-hidden="true">${x.status === 'erledigt' ? '✅' : '📤'}</span><span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub">${esc(x.status === 'erledigt' ? tx('erledigt') : tx('wartet auf Übernahme im Büro'))}</span></span></div>`
+        : `<button type="button" class="zeile" data-pflicht="${esc(x.id)}"><span class="aufgabe-icon" aria-hidden="true">⬜</span><span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub">${esc(tx('Antippen und fotografieren'))}</span></span><span class="pfeil">📷</span></button>`)).join('')}</div>` : ''}
 
     ${offen.length || fotosWartend.length ? `<h2 class="h2">${esc(tx('Gemeldet'))} <small>${offen.length + fotosWartend.length}</small></h2>
       <div class="karte">${fotosWartend.map((e) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">📴 ${esc(tx('Foto'))}</span><span class="zeile-sub">${esc(e.name)} · ${esc(tx('auf dem Gerät, wird hochgeladen, sobald Netz da ist'))}</span></span></div>`).join('')}${offen.map((m) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${istAusstehend(m) ? '📴 ' : ''}${esc(tx(MELDUNG_ARTEN[m.art]))}</span><span class="zeile-sub">${esc(meldungKurz(m, b))} · ${esc(istAusstehend(m) ? tx('noch nicht übertragen (kein Netz)') : tx('wartet auf Übernahme im Büro'))}</span></span></div>`).join('')}</div>` : ''}
@@ -697,6 +752,33 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   });
   view.querySelector('#notiz').addEventListener('click', () => formular(tx('Notiz ans Büro'), `
     <label class="feld"><span>${esc(tx('Notiz'))}</span><textarea name="text" rows="4" required placeholder="${esc(tx('z. B. Material fehlt, Kunde wünscht zusätzlich …'))}"></textarea></label>`, 'notiz', (d) => d));
+  const mengenFelder = (ph) => `<div class="reihe"><label class="feld"><span>${esc(tx('Menge'))}</span><input name="menge" inputmode="decimal" required></label>
+    <label class="feld"><span>${esc(tx('Einheit'))}</span><input name="einheit" value="Stk" list="ma-einh" required></label></div>
+    <datalist id="ma-einh">${['Stk', 'm', 'Rolle', 'Pck', 'Ring'].map((x) => `<option value="${x}">`).join('')}</datalist>
+    <label class="feld"><span>${esc(tx('Was?'))}</span><input name="artikel" required placeholder="${esc(ph)}"></label>`;
+  const mengeDaten = (d, fn) => {
+    const menge = Number(String(d.menge).replace(',', '.'));
+    if (!(menge > 0)) throw new Error('Bitte eine Menge angeben.');
+    return { text: fn({ menge, einheit: String(d.einheit || 'Stk').trim(), artikel: String(d.artikel || '').trim() }) };
+  };
+  view.querySelector('#material-fehlt').addEventListener('click', () => formular(tx('Material anfordern'), mengenFelder('NYM-J 3x1,5'), 'notiz', (d) => mengeDaten(d, materialText)));
+  view.querySelector('#material-rest').addEventListener('click', () => formular(tx('Restmaterial melden'), `${mengenFelder('NYM-J 3x1,5')}<p class="mute klein">${esc(tx('Das Büro bucht es zurück ins Lager oder Fahrzeug.'))}</p>`, 'notiz', (d) => mengeDaten(d, restText)));
+  // Pflichtfoto: Punkt merken, dann Kamera öffnen (der Tipp ist die Bedienung)
+  let pflichtWahl = '';
+  view.querySelectorAll('[data-pflicht]').forEach((el) => el.addEventListener('click', () => { pflichtWahl = el.dataset.pflicht; view.querySelector('#foto').click(); }));
+  // Aus dem Tagesabschluss: passendes Formular öffnen
+  const aktion = sessionStorage.getItem('kk-aktion');
+  if (aktion?.startsWith(`${id}|`)) {
+    sessionStorage.removeItem('kk-aktion');
+    const was = aktion.slice(id.length + 1);
+    const knopf = { tagebuch: '#tagebuch', mangel: '#mangel', material: '#material-fehlt', rest: '#material-rest' }[was];
+    if (knopf) setTimeout(() => view.querySelector(knopf)?.click(), 0);
+    if (was === 'foto') {
+      const ziel = view.querySelector('#pflichtfotos') || view.querySelector('#foto')?.closest('label');
+      ziel?.scrollIntoView({ block: 'center' });
+      view.querySelector('#foto')?.closest('label')?.classList.add('puls');
+    }
+  }
   // Sprachbefehl „Foto“ von einer anderen Seite: Knopf hervorheben (die Kamera öffnet nur ein Tipp)
   if (sessionStorage.getItem('kk-foto-auf') === id) {
     sessionStorage.removeItem('kk-foto-auf');
@@ -706,6 +788,8 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   view.querySelector('#foto').addEventListener('change', async (e) => {
     const datei = e.target.files?.[0];
     e.target.value = '';
+    const pflichtId = pflichtWahl;
+    pflichtWahl = '';
     if (!datei) return;
     // Optional markieren (Pfeil, Kreis, Text …), bevor es ans Büro geht
     const groesse = dateien.inline ? { maxSeite: 1024, qualitaet: 0.6 } : { maxSeite: 2000, qualitaet: 0.82 };
@@ -719,7 +803,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
       const dateiname = `Baustelle ${new Date().toISOString().slice(0, 16).replace('T', ' ')}.jpg`;
       // Ohne Netz: Foto auf dem Gerät ablegen und später hochladen
       vormerken = fotoQueue && !dateien.inline ? async () => {
-        const vorlage = { id: uid(), projektId: id, mitarbeiterId: maId, uid: nutzer.uid, name, art: 'foto', daten: { name: dateiname, mime: 'image/jpeg', groesse: blob.size }, am: new Date().toISOString() };
+        const vorlage = { id: uid(), projektId: id, mitarbeiterId: maId, uid: nutzer.uid, name, art: 'foto', daten: { name: dateiname, mime: 'image/jpeg', groesse: blob.size, ...(pflichtId ? { pflicht: pflichtId } : {}) }, am: new Date().toISOString() };
         await fotoQueue.vormerken({ dateiId, name: dateiname, blob, mime: 'image/jpeg', meldung: vorlage });
         toast(tx('Kein Netz – das Foto ist auf dem Gerät gespeichert und wird hochgeladen, sobald wieder Netz da ist.'), 'ok');
         neu();
@@ -727,7 +811,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
       if (vormerken && !online()) { await vormerken(); return; }
       toast(tx('Foto wird hochgeladen …'));
       const { pfad, url } = await dateien.hochladen(dateiId, dateiname, blob, 'image/jpeg');
-      await melde('foto', { url, pfad, name: dateiname, mime: 'image/jpeg', groesse: blob.size }, tx('Foto ans Büro geschickt'));
+      await melde('foto', { url, pfad, name: dateiname, mime: 'image/jpeg', groesse: blob.size, ...(pflichtId ? { pflicht: pflichtId } : {}) }, tx('Foto ans Büro geschickt'));
       neu();
     } catch (err) {
       if (vormerken && istNetzFehler(err)) { try { await vormerken(); return; } catch (e2) { err = e2; } }
