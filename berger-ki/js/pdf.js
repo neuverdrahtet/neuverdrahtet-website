@@ -599,6 +599,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     schluss.push('Die Mengen beruhen auf einer Schätzung; abgerechnet wird nach tatsächlichem Aufwand und Verbrauch. Abweichungen teilen wir Ihnen vor Ausführung mit.');
     const eigener = opts.schlusstext ?? schlusstextFuerBeleg(betrieb, 'angebot', a);
     if (eigener) schluss.push(eigener);
+    // Förderhinweis (vom Büro im Projekt eingeschaltet)
+    if (projekt.foerderText) schluss.push(String(projekt.foerderText).slice(0, 800));
   }
   }
   schluss.push('', tt('Mit freundlichen Grüßen', 'Kind regards'), betrieb.inhaber || betrieb.firmenname || '');
