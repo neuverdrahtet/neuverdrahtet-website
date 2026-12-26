@@ -95,6 +95,13 @@ import { REGEL_TITEL, GEFAHR_TITEL, SICHERHEIT_HINWEIS, offeneBedenken } from '.
 import { FOERDER_HINWEIS, foerderHinweise, foerderText } from './foerderung.js';
 import { EMPFEHLUNG_STANDARD, EMPFEHLUNG_HINWEIS, PRAEMIE_ARTEN, empfehlungsCode, codeNormal, empfehlungEinstellungen, empfehlungText, empfehlungen, praemieVermerken } from './empfehlung.js';
 import { RETOURE_GRUENDE, RETOURE_FRIST, RETOURE_STATUS_NAME, ohneRetouren, nurRetouren, neueRetoure, retoureStatus, retoureGutschrift, retoureAusbuchen, retoureFuerBeleg, retourenUebersicht } from './retouren.js';
+import { SCHLUESSEL_ARTEN, SCHLUESSEL_ICON, SCHLUESSEL_ORT, SCHLUESSEL_HINWEIS, SCHLUESSEL_STANDARD_TAGE, naechsteSchluesselNr, neuerSchluessel, schluesselAusgeben, schluesselZurueck, rueckgabeVermerken, schluesselUebersicht, schluesselSpiegel, schluesselFuerBaustelle } from './schluessel.js';
+import { ZUGANG_MARKEN, ZUGANG_FELDER, ZUGANG_HINWEIS, zugangAusFormular, zugangLeer, zugangFuer, zugangKurz, zugangZeilen, zugangWarnung } from './zugangshinweise.js';
+import { PSA_ARTEN, PSA_NAME, GROESSEN_FELDER, PSA_HINWEIS, groessenAusFormular, psaAusgabe, psaAktuell, psaFaellig, psaWunschUebernehmen, psaBestellliste, psaSpiegel } from './psa.js';
+import { SCHADEN_ICON, SCHADEN_STATUS, SCHADEN_STATUS_NAME, SCHADEN_HINWEIS, PERSON_HINWEIS, schadenAendern, offeneSchaeden, alleSchaeden, schadenEinkauf, versicherungText } from './schaden.js';
+import { EINARBEITUNG_VORLAGE, EINARBEITUNG_WER, EINARBEITUNG_HINWEIS, einarbeitungStarten, punktSetzen, fortschritt, einarbeitungUebernehmen, offeneEinarbeitungen, einarbeitungSpiegel } from './einarbeitung.js';
+import { GUTSCHEIN_HINWEIS, GUTSCHEIN_ANLASS, GUTSCHEIN_STATUS_NAME, gutscheinCode, standardGueltigBis, neuerGutschein, restwert, gutscheinStatus, gutscheinPruefen, gutscheinEinloesen, gutscheinStornieren, gutscheinUebersicht, gutscheinKasse } from './gutscheine.js';
+import { IDEE_KATEGORIEN, IDEE_ICON, IDEE_STATUS, IDEE_STATUS_NAME, IDEE_HINWEIS, ideeUebernehmen, ideeBewerten, alleIdeen, ideenStatistik, ideenSpiegel } from './ideen.js';
 import { messBewertung, messungInPruefung, offeneMessungen } from './messwerte.js';
 import { preisalarm, ekQuelle, alarmText } from './preisalarm.js';
 import { abFaellig, nachtraegeOhneAb, abVermerk, abZuSenden, abGesendet, abMail, ausfuehrungVorschlag } from './auftragsbestaetigung.js';
@@ -486,6 +493,12 @@ function route({ scroll = 0 } = {}) {
     notdienst: [renderNotdienst, 'mitarbeiter'],
     retouren: [renderRetouren, 'bestellungen'],
     empfehlungen: [renderEmpfehlungen, 'kunden'],
+    schluessel: [renderSchluessel, 'kunden'],
+    psa: [renderPsa, 'mitarbeiter'],
+    einarbeitung: [renderEinarbeitung, 'mitarbeiter'],
+    ideen: [renderIdeen, 'mitarbeiter'],
+    schaeden: [renderSchaeden, ''],
+    gutscheine: [renderGutscheine, 'rechnungen'],
     ids: [renderIdsRueckweg, ''],
   };
   let render;
@@ -961,12 +974,14 @@ function menue() {
       { route: 'vertraege', icon: '🔁', titel: 'Wartung & Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
       { route: 'netzanmeldungen', icon: '⚡', titel: 'Netzanmeldungen', sub: 'Wallbox, PV, Speicher, Wärmepumpe: Netzbetreiber und Marktstammdatenregister' },
       { route: 'gewaehrleistung', icon: '🛡', titel: 'Gewährleistung & Reklamationen', kurz: 'Gewährleistung', sub: 'Fristen ab Abnahme, Erinnerung vor dem Ende, Reklamationen bearbeiten' },
+      { route: 'schaeden', icon: '💥', titel: 'Schäden & Versicherung', kurz: 'Schäden', sub: 'Schadensmeldungen von der Baustelle, Status, Kosten, Meldung an die Versicherung' },
       { route: 'subunternehmer', icon: '🤝', titel: 'Subunternehmer', sub: 'Nachunternehmer mit Freistellungsbescheinigung, Nachweisen, Vergaben und Kosten' },
     ] },
     { id: 'kunden', icon: '👥', titel: 'Kunden & Post', eintraege: [
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'hausakten', icon: '🏠', titel: 'Hausakten', sub: 'Alles je Adresse: Aufträge, Anlagen, Prüfprotokolle, Fotos, Pläne – auch nach Eigentümerwechsel' },
       { route: 'anlagen', icon: '🔌', titel: 'Anlagen', sub: 'Zählerschrank, Wallbox, PV, Wärmepumpe … je Kunde mit Prüf- und Wartungsfristen' },
+      { route: 'schluessel', icon: '🔑', titel: 'Schlüssel', sub: 'Kundenschlüssel und Transponder: wer hat welchen seit wann, Ausgabe mit Unterschrift' },
       mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
       mail.verfuegbar && { route: 'serienmail', icon: '📣', titel: 'Serien-Mail', sub: 'Info oder Angebot an ausgewählte Kunden – mit Platzhaltern und Werbe-Einwilligung' },
       { route: 'empfehlungen', icon: '🤝', titel: 'Kunden werben Kunden', kurz: 'Empfehlungen', sub: 'Empfehlungscode je Kunde, wer hat wen geworben, Prämien' },
@@ -976,6 +991,7 @@ function menue() {
       { route: 'angebote', icon: '📄', titel: 'Angebote', sub: 'Entwürfe, versendet, angenommen, abgelehnt – mit Summen', zaehler: 'angebote' },
       { route: 'rechnungen', icon: '📤', titel: 'Rechnungen', sub: 'Alle Rechnungen und Abschläge: offen, überfällig, bezahlt – mit Summen und CSV', zaehler: 'rechnungen' },
       { route: 'mahnlauf', icon: '⚠️', titel: 'Mahnlauf', sub: 'Fällige Zahlungserinnerungen und Mahnungen prüfen und senden' },
+      { route: 'gutscheine', icon: '🎁', titel: 'Gutscheine', sub: 'Wertgutscheine mit Code als PDF, Einlösung auf Rechnungen, Restwert' },
       { route: 'vorlagen', icon: '★', titel: 'Angebotsvorlagen', kurz: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
       { route: 'textbausteine', icon: '🧩', titel: 'Textbausteine', sub: 'Langtexte für Positionen und den Text vor den Positionen – mit einem Tipp einfügen' },
       { route: 'texte', icon: '📝', titel: 'Schlusstexte, AGB & Widerruf', kurz: 'Schlusstexte & AGB', sub: 'Texte zur Auswahl und Anlagen für Angebote und Rechnungen' },
@@ -1003,6 +1019,9 @@ function menue() {
       { route: 'produktiv', icon: '⏱', titel: 'Produktive Stunden', kurz: 'Produktiv', sub: 'Stunden auf Aufträgen gegen Fahrt, Lager und Büro – Vergleich mit deinem Stundensatz' },
       { route: 'auslagen', icon: '🧾', titel: 'Auslagen', sub: 'Tankbelege, Parktickets, Kleinmaterial der Mitarbeiter erstatten oder ablehnen' },
       { route: 'notdienst', icon: '🚨', titel: 'Notdienst-Bereitschaft', kurz: 'Bereitschaft', sub: 'Wochenplan, Tauschwünsche, Push bei Einsätzen außerhalb der Arbeitszeit' },
+      { route: 'psa', icon: '🦺', titel: 'PSA & Arbeitskleidung', kurz: 'PSA', sub: 'Größen, Ausgaben mit Unterschrift, Austausch- und Prüftermine, Bestellliste' },
+      { route: 'einarbeitung', icon: '🧭', titel: 'Einarbeitung', sub: 'Checkliste für neue Mitarbeiter mit Pate und Fortschritt' },
+      { route: 'ideen', icon: '💡', titel: 'Ideenbox', sub: 'Verbesserungsvorschläge der Mitarbeiter bewerten, Prämien' },
       { route: 'arbeitsschutz', icon: '🦺', titel: 'Arbeitsschutz', sub: 'Unterweisungen mit Unterschrift, Nachweise, Gefährdungsbeurteilung' },
       { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
     ] },
@@ -1426,6 +1445,26 @@ async function renderProjekte(modus = startModus) {
     for (const p of projekte.filter((x) => offeneBedenken(x).length).slice(0, 3)) {
       aufgaben.push({ art: 'sicherheit', projekt: p, titel: `Sicherheitsbedenken: ${anzeigeTitel(p)}`, sub: `${offeneBedenken(p)[0].von}: ${offeneBedenken(p)[0].notiz}`, warn: true });
     }
+    // Runde 12: Schlüssel, PSA, Schäden, Einarbeitung, Ideen
+    const kundenR12 = await store.list('kunden').catch(() => []);
+    const slStand = schluesselUebersicht(kundenR12, { heute: heuteIso(), tageMax: schluesselTage() });
+    const slUeber = slStand.filter((x) => x.ueberfaellig);
+    const slGemeldet = slStand.filter((x) => x.s.ort === 'ma' && x.s.rueckgabeGemeldet);
+    if (slUeber.length) aufgaben.push({ art: 'schluessel', projekt: { id: '' }, titel: slUeber.length === 1 ? `Schlüssel ${slUeber[0].s.nr} seit ${slUeber[0].draussenTage} Tagen bei ${slUeber[0].s.maName}` : `${slUeber.length} Schlüssel zu lange draußen`, sub: slUeber.map((x) => `${x.s.nr} ${kundenName(x.kunde)}`).slice(0, 3).join(', '), kopf: 'Kunden', href: '#/schluessel', warn: true });
+    if (slGemeldet.length) aufgaben.push({ art: 'schluessel', projekt: { id: '' }, titel: `Schlüssel-Rückgabe bestätigen: ${slGemeldet.map((x) => x.s.nr).join(', ')}`, sub: slGemeldet.map((x) => `${x.s.maName}: ${SCHLUESSEL_ORT[x.s.rueckgabeGemeldet.wohin]}`).slice(0, 2).join(' · '), kopf: 'Kunden', href: '#/schluessel' });
+    const psaListe = psaBestellliste(akten, { heute: heuteIso(), vorlauf: 0 });
+    const psaWuensche = akten.reduce((n, m) => n + (m.psaWuensche || []).filter((w) => !w.erledigt).length, 0);
+    const psaPruef = akten.flatMap((m) => psaFaellig(m, { heute: heuteIso(), vorlauf: 0 }).filter((f) => f.x.typ === 'pruefung').map((f) => ({ ...f, m })));
+    if (psaWuensche || psaListe.length) aufgaben.push({ art: 'psa', projekt: { id: '' }, titel: psaWuensche ? `PSA-Ersatz gewünscht: ${psaWuensche}` : `PSA tauschen: ${psaListe.reduce((n, g) => n + g.anzahl, 0)} Teile fällig`, sub: psaListe.map((g) => `${g.anzahl}× ${PSA_NAME[g.art]}${g.groesse ? ` ${g.groesse}` : ''}`).slice(0, 3).join(', '), kopf: 'Team', href: '#/psa' });
+    for (const f of psaPruef.slice(0, 3)) aufgaben.push({ art: 'psa', projekt: { id: '' }, titel: `Prüfung fällig: ${PSA_NAME[f.x.art]} (${f.m.name})`, sub: `seit ${formatDatum(f.x.faellig)}`, kopf: 'Team', href: `#/mitarbeiter/${encodeURIComponent(f.m.id)}`, warn: true });
+    for (const { s: sd, projekt } of offeneSchaeden(projekte).filter((x) => x.s.status === 'gemeldet').slice(0, 3)) {
+      aufgaben.push({ art: 'schaden', projekt, titel: `Schaden gemeldet: ${sd.was}`, sub: `${sd.gemeldetVon} · ${formatDatum(sd.datum)}${sd.personen ? ' · ⚠ Personen' : ''}`, href: '#/schaeden', warn: true });
+    }
+    for (const { m, f, gemeldet } of offeneEinarbeitungen(akten).slice(0, 3)) {
+      aufgaben.push({ art: 'einarbeitung', projekt: { id: '' }, titel: `Einarbeitung ${m.name}: ${f.fertig}/${f.gesamt}`, sub: gemeldet ? `${gemeldet} Punkt${gemeldet === 1 ? '' : 'e'} vom Mitarbeiter gemeldet` : `seit ${formatDatum(m.einarbeitung.start)}`, kopf: 'Team', href: `#/mitarbeiter/${encodeURIComponent(m.id)}` });
+    }
+    const ideenNeu = alleIdeen(akten).filter((x) => x.i.status === 'neu');
+    if (ideenNeu.length) aufgaben.push({ art: 'idee', projekt: { id: '' }, titel: ideenNeu.length === 1 ? `Neue Idee: ${ideenNeu[0].i.titel}` : `${ideenNeu.length} neue Ideen`, sub: ideenNeu.map((x) => x.m.name).slice(0, 3).join(', '), kopf: 'Team', href: '#/ideen' });
     const retStand = retourenUebersicht(bestellungenRoh, heuteIso());
     if (retStand.ueberfaellig) aufgaben.push({ art: 'retoure', projekt: { id: '' }, titel: `${retStand.ueberfaellig} Retoure${retStand.ueberfaellig === 1 ? '' : 'n'} ohne Gutschrift`, sub: `seit über ${RETOURE_FRIST} Tagen · ${retStand.liste.map((r) => r.lieferant).slice(0, 2).join(', ')}`, kopf: 'Einkauf', href: '#/retouren', warn: true });
     for (const p of projekte.filter((x) => fotoberichtFaellig(x) && String(x.abnahme?.datum || '') >= plusTageIso(heuteIso(), -30)).slice(0, 3)) {
@@ -1521,7 +1560,7 @@ async function renderProjekte(modus = startModus) {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩' };
+  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡' };
   const kachel = (titel, wert, sub, warn = false, href = '') => `<${href ? `a href="${href}"` : 'div'} class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</${href ? 'a' : 'div'}>`;
 
   const brauchtAnzahl = aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length;
@@ -2802,9 +2841,16 @@ async function bucheExterneMeldungen(liste) {
       await store.put('mitarbeiter', neu);
       Object.assign(m, neu);
       await spiegleUrlaub(neu);
-    } else if (meld.daten.auslage || meld.daten.notdienstTausch) {
+    } else if (meld.daten.schluesselRueckgabe) {
+      const kunden = await store.list('kunden').catch(() => []);
+      const k = kunden.find((x) => (x.schluessel || []).some((s) => s.id === meld.daten.schluesselRueckgabe.id));
+      const neu = k && rueckgabeVermerken(k, meld);
+      if (!neu) continue;
+      await store.put('kunden', neu);
+      if (meld.daten.schluesselRueckgabe.wohin === 'verloren') toast(`🔑 ${meld.daten.text}`, 'fehler');
+    } else if (meld.daten.auslage || meld.daten.notdienstTausch || meld.daten.psaWunsch || meld.daten.einarbeitung || meld.daten.idee) {
       const m = ma.find((x) => x.id === meld.mitarbeiterId);
-      const neu = meld.daten.auslage ? auslageUebernehmen(m, meld) : tauschUebernehmen(m, meld);
+      const neu = meld.daten.auslage ? auslageUebernehmen(m, meld) : meld.daten.notdienstTausch ? tauschUebernehmen(m, meld) : meld.daten.psaWunsch ? psaWunschUebernehmen(m, meld) : meld.daten.einarbeitung ? einarbeitungUebernehmen(m, meld) : ideeUebernehmen(m, meld);
       if (!neu) continue;
       await store.put('mitarbeiter', neu);
       Object.assign(m, neu);
@@ -3247,6 +3293,7 @@ async function renderProjekt(id) {
       ${p.angebot?.paket ? `<p class="mute klein" style="margin-top:6px">🥇 Vom Kunden gewählt: Paket „${esc(p.angebot.paket)}“</p>` : ''}
       ${!p.gaeb && !p.rechnung && materialListe(p).length ? '<div id="lh-hinweis"></div>' : ''}
       ${!p.gaeb && !p.rechnung && !p.angebot?.unterschrift ? '<div id="foerder-hinweis"></div>' : ''}
+      ${!mitarbeiterModus && p.status !== 'bezahlt' ? '<div id="zugang-box"></div>' : ''}
       <div class="summen">
         ${gruppen.map((g) => `<div class="summe"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></div>`).join('')}
         ${variantenPositionen(pos).length ? `<div class="summe mute"><span>${variantenPositionen(pos).length} Bedarfs-/Alternativposition${variantenPositionen(pos).length === 1 ? '' : 'en'} (nicht enthalten, netto)</span><span>${esc(formatEuro(variantenPositionen(pos).reduce((n, x) => n + variantenBetrag(x), 0)))}</span></div>` : ''}
@@ -3340,6 +3387,7 @@ async function renderProjekt(id) {
   view.querySelector('#pakete')?.addEventListener('click', () => paketeSheet(p));
   zeigeLagerhueterHinweis(view.querySelector('#lh-hinweis'), p).catch(() => {});
   zeigeFoerderHinweis(view.querySelector('#foerder-hinweis'), p);
+  zeigeZugangImProjekt(view.querySelector('#zugang-box'), p);
   bindeSicherheit(p);
   view.querySelector('#abgleich')?.addEventListener('click', () => abgleichSheet(p));
   view.querySelector('#katalog-pruefen')?.addEventListener('click', () => katalogPruefSheet(p));
@@ -9992,6 +10040,7 @@ function zahlungDialog(p, dok, { danach } = {}) {
       </div>
       <button class="btn block" type="submit">Zahlung speichern</button>
       ${istRechnung && !posten.gezahlt && !posten.gutschrift ? '<button type="button" class="btn sekundaer block" id="ze-einbehalt" style="margin-top:8px">Bezahlt mit Einbehalt (Sicherheit/Gewährleistung) …</button>' : ''}
+      ${gutscheinListe().some((g) => ['offen', 'teilweise'].includes(gutscheinStatus(g, heuteIso()))) ? '<button type="button" class="btn sekundaer block" id="ze-gutschein" style="margin-top:8px">🎁 Gutschein einlösen …</button>' : ''}
     </form>`);
   const form = s.querySelector('#zef');
   let restGewaehlt = false;
@@ -10019,6 +10068,7 @@ function zahlungDialog(p, dok, { danach } = {}) {
   form.addEventListener('change', aktualisiere);
   aktualisiere();
   s.querySelector('#ze-einbehalt')?.addEventListener('click', () => { schliesseSheet(); bezahltDialog(p, { danach }); });
+  s.querySelector('#ze-gutschein')?.addEventListener('click', () => { schliesseSheet(); gutscheinEinloesenSheet(p, dok, offen, { danach }); });
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const d = formularDaten(form);
@@ -14904,6 +14954,7 @@ function kundenFormular(k = {}) {
         <label class="feld"><span>Leitweg-ID / Käuferreferenz</span><input name="leitwegId" value="${esc(k.leitwegId)}" placeholder="z. B. Bestellnummer oder Leitweg-ID (Behörden)"></label>
       </details>
       ${empfehlungEinst().aktiv || k.empfohlenCode ? `<label class="feld"><span>Empfohlen von (Empfehlungscode, optional)</span><input name="empfohlenCode" value="${esc(k.empfohlenCode || '')}" placeholder="EMP-XXXXXX" autocomplete="off"></label>` : ''}
+      ${zugangFormularHtml(k.zugang)}
       <details class="mehr-felder kd-konditionen" ${k.konditionen ? 'open' : ''}><summary>Konditionen${k.konditionen ? ` (${esc(konditionenText(k.konditionen))})` : ' (optional)'}</summary>
         <p class="mute klein">Gelten für neue Angebote, Rechnungen und Abschläge dieses Kunden vor deinen Firmenvorgaben. Leer = Firmenvorgabe.</p>
         <div class="reihe">
@@ -14954,10 +15005,13 @@ function kundeAusFormular(form, alt = {}) {
   // Mahnsperre für den Mahnlauf (optional befristet)
   const { mahnsperreAn, mahnsperreGrund, mahnsperreBis, kdRabatt, kdRabattText, kdStundensatz, kdZiel, kdSkonto, kdSkontoTage, ...daten } = d;
   if ('empfohlenCode' in daten) daten.empfohlenCode = codeNormal(daten.empfohlenCode);
-  const { mahnsperre: _alteSperre, konditionen: _alteKonditionen, ...altOhne } = alt;
+  const zugang = zugangAusDaten(daten);
+  const zw = zugangWarnung(zugang);
+  if (zw) throw new Error(zw);
+  const { mahnsperre: _alteSperre, konditionen: _alteKonditionen, zugang: _alterZugang, ...altOhne } = alt;
   const konditionen = kundenKonditionen({ rabatt: kdRabatt, rabattText: kdRabattText, stundensatz: kdStundensatz, zahlungszielTage: kdZiel, skontoProzent: kdSkonto, skontoTage: kdSkontoTage });
   const sperre = mahnsperreAn ? { grund: String(mahnsperreGrund || '').trim().slice(0, 120), ...(mahnsperreBis ? { bis: mahnsperreBis } : {}), am: alt.mahnsperre?.am || heuteIso() } : null;
-  return mitFeldwerten({ ...altOhne, ...daten, ...(sperre ? { mahnsperre: sperre } : {}), ...(konditionen ? { konditionen } : {}), id: alt.id || uid(), erstelltAm: alt.erstelltAm || new Date().toISOString() }, felderFuer(betrieb, 'kunde'), roh);
+  return mitFeldwerten({ ...altOhne, ...daten, ...(sperre ? { mahnsperre: sperre } : {}), ...(konditionen ? { konditionen } : {}), ...(zugang ? { zugang } : {}), id: alt.id || uid(), erstelltAm: alt.erstelltAm || new Date().toISOString() }, felderFuer(betrieb, 'kunde'), roh);
 }
 
 function waehleKunde(p, kunden, { danach } = {}) {
@@ -15572,6 +15626,8 @@ async function renderKunde(id) {
     ${(kunde.anlagen || []).length ? `<div class="karte" id="anlagen-liste">${kunde.anlagen.map((a) => anlageZeile(a)).join('')}</div>` : ''}
     <button type="button" class="btn sekundaer block" id="neue-anlage" style="margin-top:12px">＋ Anlage erfassen (Zählerschrank, Wallbox, PV …)</button>
 
+    ${!mitarbeiterModus ? kundeZugangSchluesselHtml(kunde) : ''}
+
     <div id="wv-box"></div>
 
     ${!mitarbeiterModus ? `<h2 class="h2">Kundenportal</h2>${portalBlock(kunde)}` : ''}
@@ -15603,6 +15659,7 @@ async function renderKunde(id) {
   view.querySelectorAll('[data-vertrag]').forEach((b) => b.addEventListener('click', async () => vertragSheet(vertraege.find((v) => v.id === b.dataset.vertrag), await store.list('kunden'))));
   view.querySelector('#neuer-vertrag').addEventListener('click', async () => vertragSheet(null, await store.list('kunden'), { kundeId: id }));
   view.querySelector('#neue-anlage').addEventListener('click', () => anlageSheet(kunde.id, null));
+  if (!mitarbeiterModus) bindeKundeZugangSchluessel(kunde);
   view.querySelector('#sepa-bearb')?.addEventListener('click', () => sepaMandatSheet(kunde));
   view.querySelector('#sepa-pdf')?.addEventListener('click', () => sepaMandatPdf(kunde));
   wiedervorlagenAbschnitt(view.querySelector('#wv-box'), { kundeId: kunde.id }).catch((err) => console.warn('Wiedervorlagen:', err.message));
@@ -16742,7 +16799,7 @@ async function renderTour() {
           <span class="tour-nr">${i + 1}</span>
           <span class="zeile-main">
             <span class="zeile-titel">${esc(p.ankunft)}–${esc(p.ende)} ${esc(p.titel)}${p.geaendert ? ` <span class="marke">${p.von ? `vorher ${esc(p.von)}` : 'neu'}</span>` : ''}${p.knapp ? ' <span class="marke warn">zu knapp</span>' : ''}${p.mehrtaegig ? ' <span class="marke grau">mehrtägig</span>' : ''}</span>
-            <span class="zeile-sub">${esc([p.kunde, p.adresse || 'ohne Adresse'].filter(Boolean).join(' · '))}${p.adresse && !p.geo && geoGemerkt(p.adresse) === null ? ' · <b>nicht auf der Karte gefunden</b>' : ''}</span>
+            <span class="zeile-sub">${esc([p.kunde, p.adresse || 'ohne Adresse'].filter(Boolean).join(' · '))}${p.adresse && !p.geo && geoGemerkt(p.adresse) === null ? ' · <b>nicht auf der Karte gefunden</b>' : ''}</span>${p.zugang ? `<span class="zeile-sub tour-zugang">🚪 ${esc(p.zugang)}</span>` : ''}
           </span>
           <span class="tour-knoepfe">
             <button type="button" class="rund klein-rund" data-hoch="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Früher">↑</button>
@@ -16850,7 +16907,7 @@ async function renderMitarbeiter() {
     ${tafel.eigen ? '<p class="mute">Tippe auf einen Mitarbeiter für die Akte: Vertrag, persönliche Daten, Urlaub, Krankheit, Stunden je Monat und Dokumente. Jeder Mitarbeiter bekommt eine Zeile auf der Plantafel.</p>' : '<p class="hinweis-band">Berger KI ist mit Werkora verbunden: Name, Farbe und Login kommen aus Werkora. Vertrag, Personaldaten, Urlaub und Dokumente pflegst du hier in der Akte.</p>'}
     <div id="urlaub-antraege"></div>
     ${alle.length ? `<div class="karte">${alle.map(zeile).join('')}</div>` : '<div class="leer"><div class="leer-icon">🧑‍🔧</div><p>Noch keine Mitarbeiter.</p></div>'}
-    ${alle.length ? '<div class="reihe" style="margin-top:14px"><a class="btn sekundaer" href="#/auslagen" id="ma-auslagen">🧾 Auslagen</a><a class="btn sekundaer" href="#/notdienst" id="ma-notdienst">🚨 Bereitschaft</a></div>' : ''}
+    ${alle.length ? '<div class="reihe" style="margin-top:14px"><a class="btn sekundaer" href="#/auslagen" id="ma-auslagen">🧾 Auslagen</a><a class="btn sekundaer" href="#/notdienst" id="ma-notdienst">🚨 Bereitschaft</a><a class="btn sekundaer" href="#/psa" id="ma-psa">🦺 PSA</a><a class="btn sekundaer" href="#/einarbeitung" id="ma-einarbeitung">🧭 Einarbeitung</a><a class="btn sekundaer" href="#/ideen" id="ma-ideen">💡 Ideen</a></div>' : ''}
     ${alle.length ? `<button type="button" class="btn sekundaer block" id="ma-uebertrag" style="margin-top:14px">🌴 Resturlaub ${uebertragJahr()} ins Jahr ${uebertragJahr() + 1} übertragen</button>` : ''}
     ${tafel.eigen ? '<button type="button" class="btn block" id="ma-neu" style="margin-top:14px">＋ Mitarbeiter anlegen</button>' : ''}
     ${tafel.eigen && werkora.verfuegbar ? `<button type="button" class="btn sekundaer block" id="ma-werkora" style="margin-top:10px">⇄ Mitarbeiter, Termine und Zeiten aus Werkora übernehmen</button>
@@ -16923,11 +16980,13 @@ const tageZahl = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
 const antragZeitraum = (a) => `${zeitraumText(a, formatDatum)}${a.halb ? ' (halber Tag)' : ''}`;
 
 /** Urlaubsstand (ohne Lohn- und Personaldaten) und „Werkzeug bei dir“ für die Mitarbeiter-App schreiben. */
-async function spiegleUrlaub(m, vorhanden = undefined, inventar = undefined) {
+async function spiegleUrlaub(m, vorhanden = undefined, inventar = undefined, kunden = undefined) {
   if (!m?.id) return;
   try {
     const inv = inventar ?? (await store.list('inventar').catch(() => []));
-    const neu = { ...urlaubSpiegel(m, { land: betrieb?.bundesland || 'NW' }), ...werkzeugSpiegel(inv, m.id, { heute: heuteIso() }), ...berichtsheftSpiegel(m), ...auslagenSpiegel(m), ...notdienstSpiegel(betrieb?.notdienst, m.id, heuteIso()) };
+    const kd = kunden ?? (await store.list('kunden').catch(() => []));
+    const neu = { ...urlaubSpiegel(m, { land: betrieb?.bundesland || 'NW' }), ...werkzeugSpiegel(inv, m.id, { heute: heuteIso() }), ...berichtsheftSpiegel(m), ...auslagenSpiegel(m), ...notdienstSpiegel(betrieb?.notdienst, m.id, heuteIso()),
+      ...schluesselSpiegel(kd, m.id, kundenName), ...psaSpiegel(m), ...einarbeitungSpiegel(m), ...ideenSpiegel(m) };
     const alt = vorhanden !== undefined ? vorhanden : await store.get('urlaubskonten', m.id).catch(() => null);
     if (!spiegelGleich(alt, neu)) await store.put('urlaubskonten', neu);
   } catch (err) { console.warn('Urlaubsstand:', err?.message || err); }
@@ -16939,9 +16998,9 @@ async function urlaubAbgleich() {
   if (urlaubAbgleichGelaufen || mitarbeiterModus) return;
   urlaubAbgleichGelaufen = true;
   try {
-    const [ma, staende, inventar] = await Promise.all([store.list('mitarbeiter'), store.list('urlaubskonten').catch(() => []), store.list('inventar').catch(() => [])]);
+    const [ma, staende, inventar, kunden] = await Promise.all([store.list('mitarbeiter'), store.list('urlaubskonten').catch(() => []), store.list('inventar').catch(() => []), store.list('kunden').catch(() => [])]);
     const nachId = new Map(staende.map((x) => [x.id, x]));
-    for (const m of ma) await spiegleUrlaub(m, nachId.get(m.id) || null, inventar);
+    for (const m of ma) await spiegleUrlaub(m, nachId.get(m.id) || null, inventar, kunden);
     for (const x of staende) if (!ma.some((m) => m.id === x.id)) await store.remove('urlaubskonten', x.id).catch(() => {});
   } catch (err) { urlaubAbgleichGelaufen = false; console.warn('Urlaubsabgleich:', err?.message || err); }
 }
@@ -17160,6 +17219,12 @@ async function renderMitarbeiterAkte(id) {
 
     ${berichtsheftAbschnitt(m, heute)}
 
+    ${einarbeitungAbschnitt(m)}
+
+    ${psaAbschnitt(m, heute)}
+
+    ${ideenAbschnitt(m)}
+
     <h2 class="h2">🦺 Nachweise & Schulungen</h2>
     ${(m.nachweise || []).length ? `<div class="karte">${[...m.nachweise].sort((a, b) => String(a.gueltigBis || '9999').localeCompare(String(b.gueltigBis || '9999'))).map((n) => nachweisZeile(n, heute)).join('')}</div>` : '<p class="mute klein">Noch keine Nachweise – z. B. Ersthelfer, Bestellung zur Elektrofachkraft, Hubarbeitsbühne, Führerscheinkontrolle. Bei Ablauf erinnert die Startseite.</p>'}
     <button type="button" class="btn sekundaer block" id="nw-neu" style="margin-top:10px">＋ Nachweis eintragen</button>
@@ -17172,6 +17237,16 @@ async function renderMitarbeiterAkte(id) {
   view.querySelector('#abw-neu').addEventListener('click', () => abwesenheitSheet(m, eigen, null));
   view.querySelector('#nw-neu').addEventListener('click', () => nachweisSheet(m, eigen, null));
   view.querySelector('#azubi-daten').addEventListener('click', () => azubiSheet(m, eigen));
+  view.querySelector('#psa-ausgabe').addEventListener('click', () => psaAusgabeSheet(m, eigen));
+  view.querySelector('#psa-groessen').addEventListener('click', () => groessenSheet(m, eigen));
+  view.querySelector('#ea-start')?.addEventListener('click', () => einarbeitungStartSheet(m, eigen));
+  view.querySelectorAll('[data-ea]').forEach((c) => c.addEventListener('change', async () => {
+    try {
+      const basis = eigen || m;
+      await speichereAkte(m, eigen, { einarbeitung: punktSetzen(basis.einarbeitung, c.dataset.ea, c.checked, { heute: heuteIso(), wer: meinName() }) });
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  }));
   view.querySelectorAll('[data-bericht]').forEach((b) => b.addEventListener('click', () => berichtSheet(m, eigen, b.dataset.bericht)));
   view.querySelectorAll('[data-bericht-pdf]').forEach((b) => b.addEventListener('click', () => berichtsheftPdfSheet(m, Number(b.dataset.berichtPdf))));
   view.querySelector('#zbuch-neu').addEventListener('click', () => zeitBuchungSheet(m, eigen, null));
@@ -22721,5 +22796,580 @@ function zeigeFoerderHinweis(el, p) {
     await speichereProjekt(neu);
     Object.assign(p, neu);
     toast(ev.target.checked ? 'Förderhinweis kommt ins Angebot' : 'Förderhinweis entfernt', 'ok');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Runde 12: Schlüssel, Zugangshinweise, PSA, Schäden, Einarbeitung, Gutscheine, Ideenbox
+// ---------------------------------------------------------------------------
+const schluesselTage = () => Math.max(1, Number(betrieb.schluesselTage) || SCHLUESSEL_STANDARD_TAGE);
+
+/** Kunde laden, ändern, speichern und Spiegel der betroffenen Mitarbeiter auffrischen. */
+async function kundeAendern(kundeId, fn, maIds = []) {
+  const k = await store.get('kunden', kundeId);
+  if (!k) throw new Error('Kunde nicht gefunden.');
+  const neu = fn(k);
+  await store.put('kunden', neu);
+  if (maIds.filter(Boolean).length) {
+    const akten = await store.list('mitarbeiter').catch(() => []);
+    for (const id of [...new Set(maIds.filter(Boolean))]) { const m = akten.find((x) => x.id === id); if (m) await spiegleUrlaub(m); }
+  }
+  return neu;
+}
+
+function schluesselZeile(s, kunde = null, { tageMax = schluesselTage(), heute = heuteIso() } = {}) {
+  const draussen = s.ort === 'ma' ? Math.round((new Date(`${heute}T12:00:00Z`) - new Date(`${s.seit}T12:00:00Z`)) / 864e5) : 0;
+  const ueber = s.ort === 'ma' && (s.rueckgabeBis ? s.rueckgabeBis < heute : draussen > tageMax);
+  return `<button type="button" class="zeile ${ueber ? 'warn-zeile' : ''}" data-schluessel="${esc(kunde?.id || '')}|${esc(s.id)}">
+    <span class="aufgabe-icon" aria-hidden="true">${SCHLUESSEL_ICON[s.art] || '🔑'}</span>
+    <span class="zeile-main"><span class="zeile-titel">${esc(s.nr)} · ${esc(s.bezeichnung)}${s.anzahl > 1 ? ` (${s.anzahl}×)` : ''} <span class="marke ${s.ort === 'ma' ? (ueber ? 'rot' : 'warn') : s.ort === 'verloren' ? 'rot' : s.ort === 'kunde' ? 'grau' : 'ok'}">${esc(s.ort === 'ma' ? s.maName : SCHLUESSEL_ORT[s.ort])}</span></span>
+    <span class="zeile-sub">${kunde ? `${esc(kundenName(kunde))} · ` : ''}${s.ort === 'ma' ? `seit ${esc(formatDatum(s.seit))} (${draussen} Tag${draussen === 1 ? '' : 'e'})${s.rueckgabeBis ? ` · zurück bis ${esc(formatDatum(s.rueckgabeBis))}` : ''}` : `seit ${esc(formatDatum(s.seit))}`}${s.rueckgabeGemeldet ? ` · <b>Rückgabe gemeldet: ${esc(SCHLUESSEL_ORT[s.rueckgabeGemeldet.wohin] || '')}</b>` : ''}</span></span>
+    <span class="pfeil">›</span></button>`;
+}
+
+async function renderSchluessel() {
+  const kunden = await store.list('kunden').catch(() => []);
+  const heute = heuteIso();
+  const liste = schluesselUebersicht(kunden, { heute, tageMax: schluesselTage() });
+  const draussen = liste.filter((x) => x.s.ort === 'ma');
+  const imBuero = liste.filter((x) => x.s.ort === 'buero');
+  const rest = liste.filter((x) => x.s.ort === 'kunde' || x.s.ort === 'verloren');
+  const z = (x) => schluesselZeile(x.s, x.kunde, { heute });
+  view.innerHTML = `${kopf({ zurueck: '#/kunden' })}
+    <h1 class="h1">🔑 Schlüssel</h1>
+    <p class="mute">Kundenschlüssel und Transponder mit Nummer: wer hat welchen Schlüssel seit wann? Ausgabe mit Unterschrift des Mitarbeiters, Rückgabe ins Büro oder an den Kunden. Neue Schlüssel legst du in der Kundenakte an.</p>
+    ${draussen.length ? `<h2 class="h2">Bei Mitarbeitern <small>${draussen.length}${draussen.some((x) => x.ueberfaellig) ? ` · ${draussen.filter((x) => x.ueberfaellig).length} überfällig` : ''}</small></h2><div class="karte" id="sl-draussen">${draussen.map(z).join('')}</div>` : ''}
+    ${imBuero.length ? `<h2 class="h2">Im Büro <small>${imBuero.length}</small></h2><div class="karte" id="sl-buero">${imBuero.map(z).join('')}</div>` : ''}
+    ${!liste.length ? '<div class="leer"><div class="leer-icon">🔑</div><p>Noch keine Schlüssel erfasst. In der Kundenakte unter „Schlüssel“ anlegen.</p></div>' : ''}
+    ${rest.length ? `<details class="mehr-felder"><summary>Zurückgegeben / verloren (${rest.length})</summary><div class="karte">${rest.map(z).join('')}</div></details>` : ''}
+    <form id="sl-einst" class="reihe" style="margin-top:14px;align-items:flex-end"><label class="feld"><span>Erinnern, wenn ein Schlüssel länger draußen ist als (Tage)</span><input name="tage" inputmode="numeric" value="${esc(String(schluesselTage()))}"></label><button class="btn sekundaer" type="submit">Speichern</button></form>
+    <p class="mute klein">${esc(SCHLUESSEL_HINWEIS)}</p>`;
+  bindeSchluesselZeilen(kunden);
+  view.querySelector('#sl-einst').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const t = Math.round(Number(formularDaten(ev.target).tage));
+    if (!(t >= 1 && t <= 365)) { toast('Bitte 1 bis 365 Tage angeben.', 'fehler'); return; }
+    await speichereBetrieb({ schluesselTage: t });
+    toast('Gespeichert', 'ok');
+    route({ scroll: window.scrollY });
+  });
+}
+
+function bindeSchluesselZeilen(kunden) {
+  view.querySelectorAll('[data-schluessel]').forEach((b) => b.addEventListener('click', () => {
+    const [kid, sid] = b.dataset.schluessel.split('|');
+    const k = kunden.find((x) => x.id === kid);
+    const s = (k?.schluessel || []).find((x) => x.id === sid);
+    if (k && s) schluesselSheet(k, s);
+  }));
+}
+
+async function schluesselNeuSheet(kunde) {
+  const alle = await store.list('kunden').catch(() => []);
+  const nr = naechsteSchluesselNr(alle);
+  const s = sheet(`<h3>🔑 Schlüssel erfassen · ${esc(kundenName(kunde))}</h3>
+    <form id="sln-f" class="stack">
+      <div class="chips-wrap">${SCHLUESSEL_ARTEN.map(([k, t], i) => `<label class="chip-radio"><input type="radio" name="art" value="${k}" ${i === 0 ? 'checked' : ''}><span>${SCHLUESSEL_ICON[k]} ${esc(t)}</span></label>`).join('')}</div>
+      <div class="reihe"><label class="feld"><span>Nummer (steht am Schlüssel)</span><input name="nr" value="${esc(nr)}" required maxlength="20"></label>
+        <label class="feld"><span>Anzahl</span><input name="anzahl" inputmode="numeric" value="1"></label></div>
+      <label class="feld"><span>Wofür?</span><input name="bezeichnung" required maxlength="120" placeholder="z. B. Haustür + Keller, Zählerraum"></label>
+      <label class="feld"><span>Zurück an den Kunden bis (optional)</span><input type="date" name="rueckgabeBis"></label>
+      <label class="feld"><span>Notiz (optional)</span><input name="notiz" maxlength="300"></label>
+      <button class="btn block" type="submit">Speichern</button>
+      <p class="mute klein">${esc(SCHLUESSEL_HINWEIS)}</p>
+    </form>`);
+  s.querySelector('#sln-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      if (alle.some((k) => (k.schluessel || []).some((x) => x.nr === d.nr.trim() && x.ort !== 'kunde'))) throw new Error(`Die Nummer ${d.nr} ist schon vergeben.`);
+      const neu = neuerSchluessel(d, { id: uid(), nr: d.nr, heute: heuteIso(), wer: meinName() });
+      await kundeAendern(kunde.id, (k) => ({ ...k, schluessel: [...(k.schluessel || []), neu] }));
+      schliesseSheet();
+      toast(`Schlüssel ${neu.nr} erfasst – Nummer am Schlüssel anbringen`, 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function schluesselSheet(kunde, sl) {
+  const ma = (await tafel.mitarbeiter().catch(() => [])).filter((m) => !m.ausgeschieden);
+  const verlauf = [...(sl.verlauf || [])].reverse().slice(0, 12);
+  const vText = { eingang: 'erfasst', ausgabe: 'ausgegeben an', rueckgabe: 'zurück ins Büro', kunde: 'an den Kunden zurück', verlust: 'als verloren gemeldet' };
+  const s = sheet(`<h3>${SCHLUESSEL_ICON[sl.art] || '🔑'} ${esc(sl.nr)} · ${esc(sl.bezeichnung)}</h3>
+    <p class="mute" style="margin-top:-6px">${esc(kundenName(kunde))} · ${esc(sl.ort === 'ma' ? `bei ${sl.maName}` : SCHLUESSEL_ORT[sl.ort])}</p>
+    ${sl.rueckgabeGemeldet ? `<p class="hinweis-band">${esc(sl.rueckgabeGemeldet.von)} meldet: ${esc(SCHLUESSEL_ORT[sl.rueckgabeGemeldet.wohin])} (${esc(formatDatum(sl.rueckgabeGemeldet.am))})${sl.rueckgabeGemeldet.notiz ? ` – ${esc(sl.rueckgabeGemeldet.notiz)}` : ''}</p>
+      <button type="button" class="btn block" id="sl-bestaetigen">✓ Rückgabe bestätigen</button>` : ''}
+    ${sl.ort === 'buero' ? `<form id="sla-f" class="stack" style="margin-top:10px">
+      <label class="feld"><span>Ausgeben an</span><select name="maId" required><option value="">– wählen –</option>${ma.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" name="unterschrift" checked> Mitarbeiter unterschreibt den Empfang</label>
+      <button class="btn block" type="submit">Ausgeben</button></form>` : ''}
+    ${sl.ort === 'ma' ? `<div class="reihe" style="margin-top:10px"><button type="button" class="btn" data-sl-zurueck="buero">Zurück im Büro</button><button type="button" class="btn sekundaer" data-sl-zurueck="kunde">An Kunden zurück</button></div>` : ''}
+    ${sl.ort === 'buero' ? '<button type="button" class="btn sekundaer block" data-sl-zurueck="kunde" style="margin-top:8px">An Kunden zurückgegeben</button>' : ''}
+    ${sl.ort === 'ma' || sl.ort === 'buero' ? '<button type="button" class="btn sekundaer block" data-sl-zurueck="verloren" style="margin-top:8px">Als verloren melden …</button>' : ''}
+    <h4 class="h2">Verlauf</h4>
+    <div class="karte">${verlauf.map((v) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(formatDatum(v.am))} · ${esc(vText[v.art] || v.art)} ${esc(v.an || v.von || '')}${v.unterschrift ? ' ✍' : ''}</span><span class="zeile-sub">${esc([v.wer ? `von ${v.wer}` : '', v.notiz].filter(Boolean).join(' · '))}</span></span></div>`).join('')}</div>
+    <p class="mute klein">${esc(SCHLUESSEL_HINWEIS)}</p>`);
+  const fertig = (t) => { schliesseSheet(); toast(t, 'ok'); route({ scroll: window.scrollY }); };
+  s.querySelector('#sla-f')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    const m = ma.find((x) => x.id === d.maId);
+    if (!m) { toast('An wen geht der Schlüssel?', 'fehler'); return; }
+    let u = null;
+    if (d.unterschrift) {
+      u = await unterschreibenLassen({ titel: `Empfang Schlüssel ${sl.nr}`, text: `Ich habe den Schlüssel ${sl.nr} (${sl.bezeichnung}) erhalten und gebe ihn nur zurück ins Büro oder an den Kunden.`, name: m.name });
+      if (!u) return;
+    }
+    try {
+      await kundeAendern(kunde.id, (k) => schluesselAusgeben(k, sl.id, { maId: m.id, maName: m.name, heute: heuteIso(), wer: meinName(), unterschrift: u }), [m.id]);
+      if (teamZugangMoeglich()) pushMelde('einplanung', { titel: `🔑 Schlüssel ${sl.nr} bei dir`, text: sl.bezeichnung, url: '#/schluessel', mitarbeiterIds: [m.id] });
+      fertig(`Schlüssel ${sl.nr} an ${m.name} ausgegeben`);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  const zurueck = async (wohin) => {
+    let notiz = '';
+    if (wohin === 'verloren') {
+      notiz = window.prompt('Was ist passiert? (Kunde sofort informieren!)', '');
+      if (notiz == null) return;
+    }
+    try {
+      await kundeAendern(kunde.id, (k) => schluesselZurueck(k, sl.id, { wohin, heute: heuteIso(), wer: meinName(), notiz }), [sl.maId]);
+      fertig(wohin === 'verloren' ? 'Als verloren vermerkt – bitte den Kunden informieren' : wohin === 'kunde' ? 'An den Kunden zurück' : 'Zurück im Büro');
+    } catch (err) { toast(err.message, 'fehler'); }
+  };
+  s.querySelectorAll('[data-sl-zurueck]').forEach((b) => b.addEventListener('click', () => zurueck(b.dataset.slZurueck)));
+  s.querySelector('#sl-bestaetigen')?.addEventListener('click', () => zurueck(sl.rueckgabeGemeldet.wohin));
+}
+
+/** Kundenakte: Zugangshinweise und Schlüssel. */
+function kundeZugangSchluesselHtml(kunde) {
+  const z = zugangFuer(kunde, null);
+  const zeilen = zugangZeilen(z);
+  const liste = kunde.schluessel || [];
+  return `<h2 class="h2">🚪 Zugangshinweise</h2>
+    ${zeilen.length ? `<div class="karte" id="kd-zugang">${zeilen.map(([t, v]) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(t)}</span>${v ? `<span class="zeile-sub">${esc(v)}</span>` : ''}</span></div>`).join('')}</div>` : '<p class="mute klein" id="kd-zugang-leer">Noch keine – z. B. Hund, Klingel, Parken, wo der Zählerschrank ist. Unter „Bearbeiten“ eintragen.</p>'}
+    <h2 class="h2">🔑 Schlüssel <small>${liste.filter((s) => s.ort !== 'kunde').length || ''}</small></h2>
+    ${liste.length ? `<div class="karte" id="kd-schluessel">${liste.map((s) => schluesselZeile(s, kunde)).join('')}</div>` : ''}
+    <button type="button" class="btn sekundaer block" id="kd-schluessel-neu" style="margin-top:10px">＋ Schlüssel erfassen</button>`;
+}
+
+function bindeKundeZugangSchluessel(kunde) {
+  view.querySelector('#kd-schluessel-neu')?.addEventListener('click', () => schluesselNeuSheet(kunde));
+  bindeSchluesselZeilen([kunde]);
+}
+
+/** Kundenformular: Felder für Zugangshinweise. */
+function zugangFormularHtml(z, { titel = 'Zugangshinweise für die Monteure' } = {}) {
+  const v = z || {};
+  return `<details class="mehr-felder zugang-felder" ${zugangLeer(v) ? '' : 'open'}><summary>${esc(titel)}${zugangLeer(v) ? ' (optional)' : ''}</summary>
+    <div class="chips-wrap">${ZUGANG_MARKEN.map(([k, t]) => `<label class="chip-radio"><input type="checkbox" name="zm_${k}" ${(v.marken || []).includes(k) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>
+    ${ZUGANG_FELDER.map(([k, t, ph]) => `<label class="feld"><span>${esc(t)}</span><input name="z_${k}" value="${esc(v[k] || '')}" placeholder="${esc(ph)}" maxlength="${k === 'notiz' ? 400 : 160}"></label>`).join('')}
+    <p class="mute klein">${esc(ZUGANG_HINWEIS)}</p></details>`;
+}
+
+/** Trennt Zugangsfelder aus Formulardaten heraus. */
+function zugangAusDaten(daten) {
+  const z = {};
+  for (const k of Object.keys(daten)) if (/^zm?_/.test(k)) { z[k] = daten[k]; delete daten[k]; }
+  return zugangAusFormular(z);
+}
+
+/** Projekt: Zugangshinweise anzeigen, für diesen Auftrag abweichend pflegen. */
+async function zeigeZugangImProjekt(el, p) {
+  if (!el) return;
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const z = zugangFuer(kunde, p);
+  const sl = schluesselFuerBaustelle(kunde);
+  if (!el.isConnected) return;
+  el.innerHTML = `${z || sl.length ? `<div class="hinweis-band zugang-band" style="margin-top:8px">🚪 <b>Zugang:</b> ${esc(zugangKurz(z) || '')}${z?.zaehler ? ` · Zählerschrank: ${esc(z.zaehler)}` : ''}${sl.length ? ` · 🔑 ${sl.map((x) => `${esc(x.nr)} (${esc(x.wo)})`).join(', ')}` : ''}</div>` : ''}
+    <button type="button" class="link-knopf klein" id="zugang-projekt">${p.zugang ? 'Zugangshinweise für diesen Auftrag bearbeiten' : 'Abweichende Zugangshinweise für diesen Auftrag …'}</button>`;
+  el.querySelector('#zugang-projekt').addEventListener('click', () => {
+    const s = sheet(`<h3>🚪 Zugangshinweise · ${esc(anzeigeTitel(p))}</h3>
+      <p class="mute klein">Gilt nur für diesen Auftrag (z. B. anderes Objekt der Hausverwaltung) und ergänzt die Angaben beim Kunden.</p>
+      <form id="zp-f" class="stack">${zugangFormularHtml(p.zugang, { titel: 'Hinweise' }).replace('<details class="mehr-felder zugang-felder" ', '<details open class="mehr-felder zugang-felder" ')}
+      <button class="btn block" type="submit">Speichern</button></form>`);
+    s.querySelector('#zp-f').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const d = formularDaten(ev.target);
+      const zn = zugangAusDaten(d);
+      const w = zugangWarnung(zn);
+      if (w) { toast(w, 'fehler'); return; }
+      const aktuell = (await store.get('projekte', p.id)) || p;
+      const { zugang: _alt, ...ohne } = aktuell;
+      const neu = await speichereProjekt(zn ? { ...ohne, zugang: zn } : ohne);
+      if ((neu.mitarbeiterIds || []).length) await veroeffentlicheBaustelle(neu);
+      schliesseSheet();
+      toast('Zugangshinweise gespeichert', 'ok');
+      route({ scroll: window.scrollY });
+    });
+  });
+}
+
+// --- PSA & Arbeitskleidung -----------------------------------------------------
+async function renderPsa() {
+  const heute = heuteIso();
+  const akten = (await store.list('mitarbeiter').catch(() => [])).filter((m) => !m.ausgeschieden);
+  const liste = psaBestellliste(akten, { heute });
+  const faellig = akten.flatMap((m) => psaFaellig(m, { heute }).map((f) => ({ ...f, m })));
+  const wuensche = akten.flatMap((m) => (m.psaWuensche || []).filter((w) => !w.erledigt).map((w) => ({ w, m })));
+  view.innerHTML = `${kopf({ zurueck: '#/mitarbeiter' })}
+    <h1 class="h1">🦺 PSA & Arbeitskleidung</h1>
+    <p class="mute">Größen, Ausgaben mit Unterschrift, Austausch- und Prüftermine je Mitarbeiter. Ausgeben und Größen pflegen in der Mitarbeiterakte.</p>
+    ${wuensche.length ? `<h2 class="h2">Ersatzwünsche aus der App <small>${wuensche.length}</small></h2><div class="karte" id="psa-wuensche">${wuensche.map(({ w, m }) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}: ${esc(PSA_NAME[w.art])}${w.groesse ? ` (${esc(w.groesse)})` : ''}</span><span class="zeile-sub">${esc(formatDatum(w.am))} · ${esc(w.grund)}</span></span><button type="button" class="btn klein sekundaer" data-psa-erledigt="${esc(m.id)}|${esc(w.id)}">Erledigt</button></div>`).join('')}</div>` : ''}
+    ${faellig.length ? `<h2 class="h2">Fällig in den nächsten 30 Tagen <small>${faellig.length}</small></h2><div class="karte" id="psa-faellig">${faellig.map((f) => `<a class="zeile ${f.status === 'faellig' ? 'warn-zeile' : ''}" href="#/mitarbeiter/${encodeURIComponent(f.m.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(f.m.name)}: ${esc(PSA_NAME[f.x.art])}</span><span class="zeile-sub">${f.x.typ === 'pruefung' ? 'Prüfung' : 'Austausch'} ${f.status === 'faellig' ? 'seit' : 'am'} ${esc(formatDatum(f.x.faellig))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
+    <h2 class="h2">Bestellliste nach Größen</h2>
+    ${liste.length ? `<div class="karte" id="psa-bestellung">${liste.map((g) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${g.anzahl}× ${esc(PSA_NAME[g.art])} ${g.groesse ? `· Größe ${esc(g.groesse)}` : '· Größe fehlt'}</span><span class="zeile-sub">${esc(g.fuer.join(', '))}</span></span></div>`).join('')}</div>
+      <button type="button" class="btn sekundaer block" id="psa-kopieren" style="margin-top:10px">📋 Bestellliste kopieren</button>` : '<p class="mute">Nichts zu bestellen.</p>'}
+    <h2 class="h2">Größen</h2>
+    <div class="karte">${akten.map((m) => `<a class="zeile" href="#/mitarbeiter/${encodeURIComponent(m.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span><span class="zeile-sub">${GROESSEN_FELDER.map(([k, t]) => (m.groessen?.[k] ? `${t.split(' ')[0]} ${m.groessen[k]}` : '')).filter(Boolean).map(esc).join(' · ') || 'keine Größen erfasst'}</span></span><span class="pfeil">›</span></a>`).join('') || '<p class="mute klein" style="padding:10px 0">Keine Mitarbeiter.</p>'}</div>
+    <p class="mute klein">${esc(PSA_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-psa-erledigt]').forEach((b) => b.addEventListener('click', async () => {
+    const [mid, wid] = b.dataset.psaErledigt.split('|');
+    const m = akten.find((x) => x.id === mid);
+    await store.put('mitarbeiter', { ...m, psaWuensche: m.psaWuensche.map((w) => (w.id === wid ? { ...w, erledigt: heuteIso() } : w)) });
+    await spiegleUrlaub({ ...m, psaWuensche: m.psaWuensche.map((w) => (w.id === wid ? { ...w, erledigt: heuteIso() } : w)) });
+    route({ scroll: window.scrollY });
+  }));
+  view.querySelector('#psa-kopieren')?.addEventListener('click', async () => {
+    const t = liste.map((g) => `${g.anzahl}x ${PSA_NAME[g.art]}${g.groesse ? `, Gr. ${g.groesse}` : ''}`).join('\n');
+    try { await navigator.clipboard.writeText(t); toast('Bestellliste kopiert', 'ok'); } catch { toast(t); }
+  });
+}
+
+/** Mitarbeiterakte: PSA, Größen, Einarbeitung, Ideen. */
+function psaAbschnitt(m, heute) {
+  const teile = psaAktuell(m).sort((a, b) => String(a.faellig || '9999').localeCompare(String(b.faellig || '9999')));
+  const g = m.groessen || {};
+  return `<h2 class="h2">🦺 PSA & Arbeitskleidung</h2>
+    <p class="mute klein" id="ma-groessen">${GROESSEN_FELDER.map(([k, t]) => (g[k] ? `${t.split(' ')[0]}: ${g[k]}` : '')).filter(Boolean).map(esc).join(' · ') || 'Keine Größen erfasst.'}</p>
+    ${teile.length ? `<div class="karte" id="ma-psa">${teile.map((x) => { const st = x.faellig && x.faellig < heute ? 'rot' : x.faellig && x.faellig <= plusTageIso(heute, 30) ? 'warn' : ''; return `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(PSA_NAME[x.art])}${x.groesse ? ` · ${esc(x.groesse)}` : ''}${x.anzahl > 1 ? ` · ${x.anzahl}×` : ''}${x.unterschrift ? ' ✍' : ''}</span><span class="zeile-sub">ausgegeben ${esc(formatDatum(x.datum))}${x.faellig ? ` · ${x.typ === 'pruefung' ? 'Prüfung' : 'Austausch'} <span class="marke ${st}">${esc(formatDatum(x.faellig))}</span>` : ''}</span></span></div>`; }).join('')}</div>` : ''}
+    <div class="reihe" style="margin-top:10px"><button type="button" class="btn sekundaer" id="psa-ausgabe">＋ Ausgabe</button><button type="button" class="btn sekundaer" id="psa-groessen">Größen</button></div>`;
+}
+
+function psaAusgabeSheet(m, eigen) {
+  const g = m.groessen || {};
+  const s = sheet(`<h3>🦺 Ausgabe an ${esc(m.name)}</h3>
+    <form id="psa-f" class="stack">
+      <label class="feld"><span>Was?</span><select name="art" required>${PSA_ARTEN.map(([k, n, gf, mon, typ]) => `<option value="${k}" data-groesse="${esc(g[gf] || '')}" data-monate="${mon}">${esc(n)}${mon ? ` (${typ === 'pruefung' ? 'Prüfung' : 'Austausch'} nach ${mon} Mon.)` : ''}</option>`).join('')}</select></label>
+      <div class="reihe"><label class="feld"><span>Größe</span><input name="groesse" maxlength="12"></label><label class="feld"><span>Anzahl</span><input name="anzahl" inputmode="numeric" value="1"></label></div>
+      <div class="reihe"><label class="feld"><span>Ausgabe am</span><input type="date" name="datum" value="${esc(heuteIso())}" max="${esc(heuteIso())}"></label><label class="feld"><span>Austausch/Prüfung nach (Monate)</span><input name="monate" inputmode="numeric"></label></div>
+      <label class="check"><input type="checkbox" name="unterschrift" checked> Mitarbeiter unterschreibt den Empfang</label>
+      <button class="btn block" type="submit">Speichern</button>
+      <p class="mute klein">${esc(PSA_HINWEIS)}</p></form>`);
+  const f = s.querySelector('#psa-f');
+  const vorschlag = () => { const o = f.art.selectedOptions[0]; f.groesse.value = o.dataset.groesse || ''; f.monate.value = o.dataset.monate === '0' ? '' : o.dataset.monate; };
+  f.art.addEventListener('change', vorschlag);
+  vorschlag();
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(f);
+    try {
+      let u = null;
+      if (d.unterschrift) {
+        u = await unterschreibenLassen({ titel: `Empfang ${PSA_NAME[d.art]}`, text: `Ich habe ${d.anzahl || 1}× ${PSA_NAME[d.art]}${d.groesse ? ` (Größe ${d.groesse})` : ''} erhalten und wurde in die Benutzung eingewiesen.`, name: m.name });
+        if (!u) return;
+      }
+      const x = psaAusgabe({ ...d, monate: d.monate === '' ? 0 : d.monate }, { id: uid(), heute: heuteIso(), wer: meinName(), unterschrift: u });
+      const basis = eigen || m;
+      const wuensche = (basis.psaWuensche || []).map((w) => (w.art === x.art && !w.erledigt ? { ...w, erledigt: heuteIso() } : w));
+      await speichereAkte(m, eigen, { psa: [...(basis.psa || []), x].slice(-200), psaWuensche: wuensche });
+      schliesseSheet();
+      toast('Ausgabe gespeichert', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+function groessenSheet(m, eigen) {
+  const g = m.groessen || {};
+  const s = sheet(`<h3>Größen · ${esc(m.name)}</h3><form id="gr-f" class="stack">
+    ${GROESSEN_FELDER.map(([k, t]) => `<label class="feld"><span>${esc(t)}</span><input name="g_${k}" value="${esc(g[k] || '')}" maxlength="12"></label>`).join('')}
+    <button class="btn block" type="submit">Speichern</button></form>`);
+  s.querySelector('#gr-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    await speichereAkte(m, eigen, { groessen: groessenAusFormular(formularDaten(ev.target)) });
+    schliesseSheet();
+    toast('Größen gespeichert', 'ok');
+    route({ scroll: window.scrollY });
+  });
+}
+
+// --- Einarbeitung ---------------------------------------------------------------
+function einarbeitungAbschnitt(m) {
+  const e = m.einarbeitung;
+  if (!e) return `<h2 class="h2">🧭 Einarbeitung</h2><button type="button" class="btn sekundaer block" id="ea-start">Einarbeitung starten (Checkliste mit Pate)</button>`;
+  const f = fortschritt(e);
+  const gruppen = [...new Set(e.punkte.map((p) => p.gruppe))];
+  return `<h2 class="h2">🧭 Einarbeitung <small>${f.fertig}/${f.gesamt}${e.abgeschlossen ? ' · abgeschlossen' : ''}</small></h2>
+    <p class="mute klein">Start ${esc(formatDatum(e.start))}${e.pateName ? ` · Pate: ${esc(e.pateName)}` : ''}</p>
+    <div class="fortschritt"><span style="width:${f.prozent}%"></span></div>
+    <div class="karte" id="ea-liste">${gruppen.map((g) => `<div class="label" style="padding:8px 0 0">${esc(g)}</div>${e.punkte.filter((p) => p.gruppe === g).map((p) => `<label class="zeile check ${p.gemeldet && !p.erledigt ? 'warn-zeile' : ''}"><input type="checkbox" data-ea="${esc(p.id)}" ${p.erledigt ? 'checked' : ''}><span class="zeile-main"><span class="zeile-titel">${esc(p.text)}</span><span class="zeile-sub">${esc(EINARBEITUNG_WER[p.wer] || '')}${p.erledigt ? ` · ✓ ${esc(formatDatum(p.am))} ${esc(p.von)}` : p.gemeldet ? ` · vom Mitarbeiter als erledigt gemeldet (${esc(formatDatum(p.gemeldet))})` : ''}</span></span></label>`).join('')}`).join('')}</div>
+    <p class="mute klein">${esc(EINARBEITUNG_HINWEIS)}</p>`;
+}
+
+async function einarbeitungStartSheet(m, eigen) {
+  const ma = (await tafel.mitarbeiter().catch(() => [])).filter((x) => !x.ausgeschieden && x.id !== m.id);
+  const s = sheet(`<h3>🧭 Einarbeitung · ${esc(m.name)}</h3><form id="ea-f" class="stack">
+    <label class="feld"><span>Erster Arbeitstag</span><input type="date" name="start" value="${esc(m.eintrittsdatum || heuteIso())}"></label>
+    <label class="feld"><span>Pate</span><select name="pateId"><option value="">– keiner –</option>${ma.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>
+    <label class="feld"><span>Eigene Punkte (eine Zeile je Punkt, optional)</span><textarea name="eigene" rows="3" placeholder="z. B. Schulung Wallbox-Hersteller"></textarea></label>
+    <p class="mute klein">Die Checkliste enthält ${EINARBEITUNG_VORLAGE.length} Punkte von Unterlagen über PSA und Unterweisung bis zum Gespräch vor Ende der Probezeit.</p>
+    <button class="btn block" type="submit">Starten</button></form>`);
+  s.querySelector('#ea-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    const pate = ma.find((x) => x.id === d.pateId);
+    await speichereAkte(m, eigen, { einarbeitung: einarbeitungStarten({ ...d, pateName: pate?.name || '' }, { heute: heuteIso() }) });
+    if (teamZugangMoeglich()) pushMelde('einplanung', { titel: '🧭 Willkommen im Team!', text: 'Deine Einarbeitung steht in der App.', url: '#/einarbeitung', mitarbeiterIds: [m.id] });
+    schliesseSheet();
+    toast('Einarbeitung gestartet', 'ok');
+    route({ scroll: window.scrollY });
+  });
+}
+
+async function renderEinarbeitung() {
+  const akten = await store.list('mitarbeiter').catch(() => []);
+  const offen = offeneEinarbeitungen(akten);
+  const fertig = akten.filter((m) => m.einarbeitung?.abgeschlossen);
+  view.innerHTML = `${kopf({ zurueck: '#/mitarbeiter' })}
+    <h1 class="h1">🧭 Einarbeitung</h1>
+    <p class="mute">Checkliste für neue Mitarbeiter: Unterlagen, PSA, Unterweisung, Werkzeug, Fahrzeug, App. Starten und abhaken in der Mitarbeiterakte; der Mitarbeiter sieht seine Punkte in der App.</p>
+    ${offen.length ? `<div class="karte" id="ea-offen">${offen.map(({ m, f, gemeldet }) => `<a class="zeile" href="#/mitarbeiter/${encodeURIComponent(m.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(m.name)} · ${f.fertig}/${f.gesamt}${gemeldet ? ` <span class="marke warn">${gemeldet} gemeldet</span>` : ''}</span><span class="zeile-sub">seit ${esc(formatDatum(m.einarbeitung.start))}${m.einarbeitung.pateName ? ` · Pate ${esc(m.einarbeitung.pateName)}` : ''}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : '<div class="leer"><div class="leer-icon">🧭</div><p>Keine laufende Einarbeitung. In der Mitarbeiterakte starten.</p></div>'}
+    ${fertig.length ? `<h2 class="h2">Abgeschlossen</h2><div class="karte">${fertig.map((m) => `<a class="zeile" href="#/mitarbeiter/${encodeURIComponent(m.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span><span class="zeile-sub">fertig am ${esc(formatDatum(m.einarbeitung.abgeschlossen))}</span></span></a>`).join('')}</div>` : ''}
+    <p class="mute klein">${esc(EINARBEITUNG_HINWEIS)}</p>`;
+}
+
+// --- Ideenbox --------------------------------------------------------------------
+function ideenAbschnitt(m) {
+  const liste = [...(m.ideen || [])].reverse();
+  if (!liste.length) return '';
+  return `<h2 class="h2">💡 Ideen <small>${liste.length}</small></h2><div class="karte">${liste.slice(0, 5).map((i) => `<a class="zeile" href="#/ideen"><span class="zeile-main"><span class="zeile-titel">${IDEE_ICON[i.kategorie] || '💡'} ${esc(i.titel)} <span class="marke ${i.status === 'umgesetzt' ? 'ok' : i.status === 'neu' ? 'warn' : 'grau'}">${esc(IDEE_STATUS_NAME[i.status])}</span></span><span class="zeile-sub">${esc(formatDatum(i.am))}</span></span></a>`).join('')}</div>`;
+}
+
+async function renderIdeen() {
+  const akten = await store.list('mitarbeiter').catch(() => []);
+  const liste = alleIdeen(akten);
+  const st = ideenStatistik(akten, heuteIso().slice(0, 4));
+  view.innerHTML = `${kopf({ zurueck: '#/mitarbeiter' })}
+    <h1 class="h1">💡 Ideenbox</h1>
+    <p class="mute">Verbesserungsvorschläge der Mitarbeiter aus der App. Bewerten, antworten, Prämie vermerken – der Mitarbeiter sieht, was aus seiner Idee geworden ist.</p>
+    <div class="kacheln"><div class="kachel"><span class="kachel-titel">Ideen ${esc(heuteIso().slice(0, 4))}</span><b>${st.gesamt}</b></div><div class="kachel"><span class="kachel-titel">umgesetzt</span><b>${st.umgesetzt}</b></div><div class="kachel"><span class="kachel-titel">Prämien</span><b>${esc(formatEuro(st.praemien))}</b></div></div>
+    ${liste.length ? `<div class="karte" id="ideen-liste">${liste.map(({ i, m }) => `<button type="button" class="zeile" data-idee="${esc(m.id)}|${esc(i.id)}"><span class="aufgabe-icon" aria-hidden="true">${IDEE_ICON[i.kategorie] || '💡'}</span><span class="zeile-main"><span class="zeile-titel">${esc(i.titel)} <span class="marke ${i.status === 'umgesetzt' ? 'ok' : i.status === 'neu' ? 'warn' : 'grau'}">${esc(IDEE_STATUS_NAME[i.status])}</span></span><span class="zeile-sub">${esc(m.name)} · ${esc(formatDatum(i.am))}${i.praemie ? ` · Prämie ${esc(formatEuro(i.praemie))}` : ''}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : '<div class="leer"><div class="leer-icon">💡</div><p>Noch keine Ideen. Mitarbeiter schicken sie in der App über „Idee“.</p></div>'}
+    <p class="mute klein">${esc(IDEE_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-idee]').forEach((b) => b.addEventListener('click', () => {
+    const [mid, iid] = b.dataset.idee.split('|');
+    const m = akten.find((x) => x.id === mid);
+    const i = (m?.ideen || []).find((x) => x.id === iid);
+    if (m && i) ideeSheet(m, i);
+  }));
+}
+
+function ideeSheet(m, i) {
+  const s = sheet(`<h3>${IDEE_ICON[i.kategorie] || '💡'} ${esc(i.titel)}</h3>
+    <p class="mute" style="margin-top:-6px">${esc(m.name)} · ${esc(formatDatum(i.am))} · ${esc((IDEE_KATEGORIEN.find(([k]) => k === i.kategorie) || [, ''])[1])}</p>
+    <p class="text">${esc(i.text)}</p>
+    <form id="id-f" class="stack">
+      <div class="chips-wrap">${IDEE_STATUS.map(([k, t]) => `<label class="chip-radio"><input type="radio" name="status" value="${k}" ${i.status === k ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>
+      <label class="feld"><span>Antwort an ${esc(m.name)}</span><textarea name="antwort" rows="3" maxlength="600">${esc(i.antwort || '')}</textarea></label>
+      <label class="feld"><span>Prämie (€, nur bei „umgesetzt“)</span><input name="praemie" inputmode="decimal" value="${i.praemie ? esc(String(i.praemie).replace('.', ',')) : ''}"></label>
+      <button class="btn block" type="submit">Speichern</button>
+      <p class="mute klein">${esc(IDEE_HINWEIS)}</p></form>`);
+  s.querySelector('#id-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const aktuell = (await store.get('mitarbeiter', m.id)) || m;
+      const neu = ideeBewerten(aktuell, i.id, d, { heute: heuteIso(), wer: meinName() });
+      await store.put('mitarbeiter', neu);
+      await spiegleUrlaub(neu);
+      if (teamZugangMoeglich() && d.status !== i.status) pushMelde('einplanung', { titel: `💡 Deine Idee: ${IDEE_STATUS_NAME[d.status]}`, text: i.titel, url: '#/idee', mitarbeiterIds: [m.id] });
+      schliesseSheet();
+      toast('Gespeichert', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// --- Schäden ---------------------------------------------------------------------
+async function renderSchaeden() {
+  const projekte = await store.list('projekte').catch(() => []);
+  const alle = alleSchaeden(projekte);
+  const offen = alle.filter(({ s }) => !['abgeschlossen', 'reguliert'].includes(s.status));
+  const zeile = ({ s, projekt }) => `<button type="button" class="zeile ${s.status === 'gemeldet' ? 'warn-zeile' : ''}" data-schaden="${esc(projekt.id)}|${esc(s.id)}"><span class="aufgabe-icon" aria-hidden="true">${SCHADEN_ICON[s.art] || '💥'}</span>
+    <span class="zeile-main"><span class="zeile-titel">${esc(s.was)} <span class="marke ${s.status === 'gemeldet' ? 'warn' : ['reguliert', 'abgeschlossen'].includes(s.status) ? 'ok' : ''}">${esc(SCHADEN_STATUS_NAME[s.status])}</span></span>
+    <span class="zeile-sub">${esc(formatDatum(s.datum))} · ${esc(anzeigeTitel(projekt))} · ${esc(s.gemeldetVon)}${s.kosten ? ` · ${esc(formatEuro(s.kosten))}` : ''}${s.personen ? ' · ⚠ Personen' : ''}</span></span><span class="pfeil">›</span></button>`;
+  view.innerHTML = `${kopf({ zurueck: '#/' })}
+    <h1 class="h1">💥 Schäden & Versicherung</h1>
+    <p class="mute">Schadensmeldungen der Mitarbeiter (beim Kunden, am Fahrzeug, am Werkzeug) mit Fotos und Hergang. Status führen, Kosten auf den Auftrag buchen, Meldung an die Versicherung als PDF-Entwurf.</p>
+    ${offen.length ? `<h2 class="h2">Offen <small>${offen.length}</small></h2><div class="karte" id="sd-offen">${offen.map(zeile).join('')}</div>` : '<div class="leer"><div class="leer-icon">✅</div><p>Keine offenen Schäden.</p></div>'}
+    ${alle.length > offen.length ? `<h2 class="h2">Erledigt</h2><div class="karte">${alle.filter((x) => !offen.includes(x)).slice(0, 30).map(zeile).join('')}</div>` : ''}
+    <p class="mute klein">${esc(SCHADEN_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-schaden]').forEach((b) => b.addEventListener('click', () => {
+    const [pid, sid] = b.dataset.schaden.split('|');
+    const p = projekte.find((x) => x.id === pid);
+    const s = (p?.schaeden || []).find((x) => x.id === sid);
+    if (p && s) schadenSheet(p, s);
+  }));
+}
+
+async function schadenSheet(p, sd) {
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const s = sheet(`<h3>${SCHADEN_ICON[sd.art] || '💥'} ${esc(sd.was)}</h3>
+    <p class="mute" style="margin-top:-6px">${esc(anzeigeTitel(p))} · gemeldet von ${esc(sd.gemeldetVon)} · ${esc(formatDatum(sd.datum))}${sd.uhrzeit ? ` ${esc(sd.uhrzeit)} Uhr` : ''}</p>
+    ${sd.personen ? `<p class="hinweis-band">${esc(PERSON_HINWEIS)}</p>` : ''}
+    <div class="karte">
+      <div class="zeile"><span class="zeile-main"><span class="zeile-sub">Hergang</span><span class="zeile-titel" style="white-space:pre-wrap">${esc(sd.hergang)}</span></span></div>
+      ${sd.fahrzeugName ? `<div class="zeile"><span class="zeile-main"><span class="zeile-sub">Fahrzeug</span><span class="zeile-titel">${esc(sd.fahrzeugName)}</span></span></div>` : ''}
+      ${sd.gegner ? `<div class="zeile"><span class="zeile-main"><span class="zeile-sub">Beteiligte</span><span class="zeile-titel">${esc(sd.gegner)}</span></span></div>` : ''}
+      ${sd.zeugen ? `<div class="zeile"><span class="zeile-main"><span class="zeile-sub">Zeugen</span><span class="zeile-titel">${esc(sd.zeugen)}</span></span></div>` : ''}
+      <div class="zeile"><span class="zeile-main"><span class="zeile-sub">Kunde informiert</span><span class="zeile-titel">${sd.kundeInformiert ? 'ja' : 'nein'}</span></span></div>
+    </div>
+    ${sd.fotos?.length ? `<div class="auslage-fotos">${sd.fotos.map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" alt="Schadenfoto" loading="lazy"></a>`).join('')}</div>` : ''}
+    <form id="sd-f" class="stack" style="margin-top:12px">
+      <label class="feld"><span>Status</span><select name="status">${SCHADEN_STATUS.map(([k, t]) => `<option value="${k}" ${sd.status === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <div class="reihe"><label class="feld"><span>Schadenhöhe (€)</span><input name="kosten" inputmode="decimal" value="${sd.kosten ? esc(String(sd.kosten).replace('.', ',')) : ''}"></label>
+        <label class="feld"><span>Von Versicherung erstattet (€)</span><input name="regulierung" inputmode="decimal" value="${sd.regulierung ? esc(String(sd.regulierung).replace('.', ',')) : ''}"></label></div>
+      <label class="feld"><span>Schaden-Nr. der Versicherung</span><input name="versicherungNr" value="${esc(sd.versicherungNr || '')}" maxlength="60"></label>
+      <label class="feld"><span>Notiz</span><textarea name="notiz" rows="2" maxlength="1000">${esc(sd.notiz || '')}</textarea></label>
+      <label class="check"><input type="checkbox" name="kostenBuchen" ${p.einkaeufe?.some((e) => e.id === `schaden-${sd.id}`) ? 'checked' : ''}> Eigenanteil als Kosten in die Nachkalkulation des Auftrags</label>
+      <button class="btn block" type="submit">Speichern</button>
+      <button type="button" class="btn sekundaer block" id="sd-pdf">📄 Meldung an die Versicherung (Entwurf)</button>
+      <p class="mute klein">${esc(SCHADEN_HINWEIS)}</p></form>`);
+  s.querySelector('#sd-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const aktuell = (await store.get('projekte', p.id)) || p;
+      let neu = schadenAendern(aktuell, sd.id, d, { heute: heuteIso(), wer: meinName() });
+      const x = neu.schaeden.find((y) => y.id === sd.id);
+      const ohne = (neu.einkaeufe || []).filter((e) => e.id !== `schaden-${sd.id}`);
+      const e = d.kostenBuchen ? schadenEinkauf(x) : null;
+      neu = { ...neu, einkaeufe: e ? [...ohne, einkaufEintrag(e)] : ohne };
+      await speichereProjekt(neu);
+      schliesseSheet();
+      toast('Gespeichert', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#sd-pdf').addEventListener('click', () => {
+    const text = versicherungText(sd, { betrieb, projekt: anzeigeTitel(p), kunde: kunde ? kundenName(kunde) : '', ort: [kunde?.strasse, [kunde?.plz, kunde?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ') });
+    const zeilen = text.split('\n');
+    pdfSheet({
+      titel: 'Schadenmeldung (Entwurf)', untertitel: sd.was, kunde: null,
+      erzeuge: async () => (await import('./pdf.js')).briefPdf({
+        betrieb, empfaenger: { firma: betrieb.versicherung || 'Betriebshaftpflicht-Versicherung' }, info: [['Datum', formatDatum(heuteIso())], ['Schadentag', formatDatum(sd.datum)]],
+        betreff: zeilen[0], anrede: 'Sehr geehrte Damen und Herren,', absaetze: ['wir melden folgenden Schaden:', ...zeilen.slice(1, -1), 'Fotos und weitere Unterlagen senden wir Ihnen gern zu.', zeilen.at(-1)],
+        gruss: ['Mit freundlichen Grüßen', betrieb.inhaber || betrieb.firmenname || ''], dateiname: `Schadenmeldung_${sd.datum}.pdf`, hinweis: 'Entwurf aus Berger KI – vor dem Versand prüfen und ergänzen.',
+      }),
+      mail: { betreff: `Schadenmeldung ${sd.datum}: ${sd.was}`, text: `Sehr geehrte Damen und Herren,\n\nanbei unsere Schadenmeldung vom ${formatDatum(sd.datum)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}` },
+    });
+  });
+}
+
+// --- Gutscheine --------------------------------------------------------------------
+const gutscheinListe = () => betrieb.gutscheine || [];
+
+async function renderGutscheine() {
+  const heute = heuteIso();
+  const liste = [...gutscheinListe()].sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+  const ue = gutscheinUebersicht(liste, heute);
+  const marke = { offen: 'ok', teilweise: 'warn', eingeloest: 'grau', abgelaufen: 'rot', storniert: 'grau' };
+  view.innerHTML = `${kopf({ zurueck: '#/rechnungen' })}
+    <h1 class="h1">🎁 Gutscheine</h1>
+    <p class="mute">Wertgutscheine mit Code verkaufen oder verschenken (z. B. zu Weihnachten), als PDF ausgeben und auf Rechnungen anrechnen. Eingelöst wird im Rechnungsbeleg über „Zahlung erfassen“ → „Gutschein einlösen“.</p>
+    <div class="kacheln"><div class="kachel"><span class="kachel-titel">offener Restwert</span><b>${esc(formatEuro(ue.offenSumme))}</b><span class="kachel-sub">${ue.zaehler.offen + ue.zaehler.teilweise} Gutscheine</span></div><div class="kachel"><span class="kachel-titel">eingelöst</span><b>${ue.zaehler.eingeloest}</b></div></div>
+    <button type="button" class="btn block" id="gs-neu">＋ Gutschein ausstellen</button>
+    ${liste.length ? `<div class="karte" id="gs-liste" style="margin-top:12px">${liste.map((g) => { const st = gutscheinStatus(g, heute); return `<button type="button" class="zeile" data-gs="${esc(g.id)}"><span class="aufgabe-icon" aria-hidden="true">🎁</span><span class="zeile-main"><span class="zeile-titel">${esc(g.code)} · ${esc(formatEuro(g.wert))} <span class="marke ${marke[st]}">${esc(GUTSCHEIN_STATUS_NAME[st])}</span></span><span class="zeile-sub">${esc(formatDatum(g.datum))}${g.kaeufer ? ` · ${esc(g.kaeufer)}` : ''}${g.fuer ? ` → ${esc(g.fuer)}` : ''}${st === 'teilweise' ? ` · Rest ${esc(formatEuro(restwert(g)))}` : ''} · gültig bis ${esc(formatDatum(g.gueltigBis))}</span></span><span class="pfeil">›</span></button>`; }).join('')}</div>` : ''}
+    <p class="mute klein" style="margin-top:12px">${esc(GUTSCHEIN_HINWEIS)}</p>`;
+  view.querySelector('#gs-neu').addEventListener('click', () => gutscheinNeuSheet());
+  view.querySelectorAll('[data-gs]').forEach((b) => b.addEventListener('click', () => gutscheinSheet(liste.find((g) => g.id === b.dataset.gs))));
+}
+
+function gutscheinNeuSheet() {
+  const heute = heuteIso();
+  const s = sheet(`<h3>🎁 Gutschein ausstellen</h3><form id="gsn-f" class="stack">
+    <div class="reihe"><label class="feld"><span>Wert (€)</span><input name="wert" inputmode="decimal" required placeholder="50"></label><label class="feld"><span>Datum</span><input type="date" name="datum" value="${esc(heute)}" max="${esc(heute)}"></label></div>
+    <label class="feld"><span>Käufer (optional)</span><input name="kaeufer" maxlength="120"></label>
+    <label class="feld"><span>Für (steht auf dem Gutschein, optional)</span><input name="fuer" maxlength="120" placeholder="z. B. Familie Meier"></label>
+    <label class="feld"><span>Anlass</span><select name="anlass">${GUTSCHEIN_ANLASS.map((a) => `<option>${esc(a)}</option>`).join('')}</select></label>
+    <label class="feld"><span>Text auf dem Gutschein (optional)</span><input name="text" maxlength="300" placeholder="z. B. für einen Smart-Home-Check"></label>
+    <label class="feld"><span>Gültig bis</span><input type="date" name="gueltigBis" value="${esc(standardGueltigBis(heute))}"></label>
+    <div class="label">Bezahlt</div>
+    <div class="chips-wrap">${[['bar', 'bar (Kassenbuch)'], ['ueberweisung', 'per Überweisung'], ['geschenkt', 'verschenkt (Werbung)']].map(([k, t], i) => `<label class="chip-radio"><input type="radio" name="bezahlt" value="${k}" ${i === 0 ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>
+    <button class="btn block" type="submit">Ausstellen</button>
+    <p class="mute klein">${esc(GUTSCHEIN_HINWEIS)}</p></form>`);
+  s.querySelector('#gsn-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const vorhanden = new Set(gutscheinListe().map((g) => g.code));
+      let code = gutscheinCode();
+      while (vorhanden.has(code)) code = gutscheinCode();
+      const g = neuerGutschein(d, { id: uid(), code, heute, wer: meinName() });
+      if (g.bezahlt === 'bar') {
+        await kasseBuchen(({ nr, ids, eintraege }) => [kassenBuchung(gutscheinKasse(g), { id: ids[0], nr, eintraege, heute, von: meinName(), kleinunternehmer: !!betrieb.kleinunternehmer })]);
+      }
+      await speichereBetrieb({ gutscheine: [...gutscheinListe(), g].slice(-1000) });
+      schliesseSheet();
+      toast(`Gutschein ${g.code} ausgestellt`, 'ok');
+      route();
+      gutscheinSheet(g);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+function gutscheinSheet(g) {
+  if (!g) return;
+  const heute = heuteIso();
+  const st = gutscheinStatus(g, heute);
+  const s = sheet(`<h3>🎁 ${esc(g.code)}</h3>
+    <p class="mute" style="margin-top:-6px">${esc(formatEuro(g.wert))} · ${esc(GUTSCHEIN_STATUS_NAME[st])} · Rest ${esc(formatEuro(restwert(g)))}</p>
+    ${(g.einloesungen || []).length ? `<div class="karte">${g.einloesungen.map((e) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(formatDatum(e.datum))} · ${esc(formatEuro(e.betrag))}</span><span class="zeile-sub">${esc(e.beleg || '')}</span></span></div>`).join('')}</div>` : ''}
+    <button type="button" class="btn block" id="gs-pdf">📄 Gutschein als PDF</button>
+    ${st === 'offen' ? '<button type="button" class="btn sekundaer block" id="gs-storno" style="margin-top:8px">Stornieren …</button>' : ''}`);
+  s.querySelector('#gs-pdf').addEventListener('click', () => {
+    pdfSheet({
+      titel: `Gutschein ${g.code}`, untertitel: formatEuro(g.wert), kunde: null,
+      erzeuge: async () => (await import('./pdf.js')).gutscheinPdf({ gutschein: g, betrieb }),
+      mail: { betreff: `Ihr Gutschein über ${formatEuro(g.wert)}`, text: `Guten Tag,\n\nanbei Ihr Gutschein ${g.code} über ${formatEuro(g.wert)}. Einfach bei der nächsten Beauftragung den Code nennen.\n\nViele Grüße\n${betrieb.firmenname || ''}` },
+    });
+  });
+  s.querySelector('#gs-storno')?.addEventListener('click', async () => {
+    const grund = window.prompt('Grund für die Stornierung:', '');
+    if (grund == null) return;
+    try {
+      await speichereBetrieb({ gutscheine: gutscheinStornieren(gutscheinListe(), g.id, { heute, grund }) });
+      schliesseSheet();
+      toast('Storniert – eine Bar-Einnahme ggf. im Kassenbuch stornieren', 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/** Im Zahlungsdialog: Gutschein auf den offenen Betrag anrechnen. */
+function gutscheinEinloesenSheet(p, dok, offen, { danach } = {}) {
+  const s = sheet(`<h3>🎁 Gutschein einlösen</h3>
+    <p class="mute" style="margin-top:-6px">${esc(dok.nummer)} · offen ${esc(formatEuro(offen))}</p>
+    <form id="gse-f" class="stack"><label class="feld"><span>Gutschein-Code</span><input name="code" required placeholder="GS-XXXX-XXXX" autocomplete="off"></label>
+    <p class="mute klein" id="gse-info"></p>
+    <button class="btn block" type="submit">Anrechnen</button>
+    <p class="mute klein">Die Rechnung bleibt unverändert (mit Umsatzsteuer); der Gutschein zählt als Zahlung.</p></form>`);
+  const f = s.querySelector('#gse-f');
+  f.code.addEventListener('input', () => {
+    try { const g = gutscheinPruefen(gutscheinListe(), f.code.value, heuteIso()); s.querySelector('#gse-info').textContent = `Restwert ${formatEuro(restwert(g))} – angerechnet werden ${formatEuro(Math.min(restwert(g), offen))}.`; } catch (err) { s.querySelector('#gse-info').textContent = f.code.value.length >= 8 ? err.message : ''; }
+  });
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const heute = heuteIso();
+      const r = gutscheinEinloesen(gutscheinListe(), f.code.value, { offen, datum: heute, beleg: dok.nummer, projektId: p.id }, heute);
+      const erg = await bucheEingang(p.id, dok.nummer, { betrag: r.betrag, datum: heute, name: `Gutschein ${r.gutschein.code}`, gutschein: r.gutschein.code }, { skontoAuto: false });
+      if (!erg) throw new Error('Für diesen Beleg ist nichts mehr offen.');
+      await speichereBetrieb({ gutscheine: r.liste });
+      schliesseSheet();
+      toast(`${formatEuro(r.betrag)} angerechnet${erg.voll ? ' – Beleg bezahlt' : ` – offen ${formatEuro(erg.rest)}`}`, 'ok');
+      if (danach) danach(erg.projekt); else route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
   });
 }

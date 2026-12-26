@@ -2982,3 +2982,28 @@ export async function fotoberichtPdf({ projekt, betrieb, kunde, fotos = [], text
   seitenzahlen(doc, RAND, grau);
   return { blob: await fertig(doc, betrieb), dateiname: `Fotobericht_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
 }
+
+/** Wertgutschein (A4, obere Hälfte zum Ausschneiden/Falten). */
+export async function gutscheinPdf({ gutschein: g, betrieb }) {
+  const JsPDF = await jsPdf();
+  const { doc, dunkel, grau } = neuesDokument(JsPDF);
+  const x = 15;
+  const y = 15;
+  const b = 180;
+  const h = 120;
+  doc.setDrawColor(...dunkel).setLineWidth(1.2).roundedRect(x, y, b, h, 6, 6);
+  doc.setLineWidth(0.3).roundedRect(x + 4, y + 4, b - 8, h - 8, 4, 4);
+  doc.setFont('helvetica', 'bold').setFontSize(13).setTextColor(...dunkel).text(betrieb.firmenname || '', 105, y + 18, { align: 'center' });
+  doc.setFontSize(38).setTextColor(0).text('GUTSCHEIN', 105, y + 40, { align: 'center' });
+  doc.setFontSize(30).setTextColor(...dunkel).text(formatEuro(g.wert), 105, y + 60, { align: 'center' });
+  doc.setFont('helvetica', 'normal').setFontSize(12).setTextColor(0);
+  let yy = y + 72;
+  if (g.fuer) { doc.text(`für ${g.fuer}`, 105, yy, { align: 'center' }); yy += 7; }
+  if (g.text) { const t = doc.splitTextToSize(g.text, b - 30); doc.setTextColor(...grau).text(t.slice(0, 3), 105, yy, { align: 'center' }); yy += t.slice(0, 3).length * 5.5; }
+  doc.setFont('courier', 'bold').setFontSize(16).setTextColor(0).text(g.code, 105, y + h - 26, { align: 'center' });
+  doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(...grau);
+  doc.text(`Ausgestellt am ${formatDatum(g.datum)} · einlösbar bis ${formatDatum(g.gueltigBis)} · bei Beauftragung den Code nennen`, 105, y + h - 17, { align: 'center' });
+  doc.text([betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' '), betrieb.telefon, betrieb.email].filter(Boolean).join(' · '), 105, y + h - 11, { align: 'center' });
+  doc.setFontSize(7.5).text('Keine Barauszahlung. Restwerte bleiben bis zum Ablaufdatum erhalten.', 105, y + h + 6, { align: 'center' });
+  return { blob: doc.output('blob'), dateiname: `Gutschein_${g.code}.pdf` };
+}

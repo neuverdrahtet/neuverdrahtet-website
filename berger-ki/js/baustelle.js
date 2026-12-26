@@ -16,6 +16,12 @@ import { berichtAusEingabe, wocheText } from './berichtsheft.js';
 import { auslageAusEingabe, auslageText } from './auslagen.js';
 import { sicherheitsCheck, sicherheitText, sicherheitEintrag } from './sicherheit.js';
 import { tauschWunsch, tauschText } from './notdienst.js';
+import { schadenAusEingabe, schadenText, schadenEintrag } from './schaden.js';
+import { rueckgabeMeldung, rueckgabeText, schluesselFuerBaustelle } from './schluessel.js';
+import { psaWunsch, psaWunschText } from './psa.js';
+import { einarbeitungMeldung } from './einarbeitung.js';
+import { ideeAusEingabe, ideeText } from './ideen.js';
+import { zugangFuer } from './zugangshinweise.js';
 import { zusatzAusNotiz, zusatzText, zusatzEintrag, zusaetzeFuerTeam, abnahmeMeldung, abnahmeAusMeldung, abnahmeUebernehmen, ABNAHME_PRAEFIX } from './zusatzabnahme.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
@@ -87,6 +93,9 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     ortung: !!betrieb?.stempelOrtung,
     // QR-Aushang zum Stempeln: nur Codes mit diesem Schlüssel gelten
     qr: /^[\w-]{16,64}$/.test(p.stempelQr || '') ? p.stempelQr : '',
+    // Zugangshinweise (Hund, Klingel, Zählerschrank …) und wo die Kundenschlüssel liegen
+    zugang: zugangFuer(kunde, p),
+    schluessel: schluesselFuerBaustelle(kunde),
     geo: Number.isFinite(p.geo?.lat) && Number.isFinite(p.geo?.lng) ? { lat: p.geo.lat, lng: p.geo.lng } : null,
     aktualisiertAm: jetzt,
   };
@@ -146,6 +155,21 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
   } else if (daten.notdienstTausch) {
     const t = tauschWunsch(daten.notdienstTausch);
     d = { text: tauschText(t), notdienstTausch: t };
+  } else if (daten.schaden) {
+    const sd = schadenAusEingabe(daten.schaden, { heute: jetzt.slice(0, 10) });
+    d = { text: schadenText(sd), schaden: sd };
+  } else if (daten.schluesselRueckgabe) {
+    const r = rueckgabeMeldung(daten.schluesselRueckgabe);
+    d = { text: rueckgabeText(r, { nr: String(daten.schluesselNr || '').slice(0, 20) }), schluesselRueckgabe: r };
+  } else if (daten.psaWunsch) {
+    const w = psaWunsch(daten.psaWunsch);
+    d = { text: psaWunschText(w), psaWunsch: w };
+  } else if (daten.einarbeitung) {
+    const e = einarbeitungMeldung(daten.einarbeitung);
+    d = { text: `🧭 Einarbeitung: ${String(daten.punktText || e.punktId).slice(0, 200)} erledigt`, einarbeitung: e };
+  } else if (daten.idee) {
+    const i = ideeAusEingabe(daten.idee);
+    d = { text: ideeText(i), idee: i };
   } else if (daten.abnahme || String(daten.text || '').startsWith(ABNAHME_PRAEFIX)) {
     // Abnahme mit Unterschrift: Text für die Akte plus geprüfte Daten
     d = abnahmeMeldung(daten.abnahme || {});
@@ -210,7 +234,11 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
       } else if (m.art === 'notiz' && m.daten.sicherheit) {
         if (!(p.sicherheitschecks || []).some((x) => x.id === m.id)) p = { ...p, sicherheitschecks: [...(p.sicherheitschecks || []), sicherheitEintrag(m)].slice(-100) };
         akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
-      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft || m.daten.auslage || m.daten.notdienstTausch)) {
+      } else if (m.art === 'notiz' && m.daten.schaden) {
+        if (!(p.schaeden || []).some((x) => x.id === m.id)) p = { ...p, schaeden: [...(p.schaeden || []), schadenEintrag(m)].slice(-100) };
+        akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}\n${m.daten.schaden.hergang}`, jetzt: m.am }));
+        (m.daten.schaden.fotos || []).forEach((f, i) => akte.push(akteEintrag({ id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: `Schaden ${i + 1} – ${m.daten.schaden.was}`.slice(0, 120), mime: 'image/jpeg', pfad: f.pfad, url: f.url, jetzt: m.am })));
+      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft || m.daten.auslage || m.daten.notdienstTausch || m.daten.schluesselRueckgabe || m.daten.psaWunsch || m.daten.einarbeitung || m.daten.idee)) {
         // Abfahrtskontrolle (Fahrzeug) und Berichtsheft (Mitarbeiterakte) bucht das Büro außerhalb des Projekts
         extern.push(m);
       } else if (m.art === 'notiz' && materialAusNotiz(m.daten.text)) {
