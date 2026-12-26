@@ -35,6 +35,8 @@ import { messStromkreis, messBewertung, MAX_STROMKREISE } from './messwerte.js';
 import { offeneUebergabe } from './uebergabe.js';
 import { werkzeugIdAusCode, pruefungAbgelaufen } from './werkzeugausgabe.js';
 import { SCHUTZ } from './pruefung.js';
+import { ABFAHRT_PUNKTE, ABFAHRT_HINWEIS, abfahrtKontrolle, abfahrtHeute } from './abfahrt.js';
+import { BERICHT_HINWEIS, BERICHT_STATUS, montag, wocheText, berichtEntwurf, offeneWochen } from './berichtsheft.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl, gebiet } from './sprache.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
@@ -88,6 +90,8 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   if (eigen && teile[0] === 'zeiten') return renderZeiten({ ...ctx, wocheRoh: teile[1] });
   if (eigen && teile[0] === 'urlaub') return renderUrlaub(ctx);
   if (eigen && teile[0] === 'werkzeug') return renderWerkzeug(ctx);
+  if (eigen && teile[0] === 'abfahrt') return renderAbfahrt(ctx);
+  if (eigen && teile[0] === 'berichtsheft') return renderBerichtsheft({ ...ctx, wocheRoh: teile[1] });
   if (teile[0] === 'fahrten') return renderFahrten(ctx);
   if (teile[0] === 'woche') return renderWoche({ ...ctx, startRoh: teile[1] });
   if (teile[0] === 'unterweisung' && teile[1]) return renderUnterweisungMa({ ...ctx, id: decodeURIComponent(teile[1]) });
@@ -539,14 +543,18 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}<h1 class="h1">${esc(tx('Meine Baustellen'))}</h1><p class="mute">${esc(tx('Lade …'))}</p>`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
   const heute = heuteIso();
-  const [baustellen, zeitDaten, termine, chats, fahrzeuge, uwOffen] = await Promise.all([
+  const [baustellen, zeitDaten, termine, chats, fahrzeuge, uwOffen, staende] = await Promise.all([
     store.abfrage('baustellen', 'mitarbeiterIds', 'array-contains', maId),
     eigen ? meineZeiten(maId) : null,
     eigen ? store.abfrage('termine', 'mitarbeiterIds', 'array-contains', maId).catch(() => []) : [],
     meineChats(maId),
     meineFahrzeuge(maId),
     meineOffenenUnterweisungen(maId),
+    eigen ? store.abfrage('urlaubskonten', 'mitarbeiterId', '==', maId).catch(() => []) : [],
   ]);
+  const stand = staende[0] || {};
+  const abfahrtOffen = eigen && fahrzeuge.length && !fahrzeuge.some((f) => abfahrtHeute(f, heute) || abfahrtGesendet(f.id, heute));
+  const bhOffen = stand.azubi ? offeneWochen({ azubi: { aktiv: true, beginn: stand.azubi.beginn }, berichtsheft: Object.entries(stand.berichte || {}).map(([woche, x]) => ({ woche, ...x })) }, heute).filter((w) => !berichtGesendet(w)).length : 0;
   const chatNeu = Object.fromEntries(ungelesenJeProjekt(chats, gelesenAlle(), nutzer.uid).map((e) => [e.projektId, e.anzahl]));
   const liste = baustellen
     .map((b) => ({ b, t: naechsterTermin(b) }))
@@ -567,7 +575,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}
     ${uwOffen.length ? `<div class="karte uw-offen"><p style="margin:0 0 6px"><b>🦺 ${esc(tx('Unterweisungen'))}</b> <span class="marke warn">${esc(tx('{n} offen', { n: uwOffen.length }))}</span></p>${uwOffen.map((u) => `<a class="zeile" href="#/unterweisung/${encodeURIComponent(u.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(u.titel)}</span><span class="zeile-sub">${esc(formatDatum(u.datum))} · ${esc(tx('Bitte lesen und unterschreiben'))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
     ${eigen ? stempelKarte(laufend, baustellen) : ''}
-    ${eigen ? `<div class="reihe ma-schnell" style="margin:0 0 10px"><button type="button" class="btn sekundaer" id="krank-melden">🤒 ${esc(tx('Krank melden'))}</button><a class="btn sekundaer" href="#/werkzeug">🧰 ${esc(tx('Mein Werkzeug'))}</a></div>` : ''}
+    ${eigen ? `<div class="reihe ma-schnell" style="margin:0 0 10px"><button type="button" class="btn sekundaer" id="krank-melden">🤒 ${esc(tx('Krank melden'))}</button><a class="btn sekundaer" href="#/werkzeug">🧰 ${esc(tx('Mein Werkzeug'))}</a>${fahrzeuge.length ? `<a class="btn ${abfahrtOffen ? '' : 'sekundaer'}" href="#/abfahrt" id="abfahrt-knopf">🚐 ${esc(tx('Abfahrtskontrolle'))}${abfahrtOffen ? ` <span class="marke warn">${esc(tx('heute offen'))}</span>` : ' ✓'}</a>` : ''}${stand.azubi ? `<a class="btn sekundaer" href="#/berichtsheft">📒 ${esc(tx('Berichtsheft'))}${bhOffen ? ` <span class="marke warn">${bhOffen}</span>` : ''}</a>` : ''}</div>` : ''}
     ${tourLinks.map((l, i) => `<a class="btn sekundaer block tour-heute" href="${esc(l)}" target="_blank" rel="noopener" style="margin-bottom:10px">🧭 ${esc(tx('Heutige Route in Google Maps'))} ${stopps.length > 1 || tourLinks.length > 1 ? `<small>(${[stopps.length > 1 ? esc(tx('{n} Stopps', { n: stopps.length })) : '', tourLinks.length > 1 ? `${i + 1}/${tourLinks.length}` : ''].filter(Boolean).join(' · ')})</small>` : ''}</a>`).join('')}
     ${fahrtenKarte(fahrzeuge)}
     ${eigen ? `<h2 class="h2">${esc(tx('Meine Termine'))} <small>${esc(tx('nächste 2 Wochen'))}</small></h2>
@@ -1393,6 +1401,133 @@ async function renderWerkzeug({ view, nutzer, maId, name, eigen, abmelden }) {
     s.querySelector('#wz-hand').addEventListener('submit', (e) => { e.preventDefault(); gefunden(e.target.code.value); });
     const video = s.querySelector('#wz-video');
     if (video) starteScanner(video, gefunden).catch((err) => { s.querySelector('#wz-info').textContent = fehlerText(err, 'Kamera nicht verfügbar'); });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Abfahrtskontrolle: Sichtprüfung vor der ersten Fahrt, Mangel mit Foto ans Büro
+// ---------------------------------------------------------------------------
+const abfahrtSchluessel = (fzId, tag) => `kk-abfahrt-${fzId}-${tag}`;
+const abfahrtGesendet = (fzId, tag) => { try { return !!localStorage.getItem(abfahrtSchluessel(fzId, tag)); } catch { return false; } };
+
+async function renderAbfahrt({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const [fahrzeuge, baustellen] = await Promise.all([meineFahrzeuge(maId), baustellenFuer(maId)]);
+  const fertig = () => { location.hash = '#/'; };
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">🚐 ${esc(tx('Abfahrtskontrolle'))}</h1>
+    ${!fahrzeuge.length ? `<p class="mute">${esc(tx('Dir ist kein Fahrzeug zugeteilt.'))}</p>` : !baustellen.length ? `<p class="hinweis-band">${esc(tx('Zum Senden brauchst du eine zugeteilte Baustelle.'))}</p>` : `
+    <p class="mute klein" style="margin-top:-6px">${esc(tx('Vor der ersten Fahrt kurz prüfen. Ein Mangel geht mit Foto ans Büro.'))}</p>
+    <form id="abf">
+      ${fahrzeuge.length > 1 ? `<label class="feld"><span>${esc(tx('Fahrzeug'))}</span><select name="fahrzeugId">${fahrzeuge.map((f) => `<option value="${esc(f.id)}">${esc(f.name)}${abfahrtHeute(f, heute) || abfahrtGesendet(f.id, heute) ? ' ✓' : ''}</option>`).join('')}</select></label>` : `<input type="hidden" name="fahrzeugId" value="${esc(fahrzeuge[0].id)}"><p><b>${esc(fahrzeuge[0].name)}</b></p>`}
+      <button type="button" class="btn sekundaer block" id="ab-alles" style="margin-bottom:10px">✓ ${esc(tx('Alles in Ordnung'))}</button>
+      <div class="karte ab-punkte">${ABFAHRT_PUNKTE.map(([id, titel]) => `<div class="zeile ab-punkt"><span class="zeile-main"><span class="zeile-titel">${esc(tx(titel))}</span></span>
+        <span class="chips-wrap"><label class="chip-radio"><input type="radio" name="p_${id}" value="ok"><span>✓ ${esc(tx('OK'))}</span></label><label class="chip-radio ab-mangel"><input type="radio" name="p_${id}" value="mangel"><span>⚠ ${esc(tx('Mangel'))}</span></label></span></div>`).join('')}</div>
+      <div id="ab-mangel" hidden>
+        <label class="feld"><span>${esc(tx('Was ist kaputt?'))}</span><textarea name="notiz" rows="2" maxlength="500"></textarea></label>
+        <label class="feld"><span>${esc(tx('Fotos (optional, bis zu 3)'))}</span><input type="file" name="fotos" accept="image/*" capture="environment" multiple></label>
+      </div>
+      <label class="feld"><span>${esc(tx('Kilometerstand (optional)'))}</span><input name="km" inputmode="numeric"></label>
+      <button class="btn block" type="submit">${esc(tx('Kontrolle senden'))}</button>
+    </form>`}
+    <p class="mute klein">${esc(tx(ABFAHRT_HINWEIS))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const form = view.querySelector('#abf');
+  if (!form) return;
+  const mangelSichtbar = () => { view.querySelector('#ab-mangel').hidden = !form.querySelector('input[value="mangel"]:checked'); };
+  form.addEventListener('change', mangelSichtbar);
+  view.querySelector('#ab-alles').addEventListener('click', () => { form.querySelectorAll('input[value="ok"]').forEach((r) => { r.checked = true; }); mangelSichtbar(); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const knopf = form.querySelector('button[type=submit]');
+    const fz = fahrzeuge.find((f) => f.id === form.fahrzeugId.value) || fahrzeuge[0];
+    const punkte = Object.fromEntries(ABFAHRT_PUNKTE.map(([id]) => [id, form.querySelector(`[name="p_${id}"]:checked`)?.value || '']));
+    const eingabe = { fahrzeugId: fz.id, fahrzeugName: fz.name, datum: heute, km: form.km.value, punkte, notiz: form.notiz.value };
+    try {
+      abfahrtKontrolle(eingabe, { heute });
+      knopf.disabled = true;
+      const fotos = [];
+      const liste = [...(form.fotos.files || [])].slice(0, 3);
+      if (liste.length && Object.values(punkte).includes('mangel')) {
+        if (!online()) toast(tx('Ohne Netz gehen die Fotos nicht mit – die Meldung wird ohne Fotos gesendet.'));
+        else for (const d of liste) {
+          const blob = await bildAlsBlob(d, dateien.inline ? { maxSeite: 900, qualitaet: 0.55 } : { maxSeite: 1600, qualitaet: 0.8 });
+          const { pfad, url } = await dateien.hochladen(uid(), `Mangel ${fz.name} ${heute}.jpg`, blob, 'image/jpeg');
+          fotos.push({ url, pfad });
+        }
+      }
+      const projektId = (baustellen.map((b) => ({ b, t: naechsterTermin(b, heute) })).filter((x) => x.t).sort((x, y) => `${x.t.datum}${x.t.von}`.localeCompare(`${y.t.datum}${y.t.von}`))[0]?.b || baustellen[0]).id;
+      const m = meldung({ id: uid(), projektId, mitarbeiterId: maId, uid: nutzer.uid, name, art: 'notiz', daten: { abfahrt: { ...eingabe, fotos } } });
+      await store.put('meldungen', m);
+      pushMelde('meldung', meldungPush(m, { text: m.daten.text }));
+      try { localStorage.setItem(abfahrtSchluessel(fz.id, heute), '1'); } catch { /* privat */ }
+      toast(online() ? tx('Ans Büro gemeldet') : tx('{text} – wird gesendet, sobald wieder Netz da ist', { text: tx('Gespeichert') }), 'ok');
+      fertig();
+    } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Berichtsheft für Azubis: Wochenbericht aus den Zeiten vorausgefüllt
+// ---------------------------------------------------------------------------
+const berichtSchluessel = (woche) => `kk-bericht-${woche}`;
+const berichtGesendet = (woche) => { try { return !!localStorage.getItem(berichtSchluessel(woche)); } catch { return false; } };
+
+async function renderBerichtsheft({ view, nutzer, maId, name, abmelden, wocheRoh }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const [staende, zeitDaten, baustellen] = await Promise.all([
+    store.abfrage('urlaubskonten', 'mitarbeiterId', '==', maId).catch(() => []),
+    meineZeiten(maId),
+    baustellenFuer(maId),
+  ]);
+  const stand = staende[0] || {};
+  if (!stand.azubi) {
+    view.innerHTML = `${kopfzeile(name)}${reiter('')}<h1 class="h1">📒 ${esc(tx('Berichtsheft'))}</h1><p class="mute">${esc(tx('Das Berichtsheft gibt es für Azubis – das Büro richtet es in deiner Akte ein.'))}</p>`;
+    view.querySelector('#abmelden').addEventListener('click', abmelden);
+    return;
+  }
+  const berichte = stand.berichte || {};
+  const offen = offeneWochen({ azubi: { aktiv: true, beginn: stand.azubi.beginn }, berichtsheft: Object.entries(berichte).map(([woche, x]) => ({ woche, ...x })) }, heute);
+  const woche = /^\d{4}-\d{2}-\d{2}$/.test(wocheRoh || '') ? montag(wocheRoh) : offen.find((w) => !berichtGesendet(w)) || plusTageIso(montag(heute), -7);
+  const titel = Object.fromEntries(baustellen.map((b) => [b.id, b.titel]));
+  const entwurf = berichtEntwurf({ woche, zeiten: zeitDaten?.zeiten || [], titel });
+  const x = berichte[woche];
+  const status = x?.status || (berichtGesendet(woche) ? 'gesendet' : '');
+  const fertigText = { eingereicht: tx('eingereicht'), abgezeichnet: tx('abgezeichnet'), zurueck: tx('zurück an Azubi'), gesendet: tx('gesendet') };
+  const liste = [...new Set([...offen, ...Object.keys(berichte)])].sort().reverse().slice(0, 10);
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">📒 ${esc(tx('Berichtsheft'))}</h1>
+    <p class="mute klein" style="margin-top:-6px">${esc([stand.azubi.beruf, tx('seit {datum}', { datum: formatDatum(stand.azubi.beginn) })].filter(Boolean).join(' · '))}</p>
+    <div class="chip-reihe" style="margin-bottom:12px">${liste.map((w) => `<a class="chip ${w === woche ? 'aktiv' : ''}" href="#/berichtsheft/${w}">${esc(wocheText(w).split(' (')[0])}${berichte[w]?.status === 'abgezeichnet' ? ' ✓' : berichte[w]?.status === 'zurueck' ? ' ↩' : offen.includes(w) && !berichtGesendet(w) ? ' •' : ''}</a>`).join('')}</div>
+    <h2 class="h2">${esc(wocheText(woche))} ${status ? `<span class="marke ${status === 'abgezeichnet' ? 'ok' : 'warn'}">${esc(fertigText[status] || BERICHT_STATUS[status] || status)}</span>` : ''}</h2>
+    ${x?.status === 'zurueck' && x.grund ? `<p class="hinweis-band">↩ ${esc(tx('Büro'))}: ${esc(x.grund)}</p>` : ''}
+    ${x?.status === 'abgezeichnet' ? `<p class="mute">${esc(tx('Diese Woche ist abgezeichnet.'))}</p>` : !baustellen.length ? `<p class="hinweis-band">${esc(tx('Zum Senden brauchst du eine zugeteilte Baustelle.'))}</p>` : `
+    <form id="bhf">
+      <label class="feld"><span>${esc(tx('Betriebliche Tätigkeiten'))}</span><textarea name="betrieb" rows="6" maxlength="3000">${esc(entwurf.betrieb)}</textarea></label>
+      <label class="feld"><span>${esc(tx('Unterweisungen, betrieblicher Unterricht'))}</span><textarea name="unterweisung" rows="2" maxlength="1500"></textarea></label>
+      <label class="feld"><span>${esc(tx('Berufsschule (Themen)'))}</span><textarea name="schule" rows="3" maxlength="2000"></textarea></label>
+      <label class="feld"><span>${esc(tx('Stunden'))}</span><input name="stunden" inputmode="decimal" value="${esc(entwurf.stunden ? String(entwurf.stunden).replace('.', ',') : '')}"></label>
+      <button class="btn block" type="submit">${esc(tx('Einreichen'))}</button>
+    </form>`}
+    <p class="mute klein">${esc(tx('Vorausgefüllt aus deinen erfassten Zeiten – bitte ergänzen, was du gemacht und gelernt hast.'))} ${esc(tx(BERICHT_HINWEIS))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelector('#bhf')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const knopf = f.querySelector('button[type=submit]');
+    try {
+      knopf.disabled = true;
+      const m = meldung({ id: uid(), projektId: baustellen[0].id, mitarbeiterId: maId, uid: nutzer.uid, name, art: 'notiz', daten: { berichtsheft: { woche, betrieb: f.betrieb.value, unterweisung: f.unterweisung.value, schule: f.schule.value, stunden: f.stunden.value } } });
+      await store.put('meldungen', m);
+      pushMelde('meldung', meldungPush(m, { text: m.daten.text }));
+      try { localStorage.setItem(berichtSchluessel(woche), '1'); } catch { /* privat */ }
+      toast(tx('Berichtsheft eingereicht'), 'ok');
+      renderBerichtsheft({ view, nutzer, maId, name, abmelden, wocheRoh: woche });
+    } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
   });
 }
 

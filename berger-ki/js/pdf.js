@@ -2894,3 +2894,89 @@ export async function hauspassPdf({ daten: d, betrieb, empfaenger = null, heute 
   seitenzahlen(doc, RAND, grau);
   return { blob: await fertig(doc, betrieb), dateiname: `Hauspass_${dateiTeil(d.adresse).slice(0, 50)}.pdf` };
 }
+
+/** Berichtsheft (Ausbildungsnachweis) eines Ausbildungsjahres: je Woche Tätigkeiten, Unterweisung, Schule, Abzeichnung. */
+export async function berichtsheftPdf({ betrieb, mitarbeiter: m, jahr, berichte = [] }) {
+  const { wocheText, BERICHT_HINWEIS } = await import('./berichtsheft.js');
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = 50;
+  doc.setFontSize(16).setFont('helvetica', 'bold').setTextColor(...dunkel).text(`Ausbildungsnachweis – ${jahr}. Ausbildungsjahr`, RAND, y);
+  y += 9;
+  doc.setFontSize(9.5).setFont('helvetica', 'normal');
+  [['Auszubildende/r', m.name], ['Ausbildungsberuf', m.azubi?.beruf || ''], ['Ausbildungsbeginn', m.azubi?.beginn ? formatDatum(m.azubi.beginn) : ''], ['Ausbildungsbetrieb', [betrieb.firmenname, betrieb.ort].filter(Boolean).join(', ')], ['Ausbilder/in', m.azubi?.ausbilder || '']]
+    .filter(([, v]) => v).forEach(([k, v]) => { doc.setTextColor(...grau).text(k, RAND, y); doc.setTextColor(0).text(String(v), RAND + 40, y); y += 5.2; });
+  doc.autoTable({
+    startY: y + 4,
+    margin: { left: RAND, right: RAND, bottom: 28 },
+    head: [['Woche', 'Betriebliche Tätigkeiten', 'Unterweisungen / Berufsschule', 'Std.', 'Abgezeichnet']],
+    body: berichte.map((b) => [
+      wocheText(b.woche).replace(' (', '\n('),
+      b.betrieb || '',
+      [b.unterweisung ? `Unterweisung: ${b.unterweisung}` : '', b.schule ? `Berufsschule: ${b.schule}` : ''].filter(Boolean).join('\n\n'),
+      b.stunden !== '' && b.stunden != null ? String(b.stunden).replace('.', ',') : '',
+      b.status === 'abgezeichnet' ? `${b.ausbilder || ''}\n${formatDatum(b.abgezeichnetAm)}` : b.status === 'zurueck' ? 'zurück' : 'offen',
+    ]),
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 8.2, cellPadding: 1.8, valign: 'top', overflow: 'linebreak', lineColor: [229, 231, 235] },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 26 }, 1: { cellWidth: 'auto' }, 2: { cellWidth: 48 }, 3: { cellWidth: 11, halign: 'right' }, 4: { cellWidth: 26 } },
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+  let yy = doc.lastAutoTable.finalY + 14;
+  if (yy > 245) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); yy = 30; }
+  zeichneUnterschrift(doc, null, RAND, yy, { beschriftung: 'Datum, Unterschrift Auszubildende/r', grau, breite: 70 });
+  zeichneUnterschrift(doc, null, RAND + 95, yy, { beschriftung: 'Datum, Unterschrift Ausbilder/in', grau, breite: 70 });
+  doc.setFontSize(7.5).setTextColor(...grau).text(doc.splitTextToSize(BERICHT_HINWEIS, BREITE), RAND, Math.min(yy + 40, 275));
+  seitenzahlen(doc, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname: `Berichtsheft_${dateiTeil(m.name).slice(0, 30)}_${jahr}_Ausbildungsjahr.pdf` };
+}
+
+/** Vorher/Nachher-Fotobericht für den Kunden. fotos: [{ bild (Data-URL), text, phase }]. */
+export async function fotoberichtPdf({ projekt, betrieb, kunde, fotos = [], text = '', bewertungLink = '', datum = new Date().toISOString().slice(0, 10) }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = baustellenKopf(doc, { titel: 'Vorher / Nachher', projekt, betrieb, kunde, RAND, BREITE, dunkel, grau, zusatz: [['Datum', formatDatum(datum)], ...(projekt.abnahme?.datum ? [['Abnahme', formatDatum(projekt.abnahme.datum)]] : [])] });
+  if (text) {
+    const z = doc.splitTextToSize(text, BREITE);
+    doc.setFontSize(10).setTextColor(0).text(z, RAND, y);
+    y += z.length * 5 + 4;
+  }
+  const vorher = fotos.filter((f) => f.phase === 'vorher' && bildFormat(f.bild));
+  const nachher = fotos.filter((f) => f.phase === 'nachher' && bildFormat(f.bild));
+  const spalte = (BREITE - 6) / 2;
+  const zeilen = Math.max(vorher.length, nachher.length);
+  const maxH = 78;
+  for (let i = 0; i < zeilen; i++) {
+    if (y + maxH + 14 > 275) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 24; }
+    if (i === 0 || y === 24) {
+      doc.setFontSize(10).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Vorher', RAND, y).text('Nachher', RAND + spalte + 6, y);
+      doc.setFont('helvetica', 'normal');
+      y += 4;
+    }
+    let hoehe = 0;
+    for (const [k, f] of [[0, vorher[i]], [1, nachher[i]]]) {
+      if (!f) continue;
+      const mm = await bildMasse(f.bild);
+      let w = spalte;
+      let h = mm ? (mm.h / mm.w) * w : maxH;
+      if (h > maxH) { h = maxH; w = mm ? (mm.w / mm.h) * h : spalte; }
+      const x = RAND + k * (spalte + 6) + (spalte - w) / 2;
+      try { doc.addImage(f.bild, bildFormat(f.bild), x, y, w, h); } catch { /* defektes Bild */ }
+      if (f.text) doc.setFontSize(8).setTextColor(...grau).text(doc.splitTextToSize(f.text, spalte).slice(0, 2), RAND + k * (spalte + 6), y + h + 4);
+      hoehe = Math.max(hoehe, h);
+    }
+    y += hoehe + 12;
+  }
+  if (bewertungLink) {
+    if (y > 255) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 30; }
+    doc.setFontSize(10).setTextColor(0).text('Zufrieden mit unserer Arbeit? Wir freuen uns über Ihre Bewertung:', RAND, y + 4);
+    doc.setTextColor(37, 99, 235).textWithLink(bewertungLink.slice(0, 90), RAND, y + 10, { url: bewertungLink });
+    doc.setTextColor(0);
+  }
+  fusszeile(doc, betrieb, RAND, grau);
+  seitenzahlen(doc, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname: `Fotobericht_${dateiTeil(anzeigeTitel(projekt)).slice(0, 40)}.pdf` };
+}

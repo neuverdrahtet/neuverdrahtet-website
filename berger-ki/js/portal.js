@@ -71,7 +71,7 @@ function portalBelege(p, { heute, zahlUrl, pdf }) {
  * urls: { angebot(token), rechnung(token), termin(token) }
  * pdf(typ, beleg): Datei-ID, wenn das PDF im Portal liegt
  */
-export function portalInhalt({ kunde, projekte, betrieb = {}, heute = new Date().toISOString().slice(0, 10), urls = {}, pdf = () => '' }) {
+export function portalInhalt({ kunde, projekte, betrieb = {}, heute = new Date().toISOString().slice(0, 10), urls = {}, pdf = () => '', buchung = null }) {
   const url = (art, token) => (token && urls[art] ? urls[art](token) : '');
   const eigene = (projekte || []).filter((p) => p.kundeId === kunde.id && imPortal(p))
     .sort((a, b) => String(b.erstelltAm || '').localeCompare(String(a.erstelltAm || '')));
@@ -95,6 +95,7 @@ export function portalInhalt({ kunde, projekte, betrieb = {}, heute = new Date()
       termine: (p.termine || []).filter((t) => t.datum >= heute).sort((x, y) => `${x.datum}${x.von || ''}`.localeCompare(`${y.datum}${y.von || ''}`))
         .slice(0, 10).map((t) => ({ datum: t.datum, von: t.von || '', bis: t.bis || '', titel: kurz(t.titel || 'Termin', 80) })),
       terminUrl: tl?.status === 'offen' && tl.ablaufAm > heute ? url('termin', tl.token) : '',
+      ...(p.fotobericht?.nummer ? { fotobericht: { datum: p.fotobericht.datum || '', anzahl: (p.fotobericht.fotos || []).length, datei: pdf('fotobericht', p.fotobericht) } } : {}),
     };
   });
   const offen = rund(liste.flatMap((p) => p.belege).filter((b) => b.zustand === 'offen').reduce((n, b) => n + b.betrag, 0));
@@ -108,6 +109,8 @@ export function portalInhalt({ kunde, projekte, betrieb = {}, heute = new Date()
     },
     projekte: liste,
     offen,
+    // Online-Terminbuchung (Kundendienst): freie Zeitfenster, der Kunde antwortet per Nachricht
+    ...(buchung?.slots?.length ? { buchung: { slots: buchung.slots.slice(0, 40).map((x) => ({ datum: x.datum, von: x.von, bis: x.bis })), hinweis: kurz(buchung.hinweis, 300) } } : {}),
   };
 }
 
@@ -121,6 +124,7 @@ export function portalPdfs(kunde, projekte) {
     for (const a of p.archiv || []) { mit('rechnung', a.rechnung); mit('storno', a.storno); }
     for (const g of p.gutschriften || []) mit('gutschrift', g);
     if (p.rechnung) mit('rechnung', p.rechnung);
+    if (p.fotobericht?.nummer) mit('fotobericht', p.fotobericht);
   }
   return out;
 }

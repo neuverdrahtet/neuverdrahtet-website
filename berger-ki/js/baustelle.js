@@ -11,6 +11,8 @@ import { pflichtfotosFuerBaustelle, mitPflichtfoto } from './pflichtfotos.js';
 import { messung, messText, messEintrag } from './messwerte.js';
 import { uebergabe, uebergabeText, uebergabeEintrag, alsGelesen, uebergabenFuerTeam, GELESEN_PRAEFIX } from './uebergabe.js';
 import { werkzeugMeldung, werkzeugText } from './werkzeugausgabe.js';
+import { abfahrtKontrolle, abfahrtText } from './abfahrt.js';
+import { berichtAusEingabe, wocheText } from './berichtsheft.js';
 import { zusatzAusNotiz, zusatzText, zusatzEintrag, zusaetzeFuerTeam, abnahmeMeldung, abnahmeAusMeldung, abnahmeUebernehmen, ABNAHME_PRAEFIX } from './zusatzabnahme.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
@@ -126,6 +128,12 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
   } else if (daten.werkzeug) {
     const w = werkzeugMeldung(daten.werkzeug);
     d = { text: werkzeugText(w), werkzeug: w };
+  } else if (daten.abfahrt) {
+    const k = abfahrtKontrolle(daten.abfahrt, { heute: jetzt.slice(0, 10) });
+    d = { text: abfahrtText(k), abfahrt: k };
+  } else if (daten.berichtsheft) {
+    const b = berichtAusEingabe(daten.berichtsheft);
+    d = { text: `📒 Berichtsheft ${wocheText(b.woche)}`, berichtsheft: b };
   } else if (daten.abnahme || String(daten.text || '').startsWith(ABNAHME_PRAEFIX)) {
     // Abnahme mit Unterschrift: Text für die Akte plus geprüfte Daten
     d = abnahmeMeldung(daten.abnahme || {});
@@ -140,6 +148,7 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
 /**
  * Übernimmt Meldungen ins Projekt. Liefert { projekt, akte: [neue Akte-Einträge], uebernommen, werkzeug }.
  * werkzeug: Scan-Meldungen (nehmen/zurück), die das Büro ins Inventar bucht.
+ * extern: Abfahrtskontrollen und Berichtshefte (Fahrzeug bzw. Mitarbeiterakte).
  * Reihenfolge nach Zeitpunkt; doppelte Meldungen (gleiche ID) zählen einmal.
  */
 export function meldungenAnwenden(projekt, meldungen, { neueId }) {
@@ -147,6 +156,7 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
   const akte = [];
   let uebernommen = 0;
   const werkzeug = [];
+  const extern = [];
   const gesehen = new Set(p.meldungenUebernommen || []);
   for (const m of [...meldungen].sort((a, b) => String(a.am).localeCompare(String(b.am)))) {
     if (m.projektId !== p.id || gesehen.has(m.id)) continue;
@@ -185,6 +195,9 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
         p = alsGelesen(p, m.daten.uebergabeGelesen, { mitarbeiterId: m.mitarbeiterId, name: m.name, am: m.am });
       } else if (m.art === 'notiz' && m.daten.werkzeug) {
         werkzeug.push(m);
+      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft)) {
+        // Abfahrtskontrolle (Fahrzeug) und Berichtsheft (Mitarbeiterakte) bucht das Büro außerhalb des Projekts
+        extern.push(m);
       } else if (m.art === 'notiz' && materialAusNotiz(m.daten.text)) {
         // Materialanforderung: eigene Liste im Projekt statt Notiz
         if (!(p.materialanforderungen || []).some((x) => x.id === m.id)) p = { ...p, materialanforderungen: [...(p.materialanforderungen || []), anforderung(m, materialAusNotiz(m.daten.text))] };
@@ -208,7 +221,7 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
     }
   }
   // Die letzten IDs merken, damit eine doppelt zugestellte Meldung nicht zweimal zählt.
-  return { projekt: { ...p, meldungenUebernommen: [...gesehen].slice(-200) }, akte, uebernommen, werkzeug };
+  return { projekt: { ...p, meldungenUebernommen: [...gesehen].slice(-200) }, akte, uebernommen, werkzeug, extern };
 }
 
 // Texte für Push-Benachrichtigungen (siehe push.js)

@@ -10,6 +10,7 @@ import {
   VARIANTEN, variantenBetrag, variantenText, summenMitWahl, rabattVon, nachlassVon, mitVariantenWahl,
 } from './logik.js';
 import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
+import { gueltigePakete, paketeMitSummen, paketWahl, paketAusWahl, PAKET_ICON } from './pakete.js';
 import { planZeilen } from './zahlungsplan.js';
 import { anhangSeiten } from './texte.js';
 import { nachtragAuftragsText } from './zusatzabnahme.js';
@@ -108,8 +109,20 @@ async function zeige({ pruefung = '' } = {}) {
   const nummern = new Map();
   gruppiere(pos).forEach((g, gi) => g.positionen.forEach(({ pos: ps }, i) => nummern.set(ps.id, `${gi + 1}.${i + 1}`)));
   const offen = link.status === 'offen' && !fristAbgelaufen;
-  const wahlTeil = offen ? wahlHtml(pos, []) : '';
+  // Gut/Besser/Best: feste Auswahl statt einzelner Häkchen
+  const pakete = nt ? [] : gueltigePakete(pos, p.pakete);
+  const paketStart = pakete.find((x) => x.id === 'besser') || pakete[0];
+  const wahlTeil = offen && !pakete.length ? wahlHtml(pos, []) : '';
   const gewaehlt = link.status === 'angenommen' && Array.isArray(link.antwort?.wahl) ? link.antwort.wahl : [];
+  const gewaehltesPaket = paketAusWahl(gewaehlt, pakete);
+  const brutto = (sm) => (b.kleinunternehmer ? sm.netto : sm.brutto);
+  const paketTeil = offen && pakete.length ? `<div class="pk-wahl" role="radiogroup" aria-label="Paket wählen">${paketeMitSummen(pos, pakete, b).map((x) => `
+      <label class="pk-karte ${x.id === paketStart.id ? 'gewaehlt' : ''}"><input type="radio" name="paket" value="${esc(x.id)}" ${x.id === paketStart.id ? 'checked' : ''}>
+        <span class="pk-name">${PAKET_ICON[x.id] || ''} ${esc(x.name)}</span>
+        ${x.summen ? `<b class="pk-preis">${esc(formatEuro(brutto(x.summen)))}</b>` : ''}
+        ${x.text ? `<span class="pk-text">${esc(x.text)}</span>` : ''}
+        ${x.wahl.length ? `<span class="pk-text mute">${x.wahl.map((id) => pos.find((y) => y.id === id)).filter(Boolean).map((y) => `+ ${esc(y.bezeichnung)}`).join('<br>')}</span>` : '<span class="pk-text mute">Angebot wie beschrieben</span>'}
+      </label>`).join('')}</div>` : '';
   const plan = Array.isArray(p.zahlungsplan) ? p.zahlungsplan.filter((r) => r && Number(r.prozent) > 0) : [];
   const summenHtml = (wahl) => {
     let sw = sum;
@@ -166,8 +179,12 @@ async function zeige({ pruefung = '' } = {}) {
     ${wahlTeil ? `<h2 class="h2">Ihre Auswahl</h2>
       <p class="mute klein" style="margin-top:-6px">Preise in Klammern sind Bedarfs- bzw. Alternativpositionen und noch nicht in der Summe. Kreuzen Sie an, was Sie zusätzlich oder stattdessen beauftragen möchten – die Summe rechnet sich mit.</p>
       <form id="wahl">${wahlTeil}</form>` : ''}
-    ${gewaehlt.length ? `<p class="mute klein">Von Ihnen gewählt: ${gewaehlt.map((id) => pos.find((x) => x.id === id)).filter(Boolean).map((x) => esc(x.bezeichnung)).join(', ')}</p>` : ''}
-    <div class="summen" id="summen">${summenHtml(gewaehlt)}</div>
+    ${paketTeil ? `<h2 class="h2">Wählen Sie Ihr Paket</h2>
+      <p class="mute klein" style="margin-top:-6px">Die Summe rechnet sich mit. Mit „Angebot annehmen“ beauftragen Sie das gewählte Paket.</p>
+      <form id="pakete">${paketTeil}</form>` : ''}
+    ${gewaehltesPaket ? `<p class="mute klein">Gewähltes Paket: <b>${esc(gewaehltesPaket.name)}</b></p>` : ''}
+    ${gewaehlt.length && !gewaehltesPaket ? `<p class="mute klein">Von Ihnen gewählt: ${gewaehlt.map((id) => pos.find((x) => x.id === id)).filter(Boolean).map((x) => esc(x.bezeichnung)).join(', ')}</p>` : ''}
+    <div class="summen" id="summen">${summenHtml(gewaehlt.length || !paketTeil ? gewaehlt : paketWahl(paketStart))}</div>
     <button type="button" class="btn sekundaer block" id="pdf" style="margin:16px 0 22px">📄 ${W} als PDF</button>
     ${status}
     ${b.telefon || b.email ? `<div class="chip-reihe" style="margin-top:18px">
@@ -176,7 +193,15 @@ async function zeige({ pruefung = '' } = {}) {
     </div>` : ''}
     ${fusszeile(b)}`;
 
-  const aktuelleWahl = () => (view.querySelector('#wahl') ? wahlAusFormular(view.querySelector('#wahl')) : []);
+  const aktuelleWahl = () => {
+    const pf = view.querySelector('#pakete');
+    if (pf) return paketWahl(pakete.find((x) => x.id === pf.querySelector('[name="paket"]:checked')?.value) || paketStart);
+    return view.querySelector('#wahl') ? wahlAusFormular(view.querySelector('#wahl')) : [];
+  };
+  view.querySelector('#pakete')?.addEventListener('change', () => {
+    view.querySelectorAll('.pk-karte').forEach((k) => k.classList.toggle('gewaehlt', k.querySelector('input').checked));
+    view.querySelector('#summen').innerHTML = summenHtml(aktuelleWahl());
+  });
   view.querySelector('#wahl')?.addEventListener('change', () => { view.querySelector('#summen').innerHTML = summenHtml(aktuelleWahl()); });
 
   view.querySelector('#pdf').addEventListener('click', async (e) => {
