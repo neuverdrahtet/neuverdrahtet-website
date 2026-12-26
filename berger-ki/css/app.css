@@ -1672,3 +1672,20 @@ html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); 
 .lh-hinweis { font-size: .9rem; }
 .pt-quali { background: rgba(217, 119, 6, .14); color: #92400e; }
 .lh-zeile .zeile-sub b { font-weight: 600; }
+/* Runde 11: Auslagen, Bereitschaft, Sicherheitscheck, Fehlersuche, Empfehlungen */
+.auslage-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px; margin: 10px 0; }
+.auslage-fotos img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; background: #eee; }
+.nd-woche select { max-width: 50%; }
+.sc-regel { flex-wrap: wrap; gap: 6px; }
+.sc-regel .chips-wrap { flex: 0 0 auto; }
+.sc-stopp { margin-top: 14px; }
+.sc-stopp summary { cursor: pointer; color: #b91c1c; font-weight: 600; }
+.warn-zeile { background: rgba(220, 38, 38, .07); }
+.fs-frage { font-size: 1.1rem; font-weight: 600; margin: 12px 0; }
+.fs-verlauf { padding-left: 18px; color: var(--mute, #64748b); }
+.fs-ergebnis p { margin: 6px 0; }
+.fs-protokoll { white-space: pre-wrap; font: inherit; font-size: .9rem; background: rgba(148, 163, 184, .12); border-radius: 8px; padding: 10px 12px; }
+.foerder-hinweis ul { margin: 6px 0; padding-left: 18px; }
+.emp-werber + .emp-werber { border-top: 1px solid rgba(148, 163, 184, .3); }
+.emp-geworben { padding-left: 22px; }
+.kunde-empfehlung .emp-code { font-size: 1.15rem; letter-spacing: .05em; }

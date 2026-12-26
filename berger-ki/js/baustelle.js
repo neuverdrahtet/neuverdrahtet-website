@@ -13,6 +13,9 @@ import { uebergabe, uebergabeText, uebergabeEintrag, alsGelesen, uebergabenFuerT
 import { werkzeugMeldung, werkzeugText } from './werkzeugausgabe.js';
 import { abfahrtKontrolle, abfahrtText } from './abfahrt.js';
 import { berichtAusEingabe, wocheText } from './berichtsheft.js';
+import { auslageAusEingabe, auslageText } from './auslagen.js';
+import { sicherheitsCheck, sicherheitText, sicherheitEintrag } from './sicherheit.js';
+import { tauschWunsch, tauschText } from './notdienst.js';
 import { zusatzAusNotiz, zusatzText, zusatzEintrag, zusaetzeFuerTeam, abnahmeMeldung, abnahmeAusMeldung, abnahmeUebernehmen, ABNAHME_PRAEFIX } from './zusatzabnahme.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
@@ -134,6 +137,15 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
   } else if (daten.berichtsheft) {
     const b = berichtAusEingabe(daten.berichtsheft);
     d = { text: `📒 Berichtsheft ${wocheText(b.woche)}`, berichtsheft: b };
+  } else if (daten.auslage) {
+    const a = auslageAusEingabe(daten.auslage, { heute: jetzt.slice(0, 10) });
+    d = { text: auslageText(a), auslage: a };
+  } else if (daten.sicherheit) {
+    const c = sicherheitsCheck(daten.sicherheit, { jetzt });
+    d = { text: sicherheitText(c), sicherheit: c };
+  } else if (daten.notdienstTausch) {
+    const t = tauschWunsch(daten.notdienstTausch);
+    d = { text: tauschText(t), notdienstTausch: t };
   } else if (daten.abnahme || String(daten.text || '').startsWith(ABNAHME_PRAEFIX)) {
     // Abnahme mit Unterschrift: Text für die Akte plus geprüfte Daten
     d = abnahmeMeldung(daten.abnahme || {});
@@ -195,7 +207,10 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
         p = alsGelesen(p, m.daten.uebergabeGelesen, { mitarbeiterId: m.mitarbeiterId, name: m.name, am: m.am });
       } else if (m.art === 'notiz' && m.daten.werkzeug) {
         werkzeug.push(m);
-      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft)) {
+      } else if (m.art === 'notiz' && m.daten.sicherheit) {
+        if (!(p.sicherheitschecks || []).some((x) => x.id === m.id)) p = { ...p, sicherheitschecks: [...(p.sicherheitschecks || []), sicherheitEintrag(m)].slice(-100) };
+        akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
+      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft || m.daten.auslage || m.daten.notdienstTausch)) {
         // Abfahrtskontrolle (Fahrzeug) und Berichtsheft (Mitarbeiterakte) bucht das Büro außerhalb des Projekts
         extern.push(m);
       } else if (m.art === 'notiz' && materialAusNotiz(m.daten.text)) {

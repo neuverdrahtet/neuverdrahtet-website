@@ -143,6 +143,7 @@ async function zeige() {
     ${projekte.length ? projekte.map(projektKarte).join('') : '<p class="mute" style="margin-top:18px">Zurzeit liegen keine Angebote oder Rechnungen vor.</p>'}
 
     ${buchungHtml(pt)}
+    ${pt.empfehlung?.code ? `<div class="karte kunde-empfehlung" style="padding:12px 14px;margin-top:20px"><b>🤝 Empfehlen Sie uns weiter</b><p class="klein">${esc(pt.empfehlung.text)}</p><p>Ihr Empfehlungscode: <b class="emp-code">${esc(pt.empfehlung.code)}</b></p></div>` : ''}
 
     <h2 class="h2" style="margin-top:28px">Nachricht an ${esc(b.firmenname || 'uns')}</h2>
     <form id="nachricht" class="karte" style="padding:12px 14px">

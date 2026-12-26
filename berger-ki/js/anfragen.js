@@ -38,6 +38,7 @@ export function kundeZuAnfrage(anfrage, kunden) {
 /** Neuer Kunde aus der Anfrage. */
 export function kundeAusAnfrage(anfrage, { id, jetzt = new Date().toISOString() } = {}) {
   const { vorname, nachname } = teileName(anfrage.name);
+  const code = empfehlungAusText(`${anfrage.empfehlung || ''} ${anfrage.nachricht || ''} ${anfrage.beschreibung || ''}`);
   return {
     id,
     firma: text(anfrage.firma, 200),
@@ -49,8 +50,16 @@ export function kundeAusAnfrage(anfrage, { id, jetzt = new Date().toISOString() 
     telefon: text(anfrage.telefon, 60),
     email: text(anfrage.email, 200),
     quelle: 'website',
+    // Kunden werben Kunden: Empfehlungscode in der Nachricht („EMP-XXXXXX“)
+    ...(code ? { empfohlenCode: code } : {}),
     erstelltAm: jetzt,
   };
+}
+
+/** Findet einen Empfehlungscode im Text. */
+export function empfehlungAusText(t) {
+  const m = String(t || '').toUpperCase().match(/\bEMP-?([A-HJ-NP-Z2-9]{6})\b/);
+  return m ? `EMP-${m[1]}` : '';
 }
 
 const deDatum = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : '');

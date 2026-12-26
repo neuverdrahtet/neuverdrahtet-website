@@ -4,6 +4,7 @@
 // Stand im öffentlichen Dokument kundenPortale/{token} ab und frischt ihn auf,
 // wenn sich etwas ändert. Reine Funktionen, ohne DOM - in Node testbar.
 import { summen, steuerFuer, belegBetraege, gutschriftSumme, teilzahlungsSumme } from './logik.js';
+import { empfehlungsCode, empfehlungText } from './empfehlung.js';
 
 export const PORTAL_TAGE = 365;
 const rund = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -110,6 +111,8 @@ export function portalInhalt({ kunde, projekte, betrieb = {}, heute = new Date()
     projekte: liste,
     offen,
     // Online-Terminbuchung (Kundendienst): freie Zeitfenster, der Kunde antwortet per Nachricht
+    // Kunden werben Kunden: persönlicher Code
+    ...(betrieb.empfehlung?.aktiv ? { empfehlung: { code: empfehlungsCode(kunde), text: kurz(empfehlungText(betrieb.empfehlung), 400) } } : {}),
     ...(buchung?.slots?.length ? { buchung: { slots: buchung.slots.slice(0, 40).map((x) => ({ datum: x.datum, von: x.von, bis: x.bis })), hinweis: kurz(buchung.hinweis, 300) } } : {}),
   };
 }
