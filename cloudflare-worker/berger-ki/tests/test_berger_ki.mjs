@@ -302,7 +302,7 @@ await pruefe('B13d: Sonntagabend - der zweite Cron-Trigger schickt nur den Woche
   assert(r.status === 200, `Ablage ${r.status}`);
   const vorher = protokoll.length;
   const laeufe = [];
-  await worker.scheduled({ cron: '0 17 * * 0' }, ENV, { waitUntil: (p) => laeufe.push(p) });
+  await worker.scheduled({ cron: '0 17 * * SUN' }, ENV, { waitUntil: (p) => laeufe.push(p) });
   await Promise.allSettled(laeufe);
   assert(laeufe.length === 1, `nur der Wochenplan-Lauf, waren ${laeufe.length}`);
   assert(protokoll.slice(vorher).some((u) => u.endsWith('/fcm/send/test-1')), 'Wochenplan an das Gerät');
