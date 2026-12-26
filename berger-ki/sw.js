@@ -2,7 +2,7 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v94';
+const CACHE = 'kk-v95';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg',
@@ -11,7 +11,7 @@ const DATEIEN = [
   './js/tour.js',
   './js/geo.js', './js/regie.js', './js/regie-ansicht.js', './js/varianten-ansicht.js', './js/nachfassen.js', './js/mahnlauf.js', './js/angebotsversionen.js', './js/mengenabgleich.js', './js/vorlagen.js', './js/elektro.js', './js/konditionen.js', './js/sammelrechnung.js', './js/verteiler.js', './js/anfahrt.js', './js/pv.js', './js/textbausteine.js', './js/materialauszug.js', './js/leitungsbedarf.js', './js/verteilerplaner.js', './js/schalterprogramm.js', './js/leistungsbilanz.js', './js/raumbuch.js', './js/raumplanung.js', './js/beleuchtung.js', './js/datennetz.js', './js/waermepumpe.js', './js/klima.js', './js/wirtschaftlichkeit.js', './js/erdung.js', './js/ueberspannung.js', './js/notstrom.js', './js/altbau.js', './js/knx.js', './js/zahlungsplan.js', './js/kassenbuch.js', './js/liquiditaet.js', './js/briefpapier.js', './js/kapazitaet.js', './js/subunternehmer.js', './js/serienmail.js', './js/plaene.js', './js/planbild.js', './js/anlagen.js', './js/bestellungen.js', './js/kundendienst.js', './js/aufgaben.js', './js/rechnungsliste.js', './js/kontaktverlauf.js', './js/ortung.js', './js/dokumente.js', './js/gewaehrleistung.js', './js/scan.js', './js/netzanmeldung.js', './js/arbeitsschutz.js',
   './js/vob.js',
-  './js/auftragsart.js', './js/verluste.js', './js/bausteinlernen.js', './js/pflichtfotos.js',
+  './js/auftragsart.js', './js/verluste.js', './js/bausteinlernen.js', './js/pflichtfotos.js', './js/materialbedarf.js', './js/deckungsbeitrag.js', './js/zusatzabnahme.js', './js/wochenplan.js',
   './js/quellen.js',
   './js/bausteine.js', './js/bausteinrechner.js',
   './js/arbeitszeit.js',

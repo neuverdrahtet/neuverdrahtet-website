@@ -73,5 +73,5 @@ export function mitPflichtfoto(p, id, eintrag) {
 export function fehlendeFotosText(stand) {
   if (!stand || !stand.fehlen.length) return '';
   const namen = stand.fehlen.slice(0, 3).map((x) => x.titel).join(', ');
-  return `${stand.fehlen.length} von ${stand.gesamt} Pflichtfotos fehlen: ${namen}${stand.fehlen.length > 3 ? ' …' : ''}`;
+  return `${stand.fehlen.length} von ${stand.gesamt} ${stand.fehlen.length === 1 ? 'Pflichtfoto fehlt' : 'Pflichtfotos fehlen'}: ${namen}${stand.fehlen.length > 3 ? ' …' : ''}`;
 }

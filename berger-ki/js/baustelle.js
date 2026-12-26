@@ -8,6 +8,7 @@ import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
 import { regiebericht } from './regie.js';
 import { materialAusNotiz, materialText, anforderung, anforderungenFuerTeam, restAusNotiz, restText, restEintrag } from './materialanforderung.js';
 import { pflichtfotosFuerBaustelle, mitPflichtfoto } from './pflichtfotos.js';
+import { zusatzAusNotiz, zusatzText, zusatzEintrag, zusaetzeFuerTeam, abnahmeMeldung, abnahmeAusMeldung, abnahmeUebernehmen, ABNAHME_PRAEFIX } from './zusatzabnahme.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
 import { raumbuchFuerBaustelle, hakeRaumbuch, PRAEFIX as RB_PRAEFIX } from './raumbuch.js';
@@ -66,6 +67,10 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     material: anforderungenFuerTeam(p),
     // Pflichtfotos je Auftragsart (Checkliste, ein Foto hakt den Punkt ab)
     pflichtfotos: pflichtfotosFuerBaustelle(p, betrieb),
+    // Zusatzarbeiten von der Baustelle mit Stand (offen, angeboten, beauftragt …)
+    zusaetze: zusaetzeFuerTeam(p),
+    // Abnahme schon gemacht? (dann kein zweites Mal in der App)
+    abnahme: p.abnahme ? { datum: p.abnahme.datum, name: text(p.abnahme.unterschrift?.name, 100), maengel: !!p.abnahme.maengel } : null,
     // Bauzeitenplan: wer wann was macht (ohne Notizen des Büros)
     ablauf: p.bauzeitenplan?.start ? ablaufFuerBaustelle(p.bauzeitenplan, { frei: freieTage(p.bauzeitenplan.start, betrieb?.bundesland) }) : [],
     // Stempeln mit Ortung (Einstellung des Betriebs) und Lage der Baustelle
@@ -105,6 +110,9 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
     const r = regiebericht(daten, { id, quelle: 'team', erstelltVon: name });
     if (!r.unterschrift) throw new Error('Bitte den Kunden unterschreiben lassen.');
     d = { datum: r.datum, arbeiten: r.arbeiten, lohn: r.lohn, material: r.material, unterschrift: r.unterschrift };
+  } else if (daten.abnahme || String(daten.text || '').startsWith(ABNAHME_PRAEFIX)) {
+    // Abnahme mit Unterschrift: Text für die Akte plus geprüfte Daten
+    d = abnahmeMeldung(daten.abnahme || {});
   } else {
     const t = text(daten.text);
     if (!t) throw new Error('Bitte einen Text eingeben.');
@@ -152,6 +160,14 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
       } else if (m.art === 'notiz' && materialAusNotiz(m.daten.text)) {
         // Materialanforderung: eigene Liste im Projekt statt Notiz
         if (!(p.materialanforderungen || []).some((x) => x.id === m.id)) p = { ...p, materialanforderungen: [...(p.materialanforderungen || []), anforderung(m, materialAusNotiz(m.daten.text))] };
+      } else if (m.art === 'notiz' && zusatzAusNotiz(m.daten.text)) {
+        // Zusatzarbeit: Liste im Projekt, das Büro macht einen Nachtrag daraus
+        if (!(p.zusatzarbeiten || []).some((x) => x.id === m.id)) p = { ...p, zusatzarbeiten: [...(p.zusatzarbeiten || []), zusatzEintrag(m, zusatzAusNotiz(m.daten.text))] };
+      } else if (m.art === 'notiz' && abnahmeAusMeldung(m)) {
+        // Abnahme mit Kundenunterschrift; gibt es schon eine, bleibt es eine Notiz in der Akte
+        const neu = abnahmeUebernehmen(p, m, abnahmeAusMeldung(m));
+        if (neu) p = neu;
+        else akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von} – zweite Abnahme, nicht übernommen`, jetzt: m.am }));
       } else if (m.art === 'notiz' && restAusNotiz(m.daten.text)) {
         // Restmaterial: Liste im Projekt, das Büro bucht zurück
         if (!(p.restmaterial || []).some((x) => x.id === m.id)) p = { ...p, restmaterial: [...(p.restmaterial || []), restEintrag(m, restAusNotiz(m.daten.text))] };
@@ -171,7 +187,7 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
 /** Text einer Baustellen-Meldung fürs Büro. */
 export function meldungPush(m, { titel = '', text = '' } = {}) {
   return {
-    titel: `👷 ${m.name || 'Mitarbeiter'}: ${MELDUNG_ARTEN[m.art] || 'Meldung'}`,
+    titel: `👷 ${m.name || 'Mitarbeiter'}: ${m.art === 'notiz' && m.daten?.abnahme ? 'Abnahme ✍' : m.art === 'notiz' && zusatzAusNotiz(m.daten?.text) ? 'Zusatzarbeit' : MELDUNG_ARTEN[m.art] || 'Meldung'}`,
     text: [titel, text].filter(Boolean).join(' · '),
     url: `#/p/${encodeURIComponent(m.projektId || '')}`,
   };
@@ -197,6 +213,8 @@ export function zuUebersetzen(m) {
   const d = m?.daten || {};
   if (!MELDUNG_SPRACHEN.includes(d.sprache) || d.uebersetzt) return [];
   if (m.art === 'notiz') {
+    if (d.abnahme) return [];
+    if (zusatzAusNotiz(d.text)) return [['zusatz', zusatzAusNotiz(d.text).text]];
     const mat = materialAusNotiz(d.text) || restAusNotiz(d.text);
     return mat ? [['artikel', mat.artikel]] : [['text', d.text]];
   }
@@ -217,7 +235,8 @@ export function mitUebersetzung(m, werte = null) {
   teile.forEach(([feld, orig], i) => {
     const de = werte ? String(werte[i] || '').trim() : '';
     const neu = !werte ? `🌐 ${kennung}: ${orig}` : !de || de === orig ? orig : feld === 'text' && m.art === 'notiz' ? `${de}\n🌐 ${kennung}: ${orig}` : `${de} (🌐 ${kennung}: ${orig})`;
-    if (feld === 'artikel') d.text = restAusNotiz(d.text) ? restText({ ...restAusNotiz(d.text), artikel: neu }) : materialText({ ...materialAusNotiz(d.text), artikel: neu });
+    if (feld === 'zusatz') d.text = zusatzText(neu);
+    else if (feld === 'artikel') d.text = restAusNotiz(d.text) ? restText({ ...restAusNotiz(d.text), artikel: neu }) : materialText({ ...materialAusNotiz(d.text), artikel: neu });
     else d[feld] = neu;
   });
   return { ...m, daten: d };

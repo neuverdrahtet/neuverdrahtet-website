@@ -27,6 +27,8 @@ import { stoppsHeute, mapsLinks, fahrt as fahrtSchaetzen } from './tour.js';
 import { ankunftUm, unterwegsText, telefonRoh } from './kundeninfo.js';
 import { whatsappNummer } from './bewertung.js';
 import { regieFormular } from './regie-ansicht.js';
+import { zusatzText, ABNAHME_PUNKTE, abnahmeBestaetigung } from './zusatzabnahme.js';
+import { planWochenStart, wochenplan, markiereAenderungen, planStand, mitSonntagsplan } from './wochenplan.js';
 import { regieStunden } from './regie.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl, gebiet } from './sprache.js';
 import {
@@ -81,11 +83,12 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   if (eigen && teile[0] === 'zeiten') return renderZeiten({ ...ctx, wocheRoh: teile[1] });
   if (eigen && teile[0] === 'urlaub') return renderUrlaub(ctx);
   if (teile[0] === 'fahrten') return renderFahrten(ctx);
+  if (teile[0] === 'woche') return renderWoche({ ...ctx, startRoh: teile[1] });
   if (teile[0] === 'unterweisung' && teile[1]) return renderUnterweisungMa({ ...ctx, id: decodeURIComponent(teile[1]) });
   return renderListe(ctx);
 }
 
-const reiter = (aktiv) => `<nav class="reiter" aria-label="${esc(tx('Bereiche'))}"><a href="#/" class="${aktiv === 'liste' ? 'aktiv' : ''}">🏗 ${esc(tx('Baustellen'))}</a><a href="#/zeiten" class="${aktiv === 'zeiten' ? 'aktiv' : ''}">⏱ ${esc(tx('Meine Zeiten'))}</a><a href="#/urlaub" class="${aktiv === 'urlaub' ? 'aktiv' : ''}">🌴 ${esc(tx('Urlaub'))}</a></nav>`;
+const reiter = (aktiv) => `<nav class="reiter" aria-label="${esc(tx('Bereiche'))}"><a href="#/" class="${aktiv === 'liste' ? 'aktiv' : ''}">🏗 ${esc(tx('Baustellen'))}</a><a href="#/zeiten" class="${aktiv === 'zeiten' ? 'aktiv' : ''}">⏱ ${esc(tx('Meine Zeiten'))}</a><a href="#/woche" class="${aktiv === 'woche' ? 'aktiv' : ''}">📅 ${esc(tx('Woche'))}</a><a href="#/urlaub" class="${aktiv === 'urlaub' ? 'aktiv' : ''}">🌴 ${esc(tx('Urlaub'))}</a></nav>`;
 
 // ---------------------------------------------------------------------------
 // Zeiterfassung (nur ohne Werkora; mit Werkora erfassen Mitarbeiter dort)
@@ -219,9 +222,10 @@ async function tagesabschluss({ maId, projektId, baustellen }) {
     <p class="mute klein" style="margin-top:-8px">${esc(b.titel)} · ${esc(tx('Noch etwas fürs Büro?'))}</p>
     <div class="karte">
       ${punkt('tagebuch', '📓', tx('Bautagebuch'), tagebuch ? tx('Heute schon eingetragen') : tx('Was wurde heute gemacht?'), tagebuch)}
-      ${punkt('foto', '📷', tx('Fotos'), pfFehlen ? tx('{n} Pflichtfotos fehlen', { n: pfFehlen }) : fotoHeute ? tx('Heute schon Fotos geschickt') : '', !pfFehlen && fotoHeute)}
+      ${punkt('foto', '📷', tx('Fotos'), pfFehlen ? (pfFehlen === 1 ? tx('1 Pflichtfoto fehlt') : tx('{n} Pflichtfotos fehlen', { n: pfFehlen })) : fotoHeute ? tx('Heute schon Fotos geschickt') : '', !pfFehlen && fotoHeute)}
       ${punkt('material', '📦', tx('Material fehlt'), tx('Für morgen anfordern'))}
       ${punkt('rest', '↩️', tx('Material übrig'), tx('Restmaterial melden'))}
+      ${punkt('zusatz', '➕', tx('Zusatzarbeit melden'), tx('Kunde wünscht mehr?'))}
       ${punkt('mangel', '⚠', tx('Mangel melden'), '')}
     </div>
     <div class="reihe" style="margin-top:12px"><button type="button" class="btn" id="ta-fertig">✓ ${esc(tx('Alles erledigt'))}</button><button type="button" class="btn sekundaer" id="ta-spaeter">${esc(tx('Heute nicht mehr fragen'))}</button></div>`);
@@ -257,6 +261,7 @@ function sbBeschreibung(b) {
   const zahlText = (n) => String(n).replace('.', ',');
   if (b.art === 'start') return b.titel ? `${tx('Zeit starten')}: ${b.titel}` : b.taetigkeit ? `${tx('Zeit starten')}: ${tx(b.taetigkeit)}` : `${tx('Zeit starten')} (${tx('ohne Baustelle')})`;
   if (b.art === 'stopp') return b.pause !== null ? `${tx('Zeit beenden')}, ${b.pause} ${tx('Minuten Pause')}` : `${tx('Zeit beenden')} (${tx('gesetzliche Mindestpause')})`;
+  if (b.art === 'zusatz') return `${tx('Zusatzarbeit melden')}: ${b.text}`;
   if (b.art === 'notiz') return `${tx('Notiz ans Büro')}: ${b.text}`;
   if (b.art === 'mangel') return `${tx('Mangel melden')}: ${b.text}`;
   if (b.art === 'tagebuch') return `${tx('Bautagebuch')}: ${b.text}`;
@@ -295,7 +300,7 @@ function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hi
   const ziel = () => (befehl.projektId || hier || laufend?.projektId || '');
   const zeige = () => {
     befehl = befehlAus(feld.value, { baustellen, sprache: sprache() });
-    const braucht = ['notiz', 'mangel', 'material', 'rest', 'tagebuch', 'foto'].includes(befehl.art);
+    const braucht = ['notiz', 'mangel', 'material', 'rest', 'zusatz', 'tagebuch', 'foto'].includes(befehl.art);
     const b = baustellen.find((x) => x.id === ziel());
     let warn = '';
     if (befehl.art === 'stopp' && !laufend) warn = tx('Es läuft keine Zeit.');
@@ -366,7 +371,7 @@ function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hi
       } else {
         const b = baustellen.find((x) => x.id === ziel());
         const art = befehl.art === 'mangel' ? 'mangel' : befehl.art === 'tagebuch' ? 'tagebuch' : 'notiz';
-        const text = befehl.art === 'material' ? materialText(befehl) : befehl.art === 'rest' ? restText(befehl) : befehl.text;
+        const text = befehl.art === 'material' ? materialText(befehl) : befehl.art === 'rest' ? restText(befehl) : befehl.art === 'zusatz' ? zusatzText(befehl.text) : befehl.text;
         const daten = art === 'tagebuch' ? { datum: heuteIso(), arbeiten: text, sprache: befehl.sprache } : { text, sprache: befehl.sprache };
         const m = meldung({ id: uid(), projektId: b.id, mitarbeiterId: maId, uid: nutzer.uid, name, art, daten });
         await store.put('meldungen', m);
@@ -472,6 +477,58 @@ const terminZeit = (t) => {
   return { datum: d, uhr: u || '' };
 };
 
+// ---------------------------------------------------------------------------
+// Wochenplan: Mo–So mit Zeiten und Adressen, Änderungen seit „Gesehen“ markiert
+// ---------------------------------------------------------------------------
+const planSchluessel = (maId) => `kk-wochenplan:${maId}`;
+function gesehenLesen(maId) { try { return JSON.parse(localStorage.getItem(planSchluessel(maId)) || 'null'); } catch { return null; } }
+function gesehenMerken(maId, stand) { try { localStorage.setItem(planSchluessel(maId), JSON.stringify(stand)); } catch { /* privat */ } }
+
+async function renderWoche({ view, nutzer, maId, name, eigen, abmelden, startRoh }) {
+  view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('woche') : ''}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(startRoh || '') ? planWochenStart(plusTageIso(startRoh, 1)) : planWochenStart(heute);
+  const [baustellen, termine] = await Promise.all([
+    store.abfrage('baustellen', 'mitarbeiterIds', 'array-contains', maId).catch(() => []),
+    eigen ? store.abfrage('termine', 'mitarbeiterIds', 'array-contains', maId).catch(() => []) : [],
+  ]);
+  const roh = wochenplan({ termine, baustellen, start });
+  // „Geändert“ gilt für die laufende und die nächste Woche gegenüber dem zuletzt bestätigten Stand
+  const gesehenAlle = gesehenLesen(maId);
+  const gesehen = gesehenAlle ? Object.fromEntries(Object.entries(gesehenAlle).filter(([, a]) => a.slice(0, 10) >= start && a.slice(0, 10) <= plusTageIso(start, 6))) : null;
+  // Erster Blick auf diese Woche: nichts markieren, Stand merken
+  const ersterBlick = !gesehenAlle || !Object.keys(gesehen).length;
+  const { plan, entfallen, geaendert } = markiereAenderungen(roh, ersterBlick ? null : gesehen);
+  if (ersterBlick) gesehenMerken(maId, { ...(gesehenAlle || {}), ...planStand(roh) });
+  const anzahl = plan.reduce((n, d) => n + d.eintraege.length, 0);
+  const maps = (ort) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ort)}`;
+  const marke = (m) => (m === 'neu' ? `<span class="marke ok">${esc(tx('neu'))}</span>` : m === 'geaendert' ? `<span class="marke warn">${esc(tx('geändert'))}</span>` : '');
+  view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('woche') : '<a href="#/" class="mute klein">‹ ' + esc(tx('Meine Baustellen')) + '</a>'}
+    <div class="topbar"><h1 class="h1" style="margin:0">${esc(tx('Wochenplan'))}</h1>
+      <span><a class="rund" href="#/woche/${plusTageIso(start, -7)}" aria-label="${esc(tx('Vorige Woche'))}">‹</a>
+      <a class="rund" href="#/woche/${plusTageIso(start, 7)}" aria-label="${esc(tx('Nächste Woche'))}">›</a></span></div>
+    <p class="mute" style="margin-top:-6px">${esc(tx('KW {kw}: {von} – {bis}', { kw: kalenderwoche(start).kw, von: formatDatum(start), bis: formatDatum(plusTageIso(start, 6)) }))} · ${esc(anzahl === 1 ? tx('1 Einsatz') : tx('{n} Einsätze', { n: anzahl }))}</p>
+    ${geaendert ? `<div class="hinweis-band warn" id="wp-geaendert">✏️ ${esc(geaendert === 1 ? tx('1 Änderung seit deinem letzten Blick') : tx('{n} Änderungen seit deinem letzten Blick', { n: geaendert }))} <button type="button" class="btn klein sekundaer" id="wp-gesehen">✓ ${esc(tx('Gesehen'))}</button></div>` : ''}
+    <div id="wochenplan">${plan.map((d) => `
+      <div class="label${d.datum === heute ? ' wp-heute' : ''}"><span>${esc(wochentag(d.datum))} ${esc(formatDatum(d.datum))}</span>${d.datum === heute ? `<span>${esc(tx('heute'))}</span>` : ''}</div>
+      ${d.eintraege.length ? `<div class="karte">${d.eintraege.map((e) => `<div class="zeile wp-eintrag${e.marke ? ` wp-${e.marke}` : ''}">
+        <span class="zeile-main"><span class="zeile-titel">${e.zeit ? `<b>${esc(e.zeit)}${e.bis ? `–${esc(e.bis)}` : ''}</b> ` : ''}${esc(e.titel)} ${marke(e.marke)}</span>
+        ${e.ort ? `<span class="zeile-sub"><a href="${esc(maps(e.ort))}" target="_blank" rel="noopener">📍 ${esc(e.ort)}</a></span>` : ''}</span>
+        ${e.projektId ? `<a class="pfeil" href="#/b/${encodeURIComponent(e.projektId)}" aria-label="${esc(tx('Baustelle öffnen'))}">›</a>` : ''}</div>`).join('')}</div>`
+        : `<p class="mute klein" style="margin:2px 4px 10px">${esc(tx('frei'))}</p>`}`).join('')}</div>
+    ${entfallen.length ? `<h2 class="h2">${esc(tx('Entfallen'))}</h2><div class="karte" id="wp-entfallen">${entfallen.map((e) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel"><s>${esc(formatDatum(e.datum))}${e.zeit ? ` ${esc(e.zeit)}` : ''} ${esc(e.titel)}</s></span>${e.ort ? `<span class="zeile-sub">${esc(e.ort)}</span>` : ''}</span><span class="marke rot">${esc(tx('entfällt'))}</span></div>`).join('')}</div>` : ''}
+    <p class="mute klein" style="margin-top:14px">${esc(tx('Sonntags kommt der Plan für die neue Woche als Benachrichtigung (🔔 „Guten Morgen“ einschalten).'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelector('#wp-gesehen')?.addEventListener('click', () => {
+    // Bestätigten Stand übernehmen (andere Wochen bleiben, wie sie waren)
+    const alt = gesehenLesen(maId) || {};
+    const ohneWoche = Object.fromEntries(Object.entries(alt).filter(([, a]) => !(a.slice(0, 10) >= start && a.slice(0, 10) <= plusTageIso(start, 6))));
+    gesehenMerken(maId, { ...ohneWoche, ...planStand(roh) });
+    renderWoche({ view, nutzer, maId, name, eigen, abmelden, startRoh });
+  });
+}
+
 async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}<h1 class="h1">${esc(tx('Meine Baustellen'))}</h1><p class="mute">${esc(tx('Lade …'))}</p>`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
@@ -495,7 +552,11 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
     .sort((a, b) => String(a.start).localeCompare(String(b.start))).slice(0, 10);
   const bTitel = Object.fromEntries(baustellen.map((b) => [b.id, b.titel]));
   const stopps = stoppsHeute({ termine, baustellen, heute });
-  if (eigen) morgenAbgleich(morgenPlanMitarbeiter({ termine, baustellen, vorname: String(name || '').trim().split(/\s+/)[0] || '', heute }), heute);
+  if (eigen) {
+    const vorname = String(name || '').trim().split(/\s+/)[0] || '';
+    // Sonntags kommt statt „Guten Morgen“ der Wochenplan für die neue Woche
+    morgenAbgleich(mitSonntagsplan(morgenPlanMitarbeiter({ termine, baustellen, vorname, heute }), { termine, baustellen, heute, vorname }), heute);
+  }
   const tourLinks = mapsLinks('', stopps.map((s) => s.adresse));
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}
     ${uwOffen.length ? `<div class="karte uw-offen"><p style="margin:0 0 6px"><b>🦺 ${esc(tx('Unterweisungen'))}</b> <span class="marke warn">${esc(tx('{n} offen', { n: uwOffen.length }))}</span></p>${uwOffen.map((u) => `<a class="zeile" href="#/unterweisung/${encodeURIComponent(u.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(u.titel)}</span><span class="zeile-sub">${esc(formatDatum(u.datum))} · ${esc(tx('Bitte lesen und unterschreiben'))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
@@ -509,6 +570,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
         return `<${b ? `a href="#/b/${encodeURIComponent(b)}"` : 'div'} class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(formatDatum(datum))}${uhr ? `, ${esc(tx('{zeit} Uhr', { zeit: uhr }))}` : ''}${t.ende && t.ende > datum ? ` – ${esc(formatDatum(t.ende))}` : ''}</span>
           <span class="zeile-sub">${esc([t.titel, t.ort].filter(Boolean).join(' · '))}</span></span>${b ? '<span class="pfeil">›</span>' : ''}</${b ? 'a' : 'div'}>`;
       }).join('')}</div>` : `<p class="mute">${esc(tx('Keine Termine in den nächsten zwei Wochen.'))}</p>`}` : ''}
+    ${eigen ? '' : `<a class="btn sekundaer block" href="#/woche" style="margin-bottom:10px">📅 ${esc(tx('Wochenplan'))}</a>`}
     <h1 class="h1" ${eigen ? 'style="font-size:1.25rem;margin-top:22px"' : ''}>${esc(tx('Meine Baustellen'))}</h1>
     ${liste.length ? `<div class="karte">${liste.map(({ b, t }) => `
       <a class="zeile" href="#/b/${encodeURIComponent(b.id)}" data-baustelle="${esc(b.id)}">
@@ -566,6 +628,30 @@ async function renderUnterweisungMa({ view, id, nutzer, maId, name, abmelden }) 
   });
 }
 
+// Stand einer Zusatzmeldung für das Team
+const ZUSATZ_STAND = { offen: 'beim Büro', angeboten: 'beim Kunden', beauftragt: 'beauftragt', abgelehnt: 'abgelehnt', verworfen: 'nicht nötig' };
+
+/** Abnahme mit dem Kunden: Checkliste, offene Mängel, Unterschrift (der Kunde liest Deutsch). */
+function abnahmeSheet(b, { maengelOffen = [], melde, neu }) {
+  const s = sheet(`<h3>✅ ${esc(tx('Abnahme mit dem Kunden'))}</h3>
+    <p class="mute" style="margin-top:-8px">${esc(tx('Gemeinsam ansehen, abhaken, offene Punkte notieren – dann unterschreibt der Kunde.'))}</p>
+    <form id="abf">
+      <label class="feld"><span>${esc(tx('Datum'))}</span><input type="date" name="datum" value="${heuteIso()}" required></label>
+      <div class="karte">${ABNAHME_PUNKTE.map((x) => `<label class="check zeile"><input type="checkbox" name="pk" value="${esc(x.id)}" checked> <span>${esc(tx(x.text))}</span></label>`).join('')}</div>
+      <label class="feld" style="margin-top:10px"><span>${esc(tx('Offene Mängel / Restarbeiten (leer = keine)'))}</span><textarea name="maengel" rows="4">${esc(maengelOffen.map((m) => [m.text, m.ort].filter(Boolean).join(' – ')).join('\n'))}</textarea></label>
+      <label class="feld"><span>${esc(tx('Bemerkung (optional)'))}</span><input name="bemerkung" maxlength="1000"></label>
+      <button class="btn block" type="submit">✍ ${esc(tx('Weiter zur Unterschrift des Kunden'))}</button>
+    </form>`);
+  s.querySelector('#abf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const d = { datum: f.datum.value, punkte: [...f.querySelectorAll('[name="pk"]:checked')].map((x) => x.value), maengel: f.maengel.value.trim(), bemerkung: f.bemerkung.value.trim() };
+    const u = await unterschreibenLassen({ titel: 'Abnahme bestätigen', text: abnahmeBestaetigung({ titel: b.titel, maengel: d.maengel }), name: b.kunde?.ansprechpartner || b.kunde?.name || '', ort: b.kunde?.ort || '' });
+    if (!u) return;
+    try { await melde('notiz', { abnahme: { ...d, unterschrift: u } }, tx('Abnahme ans Büro geschickt')); neu(); } catch (err) { toast(fehlerText(err), 'fehler'); }
+  });
+}
+
 async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue, chatAuf = false }) {
   let b;
   try { b = await store.get('baustellen', id); } catch { b = null; }
@@ -589,6 +675,11 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   const maengelOffen = (b.maengel || []).filter((m) => m.status !== 'erledigt');
   const pfUnterwegs = new Set([...offen, ...fotosWartend.map((e) => e.meldung)].filter((m) => m?.art === 'foto' && m.daten?.pflicht).map((m) => m.daten.pflicht));
   const pflicht = (b.pflichtfotos?.punkte || []).map((x) => ({ ...x, status: x.erledigt ? 'erledigt' : pfUnterwegs.has(x.id) ? 'gemeldet' : '' }));
+  // Abnahme: schon im Büro übernommen oder gerade gemeldet?
+  const abnahmeGemeldet = offen.find((m) => m.art === 'notiz' && m.daten?.abnahme);
+  const abnahmeStand = b.abnahme ? tx('Abgenommen am {datum} ({name})', { datum: formatDatum(b.abnahme.datum), name: b.abnahme.name })
+    : abnahmeGemeldet ? tx('Abnahme ans Büro gemeldet ({name})', { name: abnahmeGemeldet.daten.abnahme.unterschrift?.name || '' }) : '';
+  const zusaetze = [...(b.zusaetze || [])].reverse();
 
   view.innerHTML = `${kopfzeile(name)}
     <a href="#/" class="mute klein">‹ ${esc(tx('Meine Baustellen'))}</a>
@@ -609,6 +700,8 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
         <button type="button" class="btn sekundaer" id="material-fehlt">📦 ${esc(tx('Material fehlt'))}</button>
         <button type="button" class="btn sekundaer" id="material-rest">↩️ ${esc(tx('Material übrig'))}</button>
       </div>
+      <button type="button" class="btn sekundaer block" id="zusatz">➕ ${esc(tx('Zusatzarbeit melden'))}</button>
+      ${abnahmeStand ? `<p class="hinweis-band ok" id="abnahme-stand">✅ ${esc(abnahmeStand)}</p>` : `<button type="button" class="btn sekundaer block" id="abnahme">✅ ${esc(tx('Abnahme mit dem Kunden'))}</button>`}
       ${k && (k.mobil || k.telefon) ? `<button type="button" class="btn sekundaer block" id="unterwegs">🚐 ${esc(tx('Ich bin unterwegs'))}</button>` : ''}
       <button type="button" class="btn sekundaer block" id="regie">✍ ${esc(tx('Regiebericht mit Unterschrift'))}</button>
       <button type="button" class="btn sekundaer block" id="chat">💬 ${esc(tx('Chat mit dem Büro'))}</button>
@@ -661,6 +754,11 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     <h2 class="h2">${esc(tx('Mängel'))} <small>${maengelOffen.length || ''}</small></h2>
     ${maengelOffen.length ? `<div class="karte">${maengelOffen.map((m) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(m.text)}</span><span class="zeile-sub">${esc([m.ort, m.frist ? tx('bis {datum}', { datum: formatDatum(m.frist) }) : ''].filter(Boolean).join(' · '))}</span></span>
       ${erledigtGemeldet.has(m.id) ? `<span class="mute klein">✓ ${esc(tx('gemeldet'))}</span>` : `<button type="button" class="btn klein sekundaer" data-erledigt="${esc(m.id)}">${esc(tx('Erledigt'))}</button>`}</div>`).join('')}</div>` : `<p class="mute">${esc(tx('Keine offenen Mängel.'))}</p>`}
+
+    ${zusaetze.length ? `<h2 class="h2">➕ ${esc(tx('Zusatzarbeiten'))}</h2>
+      <div class="karte" id="zusatz-liste">${zusaetze.slice(0, 15).map((z) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(z.text)}</span><span class="zeile-sub">${esc([z.von, z.am ? formatDatum(z.am.slice(0, 10)) : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="marke ${z.stand === 'beauftragt' ? 'ok' : z.stand === 'abgelehnt' || z.stand === 'verworfen' ? 'grau' : 'warn'}">${esc(tx(ZUSATZ_STAND[z.stand] || z.stand))}</span></div>`).join('')}</div>
+      <p class="mute klein">${esc(tx('Erst loslegen, wenn „beauftragt“ dasteht.'))}</p>` : ''}
 
     ${(b.material || []).length ? `<h2 class="h2">📦 ${esc(tx('Material angefordert'))}</h2>
       <div class="karte">${[...b.material].reverse().slice(0, 15).map((a) => `<div class="zeile ma-team"><span class="zeile-main"><span class="zeile-titel">${esc(`${String(a.menge).replace('.', ',')} ${a.einheit} ${a.artikel}`)}</span><span class="zeile-sub">${esc([a.von, a.am ? formatDatum(a.am.slice(0, 10)) : ''].filter(Boolean).join(' · '))}</span></span>
@@ -761,6 +859,10 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     if (!(menge > 0)) throw new Error('Bitte eine Menge angeben.');
     return { text: fn({ menge, einheit: String(d.einheit || 'Stk').trim(), artikel: String(d.artikel || '').trim() }) };
   };
+  view.querySelector('#zusatz').addEventListener('click', () => formular(tx('Zusatzarbeit melden'), `
+    <label class="feld"><span>${esc(tx('Was soll zusätzlich gemacht werden?'))}</span><textarea name="text" rows="3" required placeholder="${esc(tx('z. B. 2 Steckdosen Küche'))}"></textarea></label>
+    <p class="mute klein">${esc(tx('Das Büro macht daraus einen Nachtrag für den Kunden. Ein Foto dazu hilft – danach einfach „Foto aufnehmen“.'))}</p>`, 'notiz', (d) => ({ text: zusatzText(d.text), ...(sprache() !== 'de' ? { sprache: sprache() } : {}) })));
+  view.querySelector('#abnahme')?.addEventListener('click', () => abnahmeSheet(b, { maengelOffen, melde, neu }));
   view.querySelector('#material-fehlt').addEventListener('click', () => formular(tx('Material anfordern'), mengenFelder('NYM-J 3x1,5'), 'notiz', (d) => mengeDaten(d, materialText)));
   view.querySelector('#material-rest').addEventListener('click', () => formular(tx('Restmaterial melden'), `${mengenFelder('NYM-J 3x1,5')}<p class="mute klein">${esc(tx('Das Büro bucht es zurück ins Lager oder Fahrzeug.'))}</p>`, 'notiz', (d) => mengeDaten(d, restText)));
   // Pflichtfoto: Punkt merken, dann Kamera öffnen (der Tipp ist die Bedienung)
@@ -771,7 +873,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   if (aktion?.startsWith(`${id}|`)) {
     sessionStorage.removeItem('kk-aktion');
     const was = aktion.slice(id.length + 1);
-    const knopf = { tagebuch: '#tagebuch', mangel: '#mangel', material: '#material-fehlt', rest: '#material-rest' }[was];
+    const knopf = { tagebuch: '#tagebuch', mangel: '#mangel', material: '#material-fehlt', rest: '#material-rest', zusatz: '#zusatz' }[was];
     if (knopf) setTimeout(() => view.querySelector(knopf)?.click(), 0);
     if (was === 'foto') {
       const ziel = view.querySelector('#pflichtfotos') || view.querySelector('#foto')?.closest('label');

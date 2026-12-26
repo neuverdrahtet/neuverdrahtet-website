@@ -60,6 +60,9 @@ export function anlageAusEingabe(d = {}, { id, alt = {} } = {}) {
     leistung: txt(d.leistung, 40),
     inbetrieb: datum(d.inbetrieb),
     garantieBis: datum(d.garantieBis),
+    // Herstellerregistrierung (z. B. für verlängerte Garantie): bis wann, erledigt am
+    registrierBis: datum(d.registrierBis),
+    registriertAm: d.registriertAm === undefined ? datum(alt.registriertAm) : datum(d.registriertAm),
     intervall,
     naechste: datum(d.naechste),
     vertragId: txt(d.vertragId, 60),
@@ -118,6 +121,49 @@ export function anlageFaellig(a, heute) {
 export function garantieStatus(a, heute) {
   if (!a.garantieBis) return '';
   return a.garantieBis < heute ? 'abgelaufen' : 'laeuft';
+}
+
+// Herstellergarantie und Registrierfrist
+export const GARANTIE_TAGE = 60; // so lange vor Garantieende anbieten
+export const REGISTRIER_TAGE = 14; // so lange vor Ablauf der Registrierfrist erinnern
+const tageBis = (von, bis) => Math.round((Date.parse(bis) - Date.parse(von)) / 86400000);
+
+/** Registrierung beim Hersteller offen? { bis, tage, status: 'ueberfaellig' | 'bald' | 'ok' } oder null. */
+export function registrierStatus(a, heute) {
+  if (a.aktiv === false || !a.registrierBis || a.registriertAm) return null;
+  const tage = tageBis(heute, a.registrierBis);
+  return { bis: a.registrierBis, tage, status: tage < 0 ? 'ueberfaellig' : tage <= REGISTRIER_TAGE ? 'bald' : 'ok' };
+}
+
+/** Garantie endet bald (0 … GARANTIE_TAGE Tage)? { bis, tage } oder null. */
+export function garantieEndetBald(a, heute, tage = GARANTIE_TAGE) {
+  if (a.aktiv === false || !a.garantieBis || a.garantieBis < heute) return null;
+  const t = tageBis(heute, a.garantieBis);
+  return t <= tage ? { bis: a.garantieBis, tage: t } : null;
+}
+
+/**
+ * Fristen aller Kunden für die Startseite: offene Herstellerregistrierungen
+ * (bald oder überfällig) und bald endende Garantien, nach Datum.
+ */
+export function garantieFristen(kunden = [], heute) {
+  const liste = [];
+  for (const k of kunden) {
+    if (k._geloescht) continue;
+    for (const a of k.anlagen || []) {
+      const r = registrierStatus(a, heute);
+      if (r && r.status !== 'ok') liste.push({ art: 'registrierung', kunde: k, anlage: a, datum: r.bis, tage: r.tage });
+      const g = garantieEndetBald(a, heute);
+      if (g) liste.push({ art: 'garantie', kunde: k, anlage: a, datum: g.bis, tage: g.tage });
+    }
+  }
+  return liste.sort((x, y) => x.datum.localeCompare(y.datum));
+}
+
+/** Registrierung als erledigt markieren (mit Datum und Verlaufseintrag). */
+export function registriert(a, { datum: d, id, von = '' }) {
+  if (!DATUM.test(String(d || ''))) throw new Error('Bitte ein Datum angeben.');
+  return ereignisEintragen({ ...a, registriertAm: d }, { id, datum: d, art: 'notiz', text: `Beim Hersteller registriert${a.hersteller ? ` (${a.hersteller})` : ''}`, von });
 }
 
 /** Alle Anlagen aller Kunden mit Fälligkeit, Fällige zuerst. */

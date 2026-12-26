@@ -69,7 +69,7 @@ import { RE_FILTER, ausgangsrechnungen, rechnungenCsv } from './rechnungsliste.j
 import { gliederungVorschlag, gliederungAnwenden, titelListe, titelUmbenennen, titelVerschieben, gliederungAufheben, titelText } from './gliederung.js';
 import { KD_PRIO, KD_STATUS, kdEinstellungen, kundendienstAuftrag, istKundendienst, kdStatus, kdUebersicht, mitKdZusatz } from './kundendienst.js';
 import { BESTELL_STATUS, bestellPosition, neueBestellung, naechsteBestellNummer, positionenAusMaterial, nachbestellVorschlag, bestellStatus, bestellSumme, alsBestellt, stornieren as bestellungStornieren, restAbschliessen, wareneingang, bestellUebersicht, bestellMail, offeneMenge } from './bestellungen.js';
-import { ANLAGEN_TYPEN, EREIGNIS_ARTEN, anlageAusEingabe, anlageName, ereignisEintragen, ereignisEntfernen, anlageVerlauf, anlageFaellig, garantieStatus, anlagenUebersicht, mitAnlage, ohneAnlage } from './anlagen.js';
+import { ANLAGEN_TYPEN, EREIGNIS_ARTEN, anlageAusEingabe, anlageName, ereignisEintragen, ereignisEntfernen, anlageVerlauf, anlageFaellig, garantieStatus, anlagenUebersicht, mitAnlage, ohneAnlage, registrierStatus, garantieFristen, registriert } from './anlagen.js';
 import { PIN_ARTEN, SYMBOLE, MAX_PLAENE, neuerPlan, pinSetzen, pinAendern, pinEntfernen, pinsGefiltert, planStand, planLegende, elektroZaehlung, lbAusPlaenen } from './plaene.js';
 import { SERIEN_ARTEN, WERBUNG_STATUS, PLATZHALTER, MAX_EMPFAENGER, PAUSE_MS, empfaenger as serienEmpfaenger, serienMail, pruefeSerie, serienProtokoll, unbekanntePlatzhalter } from './serienmail.js';
 import { NACHWEIS_ARTEN, VERGABE_STATUS, BAUABZUG_SATZ, BAUABZUG_BAGATELLE, subDatensatz, freistellungStatus, subWarnungen, bauabzug, vergabe as vergabeDatensatz, vergabenStand, subUebersicht } from './subunternehmer.js';
@@ -123,6 +123,9 @@ import { HERKUNFT, UNBEKANNT as HERKUNFT_UNBEKANNT, herkunftDaten, quellenAuswer
 import { VERLUST_GRUENDE, verlustDaten, gewinnAuswertung, grundVon, grundTitel } from './verluste.js';
 import { bausteinLernen, bausteinMitZeiten, MIN_AUFTRAEGE, MIN_ABWEICHUNG } from './bausteinlernen.js';
 import { AUFTRAGSARTEN, auftragsartErkennen, auftragsartTitel } from './auftragsart.js';
+import { offeneZusaetze, zusatzStatus, nachtragVorschlag, nachtragLinkInhalt, nachtragLinkUebernehmen, offeneNachtragLinks, abnahmePunkte } from './zusatzabnahme.js';
+import { materialVorBaubeginn, materialAbgleich, bedarfPositionen, bedarfText, ersterTermin } from './materialbedarf.js';
+import { deckungsbeitrag, deckungsbeitragAuswertung, deckungsbeitragCsv, AMPEL as AMPEL_GRENZE, AMPEL_TEXT } from './deckungsbeitrag.js';
 import { FOTOLISTEN, MAX_PUNKTE, fotolisten, listeAusText, pflichtfotoStand, mitPflichtfoto, fehlendeFotosText } from './pflichtfotos.js';
 import { SCHREIBEN_ARTEN, BEDENKEN_GEGEN, VERSANDARTEN, schreiben as vobSchreiben, schreibenText, nummerFuer, grundlageVon, schreibenStatus, vobAufgaben, behinderungsTage, empfaengerAlsKunde, plusTage as vobPlusTage } from './vob.js';
 import { KONTO_ARTEN, kontoBuchung, arbzgPruefung, arbzgAufgaben } from './arbeitszeit.js';
@@ -1365,6 +1368,23 @@ async function renderProjekte(modus = startModus) {
       const x = matOffen[0];
       aufgaben.push({ art: 'material', projekt: x.projekt, href: '#/materialanforderungen', titel: matOffen.length === 1 ? `Material angefordert: ${zahlKurz(x.a.menge)} ${x.a.einheit} ${x.a.artikel}` : `${matOffen.length} Materialanforderungen offen`, sub: matOffen.length === 1 ? [anzeigeTitel(x.projekt), x.a.von].filter(Boolean).join(' · ') : [...new Set(matOffen.map((y) => anzeigeTitel(y.projekt)))].slice(0, 3).join(' · ') });
     }
+    // Zusatzarbeiten von der Baustelle → Nachtrag
+    for (const p of projekte.filter((x) => !x._geloescht && !x.rechnung && offeneZusaetze(x).length).slice(0, 5)) {
+      const z = offeneZusaetze(p);
+      aufgaben.push({ art: 'zusatz', projekt: p, titel: z.length === 1 ? `Zusatzarbeit: ${z[0].text.slice(0, 60)}` : `${z.length} Zusatzarbeiten von der Baustelle`, sub: `${z[0].von || 'Team'} · Nachtrag erstellen` });
+    }
+    // Materialbedarf vor Baubeginn: Angebot ↔ Lager/Fahrzeuge, ein paar Tage vor dem ersten Termin
+    const bestellungenAlle = await store.list('bestellungen').catch(() => []);
+    for (const x of materialVorBaubeginn({ projekte, tafelTermine: tafTermine, inventar, bestellungen: bestellungenAlle, heute: heuteIso() }).slice(0, 5)) {
+      aufgaben.push({ art: 'materialbedarf', projekt: x.projekt, titel: `Material prüfen: ${anzeigeTitel(x.projekt)}`, sub: bedarfText(x), warn: x.inTagen <= 1 });
+    }
+    // Herstellergarantie und Registrierfrist an Anlagen
+    for (const f of garantieFristen(kunden, heuteIso()).slice(0, 5)) {
+      const name = anlageName(f.anlage);
+      aufgaben.push(f.art === 'registrierung'
+        ? { art: 'registrierung', projekt: { id: '', kundeId: f.kunde.id }, kundeId: f.kunde.id, anlageId: f.anlage.id, href: `#/k/${encodeURIComponent(f.kunde.id)}`, titel: `${name} beim Hersteller registrieren`, sub: f.tage < 0 ? `Frist seit ${formatDatum(f.datum)} abgelaufen` : `bis ${formatDatum(f.datum)}`, warn: f.tage < 3, kundeId: f.kunde.id, anlageId: f.anlage.id }
+        : { art: 'garantie', projekt: { id: '', kundeId: f.kunde.id }, href: '#/hausakten', titel: `Garantie endet: ${name}`, sub: `${formatDatum(f.datum)} · Prüfung vorher anbieten` });
+    }
     // Stundenbudget: laufende Aufträge ab 80 % der kalkulierten Stunden
     const budgets = stundenBudgets({ projekte, zeiten: werkoraTeam() ? [] : zeitenAlle });
     for (const b of budgets.filter((x) => x.stufe).slice(0, 5)) {
@@ -1422,7 +1442,7 @@ async function renderProjekte(modus = startModus) {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦' };
+  const AUFGABE_ICON = { mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡' };
   const kachel = (titel, wert, sub, warn = false, href = '') => `<${href ? `a href="${href}"` : 'div'} class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</${href ? 'a' : 'div'}>`;
 
   const brauchtAnzahl = aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length;
@@ -1452,6 +1472,8 @@ async function renderProjekte(modus = startModus) {
     : a.art === 'bewertung' ? `<button type="button" class="btn sekundaer klein-btn" data-bewertung="${esc(a.projekt.id)}">⭐ Anfragen</button>`
       : a.art === 'erinnerung' ? `<button type="button" class="btn sekundaer klein-btn" data-erinnern="${esc(a.projekt.id)}" data-termin="${esc(a.termin.id)}">🔔 Senden</button>`
       : a.art === 'umfrage' || a.art === 'kritik' ? `<button type="button" class="btn sekundaer klein-btn" data-umfrage="${esc(a.projekt.id)}">${a.art === 'kritik' ? 'Ansehen' : '📝 Senden'}</button>`
+      : a.art === 'materialbedarf' ? `<button type="button" class="btn sekundaer klein-btn" data-matbedarf="${esc(a.projekt.id)}">Prüfen</button>`
+      : a.art === 'registrierung' ? `<button type="button" class="btn sekundaer klein-btn" data-registriert="${esc(a.kundeId)}" data-anlage-id="${esc(a.anlageId)}" title="Heute registriert">✓ Erledigt</button>`
       : a.art === 'still' ? `<button type="button" class="btn sekundaer klein-btn" data-still="${esc(a.projekt.id)}" title="In 30 Tagen wieder erinnern">⏰ Später</button>` : '<span class="pfeil">›</span>'}
           </div>`).join('')}
         ${aufgaben.length > 8 ? `<p class="mute klein" style="margin:8px 12px">… und ${aufgaben.length - 8} weitere</p>` : ''}
@@ -1768,6 +1790,18 @@ async function renderProjekte(modus = startModus) {
     const p = projekte.find((x) => x.id === b.dataset.still);
     if (!p) return;
     try { await speichereProjekt({ ...p }); toast('In 30 Tagen erinnere ich dich wieder.', 'ok'); renderProjekte(); } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  view.querySelectorAll('[data-matbedarf]').forEach((b) => b.addEventListener('click', () => materialbedarfSheet(b.dataset.matbedarf)));
+  view.querySelectorAll('[data-registriert]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const k = await store.get('kunden', b.dataset.registriert);
+      const a = (k?.anlagen || []).find((x) => x.id === b.dataset.anlageId);
+      if (!a) throw new Error('Anlage nicht gefunden.');
+      await speichereKunde(mitAnlage(k, registriert(a, { datum: heuteIso(), id: uid(), von: meinName() })));
+      toast('Als registriert vermerkt', 'ok');
+      renderProjekte();
+    } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
   }));
   view.querySelectorAll('[data-neu]').forEach((b) => b.addEventListener('click', () => auftragNeuSheet(b.dataset.neu)));
   view.querySelectorAll('.start-aktionen [data-neu-wahl]').forEach((b) => b.addEventListener('click', () => neuWahlSheet()));
@@ -3058,6 +3092,7 @@ async function renderProjekt(id) {
       ${aufmassPositionen(p).length ? '<button type="button" class="btn sekundaer block" id="aufmass-pdf" style="margin-top:10px">📏 Aufmaßblatt (PDF)</button>' : ''}
       ${materialListe(p).length ? '<button type="button" class="btn sekundaer block" id="abgleich" style="margin-top:10px">🏬 Materialpreise mit Großhandel abgleichen</button>' : ''}
       ${materialListe(p).length ? `<button type="button" class="btn sekundaer block" id="material" style="margin-top:10px">🛒 Materialliste${Object.values(p.materialAbgehakt || {}).filter(Boolean).length ? ` · ${Object.values(p.materialAbgehakt).filter(Boolean).length}/${materialListe(p).length} besorgt` : ''}</button>` : ''}
+      ${materialListe(p).length && ['angenommen', 'versendet'].includes(p.status) ? `<button type="button" class="btn sekundaer block" id="matbedarf" style="margin-top:8px">🚚 Mit Lager & Fahrzeugen abgleichen${p.materialbedarf?.geprueftAm ? ` · geprüft ${esc(formatDatum(p.materialbedarf.geprueftAm.slice(0, 10)))}` : ''}</button>` : ''}
       <div class="summen">
         ${gruppen.map((g) => `<div class="summe"><span>${esc(g.kurz)}</span><span>${esc(formatEuro(g.netto))}</span></div>`).join('')}
         ${variantenPositionen(pos).length ? `<div class="summe mute"><span>${variantenPositionen(pos).length} Bedarfs-/Alternativposition${variantenPositionen(pos).length === 1 ? '' : 'en'} (nicht enthalten, netto)</span><span>${esc(formatEuro(variantenPositionen(pos).reduce((n, x) => n + variantenBetrag(x), 0)))}</span></div>` : ''}
@@ -3147,6 +3182,7 @@ async function renderProjekt(id) {
   bindeAkte(akteFuerProjekt(akte, id).filter((e) => !istKontakt(e)), { projektId: id, kundeId: p.kundeId || '' }, kiFotos);
   bindeTermine(p);
   view.querySelector('#material')?.addEventListener('click', () => materialSheet(p));
+  view.querySelector('#matbedarf')?.addEventListener('click', () => materialbedarfSheet(p.id));
   view.querySelector('#abgleich')?.addEventListener('click', () => abgleichSheet(p));
   view.querySelector('#katalog-pruefen')?.addEventListener('click', () => katalogPruefSheet(p));
   view.querySelector('#aufmass-pdf')?.addEventListener('click', async () => {
@@ -3238,6 +3274,19 @@ async function renderProjekt(id) {
     route({ scroll: window.scrollY });
   });
   view.querySelector('#nachtrag-neu')?.addEventListener('click', () => nachtragNeuDialog(p));
+  view.querySelectorAll('[data-zusatz-nt]').forEach((b) => b.addEventListener('click', () => {
+    const z = offeneZusaetze(p).find((x) => x.id === b.dataset.zusatzNt);
+    if (z) nachtragNeuDialog(p, { vorschlag: nachtragVorschlag([z]), zusatzIds: [z.id] });
+  }));
+  view.querySelector('#zusatz-alle')?.addEventListener('click', () => {
+    const alle = offeneZusaetze(p);
+    nachtragNeuDialog(p, { vorschlag: nachtragVorschlag(alle), zusatzIds: alle.map((z) => z.id) });
+  });
+  view.querySelectorAll('[data-zusatz-weg]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await bestaetigen('Zusatzmeldung verwerfen (kein Nachtrag)?', { ja: 'Verwerfen' }))) return;
+    await speichereProjekt(zusatzStatus(await ladeProjekt(p.id), b.dataset.zusatzWeg, 'verworfen'));
+    route({ scroll: window.scrollY });
+  }));
   view.querySelector('#tagebuch')?.addEventListener('click', () => tagebuchSheet(p));
   view.querySelector('#maengel')?.addEventListener('click', () => maengelSheet(p));
   view.querySelector('#checkliste')?.addEventListener('click', () => checklisteSheet(p));
@@ -3412,6 +3461,7 @@ function nachkalkulationAbschnitt(p, belege = []) {
         <div><span class="mute klein">Marge</span><b class="${(n.ist.marge ?? 0) < 10 ? 'nk-minus' : ''}">${esc(prozent(n.ist.marge))}</b></div>
         <div><span class="mute klein">Kalkuliert</span><b>${e(n.soll.ergebnis)}</b></div>
       </div>
+      ${(() => { const d = deckungsbeitrag(mitBelegEinkaeufen(p, belege), betrieb); return d.ampel ? `<p class="db-ampel db-${d.ampel}" id="db-ampel"><span class="db-punkt" aria-hidden="true"></span>Deckungsbeitrag <b>${e(d.db)}</b> · ${esc(prozent(d.quote))} vom Erlös · ${esc(AMPEL_TEXT[d.ampel])}${d.berechnet ? '' : ' (voraussichtlich)'}</p>` : ''; })()}
       <table class="nk-tabelle">
         <thead><tr><th></th><th>Kalkulation</th><th>Ist</th></tr></thead>
         <tbody>
@@ -6622,11 +6672,23 @@ async function synchronisiereLinks(projekte) {
   if (!links.verfuegbar || linkPruefungLaeuft) return;
   const jetzt = Date.now();
   const offen = projekte.filter((p) => p.angebotLink?.status === 'offen' && !(jetzt - (linkGeprueft.get(p.angebotLink.token) || 0) < 30000));
-  if (!offen.length) return;
+  const ntOffen = offeneNachtragLinks(projekte).filter((x) => !(jetzt - (linkGeprueft.get(x.nachtrag.link.token) || 0) < 30000));
+  if (!offen.length && !ntOffen.length) return;
   linkPruefungLaeuft = true;
   const vorher = plattform.pfad();
   let geaendert = 0;
   try {
+    // Nachträge: Antwort aus dem Kundenlink in den Nachtrag übernehmen
+    for (const { projekt, nachtrag } of ntOffen) {
+      linkGeprueft.set(nachtrag.link.token, jetzt);
+      const link = await links.lies(nachtrag.link.token).catch(() => null);
+      const frisch = link ? await store.get('projekte', projekt.id).catch(() => null) : null;
+      const neu = frisch ? nachtragLinkUebernehmen(frisch, nachtrag.id, link) : null;
+      if (!neu) continue;
+      await speichereProjekt(neu);
+      geaendert++;
+      toast(link.status === 'angenommen' ? `✍ ${link.antwort?.name || 'Der Kunde'} hat Nachtrag ${nachtrag.nummer} online beauftragt!` : `Nachtrag ${nachtrag.nummer} wurde online abgelehnt.`, link.status === 'angenommen' ? 'ok' : undefined);
+    }
     for (const p of offen) {
       linkGeprueft.set(p.angebotLink.token, jetzt);
       const link = await links.lies(p.angebotLink.token).catch(() => null);
@@ -8446,7 +8508,7 @@ async function anlageSheet(kundeId, anlageId) {
   const verlauf = a ? anlageVerlauf(a) : [];
   const pName = (pid) => { const p = kp.find((y) => y.id === pid); return p ? anzeigeTitel(p) : ''; };
   const s = sheet(`<h3>${a ? esc(anlageName(a)) : 'Neue Anlage'}</h3>
-    ${a ? `<p class="mute" style="margin-top:-8px">${esc(kundenName(kunde))} ${anlageFristMarke(a)} ${garantieStatus(a, heuteIso()) === 'laeuft' ? `<span class="marke ok">Garantie bis ${esc(formatDatum(a.garantieBis))}</span>` : garantieStatus(a, heuteIso()) === 'abgelaufen' ? '<span class="marke grau">Garantie abgelaufen</span>' : ''}</p>` : ''}
+    ${a ? `<p class="mute" style="margin-top:-8px">${esc(kundenName(kunde))} ${anlageFristMarke(a)} ${garantieStatus(a, heuteIso()) === 'laeuft' ? `<span class="marke ok">Garantie bis ${esc(formatDatum(a.garantieBis))}</span>` : garantieStatus(a, heuteIso()) === 'abgelaufen' ? '<span class="marke grau">Garantie abgelaufen</span>' : ''}${(() => { const r = registrierStatus(a, heuteIso()); return r ? ` <span class="marke ${r.status === 'ok' ? 'grau' : r.status === 'bald' ? 'warn' : 'rot'}">Registrieren bis ${esc(formatDatum(r.bis))}</span>` : ''; })()}</p>` : ''}
     ${akte?.url ? `<img src="${esc(akte.url)}" alt="Typenschild" class="akte-bild" id="anl-foto-zeigen">` : ''}
     ${a ? `<div class="label">Verlauf</div>
       ${verlauf.length ? `<div class="karte" id="anl-verlauf">${verlauf.map((e) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(EREIGNIS_ARTEN[e.art])}${e.ergebnis === 'mangel' ? ' <span class="marke rot">Mängel</span>' : e.ergebnis === 'ok' ? ' <span class="marke ok">i. O.</span>' : ''}</span><span class="zeile-sub">${esc([formatDatum(e.datum), e.text, pName(e.projektId), e.von].filter(Boolean).join(' · '))}</span></span><button type="button" class="rund klein-rund" data-e-weg="${esc(e.id)}" aria-label="Eintrag löschen">✕</button></div>`).join('')}</div>` : '<p class="mute klein">Noch keine Einträge.</p>'}
@@ -8480,6 +8542,11 @@ async function anlageSheet(kundeId, anlageId) {
         <label class="feld"><span>Inbetriebnahme</span><input type="date" name="inbetrieb" value="${esc(x.inbetrieb || '')}"></label>
         <label class="feld"><span>Garantie bis</span><input type="date" name="garantieBis" value="${esc(x.garantieBis || '')}"></label>
       </div>
+      <div class="reihe">
+        <label class="feld"><span>Beim Hersteller registrieren bis</span><input type="date" name="registrierBis" value="${esc(x.registrierBis || '')}"></label>
+        <label class="feld"><span>Registriert am</span><input type="date" name="registriertAm" value="${esc(x.registriertAm || '')}"></label>
+      </div>
+      <p class="mute klein" style="margin-top:-6px">Viele Hersteller (Wallbox, Wechselrichter, Speicher) verlängern die Garantie nur mit Registrierung in einer Frist. Die App erinnert 2 Wochen vorher und bietet vor Garantieende eine Prüfung an.</p>
       <div class="reihe">
         <label class="feld"><span>Prüf-/Wartungsintervall (Monate)</span><input type="number" name="intervall" min="0" max="120" value="${esc(String(x.intervall ?? ''))}" placeholder="z. B. 12"></label>
         <label class="feld"><span>Nächste Prüfung/Wartung</span><input type="date" name="naechste" value="${esc(x.naechste || '')}"></label>
@@ -9475,26 +9542,31 @@ function bezahltDialog(p, { danach } = {}) {
 function nachtragAbschnitt(p) {
   if (!p.angebot) return '';
   const liste = p.nachtraege || [];
-  if (!liste.length && p.rechnung) return '';
-  return `
+  const zusaetze = p.rechnung ? [] : offeneZusaetze(p);
+  if (!liste.length && !zusaetze.length && p.rechnung) return '';
+  return `${zusaetze.length ? `
+    <div class="label"><span>➕ Zusatzarbeiten von der Baustelle</span><span>${zusaetze.length}</span></div>
+    <div class="karte" id="zusaetze">${zusaetze.map((z) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(z.text)}</span><span class="zeile-sub">${esc([z.von, z.am ? formatDatum(z.am.slice(0, 10)) : ''].filter(Boolean).join(' · '))}</span></span>
+      <button type="button" class="btn sekundaer klein-btn" data-zusatz-nt="${esc(z.id)}">Nachtrag</button><button type="button" class="rund klein-rund" data-zusatz-weg="${esc(z.id)}" aria-label="Verwerfen" title="Verwerfen">✕</button></div>`).join('')}
+      ${zusaetze.length > 1 ? '<button type="button" class="btn sekundaer block" id="zusatz-alle" style="margin:8px 0 0">Alle in einen Nachtrag</button>' : ''}</div>` : ''}
     <div class="label"><span>Nachträge</span>${beauftragteNachtraege(p).length ? `<span>beauftragt ${esc(formatEuro(summen(beauftragteNachtraege(p).flatMap((n) => n.positionen), betrieb).netto))} netto</span>` : ''}</div>
     ${liste.length ? `<div class="karte">${liste.map((n) => `
       <button type="button" class="zeile" data-nachtrag="${esc(n.id)}">
         <span class="zeile-main"><span class="zeile-titel">${esc(n.titel)} · ${esc(formatEuro(summen(n.positionen || [], betrieb).netto))}</span>
-        <span class="zeile-sub">${esc(n.nummer)} · <span class="nt-status nt-${esc(n.status)}">${esc(NACHTRAG_STATUS[n.status] || n.status)}</span>${n.unterschrift ? ' ✍' : ''}</span></span>
+        <span class="zeile-sub">${esc(n.nummer)} · <span class="nt-status nt-${esc(n.status)}">${esc(NACHTRAG_STATUS[n.status] || n.status)}</span>${n.unterschrift ? ` ✍${n.unterschrift.online ? ' online' : ''}` : ''}${n.status === 'offen' && n.link?.status === 'offen' ? ' · 🔗 beim Kunden' : ''}</span></span>
         <span class="pfeil">›</span>
       </button>`).join('')}</div>` : ''}
     ${p.rechnung ? '' : '<button type="button" class="btn sekundaer block" id="nachtrag-neu">➕ Nachtrag erstellen</button>'}`;
 }
 
-function nachtragNeuDialog(p) {
+function nachtragNeuDialog(p, { vorschlag = null, zusatzIds = [] } = {}) {
   if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); return; }
   const s = sheet(`
     <h3>Neuer Nachtrag</h3>
     <p class="mute" style="margin-top:-8px">Zusätzliche Leistungen zum Auftrag ${esc(p.angebot.nummer)} – der Kunde unterschreibt, danach landen sie automatisch in der Schlussrechnung.</p>
     <form id="ntf">
-      <label class="feld"><span>Titel</span><input name="titel" placeholder="z. B. Zusätzliche Steckdosen Küche" required></label>
-      <label class="feld"><span>Grund (optional, steht im PDF)</span><input name="grund" placeholder="z. B. auf Wunsch des Kunden / bei Ausführung festgestellt"></label>
+      <label class="feld"><span>Titel</span><input name="titel" placeholder="z. B. Zusätzliche Steckdosen Küche" value="${esc(vorschlag?.titel || '')}" required></label>
+      <label class="feld"><span>Grund (optional, steht im PDF)</span>${vorschlag ? `<textarea name="grund" rows="3">${esc(vorschlag.grund)}</textarea>` : '<input name="grund" placeholder="z. B. auf Wunsch des Kunden / bei Ausführung festgestellt">'}</label>
       <button class="btn block" type="submit">Weiter zu den Positionen</button>
     </form>`);
   s.querySelector('#ntf').addEventListener('submit', async (e) => {
@@ -9502,7 +9574,9 @@ function nachtragNeuDialog(p) {
     try {
       const d = formularDaten(e.target);
       const id = uid();
-      const neu = await speichereProjekt(neuerNachtrag(p, { id, titel: d.titel, grund: d.grund }));
+      let q = neuerNachtrag(await ladeProjekt(p.id), { id, titel: d.titel, grund: d.grund });
+      for (const zid of zusatzIds) q = zusatzStatus(q, zid, 'nachtrag', { nachtragId: id });
+      const neu = await speichereProjekt(q);
       nachtragSheet(neu, id);
     } catch (err) { toast(err.message, 'fehler'); }
   });
@@ -9539,7 +9613,12 @@ async function nachtragSheet(p, id) {
         </form>
       </details>` : ''}
     <div class="stack" style="margin-top:14px">
+      ${offen ? '<button type="button" class="btn sekundaer block" id="nt-baustein">🧱 Aus Bausteinen (Material + Zeit)</button>' : ''}
       ${offen && (n.positionen || []).length ? '<button type="button" class="btn block" id="nt-unterschrift">✍ Vom Kunden unterschreiben lassen</button>' : ''}
+      ${offen && (n.positionen || []).length && links.verfuegbar ? (n.link?.status === 'offen'
+        ? `<div class="karte" style="padding:10px 12px"><p class="mute klein" style="margin:0 0 8px">🔗 Online-Freigabe läuft – der Kunde kann bis ${esc(formatDatum(String(n.link.ablaufAm || '').slice(0, 10)))} unterschreiben. Die Antwort kommt automatisch hierher.</p>
+            <div class="reihe"><button type="button" class="btn sekundaer" data-nt-link="senden">Link senden</button><button type="button" class="btn sekundaer" data-nt-link="kopieren">Kopieren</button><button type="button" class="btn sekundaer" data-nt-link="weg">Zurückziehen</button></div></div>`
+        : '<button type="button" class="btn sekundaer block" id="nt-online">🔗 Online freigeben lassen (Link an den Kunden)</button>') : ''}
       ${(n.positionen || []).length ? '<button type="button" class="btn sekundaer block" id="nt-pdf">📄 Nachtrag als PDF senden …</button>' : ''}
       ${offen ? `<div class="reihe">
         ${(n.positionen || []).length ? '<button type="button" class="btn sekundaer" id="nt-ohne">✓ Beauftragt (ohne Unterschrift)</button>' : ''}
@@ -9548,6 +9627,33 @@ async function nachtragSheet(p, id) {
       ${offen && p.nachtraege.at(-1)?.id === n.id ? '<button type="button" class="btn gefahr block" id="nt-loeschen">Nachtrag löschen</button>' : ''}
     </div>`);
   const neuLaden = async (neu) => { await speichereProjekt(neu); const frisch = await ladeProjekt(p.id); nachtragSheet(frisch, id); };
+  s.querySelector('#nt-baustein')?.addEventListener('click', () => nachtragBausteinSheet(p, id));
+  s.querySelector('#nt-online')?.addEventListener('click', async (e) => {
+    const knopf = e.currentTarget;
+    knopf.disabled = true;
+    try {
+      const frisch = await ladeProjekt(p.id);
+      const nf = frisch.nachtraege.find((x) => x.id === id);
+      const token = links.neuerToken();
+      const inhalt = nachtragLinkInhalt(frisch, nf, betrieb, kunde);
+      await links.erstelle(token, nutzer.uid, { ...inhalt, meldeUrl: await pushMeldeUrl() });
+      const neu = { ...frisch, nachtraege: frisch.nachtraege.map((x) => (x.id === id ? { ...x, link: { token, status: 'offen', erstelltAm: new Date().toISOString(), ablaufAm: inhalt.ablaufAm } } : x)) };
+      await speichereProjekt(neu);
+      await nachtragLinkSenden(neu, id, 'senden');
+      nachtragSheet(await ladeProjekt(p.id), id);
+    } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
+  });
+  s.querySelectorAll('[data-nt-link]').forEach((b) => b.addEventListener('click', async () => {
+    const art = b.dataset.ntLink;
+    if (art !== 'weg') { await nachtragLinkSenden(p, id, art); return; }
+    if (!(await bestaetigen('Link zurückziehen? Der Kunde kann den Nachtrag dann nicht mehr öffnen.', { ja: 'Zurückziehen' }))) return;
+    try {
+      await links.loesche(n.link.token);
+      const frisch = await ladeProjekt(p.id);
+      await neuLaden({ ...frisch, nachtraege: frisch.nachtraege.map((x) => (x.id === id ? { ...x, link: null } : x)) });
+      toast('Link zurückgezogen', 'ok');
+    } catch (err) { toast(err.message, 'fehler'); }
+  }));
   s.querySelector('#ntp')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -9591,6 +9697,58 @@ async function nachtragSheet(p, id) {
   }));
   const zu = s.closest('.sheet-bg');
   zu.addEventListener('click', (e) => { if (e.target === zu) route(); });
+}
+
+/** Kundenlink zum Nachtrag teilen oder kopieren. */
+async function nachtragLinkSenden(p, id, art) {
+  const n = (p.nachtraege || []).find((x) => x.id === id);
+  if (!n?.link?.token) return;
+  const url = links.url(n.link.token);
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const text = `${briefAnredeText(kunde)}\n\nfür Ihren Auftrag ${p.angebot?.nummer || ''} haben wir ein Nachtragsangebot ${n.nummer} („${n.titel}“) erstellt. Sie können es hier ansehen und direkt online beauftragen:\n${url}\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}`;
+  try {
+    if (art === 'senden' && navigator.share) {
+      try { await navigator.share({ title: `Nachtrag ${n.nummer}`, text }); return; } catch (err) { if (err?.name === 'AbortError') return; }
+    }
+    await navigator.clipboard.writeText(art === 'kopieren' ? url : text);
+    toast(art === 'kopieren' ? 'Link kopiert' : 'Nachricht mit Link kopiert – z. B. in WhatsApp oder eine E-Mail einfügen', 'ok');
+  } catch (err) {
+    if (err?.name !== 'AbortError') toast(`Kopieren nicht möglich. Link: ${url}`, 'fehler');
+  }
+}
+
+/** Bausteine (Material + Zeit) in einen offenen Nachtrag übernehmen. */
+async function nachtragBausteinSheet(p, id) {
+  const [liste, ctx] = await Promise.all([ladeBausteine(), bausteinKontext()]);
+  const s = sheet(`<h3>🧱 Bausteine in den Nachtrag</h3>
+    ${liste.length ? `<input class="eingabe" id="nbs-suche" type="search" placeholder="Suchen …" autocomplete="off">
+      <div class="karte bsi-liste" style="margin-top:10px">${liste.map((b) => {
+        const pr = bausteinPreis(b, ctx);
+        return `<div class="bsi-zeile" data-titel="${esc(`${b.titel} ${b.gruppe || ''}`.toLowerCase())}">
+          <span class="zeile-main"><span class="zeile-titel">${esc(b.titel)}</span><span class="zeile-sub">${esc(formatEuro(pr.gesamt))} / ${esc(b.einheit || 'Stk.')} · ${esc(formatMenge(pr.stunden))} Std.</span></span>
+          <input class="bsi-anzahl" data-anzahl="${esc(b.id)}" inputmode="decimal" value="1" aria-label="Anzahl">
+          <button type="button" class="btn klein-btn" data-nbs="${esc(b.id)}">＋</button>
+        </div>`;
+      }).join('')}</div>
+      <p class="zahl-status" id="nbs-status"></p>`
+      : '<p>Noch keine Bausteine angelegt.</p><a class="btn block" href="#/bausteine">Bausteine anlegen</a>'}
+    <button type="button" class="btn block" id="nbs-fertig" style="margin-top:10px">Fertig</button>`);
+  s.querySelector('#nbs-suche')?.addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    s.querySelectorAll('.bsi-zeile').forEach((z) => { z.hidden = q && !q.split(/\s+/).every((w) => z.dataset.titel.includes(w)); });
+  });
+  s.querySelectorAll('[data-nbs]').forEach((btn) => btn.addEventListener('click', async () => {
+    const b = liste.find((x) => x.id === btn.dataset.nbs);
+    const anzahl = s.querySelector(`[data-anzahl="${CSS.escape(b.id)}"]`).value;
+    btn.disabled = true;
+    try {
+      const neue = positionenAusBaustein(b, anzahl, ctx, { uidFn: uid });
+      const frisch = await ladeProjekt(p.id);
+      await speichereProjekt(aendereNachtrag(frisch, id, (alt) => ({ ...alt, positionen: [...alt.positionen, ...neue] })));
+      s.querySelector('#nbs-status').textContent = `✓ ${b.titel} × ${formatMenge(Number(String(anzahl).replace(',', '.')))} übernommen (${formatEuro(neue.reduce((n, x) => n + x.menge * x.einzelpreis, 0))} netto)`;
+    } catch (err) { toast(err.message, 'fehler'); } finally { btn.disabled = false; }
+  }));
+  s.querySelector('#nbs-fertig').addEventListener('click', async () => nachtragSheet(await ladeProjekt(p.id), id));
 }
 
 // ---------------------------------------------------------------------------
@@ -10765,7 +10923,7 @@ async function abnahmeSheet(p) {
   const kunde = await store.get('kunden', p.kundeId);
   const s = pdfSheet({
     titel: 'Abnahmeprotokoll',
-    untertitel: `vom ${formatDatum(p.abnahme.datum)} · unterschrieben von ${p.abnahme.unterschrift?.name || ''}${p.abnahme.maengel ? ' · mit Mängeln' : ' · ohne Mängel'}`,
+    untertitel: `vom ${formatDatum(p.abnahme.datum)} · unterschrieben von ${p.abnahme.unterschrift?.name || ''}${p.abnahme.maengel ? ' · mit Mängeln' : ' · ohne Mängel'}${p.abnahme.quelle === 'team' ? ` · auf der Baustelle aufgenommen${p.abnahme.von ? ` von ${p.abnahme.von}` : ''}` : ''}`,
     kunde,
     erzeuge: async () => (await import('./pdf.js')).abnahmePdf({ projekt: p, betrieb, kunde }),
     mail: { betreff: `Abnahmeprotokoll ${anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei erhalten Sie das Abnahmeprotokoll vom ${formatDatum(p.abnahme.datum)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
@@ -12596,8 +12754,9 @@ async function renderAuswertung() {
   const lebend = projekte.filter((p) => !p._geloescht);
   const ga = gewinnAuswertung(projekte, { jahr: auswertungJahr, quelleVon: (p) => { const id = herkunftVon(p, lebend); return { id, titel: herkunftTitel(id) }; } });
   const pe = projektErgebnisse(projekte.map((p) => mitBelegEinkaeufen(p, belege)), betrieb, { jahr: auswertungJahr });
-  const max = Math.max(...a.monate.map((m) => m.netto), 1);
   const kundeName = (id) => kundenName(kunden.find((k) => k.id === id)) || '(gelöscht)';
+  const db = deckungsbeitragAuswertung(projekte.map((p) => mitBelegEinkaeufen(p, belege)), betrieb, { jahr: auswertungJahr, kundeName });
+  const max = Math.max(...a.monate.map((m) => m.netto), 1);
   view.innerHTML = `
     ${kopf({ zurueck: '#/profil' })}
     <div class="topbar"><h1 class="h1" style="margin:0">Auswertung</h1>
@@ -12644,6 +12803,24 @@ async function renderAuswertung() {
         <span class="nk-wert"><b class="${x.ergebnis < 0 ? 'nk-minus' : ''}">${esc(formatEuro(x.ergebnis))}</b><span class="marke ${(x.marge ?? 0) < 10 ? 'rot' : (x.marge ?? 0) >= 25 ? 'ok' : 'grau'}">${esc(prozent(x.marge))}</span></span></a>`).join('')}</div>
       <button type="button" class="btn sekundaer block" id="pe-csv" style="margin-top:10px">CSV (Excel)</button>`
       : '<p class="mute">Noch keine berechneten Projekte in diesem Jahr.</p>'}
+    ${(() => {
+      const ampelMarke = (x) => `<span class="marke ${x.ampel === 'rot' ? 'rot' : x.ampel === 'gelb' ? 'warn' : x.ampel === 'gruen' ? 'ok' : 'grau'}">${esc(prozent(x.quote))}</span>`;
+      const gruppe = (liste) => `<div class="karte">${liste.slice(0, 15).map((g) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(g.titel)}</span><span class="zeile-sub">${g.anzahl} Auftr. · Erlös ${esc(formatEuro(g.erloes))}</span></span><span class="nk-wert"><b class="${g.db < 0 ? 'nk-minus' : ''}">${esc(formatEuro(g.db))}</b>${ampelMarke(g)}</span></div>`).join('')}</div>`;
+      const auftraege = (liste) => `<div class="karte">${liste.map((x) => `<a class="zeile" href="#/p/${encodeURIComponent(x.projekt.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(x.projekt))}</span><span class="zeile-sub">${esc(kundeName(x.projekt.kundeId))} · Erlös ${esc(formatEuro(x.erloes))}</span></span><span class="nk-wert"><b class="${x.db < 0 ? 'nk-minus' : ''}">${esc(formatEuro(x.db))}</b>${ampelMarke(x)}</span></a>`).join('')}</div>`;
+      return db.auftraege.length ? `
+    <h2 class="h2" id="deckungsbeitrag">Deckungsbeitrag <small>Erlös − Material − Lohn − Fremdleistungen</small></h2>
+    <div class="kennzahlen">
+      <div><span class="zahl">${esc(formatEuro(db.gesamt.db))}</span><span>Deckungsbeitrag ${esc(String(db.jahr))}</span></div>
+      <div><span class="zahl">${esc(prozent(db.gesamt.quote))}</span><span>DB-Quote</span></div>
+      <div><span class="zahl">${esc(formatEuro(db.gesamt.fremd))}</span><span>Fremdleistungen</span></div>
+    </div>
+    <p class="mute klein">Ampel: rot unter ${AMPEL_GRENZE.rot} %, gelb unter ${AMPEL_GRENZE.gelb} %, grün ab ${AMPEL_GRENZE.gelb} % vom Erlös. Werte aus der Nachkalkulation (Zeiten, Einkäufe, Belege).</p>
+    <div class="label">Je Kunde</div>${gruppe(db.kunden)}
+    <div class="label" style="margin-top:12px">Je Auftragsart</div>${gruppe(db.arten)}
+    <div class="label" style="margin-top:12px">Top ${db.top.length}</div>${auftraege(db.top)}
+    ${db.flop.length ? `<div class="label" style="margin-top:12px">Flop ${db.flop.length} <span class="mute" style="text-transform:none;letter-spacing:0">(schwächster zuerst)</span></div>${auftraege(db.flop)}` : ''}
+    <button type="button" class="btn sekundaer block" id="db-csv" style="margin-top:10px">Deckungsbeiträge als CSV</button>` : '';
+    })()}
     <h2 class="h2">Kalkulation vs. Ist <small>Arbeitsstunden</small></h2>
     ${a.genauigkeit.length ? `
       <p class="mute klein" style="margin-top:-6px">Im Schnitt ${a.mittlereAbweichung > 0 ? `${esc(formatMenge(a.mittlereAbweichung))} % mehr` : a.mittlereAbweichung < 0 ? `${esc(formatMenge(-a.mittlereAbweichung))} % weniger` : 'genau so viel'} Zeit als kalkuliert${Math.abs(a.mittlereAbweichung) >= 15 ? ' – Stundensatz oder Zeitansätze prüfen.' : '.'}</p>
@@ -12675,6 +12852,10 @@ async function renderAuswertung() {
       ...pe.liste.map((x) => [anzeigeTitel(x.projekt), kundenName(kunden.find((k) => k.id === x.projekt.kundeId)) || '', z(x.erloes), z(x.stunden), z(x.lohn), z(x.material), z(x.sonstiges), z(x.kosten), z(x.ergebnis), x.marge === null ? '' : z(x.marge),
         [x.geschaetzt.stunden && 'Stunden', x.geschaetzt.material && 'Material'].filter(Boolean).join('+')].map(zelle).join(';'))];
     try { await plattform.speichere(new Blob(['\ufeff' + zeilen.join('\r\n')], { type: 'text/csv;charset=utf-8' }), `Projektergebnisse_${auswertungJahr}.csv`); } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#db-csv')?.addEventListener('click', async () => {
+    const csv = deckungsbeitragCsv(db, { titel: anzeigeTitel, kundeName });
+    try { await plattform.speichere(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), `Deckungsbeitraege_${auswertungJahr}.csv`); } catch (err) { if (err.code !== 'declined') toast(err.message, 'fehler'); }
   });
   const szf = view.querySelector('#szf');
   const szDaten = () => {
@@ -17822,6 +18003,46 @@ async function renderMaterialanforderungen() {
   }));
 }
 
+/** Materialbedarf vor Baubeginn: Angebot ↔ Lager und Fahrzeuge, Fehlendes als Bestellung. */
+async function materialbedarfSheet(projektId) {
+  const [p, inventar, tafTermine] = await Promise.all([store.get('projekte', projektId), store.list('inventar').catch(() => []), tafel.termine().catch(() => [])]);
+  if (!p) { toast('Projekt nicht gefunden', 'fehler'); return; }
+  const zeilen = materialAbgleich(p, inventar.filter((x) => !x._geloescht));
+  const fehlend = zeilen.filter((z) => z.fehlt > 0);
+  const start = ersterTermin(p, tafTermine, heuteIso());
+  const s = sheet(`
+    <h3>🚚 Material vor Baubeginn</h3>
+    <p class="mute" style="margin-top:-6px">${esc(anzeigeTitel(p))}${start ? ` · erster Termin ${esc(formatDatum(start))}` : ''}</p>
+    <div class="karte" id="mb-liste">${zeilen.map((z) => `<div class="zeile ${z.fehlt > 0 ? '' : 'erledigt'}"><span class="zeile-main">
+      <span class="zeile-titel">${esc(zahlKurz(z.menge))} ${esc(z.einheit)} ${esc(z.bezeichnung)}</span>
+      <span class="zeile-sub">${z.artikel ? `Lager: ${esc(z.artikel.name)} · vorhanden ${esc(zahlKurz(z.vorhanden))}` : 'nicht im Lager geführt'}</span></span>
+      <span class="marke ${z.fehlt > 0 ? 'warn' : 'ok'}">${z.fehlt > 0 ? `fehlt ${esc(zahlKurz(z.fehlt))}` : 'da'}</span></div>`).join('') || '<p class="mute" style="padding:12px">Keine Materialpositionen im Angebot.</p>'}</div>
+    <p class="mute klein">Bestand = Hauptlager plus alle Fahrzeuge. Bereits als besorgt abgehaktes Material zählt nicht. Andere Aufträge, die denselben Bestand brauchen, sind nicht abgezogen.</p>
+    <div class="stack">
+      ${fehlend.length ? `<button type="button" class="btn block" id="mb-bestellen">🛒 ${fehlend.length} Position${fehlend.length === 1 ? '' : 'en'} bestellen</button>` : ''}
+      <button type="button" class="btn sekundaer block" id="mb-ok">✓ Geprüft – alles da oder anders besorgt</button>
+    </div>`);
+  const geprueft = (extra = {}) => speichereProjekt({ ...p, materialbedarf: { geprueftAm: new Date().toISOString(), von: meinName(), ...extra } });
+  s.querySelector('#mb-bestellen')?.addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+      const neu = neueBestellung({ id: uid(), lieferant: 'Großhandel', projektId: p.id, kommission: [anzeigeTitel(p), kundenName(kunde), p.ort].filter(Boolean).join(', '), liefertermin: start && start > heuteIso() ? start : '', positionen: bedarfPositionen(zeilen), quelle: 'materialbedarf', uidFn: uid });
+      await store.put('bestellungen', neu);
+      await geprueft({ bestellungId: neu.id });
+      schliesseSheet();
+      toast('Bestellung angelegt – bitte Lieferant prüfen und absenden', 'ok');
+      bestellungSheet(neu.id);
+    } catch (err) { e.currentTarget.disabled = false; toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#mb-ok').addEventListener('click', async () => {
+    await geprueft();
+    schliesseSheet();
+    toast('Vermerkt', 'ok');
+    route({ scroll: window.scrollY });
+  });
+}
+
 /** Materialanforderung aus einem Fahrzeug bedienen: Bestand dort abbuchen, Anforderung erledigt. */
 async function maFahrzeugSheet(p, a, aendere) {
   inventarAlle = (await store.list('inventar').catch(() => [])).filter((x) => !x._geloescht);
@@ -18050,7 +18271,7 @@ async function merkeAngeboten(punkte, kanal) {
   for (const x of punkte) {
     if (x.ref.anlageId) {
       const k = await store.get('kunden', x.ref.kundeId);
-      if (k) await store.put('kunden', { ...k, anlagen: (k.anlagen || []).map((a) => (a.id === x.ref.anlageId ? { ...a, angebotenAm: am, angebotenPer: kanal } : a)) });
+      if (k) await store.put('kunden', { ...k, anlagen: (k.anlagen || []).map((a) => (a.id === x.ref.anlageId ? (x.ref.garantie ? { ...a, garantieAngebotenAm: am, angebotenPer: kanal } : { ...a, angebotenAm: am, angebotenPer: kanal }) : a)) });
     } else if (x.ref.pruefungId) {
       await store.transaktion([['projekte', x.ref.projektId]], (_b, [p]) => (p ? { schreiben: [['projekte', { ...p, pruefungen: (p.pruefungen || []).map((y) => (y.id === x.ref.pruefungId ? { ...y, angebotenAm: am, angebotenPer: kanal } : y)) }]] } : { wert: 0 }));
     }

@@ -12,6 +12,7 @@ import {
 import { wahlHtml, wahlAusFormular } from './varianten-ansicht.js';
 import { planZeilen } from './zahlungsplan.js';
 import { anhangSeiten } from './texte.js';
+import { nachtragAuftragsText } from './zusatzabnahme.js';
 
 const view = document.getElementById('view');
 const token = decodeURIComponent(location.hash.replace(/^#/, ''));
@@ -93,13 +94,16 @@ async function zeige({ pruefung = '' } = {}) {
   const { betrieb: b, kunde: k, projekt: p, detailgrad } = link;
   const a = p.angebot;
   const pos = p.ergebnis.positionen;
+  // Nachtrag zum Auftrag: gleiche Seite, eigene Wörter
+  const nt = link.nachtrag || null;
+  const W = nt ? 'Nachtrag' : 'Angebot';
   const sum = summen(pos, b);
   const fristAbgelaufen = a.gueltigBis && a.gueltigBis < heuteIso();
   const verbraucher = !k?.firma;
   // Ältere Links ohne Angabe: Widerruf für Privatkunden wie bisher, keine AGB
   const zeigeWiderruf = link.anhaenge ? !!link.anhaenge.widerruf : verbraucher;
   const zeigeAgb = !!link.anhaenge?.agb;
-  document.title = `Angebot ${a.nummer} – ${b.firmenname || ''}`;
+  document.title = `${W} ${a.nummer} – ${b.firmenname || ''}`;
   const logo = /^data:image\/(png|jpe?g|webp|svg\+xml);base64,/.test(b.logoDataUrl || '') ? `<img class="kunde-logo" src="${b.logoDataUrl}" alt="${esc(b.firmenname)}">` : `<div class="kunde-firma">${esc(b.firmenname)}</div>`;
   const nummern = new Map();
   gruppiere(pos).forEach((g, gi) => g.positionen.forEach(({ pos: ps }, i) => nummern.set(ps.id, `${gi + 1}.${i + 1}`)));
@@ -135,25 +139,26 @@ async function zeige({ pruefung = '' } = {}) {
           ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
         </div>`).join('')}`).join('');
   const status = link.status === 'angenommen'
-    ? `<div class="zahl-status ok"><span>✓ Auftrag erteilt</span><b>${esc(link.antwort?.name || '')}, ${esc(formatDatum(link.antwort?.datum))}</b></div>
-       <p class="mute">Vielen Dank für Ihren Auftrag! ${esc(b.firmenname || 'Wir')} meldet sich bei Ihnen zur Terminabstimmung.</p>
+    ? `<div class="zahl-status ok"><span>✓ ${nt ? 'Nachtrag beauftragt' : 'Auftrag erteilt'}</span><b>${esc(link.antwort?.name || '')}, ${esc(formatDatum(link.antwort?.datum))}</b></div>
+       <p class="mute">${nt ? `Vielen Dank! Die Leistungen werden zusätzlich zum Auftrag ${esc(nt.zuAngebot)} ausgeführt und mit der Schlussrechnung abgerechnet.` : `Vielen Dank für Ihren Auftrag! ${esc(b.firmenname || 'Wir')} meldet sich bei Ihnen zur Terminabstimmung.`}</p>
        ${anzahlungHtml(link, { pruefung })}`
     : link.status === 'abgelehnt'
-      ? '<div class="zahl-status"><span>Angebot abgelehnt</span><b>Danke für Ihre Rückmeldung</b></div>'
+      ? `<div class="zahl-status"><span>${W} abgelehnt</span><b>Danke für Ihre Rückmeldung</b></div>`
       : fristAbgelaufen
         ? `<div class="zahl-status warn"><span>Angebotsfrist abgelaufen</span><b>${esc(formatDatum(a.gueltigBis))}</b></div>
            <p class="mute">Bitte sprechen Sie uns kurz an – wir prüfen gern, ob das Angebot noch gilt.</p>`
         : `<div class="stack">
-             <button type="button" class="btn block" id="annehmen">✍ Angebot annehmen</button>
+             <button type="button" class="btn block" id="annehmen">✍ ${nt ? 'Nachtrag beauftragen' : 'Angebot annehmen'}</button>
              <button type="button" class="btn sekundaer block" id="ablehnen">Ablehnen</button>
            </div>
-           <p class="mute klein">Mit „Angebot annehmen“ unterschreiben Sie auf dem Bildschirm und erteilen den Auftrag verbindlich zu den Bedingungen dieses Angebots.</p>
+           <p class="mute klein">${nt ? `Mit „Nachtrag beauftragen“ unterschreiben Sie auf dem Bildschirm und beauftragen diese Leistungen verbindlich zusätzlich zum Auftrag ${esc(nt.zuAngebot)}.` : 'Mit „Angebot annehmen“ unterschreiben Sie auf dem Bildschirm und erteilen den Auftrag verbindlich zu den Bedingungen dieses Angebots.'}</p>
            ${zeigeWiderruf && b.widerrufText ? `<details class="mehr-felder"><summary>Widerrufsbelehrung</summary><p class="text klein" style="white-space:pre-line">${esc(b.widerrufText)}</p></details>` : ''}
            ${zeigeAgb && b.agbText ? `<details class="mehr-felder"><summary>Allgemeine Geschäftsbedingungen</summary><p class="text klein" style="white-space:pre-line">${esc(b.agbText)}</p></details>` : ''}`;
   view.innerHTML = `
     <header class="kunde-kopf">${logo}</header>
-    <p class="mute" style="margin-bottom:2px">Angebot für ${esc(kundenName(k))}</p>
-    <h1 class="h1">Angebot ${esc(a.nummer)}</h1>
+    <p class="mute" style="margin-bottom:2px">${W} für ${esc(kundenName(k))}</p>
+    <h1 class="h1">${W} ${esc(a.nummer)}</h1>
+    ${nt ? `<p class="text">Zusätzliche Leistungen zu Ihrem Auftrag ${esc(nt.zuAngebot)}${nt.zuDatum ? ` vom ${esc(formatDatum(nt.zuDatum))}` : ''}.${nt.grund ? `<br><span class="mute">${esc(nt.grund)}</span>` : ''}</p>` : ''}
     <p class="mute" style="margin-top:-6px">vom ${esc(formatDatum(a.datum))}${a.gueltigBis ? ` · gültig bis ${esc(formatDatum(a.gueltigBis))}` : ''}</p>
     ${p.ergebnis.betreff ? `<h2 class="h2">${esc(p.ergebnis.betreff)}</h2>` : ''}
     ${p.ort ? `<p class="text">📍 ${esc(p.ort)}</p>` : ''}
@@ -163,11 +168,11 @@ async function zeige({ pruefung = '' } = {}) {
       <form id="wahl">${wahlTeil}</form>` : ''}
     ${gewaehlt.length ? `<p class="mute klein">Von Ihnen gewählt: ${gewaehlt.map((id) => pos.find((x) => x.id === id)).filter(Boolean).map((x) => esc(x.bezeichnung)).join(', ')}</p>` : ''}
     <div class="summen" id="summen">${summenHtml(gewaehlt)}</div>
-    <button type="button" class="btn sekundaer block" id="pdf" style="margin:16px 0 22px">📄 Angebot als PDF</button>
+    <button type="button" class="btn sekundaer block" id="pdf" style="margin:16px 0 22px">📄 ${W} als PDF</button>
     ${status}
     ${b.telefon || b.email ? `<div class="chip-reihe" style="margin-top:18px">
       ${b.telefon ? `<a class="chip" href="tel:${esc(String(b.telefon).replace(/[^\d+]/g, ''))}">📞 ${esc(b.telefon)}</a>` : ''}
-      ${b.email ? `<a class="chip" href="mailto:${esc(b.email)}?subject=${encodeURIComponent(`Angebot ${a.nummer}`)}">✉️ E-Mail</a>` : ''}
+      ${b.email ? `<a class="chip" href="mailto:${esc(b.email)}?subject=${encodeURIComponent(`${W} ${a.nummer}`)}">✉️ E-Mail</a>` : ''}
     </div>` : ''}
     ${fusszeile(b)}`;
 
@@ -178,7 +183,18 @@ async function zeige({ pruefung = '' } = {}) {
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
-      const { angebotPdf } = await import('./pdf.js');
+      const { angebotPdf, nachtragPdf } = await import('./pdf.js');
+      const fertig = (r) => {
+        const url = URL.createObjectURL(r.blob);
+        const el = Object.assign(document.createElement('a'), { href: url, download: r.dateiname });
+        document.body.appendChild(el); el.click(); el.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      };
+      if (nt) {
+        const beleg = { id: nt.id, nummer: a.nummer, datum: a.datum, titel: nt.titel, grund: nt.grund, positionen: pos, status: link.status === 'angenommen' ? 'angenommen' : 'offen', unterschrift: link.status === 'angenommen' ? link.antwort : null };
+        fertig(await nachtragPdf({ projekt: { ...p, angebot: { nummer: nt.zuAngebot, datum: nt.zuDatum } }, betrieb: b, kunde: k, beleg }));
+        return;
+      }
       const projekt = link.status === 'angenommen' ? { ...p, angebot: { ...a, unterschrift: link.antwort, positionen: pos, wahl: gewaehlt } } : p;
       const { blob, dateiname } = await angebotPdf({
         projekt, betrieb: b, kunde: k, detailgrad, schlusstext: b.angebotSchlusstext || '',
@@ -195,8 +211,8 @@ async function zeige({ pruefung = '' } = {}) {
   view.querySelector('#annehmen')?.addEventListener('click', async () => {
     const wahl = aktuelleWahl();
     let text;
-    try { text = auftragsText(p, b, wahl); } catch (err) { toast(err.message, 'fehler'); return; }
-    const u = await unterschreibenLassen({ titel: 'Auftrag erteilen', text, name: personName(k), ort: p.ort || k?.ort || '' });
+    try { text = nt ? nachtragAuftragsText(link, b) : auftragsText(p, b, wahl); } catch (err) { toast(err.message, 'fehler'); return; }
+    const u = await unterschreibenLassen({ titel: nt ? 'Nachtrag beauftragen' : 'Auftrag erteilen', text, name: personName(k), ort: p.ort || k?.ort || '' });
     if (!u) return;
     try {
       await links.antworte(token, 'angenommen', wahl.length ? { ...u, wahl } : u, { meldeUrl: link.meldeUrl });
@@ -232,12 +248,12 @@ async function zeige({ pruefung = '' } = {}) {
 
   view.querySelector('#ablehnen')?.addEventListener('click', () => {
     const s = sheet(`
-      <h3>Angebot ablehnen</h3>
+      <h3>${W} ablehnen</h3>
       <p class="mute" style="margin-top:-8px">Schade! Ein kurzer Hinweis hilft uns, besser zu werden (freiwillig).</p>
       <form id="af">
         <label class="feld"><span>Grund (optional)</span><textarea name="grund" rows="3" maxlength="1000" placeholder="z. B. zu teuer, Termin passt nicht, anderes Angebot gewählt"></textarea></label>
         <label class="feld"><span>Ihr Name (optional)</span><input name="name" maxlength="100" value="${esc(personName(k))}"></label>
-        <button class="btn gefahr block" type="submit">Angebot ablehnen</button>
+        <button class="btn gefahr block" type="submit">${W} ablehnen</button>
       </form>`);
     s.querySelector('#af').addEventListener('submit', async (e) => {
       e.preventDefault();

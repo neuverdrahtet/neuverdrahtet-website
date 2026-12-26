@@ -1,4 +1,5 @@
 // Angebot und Rechnung als PDF (jsPDF + AutoTable, lokal unter vendor/).
+import { abnahmePunkte } from './zusatzabnahme.js';
 import {
   dauerMinuten, zeitStunden,
   gruppiere, summen, formatEuro, formatDatum, formatMenge, positionsBetrag,
@@ -999,11 +1000,22 @@ export async function abnahmePdf({ projekt, betrieb, kunde }) {
   doc.setFontSize(10).setTextColor(0);
   const absatz = (t) => { const z = doc.splitTextToSize(t, BREITE); doc.text(z, RAND, y); y += z.length * 4.8 + 4; };
   absatz(`Die vertraglich vereinbarten Leistungen wurden am ${formatDatum(ab.datum)} gemeinsam besichtigt. Der Auftraggeber nimmt die Leistungen ${ab.maengel ? 'unter dem Vorbehalt der unten aufgeführten Mängel' : 'ohne Vorbehalt'} ab.`);
+  // Checkliste aus der Mitarbeiter-App
+  const punkte = abnahmePunkte(ab);
+  if (punkte.length) {
+    doc.setFont('helvetica', 'bold').text('Geprüft bei der Abnahme', RAND, y);
+    y += 5;
+    doc.setFont('helvetica', 'normal');
+    punkte.forEach((x) => { doc.text(`${x.ok ? '[x]' : '[ ]'}  ${x.text}`, RAND, y); y += 5; });
+    y += 3;
+  }
   doc.setFont('helvetica', 'bold').text('Festgestellte Mängel / Restarbeiten', RAND, y);
   y += 5;
   doc.setFont('helvetica', 'normal');
   absatz(ab.maengel || 'Keine.');
   if (ab.maengel && ab.frist) absatz(`Der Auftragnehmer beseitigt die genannten Mängel bis zum ${formatDatum(ab.frist)}.`);
+  if (ab.bemerkung) absatz(`Bemerkung: ${ab.bemerkung}`);
+  if (ab.quelle === 'team' && ab.von) absatz(`Aufgenommen auf der Baustelle von ${ab.von}.`);
   absatz('Mit der Abnahme beginnt die Gewährleistungsfrist. Die Gefahr geht auf den Auftraggeber über.');
   if (y > 230) { doc.addPage(); y = 30; }
   y += 6;
