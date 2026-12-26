@@ -977,7 +977,9 @@ export async function morgenLauf(env, { fetchFn = fetch, jetzt = new Date() } = 
 }
 
 /** Zweiter Cron (Sonntagabend, ABEND_CRON): nur der Wochenplan für die neue Woche. */
-export const ABEND_CRON = '0 17 * * 0';
+export const ABEND_CRON = '0 17 * * SUN';
+/** Erkennt den Sonntagabend-Lauf, egal ob Cloudflare den Wochentag als SUN, 1, 0 oder 7 meldet. */
+export const istAbendCron = (cron) => /^0 17 \* \* (SUN|1|0|7)$/i.test(String(cron || '').trim());
 export async function abendLauf(env, { fetchFn = fetch, jetzt = new Date() } = {}) {
   const dienst = pushDienst(env, { fetchFn });
   if (!dienst || !env.GEMEINSAMER_BESTAND) return { gesendet: 0 };
@@ -987,5 +989,5 @@ export async function abendLauf(env, { fetchFn = fetch, jetzt = new Date() } = {
 
 export default {
   fetch: (request, env) => handle(request, env),
-  scheduled: (event, env, ctx) => ctx.waitUntil((event?.cron === ABEND_CRON ? abendLauf(env) : morgenLauf(env)).catch((err) => console.warn('Push-Lauf:', err?.message || err))),
+  scheduled: (event, env, ctx) => ctx.waitUntil((istAbendCron(event?.cron) ? abendLauf(env) : morgenLauf(env)).catch((err) => console.warn('Push-Lauf:', err?.message || err))),
 };

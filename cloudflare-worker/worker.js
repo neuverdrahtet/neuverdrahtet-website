@@ -181,7 +181,7 @@
  *   gleichzeitig scharf geschaltet werden sollen.
  */
 
-import { handle as handleBergerKiApi, morgenLauf as bergerKiMorgenLauf, abendLauf as bergerKiAbendLauf, ABEND_CRON as BERGER_KI_ABEND_CRON } from './berger-ki/worker.js';
+import { handle as handleBergerKiApi, morgenLauf as bergerKiMorgenLauf, abendLauf as bergerKiAbendLauf, istAbendCron as bergerKiIstAbendCron } from './berger-ki/worker.js';
 import { rollenPruefung, bergerKiRolle } from './berger-ki/zugang.js';
 
 const DEFAULT_ALLOWED_ORIGINS = [
@@ -7056,7 +7056,7 @@ export default {
   async scheduled(event, env, ctx) {
     // Zweiter Trigger (Sonntag 17:00 UTC = 18 Uhr Winterzeit / 19 Uhr Sommerzeit):
     // NUR der Berger-KI-Wochenplan, alles andere läuft weiter allein im 05:00-Trigger.
-    if (event?.cron === BERGER_KI_ABEND_CRON) {
+    if (bergerKiIstAbendCron(event?.cron)) {
       ctx.waitUntil(runBergerKiAbend(env));
       return;
     }
