@@ -6,6 +6,7 @@
 import { tagebuchEintrag, mitTagebuch, mangel, checklistePunkte, hakeCheckliste, akteEintrag, kundenName, anzeigeTitel } from './logik.js';
 import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
 import { regiebericht } from './regie.js';
+import { materialAusNotiz, anforderung } from './materialanforderung.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
 import { raumbuchFuerBaustelle, hakeRaumbuch, PRAEFIX as RB_PRAEFIX } from './raumbuch.js';
@@ -137,6 +138,9 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
           const r = regiebericht(m.daten, { id: m.id, quelle: 'team', erstelltVon: m.name || '', jetzt: m.am });
           p = { ...p, regieberichte: [...(p.regieberichte || []), r] };
         }
+      } else if (m.art === 'notiz' && materialAusNotiz(m.daten.text)) {
+        // Materialanforderung: eigene Liste im Projekt statt Notiz
+        if (!(p.materialanforderungen || []).some((x) => x.id === m.id)) p = { ...p, materialanforderungen: [...(p.materialanforderungen || []), anforderung(m, materialAusNotiz(m.daten.text))] };
       } else if (m.art === 'notiz') {
         akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
       } else continue;

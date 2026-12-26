@@ -1,0 +1,50 @@
+// Materialanforderungen von der Baustelle: Monteure sagen oder tippen
+// „Material: 3 Rollen NYM 3x1,5“. Die Mitarbeiter-App schickt das als Notiz
+// mit festem Anfang (Meldungsarten bleiben unverändert), das Büro legt daraus
+// einen Eintrag in projekt.materialanforderungen an und kann ihn bestellen.
+
+export const MATERIAL_PRAEFIX = '📦 Material: ';
+export const ANFORDERUNG_STATUS = { offen: 'Offen', bestellt: 'Bestellt', erledigt: 'Erledigt' };
+
+const zahlText = (n) => String(n).replace('.', ',');
+
+/** Text der Notiz (immer deutsch, damit das Büro ihn erkennt). */
+export function materialText({ menge, einheit, artikel }) {
+  return `${MATERIAL_PRAEFIX}${zahlText(menge)} ${einheit} ${artikel}`.slice(0, 500);
+}
+
+/** Notiztext → { menge, einheit, artikel } oder null. */
+export function materialAusNotiz(text) {
+  const t = String(text || '');
+  if (!t.startsWith(MATERIAL_PRAEFIX)) return null;
+  const m = t.slice(MATERIAL_PRAEFIX.length).trim().match(/^(\d+(?:[.,]\d+)?)\s+(\S+)\s+(.+)$/s);
+  if (!m) return null;
+  const menge = Number(m[1].replace(',', '.'));
+  return menge > 0 ? { menge, einheit: m[2].slice(0, 12), artikel: m[3].trim().slice(0, 200) } : null;
+}
+
+/** Eintrag fürs Projekt aus einer Meldung. */
+export function anforderung(m, mat) {
+  return { id: String(m.id), menge: mat.menge, einheit: mat.einheit, artikel: mat.artikel, von: String(m.name || '').slice(0, 80), am: String(m.am || ''), status: 'offen' };
+}
+
+/** Alle Anforderungen über Projekte: [{ projekt, a }], offene zuerst, dann neueste. */
+export function anforderungen(projekte = [], { nurOffen = false } = {}) {
+  const rang = { offen: 0, bestellt: 1, erledigt: 2 };
+  return projekte.filter((p) => !p._geloescht)
+    .flatMap((p) => (p.materialanforderungen || []).map((a) => ({ projekt: p, a })))
+    .filter((x) => !nurOffen || x.a.status === 'offen')
+    .sort((x, y) => (rang[x.a.status] ?? 3) - (rang[y.a.status] ?? 3) || String(y.a.am).localeCompare(String(x.a.am)));
+}
+
+/** Status ändern (gibt neues Projekt zurück). */
+export function mitStatus(projekt, ids, status, extra = {}) {
+  const set = new Set(ids);
+  return { ...projekt, materialanforderungen: (projekt.materialanforderungen || []).map((a) => (set.has(a.id) ? { ...a, status, ...extra } : a)) };
+}
+
+/** Bestellpositionen aus den offenen Anforderungen eines Projekts. */
+export function bestellPositionen(projekt) {
+  return (projekt.materialanforderungen || []).filter((a) => a.status === 'offen')
+    .map((a) => ({ bezeichnung: a.artikel, menge: a.menge, einheit: a.einheit }));
+}
