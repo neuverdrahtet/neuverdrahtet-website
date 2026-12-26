@@ -347,3 +347,16 @@ export function lagerCsv(inventar) {
     .map((x) => [x.artikelnummer, x.name, x.lagerort, zahlDe(x.bestand, 3).replace(/,?0+$/, '') || '0', x.einheit, x.mindestbestand === '' ? '' : String(x.mindestbestand).replace('.', ','), zahlDe(x.ek), x.ek === '' ? '' : zahlDe((Number(x.bestand) || 0) * (Number(x.ek) || 0)), x.lieferant]);
   return `\ufeff${[kopf, ...zeilen].map((r) => r.map(csvFeld).join(';')).join('\r\n')}\r\n`;
 }
+
+/**
+ * Rückgabe von der Baustelle (Zugang ins Lager oder Fahrzeug) als Gutschrift
+ * in der Nachkalkulation: negativer Materialeinkauf zum EK.
+ */
+export function rueckgabeAlsGutschrift(artikel, buchung) {
+  const ek = Number(artikel.ek) || 0;
+  if (!(ek > 0) || buchung.art !== 'zugang') return null;
+  return {
+    id: `rueck-${buchung.id}`, datum: buchung.datum, art: 'material', lieferant: 'Lager (Rückgabe)',
+    text: `↩️ Rückgabe ${String(buchung.menge).replace('.', ',')} ${artikel.einheit} ${artikel.name}`.slice(0, 300), betrag: -cent(buchung.menge * ek),
+  };
+}

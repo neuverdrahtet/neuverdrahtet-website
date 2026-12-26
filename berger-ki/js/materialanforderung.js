@@ -68,3 +68,37 @@ export function passendeArtikel(lager = [], artikelText = '', fahrzeugId = '') {
     .sort((a, b) => b.treffer - a.treffer || imWagen(b.x) - imWagen(a.x) || String(a.x.name).localeCompare(String(b.x.name), 'de'))
     .map(({ x, treffer }) => ({ ...x, treffer, imFahrzeug: imWagen(x) }));
 }
+
+// ---------------------------------------------------------------------------
+// Restmaterial: Monteure melden übrig gebliebenes Material („Rest: 2 Rollen
+// NYM“) als Notiz mit festem Anfang; das Büro bucht es ins Lager oder
+// Fahrzeug zurück und entlastet die Nachkalkulation des Auftrags.
+// ---------------------------------------------------------------------------
+export const REST_PRAEFIX = '↩️ Rest: ';
+export const REST_STATUS = { offen: 'Offen', gebucht: 'Zurückgebucht', verworfen: 'Verworfen' };
+
+export function restText({ menge, einheit, artikel }) {
+  return `${REST_PRAEFIX}${zahlText(menge)} ${einheit} ${artikel}`.slice(0, 500);
+}
+
+export function restAusNotiz(text) {
+  const t = String(text || '');
+  if (!t.startsWith(REST_PRAEFIX)) return null;
+  return materialAusNotiz(MATERIAL_PRAEFIX + t.slice(REST_PRAEFIX.length));
+}
+
+/** Eintrag fürs Projekt (projekt.restmaterial) aus einer Meldung. */
+export function restEintrag(m, mat) {
+  return { id: String(m.id), menge: mat.menge, einheit: mat.einheit, artikel: mat.artikel, von: String(m.name || '').slice(0, 80), am: String(m.am || ''), status: 'offen' };
+}
+
+/** Offene Restmeldungen über alle Projekte: [{ projekt, r }], neueste zuerst. */
+export function offeneReste(projekte = []) {
+  return projekte.filter((p) => !p._geloescht)
+    .flatMap((p) => (p.restmaterial || []).filter((r) => r.status === 'offen').map((r) => ({ projekt: p, r })))
+    .sort((x, y) => String(y.r.am).localeCompare(String(x.r.am)));
+}
+
+export function mitRestStatus(projekt, id, status, extra = {}) {
+  return { ...projekt, restmaterial: (projekt.restmaterial || []).map((r) => (r.id === id ? { ...r, status, ...extra } : r)) };
+}

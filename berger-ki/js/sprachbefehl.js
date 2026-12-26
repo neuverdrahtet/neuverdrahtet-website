@@ -21,6 +21,7 @@ const WORTE = {
     notiz: ['notiz', 'notieren', 'merken', 'info'],
     mangel: ['mangel', 'mängel', 'maengel', 'problem', 'schaden', 'fehler'],
     material: ['material', 'bestellen', 'bestellung', 'brauche', 'wir brauchen', 'es fehlt', 'fehlt'],
+    rest: ['restmaterial', 'rest', 'übrig', 'uebrig', 'zurück ins lager', 'zurück'],
     tagebuch: ['tagebuch', 'bautagebuch', 'heute gemacht', 'heute erledigt'],
     foto: ['foto', 'bild', 'kamera', 'fotografieren'],
     termin: ['nächster termin', 'naechster termin', 'nächsten termin', 'mein termin', 'meine termine', 'wo muss ich hin', 'wohin muss ich', 'wo geht es hin'],
@@ -31,42 +32,49 @@ const WORTE = {
   },
   en: {
     notiz: ['note', 'info'], mangel: ['defect', 'problem', 'fault', 'damage'], material: ['material', 'materials', 'order', 'we need', 'need'],
+    rest: ['leftover', 'left over', 'return to stock', 'return'],
     tagebuch: ['diary', 'site diary', 'log', 'done today', 'today done'], foto: ['photo', 'picture', 'camera'],
     termin: ['next appointment', 'next job', 'where is my next', 'where do i go'],
     stopp: ['finish', 'finished', 'stop', 'clock out', 'end', 'done for today'], start: ['start', 'begin', 'clock in'], pause: ['break'], fuell: ['time', 'work', 'now', 'i', 'at', 'on', 'the'],
   },
   pl: {
     notiz: ['notatka', 'notuj', 'zanotuj', 'info'], mangel: ['usterka', 'problem', 'wada', 'uszkodzenie', 'błąd'], material: ['materiał', 'material', 'potrzebujemy', 'potrzebuję', 'brakuje', 'zamów'],
+    rest: ['resztki', 'reszta', 'zostało', 'zwrot'],
     tagebuch: ['dziennik budowy', 'dziennik', 'dzisiaj zrobione', 'zrobione dzisiaj'], foto: ['zdjęcie', 'foto', 'aparat'],
     termin: ['następny termin', 'gdzie jest mój następny', 'następne zlecenie', 'dokąd jadę'],
     stopp: ['koniec', 'fajrant', 'stop', 'kończę', 'zakończ'], start: ['start', 'zaczynam', 'rozpocznij', 'początek', 'zacznij'], pause: ['przerwa', 'przerwy'], fuell: ['czas', 'pracy', 'praca', 'teraz', 'na', 'w', 'u', 'budowa'],
   },
   ro: {
     notiz: ['notă', 'nota', 'notiță', 'info'], mangel: ['defect', 'problemă', 'problema', 'deteriorare', 'eroare'], material: ['material', 'materiale', 'avem nevoie', 'am nevoie', 'lipsește', 'comandă'],
+    rest: ['rest', 'a rămas', 'au rămas', 'retur'],
     tagebuch: ['jurnal de șantier', 'jurnal', 'azi am făcut'], foto: ['poză', 'poza', 'fotografie', 'foto', 'cameră'],
     termin: ['următoarea programare', 'următorul termen', 'unde e următoarea', 'unde merg'],
     stopp: ['gata', 'stop', 'termin', 'sfârșit', 'final'], start: ['start', 'încep', 'pornește', 'începe'], pause: ['pauză', 'pauza'], fuell: ['timp', 'lucru', 'lucrul', 'acum', 'la', 'pe', 'șantier'],
   },
   tr: {
     notiz: ['not', 'bilgi'], mangel: ['arıza', 'ariza', 'sorun', 'problem', 'hasar', 'hata', 'kusur'], material: ['malzeme', 'ihtiyacım var', 'lazım', 'gerekli', 'eksik', 'sipariş'],
+    rest: ['artan', 'kalan', 'iade'],
     tagebuch: ['şantiye günlüğü', 'günlük', 'bugün yapılan'], foto: ['fotoğraf', 'foto', 'resim', 'kamera'],
     termin: ['sonraki randevu', 'bir sonraki iş', 'sonraki termin', 'nereye gidiyorum'],
     stopp: ['bitir', 'bitti', 'paydos', 'dur', 'stop', 'mesai bitti'], start: ['başla', 'başlat', 'başlıyorum', 'start'], pause: ['mola'], fuell: ['zaman', 'iş', 'şimdi', 'de', 'da', 'şantiye'],
   },
   ru: {
     notiz: ['заметка', 'записать', 'запиши', 'инфо'], mangel: ['дефект', 'проблема', 'неисправность', 'повреждение', 'ошибка'], material: ['материал', 'материалы', 'нужно', 'нужен', 'нужны', 'не хватает', 'заказать'],
+    rest: ['остаток', 'осталось', 'возврат'],
     tagebuch: ['журнал', 'дневник', 'сегодня сделано'], foto: ['фото', 'фотография', 'снимок', 'камера'],
     termin: ['следующий термин', 'следующий выезд', 'следующая встреча', 'куда дальше', 'где следующий'],
     stopp: ['конец', 'стоп', 'закончить', 'заканчиваю', 'хватит'], start: ['старт', 'начать', 'начинаю', 'начало'], pause: ['перерыв'], fuell: ['время', 'работа', 'работу', 'сейчас', 'на', 'в', 'у', 'объект'],
   },
   uk: {
     notiz: ['нотатка', 'записати', 'запиши', 'інфо'], mangel: ['дефект', 'проблема', 'несправність', 'пошкодження', 'помилка'], material: ['матеріал', 'матеріали', 'потрібно', 'потрібен', 'потрібні', 'не вистачає', 'замовити'],
+    rest: ['залишок', 'залишилось', 'повернення'],
     tagebuch: ['журнал', 'щоденник', 'сьогодні зроблено'], foto: ['фото', 'фотографія', 'знімок', 'камера'],
     termin: ['наступний термін', 'наступний виїзд', 'наступна зустріч', 'куди далі', 'де наступний'],
     stopp: ['кінець', 'стоп', 'закінчити', 'закінчую', 'досить'], start: ['старт', 'почати', 'починаю', 'початок'], pause: ['перерва'], fuell: ['час', 'робота', 'роботу', 'зараз', 'на', 'в', 'у', 'об’єкт'],
   },
   hr: {
     notiz: ['bilješka', 'biljeska', 'zabilježi', 'info'], mangel: ['kvar', 'problem', 'greška', 'greska', 'oštećenje', 'nedostatak'], material: ['materijal', 'trebamo', 'trebam', 'fali', 'nedostaje', 'naruči'],
+    rest: ['ostatak', 'ostalo', 'povrat'],
     tagebuch: ['građevinski dnevnik', 'dnevnik', 'danas napravljeno'], foto: ['fotografija', 'slika', 'foto', 'kamera'],
     termin: ['sljedeći termin', 'slijedeći termin', 'sljedeći posao', 'gdje je sljedeći', 'kamo idem'],
     stopp: ['kraj', 'stop', 'gotovo', 'završi', 'završavam', 'fajrunt'], start: ['start', 'počni', 'počinjem', 'početak'], pause: ['pauza', 'pauze'], fuell: ['vrijeme', 'posao', 'rad', 'sada', 'na', 'u', 'kod', 'gradilište'],
@@ -148,7 +156,7 @@ export function materialAus(text) {
 /**
  * Befehl erkennen. Rückgabe { art, … } mit art:
  *  start (projektId|null, taetigkeit), stopp (pause|null), notiz/mangel/tagebuch (text),
- *  material (menge, einheit, artikel), foto, termin, unbekannt.
+ *  material / rest (menge, einheit, artikel), foto, termin, unbekannt.
  * Freie Texte tragen `sprache`, wenn die App nicht auf Deutsch läuft (das Büro übersetzt).
  */
 export function befehlAus(roh, { baustellen = [], sprache = 'de' } = {}) {
@@ -163,6 +171,11 @@ export function befehlAus(roh, { baustellen = [], sprache = 'de' } = {}) {
   if (x !== null) return x ? mitSprache({ art: 'notiz', text: x }) : { art: 'unbekannt' };
   x = amAnfang(text, w.mangel);
   if (x !== null) return x ? mitSprache({ art: 'mangel', text: x }) : { art: 'unbekannt' };
+  x = amAnfang(text, w.rest);
+  if (x !== null) {
+    const mat = materialAus(x);
+    return mat ? mitSprache({ art: 'rest', ...mat, text: x }) : { art: 'unbekannt' };
+  }
   x = amAnfang(text, w.material);
   if (x !== null) {
     const mat = materialAus(x);
@@ -212,6 +225,7 @@ export function befehlBeschreibung(b) {
   if (b.art === 'mangel') return `Mangel melden: ${b.text}`;
   if (b.art === 'tagebuch') return `Bautagebuch: ${b.text}`;
   if (b.art === 'material') return `Material anfordern: ${String(b.menge).replace('.', ',')} ${b.einheit} ${b.artikel}`;
+  if (b.art === 'rest') return `Restmaterial melden: ${String(b.menge).replace('.', ',')} ${b.einheit} ${b.artikel}`;
   if (b.art === 'foto') return 'Foto aufnehmen';
   if (b.art === 'termin') return 'Nächster Termin';
   return 'Nicht verstanden';
