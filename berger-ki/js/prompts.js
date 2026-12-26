@@ -309,7 +309,17 @@ export function normalisiereSpalten(r, { felder = [], spalten = 0 } = {}) {
 // ---- Belegtexte übersetzen (Angebot/Rechnung auf Englisch) ----
 export const UEBERSETZEN_MAX = 150;
 
-export function uebersetzungSystem() {
+/** Zielsprache: 'en' für Belege an Kunden, 'de' für Meldungen der Monteure ans Büro. */
+export function uebersetzungSystem(ziel = 'en') {
+  if (ziel === 'de') {
+    return `Du übersetzt kurze Meldungen von Monteuren eines deutschen Elektro-/Handwerksbetriebs von der Baustelle ins Deutsche für das Büro (Notizen, Mängel, Materialwünsche, Bautagebuch). Die Texte sind oft per Spracheingabe diktiert, in Polnisch, Rumänisch, Türkisch, Russisch, Ukrainisch, Kroatisch, Englisch oder einer anderen Sprache.
+
+Regeln:
+- Kurz und sachlich, mit den in Deutschland üblichen Fachbegriffen (z. B. "bezpiecznik różnicowoprądowy" = "FI-Schutzschalter", "puszka" = "Dose", "kabel" = "Leitung").
+- Typen, Hersteller, Artikelnummern, Querschnitte und Maße unverändert lassen (z. B. NYM-J 3x1,5).
+- Nichts hinzufügen, nichts weglassen. Ist ein Text schon Deutsch, gib ihn unverändert zurück.
+- Gib genau so viele Texte zurück, wie du bekommst, in derselben Reihenfolge. Leere Texte bleiben leer.`;
+  }
   return `Du übersetzt Texte aus Angeboten und Rechnungen eines deutschen Handwerksbetriebs (Elektro, Sanitär, Heizung, Bau) ins Englische für Kunden, die kein Deutsch sprechen.
 
 Regeln:

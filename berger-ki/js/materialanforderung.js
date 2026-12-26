@@ -4,7 +4,7 @@
 // einen Eintrag in projekt.materialanforderungen an und kann ihn bestellen.
 
 export const MATERIAL_PRAEFIX = '📦 Material: ';
-export const ANFORDERUNG_STATUS = { offen: 'Offen', bestellt: 'Bestellt', erledigt: 'Erledigt' };
+export const ANFORDERUNG_STATUS = { offen: 'Offen', bestellt: 'Bestellt', geliefert: 'Geliefert', erledigt: 'Erledigt' };
 
 const zahlText = (n) => String(n).replace('.', ',');
 
@@ -30,7 +30,7 @@ export function anforderung(m, mat) {
 
 /** Alle Anforderungen über Projekte: [{ projekt, a }], offene zuerst, dann neueste. */
 export function anforderungen(projekte = [], { nurOffen = false } = {}) {
-  const rang = { offen: 0, bestellt: 1, erledigt: 2 };
+  const rang = { offen: 0, bestellt: 1, geliefert: 2, erledigt: 3 };
   return projekte.filter((p) => !p._geloescht)
     .flatMap((p) => (p.materialanforderungen || []).map((a) => ({ projekt: p, a })))
     .filter((x) => !nurOffen || x.a.status === 'offen')
@@ -47,4 +47,24 @@ export function mitStatus(projekt, ids, status, extra = {}) {
 export function bestellPositionen(projekt) {
   return (projekt.materialanforderungen || []).filter((a) => a.status === 'offen')
     .map((a) => ({ bezeichnung: a.artikel, menge: a.menge, einheit: a.einheit }));
+}
+
+/** Für das Baustellenblatt (Mitarbeiter-App): die letzten 30, ohne Bestell-Interna. */
+export function anforderungenFuerTeam(projekt) {
+  return (projekt.materialanforderungen || []).slice(-30).map((a) => ({ id: a.id, menge: a.menge, einheit: a.einheit, artikel: a.artikel, von: a.von || '', status: a.status, am: a.am || '' }));
+}
+
+const woerter = (t) => String(t || '').toLowerCase().replace(/[(),;]/g, ' ').replace(/(\d),(\d)/g, '$1.$2').split(/\s+/).filter((w) => w.length > 1);
+
+/**
+ * Lagerartikel nach Ähnlichkeit zum angeforderten Text sortiert (passendster
+ * zuerst); bei gleichem Treffer der mit mehr Bestand im Fahrzeug.
+ */
+export function passendeArtikel(lager = [], artikelText = '', fahrzeugId = '') {
+  const such = new Set(woerter(artikelText));
+  const imWagen = (x) => Number(x.fahrzeugBestand?.[fahrzeugId]) || 0;
+  return lager.filter((x) => x.art === 'lager' && !x._geloescht && !x.ausgemustert)
+    .map((x) => ({ x, treffer: woerter(`${x.name} ${x.artikelnummer || ''}`).filter((w) => such.has(w)).length }))
+    .sort((a, b) => b.treffer - a.treffer || imWagen(b.x) - imWagen(a.x) || String(a.x.name).localeCompare(String(b.x.name), 'de'))
+    .map(({ x, treffer }) => ({ ...x, treffer, imFahrzeug: imWagen(x) }));
 }

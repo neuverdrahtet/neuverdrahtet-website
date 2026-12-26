@@ -115,3 +115,82 @@ export function hausakte(schluessel, { kunden = [], projekte = [], akte = [] } =
     kundeVon: (id) => kundeNach.get(id) || null,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Hauspass (PDF) und fällige Prüfungen je Haus
+// ---------------------------------------------------------------------------
+const plusTage = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const ANGEBOT_PAUSE = 60; // so lange nach einem Anschreiben nicht noch einmal vorschlagen
+
+/** Daten für den Hauspass: Anlagen, Prüfungen, nächste Termine, Aufträge. */
+export function hauspassDaten(h, { heute, typName = (t) => t, titel = (p) => p.titel || 'Auftrag' } = {}) {
+  const anlagen = h.anlagen.filter(({ anlage: a }) => a.aktiv !== false).map(({ anlage: a }) => ({
+    typ: typName(a.typ), bezeichnung: a.bezeichnung || '', standort: a.standort || '',
+    geraet: [a.hersteller, a.modell].filter(Boolean).join(' '), seriennummer: a.seriennummer || '',
+    inbetrieb: a.inbetrieb || '', naechste: a.naechste || '',
+  }));
+  const pruefungen = h.protokolle.filter((x) => x.art === 'pruefung' && x.abgeschlossen)
+    .map((x) => ({ titel: x.titel, datum: x.datum, naechste: x.naechste, auftrag: titel(x.projekt) }));
+  // nächste Termine: je Anlage und je geprüfter Anlage die jüngste Prüfung
+  const neueste = new Map();
+  for (const x of [...pruefungen].reverse()) neueste.set(x.titel, x); // protokolle sind neueste zuerst
+  const termine = [
+    ...anlagen.filter((a) => a.naechste).map((a) => ({ was: [a.typ, a.bezeichnung].filter(Boolean).join(' – '), datum: a.naechste })),
+    ...[...neueste.values()].filter((x) => x.naechste).map((x) => ({ was: x.titel.replace(/^Prüfprotokoll /, ''), datum: x.naechste })),
+  ].map((t) => ({ ...t, ueberfaellig: !!heute && t.datum < heute })).sort((a, b) => a.datum.localeCompare(b.datum));
+  const arbeiten = [...h.projekte].reverse().map((p) => ({
+    datum: String(p.rechnung?.datum || p.angebot?.datum || p.erstelltAm || '').slice(0, 10),
+    titel: titel(p), status: p.status || '',
+  }));
+  return { adresse: h.adresse, anlagen, pruefungen, termine, arbeiten };
+}
+
+/**
+ * Was in einem Haus bald zur Prüfung ansteht (bis `tage` voraus oder
+ * überfällig), mit Empfänger fürs Anschreiben: bei Anlagen deren Kunde, bei
+ * Prüfprotokollen der Auftraggeber des Auftrags (z. B. die Hausverwaltung).
+ * Kürzlich angeschriebene Punkte (angebotenAm) bleiben eine Zeit lang weg.
+ */
+export function faelligImHaus(h, { heute, tage = 60, typName = (t) => t } = {}) {
+  const bis = plusTage(heute, tage);
+  const ruhe = (am) => am && plusTage(String(am).slice(0, 10), ANGEBOT_PAUSE) > heute;
+  const punkte = [];
+  for (const { anlage: a, kunde } of h.anlagen) {
+    if (a.aktiv === false || !a.naechste || a.naechste > bis || ruhe(a.angebotenAm)) continue;
+    punkte.push({ art: 'anlage', titel: [typName(a.typ), a.bezeichnung].filter(Boolean).join(' – '), naechste: a.naechste, kunde, ref: { kundeId: kunde.id, anlageId: a.id } });
+  }
+  const gesehen = new Set();
+  for (const x of h.protokolle.filter((y) => y.art === 'pruefung' && y.abgeschlossen)) {
+    if (gesehen.has(x.titel)) continue; // nur die jüngste Prüfung je Anlage
+    gesehen.add(x.titel);
+    const pr = (x.projekt.pruefungen || []).find((y) => y.id === x.id);
+    if (!x.naechste || x.naechste > bis || ruhe(pr?.angebotenAm)) continue;
+    const kunde = h.kundeVon(x.projekt.kundeId) || h.kunden[0] || null;
+    if (!kunde) continue;
+    punkte.push({ art: 'pruefung', titel: x.titel.replace(/^Prüfprotokoll /, ''), naechste: x.naechste, kunde, ref: { projektId: x.projekt.id, pruefungId: x.id } });
+  }
+  return punkte.map((p) => ({ ...p, ueberfaellig: p.naechste < heute })).sort((a, b) => a.naechste.localeCompare(b.naechste));
+}
+
+/** Anschreiben je Empfänger: Punkte nach Kunde gruppiert. */
+export function nachEmpfaenger(punkte = []) {
+  const m = new Map();
+  for (const p of punkte) {
+    if (!m.has(p.kunde.id)) m.set(p.kunde.id, { kunde: p.kunde, punkte: [] });
+    m.get(p.kunde.id).punkte.push(p);
+  }
+  return [...m.values()];
+}
+
+const datumDe = (iso) => (iso ? iso.split('-').reverse().join('.') : '');
+
+/** Mailentwurf: Prüfung/Wartung anbieten (wird vor dem Senden angezeigt). */
+export function pruefAngebotMail({ kunde = {}, punkte = [], adresse = '', betrieb = {} }) {
+  const name = ['Herr', 'Frau'].includes(kunde.anrede) ? `${kunde.anrede} ${kunde.nachname || ''}`.trim() : [kunde.vorname, kunde.nachname].filter(Boolean).join(' ');
+  const anrede = kunde.nachname && name ? `Guten Tag ${name}` : 'Guten Tag';
+  const zeilen = punkte.map((p) => `- ${p.titel}: ${p.ueberfaellig ? 'war fällig am' : 'fällig am'} ${datumDe(p.naechste)}`).join('\n');
+  return {
+    betreff: `Anstehende Prüfung${punkte.length > 1 ? 'en' : ''} – ${adresse}`,
+    text: `${anrede},\n\nfür das Objekt ${adresse} stehen laut unseren Unterlagen folgende Termine an:\n\n${zeilen}\n\nGern übernehmen wir das für Sie. Antworten Sie einfach auf diese E-Mail mit zwei, drei passenden Terminen${betrieb.telefon ? ` oder rufen Sie uns an: ${betrieb.telefon}` : ''} – auf Wunsch schicken wir vorab ein Angebot.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}`.trim(),
+  };
+}

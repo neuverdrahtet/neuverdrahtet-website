@@ -16,8 +16,8 @@ import { markiereFoto } from './markieren.js';
 import { online, istAusstehend, istNetzFehler } from './offline.js';
 import { pushMelde, oeffnePushEinstellungen, morgenAbgleich, budgetZeitMelden } from './push.js';
 import { morgenPlanMitarbeiter } from './start.js';
-import { befehlAus, befehlBeschreibung } from './sprachbefehl.js';
-import { materialText } from './materialanforderung.js';
+import { befehlAus, befehlBeschreibung, BEISPIELE, naechsterTermin as naechsterTerminAlle } from './sprachbefehl.js';
+import { materialText, ANFORDERUNG_STATUS as MA_STATUS } from './materialanforderung.js';
 import { plattform } from './plattform.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, CHAT_SAMMLUNG } from './chat.js';
 import { oeffneChat } from './chat-ansicht.js';
@@ -28,7 +28,7 @@ import { ankunftUm, unterwegsText, telefonRoh } from './kundeninfo.js';
 import { whatsappNummer } from './bewertung.js';
 import { regieFormular } from './regie-ansicht.js';
 import { regieStunden } from './regie.js';
-import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl } from './sprache.js';
+import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl, gebiet } from './sprache.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
   wochenStart, plusTageIso, kalenderwoche, freigabeId, zeitkonto,
@@ -199,10 +199,47 @@ function bindeStempel({ view, nutzer, maId, name = '', laufend, baustellen, zeit
  * Sprachbefehl: ansagen (oder tippen), Vorschau prüfen, ausführen.
  * Zeit starten/beenden, Notiz, Mangel, Material – ohne KI, auf Deutsch.
  */
+/** „Morgen 08:00 · Bad Müller · Ringstr. 5, Essen“ in der App-Sprache. */
+function sbTerminText({ baustelle: b, termin: t }) {
+  const heute = heuteIso();
+  const morgen = new Date(Date.now() + 86400000);
+  const m = `${morgen.getFullYear()}-${String(morgen.getMonth() + 1).padStart(2, '0')}-${String(morgen.getDate()).padStart(2, '0')}`;
+  const tag = t.datum === heute ? tx('Heute') : t.datum === m ? tx('Morgen') : `${wochentag(t.datum)} ${formatDatum(t.datum)}`;
+  const k = b.kunde;
+  const adresse = b.ort || [k?.strasse, [k?.plz, k?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  return [`${tag}${t.von ? ` ${t.von}` : ''}`, b.titel, adresse].filter(Boolean).join(' · ');
+}
+
+/** Vorschau des erkannten Befehls in der App-Sprache (feste Teile übersetzt, Inhalt wie gesagt). */
+function sbBeschreibung(b) {
+  if (sprache() === 'de') return befehlBeschreibung(b);
+  const zahlText = (n) => String(n).replace('.', ',');
+  if (b.art === 'start') return b.titel ? `${tx('Zeit starten')}: ${b.titel}` : b.taetigkeit ? `${tx('Zeit starten')}: ${tx(b.taetigkeit)}` : `${tx('Zeit starten')} (${tx('ohne Baustelle')})`;
+  if (b.art === 'stopp') return b.pause !== null ? `${tx('Zeit beenden')}, ${b.pause} ${tx('Minuten Pause')}` : `${tx('Zeit beenden')} (${tx('gesetzliche Mindestpause')})`;
+  if (b.art === 'notiz') return `${tx('Notiz ans Büro')}: ${b.text}`;
+  if (b.art === 'mangel') return `${tx('Mangel melden')}: ${b.text}`;
+  if (b.art === 'tagebuch') return `${tx('Bautagebuch')}: ${b.text}`;
+  if (b.art === 'material') return `${tx('Material anfordern')}: ${zahlText(b.menge)} ${b.einheit} ${b.artikel}`;
+  if (b.art === 'foto') return tx('Foto aufnehmen');
+  if (b.art === 'termin') return tx('Nächster Termin');
+  return tx(befehlBeschreibung(b));
+}
+
+/** Text vorlesen (Sprachausgabe des Geräts), sonst nur anzeigen. */
+function vorlesen(text) {
+  try {
+    if (!('speechSynthesis' in window)) { toast(text); return; }
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.replace(/ · /g, '. '));
+    u.lang = gebiet();
+    speechSynthesis.speak(u);
+  } catch { toast(text); }
+}
+
 function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hier, neu }) {
-  const beispiele = ['Zeit starten Baustelle Müller', 'Feierabend, 30 Minuten Pause', 'Notiz: Dose im Flur fehlt', 'Material: 3 Rollen NYM 3x1,5', 'Mangel: FI löst aus'];
+  const beispiele = BEISPIELE[sprache()] || BEISPIELE.de;
   const s = sheet(`<h3>🎙️ ${esc(tx('Sprachbefehl'))}</h3>
-    <p class="mute klein" style="margin-top:-8px">${esc(tx('Auf Deutsch ansagen, z. B.:'))} ${beispiele.map((b) => `„${esc(b)}“`).join(' · ')}</p>
+    <p class="mute klein" style="margin-top:-8px">${esc(tx(sprache() === 'de' ? 'Auf Deutsch ansagen, z. B.:' : 'In deiner Sprache oder auf Deutsch ansagen, z. B.:'))} ${beispiele.map((b) => `„${esc(b)}“`).join(' · ')}</p>
     <button type="button" class="btn block sb-mic" id="sb-mic" hidden>🎙️ ${esc(tx('Jetzt sprechen'))}</button>
     <label class="feld"><span>${esc(tx('Erkannt (zum Korrigieren antippen)'))}</span><textarea id="sb-text" rows="2" placeholder="${esc(beispiele[0])}"></textarea></label>
     <p class="sb-vorschau" id="sb-vorschau" aria-live="polite"></p>
@@ -212,18 +249,25 @@ function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hi
   const ok = s.querySelector('#sb-ok');
   const mic = s.querySelector('#sb-mic');
   let befehl = { art: 'unbekannt' };
+  let termin = null;
   const ziel = () => (befehl.projektId || hier || laufend?.projektId || '');
   const zeige = () => {
-    befehl = befehlAus(feld.value, { baustellen });
-    const braucht = ['notiz', 'mangel', 'material'].includes(befehl.art);
+    befehl = befehlAus(feld.value, { baustellen, sprache: sprache() });
+    const braucht = ['notiz', 'mangel', 'material', 'tagebuch', 'foto'].includes(befehl.art);
     const b = baustellen.find((x) => x.id === ziel());
     let warn = '';
     if (befehl.art === 'stopp' && !laufend) warn = tx('Es läuft keine Zeit.');
     if (befehl.art === 'start' && laufend && laufend.projektId === (befehl.projektId || '')) warn = tx('Deine Zeit läuft schon – erst stoppen.');
     if (braucht && !b) warn = tx('Für welche Baustelle? Bitte auf der Baustelle öffnen oder die Zeit dort starten.');
     vorschau.className = `sb-vorschau ${befehl.art === 'unbekannt' || warn ? 'warn' : 'ok'}`;
+    if (befehl.art === 'termin') {
+      termin = naechsterTerminAlle(baustellen);
+      if (!termin) warn = tx('Keine Termine geplant.');
+    }
+    ok.textContent = befehl.art === 'termin' ? `🔊 ${tx('Vorlesen')}` : befehl.art === 'foto' ? `📷 ${tx('Foto aufnehmen')}` : tx('Ausführen');
     vorschau.textContent = !feld.value.trim() ? '' : befehl.art === 'unbekannt' ? tx('Nicht verstanden – bitte anders sagen oder tippen.')
-      : `${tx(befehlBeschreibung(befehl))}${braucht && b ? ` · ${b.titel}` : ''}${befehl.art === 'start' && laufend && !warn ? ` (${tx('vorherige Zeit wird beendet')})` : ''}${warn ? ` – ${warn}` : ''}`;
+      : befehl.art === 'termin' && termin ? sbTerminText(termin)
+      : `${sbBeschreibung(befehl)}${braucht && b ? ` · ${b.titel}` : ''}${befehl.art === 'start' && laufend && !warn ? ` (${tx('vorherige Zeit wird beendet')})` : ''}${warn ? ` – ${warn}` : ''}`;
     ok.disabled = !feld.value.trim() || befehl.art === 'unbekannt' || !!warn;
   };
   feld.addEventListener('input', zeige);
@@ -240,6 +284,7 @@ function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hi
       d.starte({
         zwischen: (z) => { if (z) { feld.value = z; zeige(); } },
         fertig: (f) => { feld.value = f; zeige(); d.stoppe(); },
+        lang: gebiet(),
         ende: (fehler) => {
           aktiv = false;
           mic.classList.remove('aktiv');
@@ -251,6 +296,16 @@ function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hi
     mic.click();
   }).catch(() => {});
   ok.addEventListener('click', async () => {
+    if (befehl.art === 'termin') { vorlesen(sbTerminText(termin)); return; }
+    if (befehl.art === 'foto') {
+      // Kamera der Baustelle öffnen (Tipp gilt als Bedienung, darum direkt hier)
+      const b = baustellen.find((x) => x.id === ziel());
+      schliesseSheet();
+      const eingabe = document.getElementById('foto');
+      if (eingabe && hier === b.id) eingabe.click();
+      else { sessionStorage.setItem('kk-foto-auf', b.id); location.hash = `#/b/${encodeURIComponent(b.id)}`; }
+      return;
+    }
     ok.disabled = true;
     try {
       if (befehl.art === 'start') {
@@ -265,9 +320,10 @@ function sprachbefehlSheet({ nutzer, maId, name, laufend, baustellen, zeiten, hi
         if (fertig) { await store.put('zeiten', fertig); budgetZeitMelden(fertig.projektId, fertig.dauerMinuten); toast(tx('Gespeichert: {dauer}', { dauer: std(fertig.dauerMinuten) }), 'ok'); } else { await store.remove('zeiten', laufend.id); toast(tx('Unter einer Minute – nicht gespeichert')); }
       } else {
         const b = baustellen.find((x) => x.id === ziel());
-        const art = befehl.art === 'mangel' ? 'mangel' : 'notiz';
+        const art = befehl.art === 'mangel' ? 'mangel' : befehl.art === 'tagebuch' ? 'tagebuch' : 'notiz';
         const text = befehl.art === 'material' ? materialText(befehl) : befehl.text;
-        const m = meldung({ id: uid(), projektId: b.id, mitarbeiterId: maId, uid: nutzer.uid, name, art, daten: { text } });
+        const daten = art === 'tagebuch' ? { datum: heuteIso(), arbeiten: text, sprache: befehl.sprache } : { text, sprache: befehl.sprache };
+        const m = meldung({ id: uid(), projektId: b.id, mitarbeiterId: maId, uid: nutzer.uid, name, art, daten });
         await store.put('meldungen', m);
         pushMelde('meldung', meldungPush(m, { titel: b.titel, text: meldungKurz(m, b) }));
         toast(online() ? tx('Ans Büro gemeldet') : tx('{text} – wird gesendet, sobald wieder Netz da ist', { text: tx('Gespeichert') }), 'ok');
@@ -551,6 +607,10 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     ${maengelOffen.length ? `<div class="karte">${maengelOffen.map((m) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(m.text)}</span><span class="zeile-sub">${esc([m.ort, m.frist ? tx('bis {datum}', { datum: formatDatum(m.frist) }) : ''].filter(Boolean).join(' · '))}</span></span>
       ${erledigtGemeldet.has(m.id) ? `<span class="mute klein">✓ ${esc(tx('gemeldet'))}</span>` : `<button type="button" class="btn klein sekundaer" data-erledigt="${esc(m.id)}">${esc(tx('Erledigt'))}</button>`}</div>`).join('')}</div>` : `<p class="mute">${esc(tx('Keine offenen Mängel.'))}</p>`}
 
+    ${(b.material || []).length ? `<h2 class="h2">📦 ${esc(tx('Material angefordert'))}</h2>
+      <div class="karte">${[...b.material].reverse().slice(0, 15).map((a) => `<div class="zeile ma-team"><span class="zeile-main"><span class="zeile-titel">${esc(`${String(a.menge).replace('.', ',')} ${a.einheit} ${a.artikel}`)}</span><span class="zeile-sub">${esc([a.von, a.am ? formatDatum(a.am.slice(0, 10)) : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="marke ${a.status === 'geliefert' ? 'ok' : a.status === 'erledigt' ? 'grau' : a.status === 'bestellt' ? '' : 'warn'}">${esc(tx(MA_STATUS[a.status] || a.status))}</span></div>`).join('')}</div>` : ''}
+
     <h2 class="h2">${esc(tx('Bautagebuch'))}</h2>
     ${(b.tagebuch || []).length ? `<div class="karte">${[...b.tagebuch].reverse().slice(0, 10).map((e) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(formatDatum(e.datum))}</span><span class="zeile-sub">${esc(e.arbeiten)}${e.besonderheiten ? ` · ${esc(e.besonderheiten)}` : ''}</span></span></div>`).join('')}</div>` : `<p class="mute">${esc(tx('Noch keine Einträge.'))}</p>`}`;
 
@@ -637,6 +697,12 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   });
   view.querySelector('#notiz').addEventListener('click', () => formular(tx('Notiz ans Büro'), `
     <label class="feld"><span>${esc(tx('Notiz'))}</span><textarea name="text" rows="4" required placeholder="${esc(tx('z. B. Material fehlt, Kunde wünscht zusätzlich …'))}"></textarea></label>`, 'notiz', (d) => d));
+  // Sprachbefehl „Foto“ von einer anderen Seite: Knopf hervorheben (die Kamera öffnet nur ein Tipp)
+  if (sessionStorage.getItem('kk-foto-auf') === id) {
+    sessionStorage.removeItem('kk-foto-auf');
+    const knopf = view.querySelector('#foto')?.closest('label');
+    if (knopf) { knopf.classList.add('puls'); knopf.scrollIntoView({ block: 'center' }); toast(tx('Tippe auf „Foto aufnehmen“')); }
+  }
   view.querySelector('#foto').addEventListener('change', async (e) => {
     const datei = e.target.files?.[0];
     e.target.value = '';

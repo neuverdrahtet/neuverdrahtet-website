@@ -42,16 +42,16 @@ export const plattform = {
     }
   },
 
-  /** Spracheingabe: null oder { starte({zwischen, fertig, ende}), stoppe() }. */
+  /** Spracheingabe: null oder { starte({zwischen, fertig, ende, lang}), stoppe() }. */
   async diktat() {
     if (diktatObjekt !== undefined) return diktatObjekt;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { diktatObjekt = null; return null; }
     let rec = null;
     diktatObjekt = {
-      starte({ zwischen, fertig, ende }) {
+      starte({ zwischen, fertig, ende, lang = 'de-DE' }) {
         rec = new SR();
-        rec.lang = 'de-DE';
+        rec.lang = lang;
         rec.continuous = true;
         rec.interimResults = true;
         let fehler = null;

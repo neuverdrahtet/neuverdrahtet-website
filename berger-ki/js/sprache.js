@@ -56,4 +56,6 @@ export function wochentag(iso) {
 }
 
 /** Zahl mit Tausenderpunkt nach Sprache. */
+/** BCP-47-Gebietsschema der App-Sprache (Spracheingabe, Vorlesen). */
+export const gebiet = () => LOCALE[aktiv] || 'de-DE';
 export const zahl = (n) => Number(n || 0).toLocaleString(LOCALE[aktiv] || 'de-DE');

@@ -55,8 +55,8 @@ import { TERMIN_ARTEN, freieSlots, slotsPruefen, terminLinkInhalt, reservierteSl
 import { werkora, lexware } from './anbindung.js';
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
 import { THEMEN, themaLesen, themaSetzen, themaStart } from './thema.js';
-import { ANFORDERUNG_STATUS, anforderungen, mitStatus, bestellPositionen } from './materialanforderung.js';
-import { hausakten, hausakte, adresseSchluessel, projektSchluessel } from './hausakte.js';
+import { ANFORDERUNG_STATUS, anforderungen, mitStatus, bestellPositionen, passendeArtikel } from './materialanforderung.js';
+import { hausakten, hausakte, adresseSchluessel, projektSchluessel, hauspassDaten, faelligImHaus, nachEmpfaenger, pruefAngebotMail } from './hausakte.js';
 import { stundenBudgets, stundenBudget, budgetText, budgetWaechter } from './budget.js';
 import { wochenbericht, wochenPush, vorwoche } from './wochenbericht.js';
 import { produktivAuswertung, zielAusBetrieb, ZEIT_ARTEN, zeitArt, stundenAus } from './produktiv.js';
@@ -141,7 +141,7 @@ import {
   bauzeitenplan, vorgang as bzVorgang, berechne as bzBerechne, zeitachse as bzZeitachse, kw as bzKw, verschiebe as bzVerschiebe, fortschritt as bzFortschritt,
   freieTage as bzFrei, naechsterArbeitstag, ausVorlage as bzAusVorlage, VORLAGEN as BZ_VORLAGEN, tafelDaten as bzTafelDaten, heuteImPlan as bzHeute,
 } from './bauzeitenplan.js';
-import { istMitarbeiterRolle, stempelQrUrl, baustelleAusProjekt, meldungenAnwenden, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
+import { istMitarbeiterRolle, stempelQrUrl, baustelleAusProjekt, meldungenAnwenden, zuUebersetzen, mitUebersetzung, meldung as baustelleMeldung, meldungPush, einplanungPush } from './baustelle.js';
 import {
   leseDateien, katalogPakete, lieferantDatensatz, baueIndex, suche as katalogSuche, besterTreffer, positionAusArtikel, katalogAufKalkulation, einheit as dnEinheit, ohneKatalog, normalisiere as normalisiereSuche,
   einkaufspreis, verkaufspreis, ausZeile, bestellListe, bestellText, bestellCsv, dekodiere, artikelNachNr, artikelFuerMaterial,
@@ -2611,12 +2611,34 @@ async function veroeffentlicheBaustelle(p) {
 
 let meldungenGeholt = 0;
 /** Holt Meldungen von der Baustelle und trägt sie in die Projekte ein (höchstens alle 30 s). */
+/** Meldungen in der App-Sprache des Monteurs (Sprachbefehl) per KI ins Deutsche übersetzen. */
+async function meldungenUebersetzen(meldungen) {
+  const offen = meldungen.filter((m) => zuUebersetzen(m).length);
+  if (!offen.length) return meldungen;
+  const texte = offen.flatMap((m) => zuUebersetzen(m).map(([, t]) => t));
+  let werte = null;
+  try {
+    const r = [];
+    for (let i = 0; i < texte.length; i += 100) r.push(...(await ki.uebersetzen({ texte: texte.slice(i, i + 100), ziel: 'de' })).texte);
+    werte = r;
+  } catch (err) { console.warn('Übersetzen:', err?.message || err); }
+  let k = 0;
+  const neu = new Map(offen.map((m) => {
+    const n = zuUebersetzen(m).length;
+    const teil = werte ? werte.slice(k, k + n) : null;
+    k += n;
+    return [m.id, mitUebersetzung(m, teil)];
+  }));
+  return meldungen.map((m) => neu.get(m.id) || m);
+}
+
 async function holeMeldungen({ sofort = false } = {}) {
   if (!teamZugangMoeglich() || (!sofort && Date.now() - meldungenGeholt < 30000)) return 0;
   meldungenGeholt = Date.now();
   let meldungen;
   try { meldungen = await store.list('meldungen'); } catch (err) { console.warn('Meldungen:', err?.message); return 0; }
   if (!meldungen.length) return 0;
+  meldungen = await meldungenUebersetzen(meldungen);
   let gesamt = 0;
   const proProjekt = new Map();
   for (const m of meldungen) proProjekt.set(m.projektId, [...(proProjekt.get(m.projektId) || []), m]);
@@ -8194,8 +8216,20 @@ function wareneingangSheet(b) {
         const p = await store.get('projekte', b.projektId).catch(() => null);
         if (p) await speichereProjekt({ ...p, materialAbgehakt: { ...(p.materialAbgehakt || {}), ...Object.fromEntries(r.fertigePosIds.map((x) => [x, true])) } });
       }
+      // Materialanforderungen dieser Bestellung: komplett geliefert → Monteure benachrichtigen
+      let matGeliefert = 0;
+      if (b.projektId && bestellStatus(r.bestellung) === 'geliefert') {
+        const p = await store.get('projekte', b.projektId).catch(() => null);
+        const ids = (p?.materialanforderungen || []).filter((a) => a.bestellungId === b.id && a.status === 'bestellt').map((a) => a.id);
+        if (ids.length) {
+          const neuP = await speichereProjekt(mitStatus(p, ids, 'geliefert', { geliefertAm: d.datum }));
+          matGeliefert = ids.length;
+          const liste = (neuP.materialanforderungen || []).filter((a) => ids.includes(a.id)).map((a) => `${zahlKurz(a.menge)} ${a.einheit} ${a.artikel}`);
+          if ((p.mitarbeiterIds || []).length && teamZugangMoeglich()) pushMelde('material', { titel: `📦 Material ist da: ${anzeigeTitel(p)}`, text: liste.join(', ').slice(0, 200), url: `#/b/${encodeURIComponent(p.id)}`, mitarbeiterIds: p.mitarbeiterIds });
+        }
+      }
       schliesseSheet();
-      toast(`Wareneingang gebucht${lagerZugaenge ? ` · ${lagerZugaenge} Lagerartikel aufgefüllt` : ''}${r.fertigePosIds.length ? ' · Materialliste abgehakt' : ''}${r.ueberlieferung.length ? ' · Achtung: mehr geliefert als bestellt' : ''}`, r.ueberlieferung.length ? 'fehler' : 'ok');
+      toast(`Wareneingang gebucht${lagerZugaenge ? ` · ${lagerZugaenge} Lagerartikel aufgefüllt` : ''}${r.fertigePosIds.length ? ' · Materialliste abgehakt' : ''}${matGeliefert ? ' · Monteure benachrichtigt' : ''}${r.ueberlieferung.length ? ' · Achtung: mehr geliefert als bestellt' : ''}`, r.ueberlieferung.length ? 'fehler' : 'ok');
       route();
     } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
   });
@@ -17533,20 +17567,28 @@ async function renderMaterialanforderungen() {
     return `<div class="karte ma-gruppe" data-ma-projekt="${esc(p.id)}">
       <a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc(p.ort || '')}</span></span><span class="pfeil">›</span></a>
       ${g.map(({ a }) => `<div class="zeile ma-zeile ma-${esc(a.status)}"><span class="aufgabe-icon" aria-hidden="true">📦</span>
-        <span class="zeile-main"><span class="zeile-titel">${esc(`${zahlKurz(a.menge)} ${a.einheit} ${a.artikel}`)}</span><span class="zeile-sub">${esc([a.von, a.am ? formatDatum(a.am.slice(0, 10)) : '', a.status !== 'offen' ? ANFORDERUNG_STATUS[a.status] : ''].filter(Boolean).join(' · '))}</span></span>
-        ${a.status === 'offen' ? `<button type="button" class="btn klein sekundaer" data-ma-erledigt="${esc(a.id)}" data-p="${esc(p.id)}">✓ Erledigt</button>` : a.bestellungId ? `<button type="button" class="btn klein sekundaer" data-ma-best="${esc(a.bestellungId)}">Bestellung</button>` : ''}</div>`).join('')}
+        <span class="zeile-main"><span class="zeile-titel">${esc(`${zahlKurz(a.menge)} ${a.einheit} ${a.artikel}`)}</span><span class="zeile-sub">${esc([a.von, a.am ? formatDatum(a.am.slice(0, 10)) : '', a.status !== 'offen' ? ANFORDERUNG_STATUS[a.status] : '', a.ausFahrzeug ? `aus ${a.ausFahrzeug}` : ''].filter(Boolean).join(' · '))}</span></span>
+        ${a.status === 'offen' ? `<button type="button" class="btn klein sekundaer" data-ma-fz="${esc(a.id)}" data-p="${esc(p.id)}" title="Aus einem Fahrzeug genommen">🚐</button> <button type="button" class="btn klein sekundaer" data-ma-erledigt="${esc(a.id)}" data-p="${esc(p.id)}">✓ Erledigt</button>` : a.bestellungId ? `<button type="button" class="btn klein sekundaer" data-ma-best="${esc(a.bestellungId)}">Bestellung</button>` : ''}</div>`).join('')}
       ${nOffen ? `<button type="button" class="btn block" data-ma-bestellen="${esc(p.id)}" style="margin-top:8px">🚚 ${nOffen === 1 ? 'In Bestellung übernehmen' : `${nOffen} Positionen in Bestellung übernehmen`}</button>` : ''}</div>`;
   }).join('') : `<div class="leer"><div class="leer-icon">📦</div><p>${maAlle ? 'Noch keine Materialanforderungen.' : 'Keine offenen Materialanforderungen.'}</p></div>`}
     <p class="mute klein" style="margin-top:8px">„Erledigt“ heißt: aus dem Lager oder Fahrzeug genommen bzw. anders besorgt. „In Bestellung übernehmen“ legt eine Bestellung mit Kommission an, die du dann prüfst und an den Großhandel schickst.</p>`;
   view.querySelectorAll('[data-ma]').forEach((b) => b.addEventListener('click', () => { maAlle = b.dataset.ma === '1'; route(); }));
   const aendere = async (projektId, fn) => {
     await store.transaktion([['projekte', projektId]], (_b, [p]) => (p ? { schreiben: [['projekte', { ...fn(p), geaendertAm: new Date().toISOString(), geaendertVon: meinName() }]] } : { wert: 0 }));
+    // Stand auch in der Mitarbeiter-App zeigen
+    const neu = await store.get('projekte', projektId).catch(() => null);
+    if (neu) await veroeffentlicheBaustelle(neu).catch(() => {});
   };
   view.querySelectorAll('[data-ma-erledigt]').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true;
     try { await aendere(b.dataset.p, (p) => mitStatus(p, [b.dataset.maErledigt], 'erledigt', { erledigtAm: heuteIso() })); toast('Erledigt', 'ok'); route(); } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
   }));
   view.querySelectorAll('[data-ma-best]').forEach((b) => b.addEventListener('click', () => bestellungSheet(b.dataset.maBest)));
+  view.querySelectorAll('[data-ma-fz]').forEach((b) => b.addEventListener('click', async () => {
+    const p = await store.get('projekte', b.dataset.p);
+    const a = (p?.materialanforderungen || []).find((x) => x.id === b.dataset.maFz);
+    if (p && a) maFahrzeugSheet(p, a, aendere);
+  }));
   view.querySelectorAll('[data-ma-bestellen]').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true;
     try {
@@ -17561,6 +17603,51 @@ async function renderMaterialanforderungen() {
       bestellungSheet(neu.id);
     } catch (err) { b.disabled = false; toast(err.message, 'fehler'); }
   }));
+}
+
+/** Materialanforderung aus einem Fahrzeug bedienen: Bestand dort abbuchen, Anforderung erledigt. */
+async function maFahrzeugSheet(p, a, aendere) {
+  inventarAlle = (await store.list('inventar').catch(() => [])).filter((x) => !x._geloescht);
+  const fahrzeuge = fahrzeugeAktiv();
+  if (!fahrzeuge.length) { toast('Noch kein Fahrzeug im Inventar angelegt.', 'fehler'); return; }
+  const maId = p.mitarbeiterIds?.[0];
+  const start = fahrzeuge.find((f) => f.standort?.typ === 'mitarbeiter' && f.standort.id === maId) || fahrzeuge[0];
+  const optionen = (fzId) => passendeArtikel(inventarAlle, a.artikel, fzId).slice(0, 200).map((x, i) => `<option value="${esc(x.id)}" ${i === 0 && x.treffer ? 'selected' : ''}>${esc(x.name)} · ${esc(mengeText(x.imFahrzeug))} ${esc(x.einheit)} im Fahrzeug</option>`).join('');
+  const s = sheet(`
+    <h3>🚐 Aus Fahrzeug genommen</h3>
+    <p class="mute klein" style="margin-top:-8px">${esc(`${zahlKurz(a.menge)} ${a.einheit} ${a.artikel}`)} für ${esc(anzeigeTitel(p))}. Die Menge wird im Fahrzeuglager abgebucht; mit EK zählt sie in der Nachkalkulation.</p>
+    <form id="mafz">
+      <label class="feld"><span>Fahrzeug</span><select name="fz">${fahrzeuge.map((f) => `<option value="${esc(f.id)}" ${f.id === start.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
+      <label class="feld"><span>Lagerartikel</span><select name="artikelId" required><option value="">Bitte wählen</option>${optionen(start.id)}</select></label>
+      <label class="feld"><span>Menge</span><input name="menge" inputmode="decimal" required value="${esc(zahlKurz(a.menge))}"></label>
+      <button class="btn block" type="submit">Abbuchen und erledigt</button>
+    </form>`);
+  const f = s.querySelector('#mafz');
+  f.fz.addEventListener('change', () => { f.artikelId.innerHTML = `<option value="">Bitte wählen</option>${optionen(f.fz.value)}`; });
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const knopf = f.querySelector('button[type="submit"]');
+    knopf.disabled = true;
+    try {
+      const artikel = await store.get('inventar', f.artikelId.value);
+      if (!artikel) throw new Error('Bitte einen Artikel wählen.');
+      const fzName = ortName(f.fz.value);
+      const { artikel: neu, buchung } = lagerBuchung(artikel, {
+        art: 'entnahme', menge: f.menge.value, datum: heuteIso(), notiz: `Materialanforderung ${a.von || ''}`.trim(), wer: meinName(), id: uid(),
+        ort: f.fz.value, ortName: fzName, projektId: p.id, projektName: anzeigeTitel(p),
+      });
+      await store.put('inventar', neu);
+      await spiegleFahrzeugMaterial();
+      const einkauf = entnahmeAlsEinkauf(neu, buchung);
+      await aendere(p.id, (q) => {
+        const r = mitStatus(q, [a.id], 'erledigt', { erledigtAm: heuteIso(), ausFahrzeug: fzName });
+        return einkauf ? { ...r, einkaeufe: [...(r.einkaeufe || []), einkauf] } : r;
+      });
+      schliesseSheet();
+      toast(`${mengeText(buchung.menge)} ${neu.einheit} aus ${fzName} abgebucht`, 'ok');
+      route();
+    } catch (err) { knopf.disabled = false; toast(err.message, 'fehler'); }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -17579,8 +17666,18 @@ async function renderHausakten() {
         <span class="ha-zahlen mute klein">${h.kunden.length > 1 ? `<span class="marke">👥 ${h.kunden.length}</span> ` : ''}${h.projekte ? `${h.projekte} Auftr.` : ''}${h.anlagen ? ` · ${h.anlagen} Anl.` : ''}</span><span class="pfeil">›</span></a>`).join('')
       : `<p class="mute" style="padding:12px">${alle.length ? 'Keine Adresse gefunden.' : 'Noch keine Kunden mit Straße, Hausnummer und PLZ.'}</p>`;
   };
+  const heute = heuteIso();
+  const typName = (t) => (ANLAGEN_TYPEN[t] || ANLAGEN_TYPEN.sonstiges).name;
+  const faellig = alle.slice(0, 2000).map((x) => {
+    const h = hausakte(x.schluessel, { kunden, projekte, akte: [] });
+    return h ? { h, punkte: faelligImHaus(h, { heute, typName }) } : null;
+  }).filter((x) => x?.punkte.length).sort((a, b) => a.punkte[0].naechste.localeCompare(b.punkte[0].naechste));
   view.innerHTML = `${kopf({ zurueck: '#/kunden' })}<h1 class="h1">Hausakten</h1>
     <p class="mute" style="margin-top:-6px">Alles zu einem Haus an einem Ort – Aufträge, Anlagen, Prüfprotokolle, Fotos, Pläne und Dokumente. Bleibt erhalten, wenn Eigentümer oder Mieter wechseln.</p>
+    ${faellig.length ? `<h2 class="h2">🔔 Prüfungen anbieten <small>${faellig.length}</small></h2>
+      <div class="karte" id="ha-faellig" style="margin-bottom:14px">${faellig.slice(0, 30).map(({ h, punkte }) => `<a class="zeile" href="#/hausakte/${encodeURIComponent(h.schluessel)}"><span class="aufgabe-icon" aria-hidden="true">🔌</span>
+        <span class="zeile-main"><span class="zeile-titel">${esc(h.adresse)}</span><span class="zeile-sub">${esc(punkte.map((x) => x.titel).join(', '))}</span></span>
+        <span class="marke ${punkte[0].ueberfaellig ? 'rot' : 'warn'}">${esc(formatDatum(punkte[0].naechste))}</span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
     <input class="suchfeld" id="ha-suche" type="search" placeholder="Straße, Ort oder Name …" value="${esc(haSuche)}" style="margin-bottom:10px">
     <div class="karte" id="ha-liste"></div>
     <p class="mute klein" style="margin-top:8px">Zu einem Haus gehören die Kunden mit dieser Anschrift und alle Aufträge, deren „Adresse der Baustelle“ dort liegt (leer = Adresse des Kunden). „Str.“ und „Straße“ gelten als gleich.</p>`;
@@ -17596,10 +17693,18 @@ async function renderHausakte(schluessel) {
   const kiFotos = h.projekte.flatMap((p) => (p.bilder || []).map((url) => ({ url, projektId: p.id })));
   const heute = heuteIso();
   const kz = (n, t) => `<div><span class="zahl">${n}</span><span>${t}</span></div>`;
+  const typName = (t) => (ANLAGEN_TYPEN[t] || ANLAGEN_TYPEN.sonstiges).name;
+  const faelligGruppen = nachEmpfaenger(faelligImHaus(h, { heute, typName }));
   view.innerHTML = `${kopf({ zurueck: '#/hausakten' })}
     <h1 class="h1 h1-detail">🏠 ${esc(h.adresse)}</h1>
     <p class="mute" style="margin-top:-6px"><a href="https://maps.apple.com/?q=${encodeURIComponent(h.adresse)}" target="_blank" rel="noopener">In Karten öffnen</a></p>
     <div class="kennzahlen">${kz(h.projekte.length, "Aufträge")}${kz(h.anlagen.length, "Anlagen")}${kz(h.protokolle.length, "Protokolle")}${kz(h.fotos.length + h.dokumente.length, "Fotos &amp; Dok.")}</div>
+    <div class="karte" style="margin-bottom:12px"><button type="button" class="zeile" id="hauspass"><span class="aufgabe-icon" aria-hidden="true">📄</span><span class="zeile-main"><span class="zeile-titel">Hauspass (PDF)</span><span class="zeile-sub">Anlagen, Prüfungen, nächste Termine und unsere Aufträge – z. B. für Eigentümerwechsel oder die Hausverwaltung</span></span><span class="pfeil">›</span></button></div>
+    ${faelligGruppen.length ? `<h2 class="h2">🔔 Bald fällig – anbieten</h2>
+      ${faelligGruppen.map((g, i) => `<div class="karte ma-gruppe"><div class="zeile"><span class="aufgabe-icon" aria-hidden="true">${h.kunden.includes(g.kunde) ? '👤' : '🏢'}</span><span class="zeile-main"><span class="zeile-titel">${esc(kundenName(g.kunde))}</span><span class="zeile-sub">${esc(g.kunde.email || 'keine E-Mail hinterlegt')}</span></span></div>
+        ${g.punkte.map((x) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span></span><span class="marke ${x.ueberfaellig ? 'rot' : 'warn'}">${x.ueberfaellig ? 'überfällig' : 'fällig'} ${esc(formatDatum(x.naechste))}</span></div>`).join('')}
+        <div class="reihe" style="margin-top:8px"><button type="button" class="btn sekundaer" data-pa-mail="${i}">✉️ Anschreiben</button><button type="button" class="btn sekundaer" data-pa-angebot="${i}">📝 Angebot anlegen</button></div></div>`).join('')}
+      <p class="mute klein" style="margin-top:6px">Prüfungen und Wartungen der nächsten 2 Monate. Du siehst jeden Text vor dem Absenden; danach ruht der Punkt 60 Tage.</p>` : ''}
 
     ${h.kunden.length ? `<h2 class="h2">Kunden an dieser Adresse <small>${h.kunden.length}</small></h2>
     <div class="karte">${h.kunden.map((k, i) => `<a class="zeile" href="#/k/${encodeURIComponent(k.id)}"><span class="aufgabe-icon" aria-hidden="true">${i === 0 ? '👤' : '🕘'}</span>
@@ -17628,7 +17733,67 @@ async function renderHausakte(schluessel) {
     ${akteAbschnitt(h.akte, { kiFotos, projektNamen, leer: 'Noch keine Fotos oder Dokumente zu diesem Haus.' })}
     <p class="mute klein">Neue Fotos und Dokumente landen ${h.ablage.projektId ? `im Auftrag „${esc(anzeigeTitel(h.projekte[0]))}“` : `bei ${esc(kundenName(h.kunden[0]))}`}.</p>`;
   bindeAkte(h.akte, h.ablage, kiFotos, projektNamen);
+  view.querySelector('#hauspass').addEventListener('click', () => {
+    const daten = hauspassDaten(h, { heute, typName, titel: anzeigeTitel });
+    const empf = h.kunden[0] || h.auftraggeber[0] || null;
+    pdfSheet({
+      titel: '📄 Hauspass', untertitel: h.adresse, kunde: empf,
+      mail: { betreff: `Hauspass ${h.adresse}`, text: `${briefAnredeText(empf)}\n\nanbei die Übersicht über die Elektroanlage im Objekt ${h.adresse}: Anlagen, Prüfungen, nächste Termine und unsere Arbeiten.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}` },
+      erzeuge: async () => (await import('./pdf.js')).hauspassPdf({ daten, betrieb, empfaenger: empf ? kundenName(empf) : '', heute }),
+      extra: `<p class="mute klein">${daten.anlagen.length} Anlagen · ${daten.pruefungen.length} Prüfungen · ${daten.termine.length} Termine · ${daten.arbeiten.length} Aufträge. Ohne Preise.</p>`,
+    });
+  });
+  view.querySelectorAll('[data-pa-mail]').forEach((b) => b.addEventListener('click', () => pruefAnschreibenSheet(h, faelligGruppen[Number(b.dataset.paMail)])));
+  view.querySelectorAll('[data-pa-angebot]').forEach((b) => b.addEventListener('click', async () => {
+    const g = faelligGruppen[Number(b.dataset.paAngebot)];
+    await merkeAngeboten(g.punkte, 'Angebot');
+    sichereEntwurf({ beschreibung: `Wiederholungsprüfung / Wartung im Objekt ${h.adresse}:\n${g.punkte.map((x) => `- ${x.titel} (fällig ${formatDatum(x.naechste)})`).join('\n')}`, ort: h.adresse, bilder: [], kundeId: g.kunde.id });
+    toast(`Neues Angebot für ${kundenName(g.kunde)}`, 'ok');
+    geheZu('#/neu');
+  }));
   view.querySelectorAll('[data-anlage]').forEach((b) => b.addEventListener('click', () => { location.hash = `#/k/${encodeURIComponent(b.dataset.kunde)}`; }));
+}
+
+/** Merkt an Anlage bzw. Prüfprotokoll, dass angeschrieben wurde (ruht dann 60 Tage). */
+async function merkeAngeboten(punkte, kanal) {
+  const am = heuteIso();
+  for (const x of punkte) {
+    if (x.ref.anlageId) {
+      const k = await store.get('kunden', x.ref.kundeId);
+      if (k) await store.put('kunden', { ...k, anlagen: (k.anlagen || []).map((a) => (a.id === x.ref.anlageId ? { ...a, angebotenAm: am, angebotenPer: kanal } : a)) });
+    } else if (x.ref.pruefungId) {
+      await store.transaktion([['projekte', x.ref.projektId]], (_b, [p]) => (p ? { schreiben: [['projekte', { ...p, pruefungen: (p.pruefungen || []).map((y) => (y.id === x.ref.pruefungId ? { ...y, angebotenAm: am, angebotenPer: kanal } : y)) }]] } : { wert: 0 }));
+    }
+  }
+}
+
+/** Anschreiben: fällige Prüfungen/Wartungen anbieten (Text vor dem Senden bearbeitbar). */
+function pruefAnschreibenSheet(h, g) {
+  const n = pruefAngebotMail({ kunde: g.kunde, punkte: g.punkte, adresse: h.adresse, betrieb });
+  const kannSenden = !!g.kunde.email && mail.verfuegbar && mail.bereit();
+  const s = sheet(`
+    <h3>✉️ Prüfung anbieten</h3>
+    <p class="mute">${esc(kundenName(g.kunde))} · ${esc(h.adresse)}</p>
+    <label class="feld"><span>Betreff</span><input id="pa-betreff" value="${esc(n.betreff)}"></label>
+    <label class="feld"><span>Nachricht</span><textarea id="pa-text" rows="12">${esc(n.text)}</textarea></label>
+    <div style="display:grid;gap:8px;margin-top:10px">
+      ${kannSenden ? `<button type="button" class="btn block" data-pa="mail">✉️ Per E-Mail an ${esc(g.kunde.email)} senden</button>` : ''}
+      ${g.kunde.email ? `<button type="button" class="btn ${kannSenden ? 'sekundaer' : ''} block" data-pa="mailto">E-Mail an ${esc(g.kunde.email)} vorbereiten</button>` : '<p class="hinweis-band">Beim Kunden ist keine E-Mail hinterlegt – Text kopieren und z. B. per Brief oder WhatsApp schicken.</p>'}
+      <button type="button" class="btn sekundaer block" data-pa="kopieren">Text kopieren</button>
+    </div>`);
+  s.querySelectorAll('[data-pa]').forEach((btn) => btn.addEventListener('click', async () => {
+    const betreff = s.querySelector('#pa-betreff').value.trim();
+    const text = s.querySelector('#pa-text').value.trim();
+    try {
+      btn.disabled = true;
+      if (btn.dataset.pa === 'mail') { await sendeMail({ an: g.kunde.email, betreff, text }); toast(`An ${g.kunde.email} gesendet`, 'ok'); }
+      else if (btn.dataset.pa === 'mailto') location.href = `mailto:${encodeURIComponent(g.kunde.email)}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text)}`;
+      else { await navigator.clipboard.writeText(text); toast('Text kopiert', 'ok'); }
+      await merkeAngeboten(g.punkte, btn.dataset.pa === 'kopieren' ? 'Text' : 'E-Mail');
+      schliesseSheet();
+      route({ scroll: window.scrollY });
+    } catch (err) { btn.disabled = false; toast(err.message, 'fehler'); }
+  }));
 }
 
 const adresseZeile = (k) => [k.strasse, [k.plz, k.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');

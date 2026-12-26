@@ -1627,3 +1627,6 @@ html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); 
 /* Materialanforderungen */
 .ma-gruppe { margin-bottom: 12px; }
 .ma-zeile.ma-erledigt .zeile-titel, .ma-zeile.ma-bestellt .zeile-titel { color: var(--mute, #6b7280); }
+/* Sprachbefehl „Foto“: Knopf kurz hervorheben */
+.puls { animation: kk-puls 1.2s ease-in-out 3; }
+@keyframes kk-puls { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--akzent, #2563eb) 35%, transparent); } }

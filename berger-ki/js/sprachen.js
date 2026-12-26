@@ -567,6 +567,23 @@ const ZEILEN = [
   ['Ein Auftrag erreicht 80 % bzw. 100 % der kalkulierten Stunden', 'A job reaches 80 % or 100 % of the calculated hours', 'Zlecenie osiąga 80 % lub 100 % skalkulowanych godzin', 'O comandă atinge 80 % sau 100 % din orele calculate', 'Bir iş, hesaplanan saatlerin %80 veya %100’üne ulaşıyor', 'Заказ достигает 80 % или 100 % расчётных часов', 'Замовлення досягає 80 % або 100 % розрахованих годин', 'Nalog doseže 80 % ili 100 % izračunatih sati'],
   ['Wochenbericht', 'Weekly report', 'Raport tygodniowy', 'Raport săptămânal', 'Haftalık rapor', 'Недельный отчёт', 'Тижневий звіт', 'Tjedni izvještaj'],
   ['Montags früh: Umsatz, Angebote, offene Rechnungen, Stunden der Vorwoche', 'Monday morning: revenue, quotes, open invoices, hours of the previous week', 'W poniedziałek rano: obrót, oferty, otwarte faktury, godziny z poprzedniego tygodnia', 'Luni dimineața: cifra de afaceri, oferte, facturi deschise, orele săptămânii trecute', 'Pazartesi sabahı: ciro, teklifler, açık faturalar, geçen haftanın saatleri', 'В понедельник утром: выручка, предложения, открытые счета, часы прошлой недели', 'У понеділок вранці: виручка, пропозиції, відкриті рахунки, години минулого тижня', 'Ponedjeljkom ujutro: promet, ponude, otvoreni računi, sati prošlog tjedna'],
+  ['Bestellt', 'Ordered', 'Zamówione', 'Comandat', 'Sipariş edildi', 'Заказано', 'Замовлено', 'Naručeno'],
+  ['Geliefert', 'Delivered', 'Dostarczone', 'Livrat', 'Teslim edildi', 'Доставлено', 'Доставлено', 'Isporučeno'],
+  ['Material angefordert', 'Material requested', 'Zamówiony materiał', 'Material solicitat', 'İstenen malzeme', 'Запрошенный материал', 'Запитаний матеріал', 'Zatraženi materijal'],
+  ['Material ist da', 'Material has arrived', 'Materiał dotarł', 'Materialul a sosit', 'Malzeme geldi', 'Материал прибыл', 'Матеріал прибув', 'Materijal je stigao'],
+  ['Mein angefordertes Material ist geliefert', 'My requested material has been delivered', 'Zamówiony przeze mnie materiał został dostarczony', 'Materialul solicitat de mine a fost livrat', 'İstediğim malzeme teslim edildi', 'Запрошенный мной материал доставлен', 'Запитаний мною матеріал доставлено', 'Moj zatraženi materijal je isporučen'],
+  ['In deiner Sprache oder auf Deutsch ansagen, z. B.:', 'Say it in your language or in German, e.g.:', 'Powiedz w swoim języku lub po niemiecku, np.:', 'Spune în limba ta sau în germană, de ex.:', 'Kendi dilinde veya Almanca söyle, örn.:', 'Скажи на своём языке или по-немецки, напр.:', 'Скажи своєю мовою або німецькою, напр.:', 'Reci na svom jeziku ili na njemačkom, npr.:'],
+  ['Keine Termine geplant.', 'No appointments planned.', 'Brak zaplanowanych terminów.', 'Nicio programare planificată.', 'Planlanmış randevu yok.', 'Нет запланированных встреч.', 'Немає запланованих зустрічей.', 'Nema planiranih termina.'],
+  ['Vorlesen', 'Read aloud', 'Przeczytaj na głos', 'Citește cu voce tare', 'Sesli oku', 'Прочитать вслух', 'Прочитати вголос', 'Pročitaj naglas'],
+  ['Morgen', 'Tomorrow', 'Jutro', 'Mâine', 'Yarın', 'Завтра', 'Завтра', 'Sutra'],
+  ['Tippe auf „Foto aufnehmen“', 'Tap “Take photo”', 'Dotknij „Zrób zdjęcie”', 'Atinge „Fă o poză”', '“Fotoğraf çek”e dokun', 'Нажми «Сделать фото»', 'Натисни «Зробити фото»', 'Dodirni „Snimi fotografiju”'],
+  ['Material anfordern', 'Request material', 'Zamów materiał', 'Solicită material', 'Malzeme iste', 'Запросить материал', 'Запитати матеріал', 'Zatraži materijal'],
+  ['Zeit starten', 'Start time', 'Start czasu pracy', 'Pornește timpul', 'Süreyi başlat', 'Начать время', 'Почати час', 'Pokreni vrijeme'],
+  ['Zeit beenden', 'Stop time', 'Koniec czasu pracy', 'Oprește timpul', 'Süreyi bitir', 'Закончить время', 'Завершити час', 'Završi vrijeme'],
+  ['Minuten Pause', 'minutes break', 'minut przerwy', 'minute pauză', 'dakika mola', 'минут перерыва', 'хвилин перерви', 'minuta pauze'],
+  ['gesetzliche Mindestpause', 'legal minimum break', 'ustawowa minimalna przerwa', 'pauza minimă legală', 'yasal asgari mola', 'установленный законом минимальный перерыв', 'мінімальна перерва за законом', 'zakonska minimalna pauza'],
+  ['ohne Baustelle', 'without site', 'bez budowy', 'fără șantier', 'şantiyesiz', 'без объекта', 'без об’єкта', 'bez gradilišta'],
+  ['Nächster Termin', 'Next appointment', 'Następny termin', 'Următoarea programare', 'Sonraki randevu', 'Следующий выезд', 'Наступний виїзд', 'Sljedeći termin'],
 ];
 
 export const SPRACH_CODES = ['en', 'pl', 'ro', 'tr', 'ru', 'uk', 'hr'];

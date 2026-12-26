@@ -572,14 +572,14 @@ export async function erzeugeSpalten({ apiKey, model, art, felder, kopf, beispie
   return normalisiereSpalten(jsonAusAntwort(data), { felder, spalten: kopf.length });
 }
 
-export async function erzeugeUebersetzung({ apiKey, model, texte, fetchFn }) {
+export async function erzeugeUebersetzung({ apiKey, model, texte, ziel = 'en', fetchFn }) {
   const data = await anthropic({
     apiKey,
     fetchFn,
     body: {
       model,
       max_tokens: 16000,
-      system: uebersetzungSystem(),
+      system: uebersetzungSystem(ziel),
       messages: [{ role: 'user', content: [{ type: 'text', text: uebersetzungText({ texte }) }] }],
       output_config: { format: { type: 'json_schema', schema: UEBERSETZUNG_SCHEMA } },
     },
@@ -874,7 +874,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       if (texte.length > UEBERSETZEN_MAX) return json(400, { error: `Höchstens ${UEBERSETZEN_MAX} Texte auf einmal.` }, headers);
       if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
       await pruefeFragenLimit(env, nutzer.uid);
-      return json(200, await erzeugeUebersetzung({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, texte, fetchFn }), headers);
+      return json(200, await erzeugeUebersetzung({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, texte, ziel: body.ziel === 'de' ? 'de' : 'en', fetchFn }), headers);
     }
     if (pfad === '/api/gliederung') {
       const zeichen = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');

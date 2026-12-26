@@ -36,18 +36,20 @@ export const EREIGNISSE = {
   morgen: 'Guten Morgen: kurze Übersicht über den Tag',
   budget: 'Auftrag erreicht 80 % bzw. 100 % der kalkulierten Stunden',
   woche: 'Wochenbericht am Montag: Umsatz, Angebote, offene Rechnungen, Stunden',
+  material: 'Mein angefordertes Material ist da',
 };
 export const BUERO_EREIGNISSE = ['meldung', 'kunde', 'anfrage', 'aufgabe', 'budget', 'woche'];
-export const MITARBEITER_EREIGNISSE = ['einplanung', 'chat', 'morgen'];
+export const MITARBEITER_EREIGNISSE = ['einplanung', 'chat', 'morgen', 'material'];
 const MORGEN_TAGE = 7;
 const istTag = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
 const istBuero = (rolle) => ['admin', 'buero'].includes(rolle);
 // Stand der Abos: Abos von vor dem Chat (ohne stand) bekommen Chat-Nachrichten
 // mit, Abos von vor den Aufgaben (stand < 3) zugewiesene Aufgaben – bis jemand
-// die Auswahl auf dem Gerät neu speichert.
-const ABO_STAND = 3;
+// die Auswahl auf dem Gerät neu speichert; ebenso „Material ist da“ (stand < 4).
+const ABO_STAND = 4;
 const will = (a, ereignis) => (a.ereignisse || []).includes(ereignis)
-  || (ereignis === 'chat' && !a.stand) || (ereignis === 'aufgabe' && (Number(a.stand) || 0) < 3);
+  || (ereignis === 'chat' && !a.stand) || (ereignis === 'aufgabe' && (Number(a.stand) || 0) < 3)
+  || (ereignis === 'material' && (Number(a.stand) || 0) < 4);
 
 // ---------------------------------------------------------------------------
 // VAPID und Verschlüsselung
@@ -385,7 +387,7 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
       return { ok: true };
     },
 
-    /** Von der App ausgelöst: test (eigene Geräte), meldung (ans Büro), einplanung (an Mitarbeiter), chat (Büro + Team der Baustelle), aufgabe (an eine Person im Büro). */
+    /** Von der App ausgelöst: test (eigene Geräte), meldung (ans Büro), einplanung und material (an Mitarbeiter), chat (Büro + Team der Baustelle), aufgabe (an eine Person im Büro). */
     async sende(nutzer, body) {
       const k = await mitglied(nutzer.uid);
       const n = nachrichtAus(body || {});
@@ -396,6 +398,12 @@ export function pushDienst(env, { fetchFn = fetch, kontoFuer = null, jetzt = () 
         if (!istBuero(k.rolle)) throw Object.assign(new Error('Nur das Büro plant ein.'), { status: 403 });
         const ids = new Set((Array.isArray(body.mitarbeiterIds) ? body.mitarbeiterIds : []).map(String).slice(0, 30));
         return verteile(k.bestand, (a) => a.mitarbeiterId && ids.has(a.mitarbeiterId) && a.uid !== nutzer.uid && (a.ereignisse || []).includes('einplanung'), n);
+      }
+      if (body.art === 'material') {
+        // Wareneingang zu einer Materialanforderung: an die Monteure der Baustelle
+        if (!istBuero(k.rolle)) throw Object.assign(new Error('Nur das Büro meldet Wareneingänge.'), { status: 403 });
+        const ids = new Set((Array.isArray(body.mitarbeiterIds) ? body.mitarbeiterIds : []).map(String).slice(0, 30));
+        return verteile(k.bestand, (a) => a.mitarbeiterId && ids.has(a.mitarbeiterId) && a.uid !== nutzer.uid && will(a, 'material'), n);
       }
       if (body.art === 'chat') return chat(nutzer, k, body, n);
       if (body.art === 'aufgabe') {
