@@ -293,6 +293,22 @@ await pruefe('B13c: Guten Morgen - App legt Übersicht ab, der tägliche Cron-La
   assert([...intern.keys()].some((k) => k.startsWith(`bergerKiIntern/gemeinsam/gemeldet/morgen-mitarbeiter-1-${heute}`)), 'nur einmal am Tag');
 });
 
+await pruefe('B13d: Sonntagabend - der zweite Cron-Trigger schickt nur den Wochenplan', async () => {
+  const heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+  const r = await worker.fetch(anfrage('/berger-ki/api/push/morgen', { tok: await idToken('mitarbeiter-1'), body: { heute, tage: [
+    { datum: heute, titel: '☀️ Guten Morgen', text: '1 Einsatz', url: '#/' },
+    { datum: heute, titel: '📅 Deine Woche', text: '3 Einsätze', url: '#/woche', abend: true },
+  ] } }), ENV);
+  assert(r.status === 200, `Ablage ${r.status}`);
+  const vorher = protokoll.length;
+  const laeufe = [];
+  await worker.scheduled({ cron: '0 17 * * 0' }, ENV, { waitUntil: (p) => laeufe.push(p) });
+  await Promise.allSettled(laeufe);
+  assert(laeufe.length === 1, `nur der Wochenplan-Lauf, waren ${laeufe.length}`);
+  assert(protokoll.slice(vorher).some((u) => u.endsWith('/fcm/send/test-1')), 'Wochenplan an das Gerät');
+  assert([...intern.keys()].some((k) => k.startsWith(`bergerKiIntern/gemeinsam/gemeldet/abend-mitarbeiter-1-${heute}`)), 'nur einmal am Abend');
+});
+
 await pruefe('B14: Online bezahlen - Stripe verbinden nur Admin/Büro, Schlüssel in bergerKiIntern, Kundenseite ohne Login', async () => {
   const ohne = await worker.fetch(anfrage('/berger-ki/api/zahlung/einrichten', { body: { schluessel: STRIPE_KEY } }), ENV);
   assert(ohne.status === 401, `ohne Login erwartet 401, war ${ohne.status}`);

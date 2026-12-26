@@ -181,7 +181,7 @@
  *   gleichzeitig scharf geschaltet werden sollen.
  */
 
-import { handle as handleBergerKiApi, morgenLauf as bergerKiMorgenLauf } from './berger-ki/worker.js';
+import { handle as handleBergerKiApi, morgenLauf as bergerKiMorgenLauf, abendLauf as bergerKiAbendLauf, ABEND_CRON as BERGER_KI_ABEND_CRON } from './berger-ki/worker.js';
 import { rollenPruefung, bergerKiRolle } from './berger-ki/zugang.js';
 
 const DEFAULT_ALLOWED_ORIGINS = [
@@ -6993,6 +6993,19 @@ function bergerKiEnv(env, serviceAccount) {
 }
 
 /** Guten-Morgen-Übersicht der Berger KI: im täglichen Cron-Lauf (05:00 UTC = 6/7 Uhr in Berlin). */
+/** Berger KI: Sonntagabend-Lauf (zweiter Cron-Trigger) - nur der Wochenplan für die neue Woche. */
+async function runBergerKiAbend(env) {
+  try {
+    let serviceAccount = null;
+    try { serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON || 'null'); } catch { serviceAccount = null; }
+    if (!serviceAccount) return;
+    const r = await bergerKiAbendLauf(bergerKiEnv(env, serviceAccount));
+    console.log('Berger KI Wochenplan:', JSON.stringify(r));
+  } catch (err) {
+    console.warn('Berger KI Wochenplan:', err?.message || err);
+  }
+}
+
 async function runBergerKiMorgen(env) {
   try {
     let serviceAccount = null;
@@ -7041,6 +7054,12 @@ async function handleBergerKi(request, env) {
 export default {
   /** Cloudflare Cron Trigger - siehe Dashboard -> dieser Worker -> Settings -> Triggers -> Cron Triggers. */
   async scheduled(event, env, ctx) {
+    // Zweiter Trigger (Sonntag 17:00 UTC = 18 Uhr Winterzeit / 19 Uhr Sommerzeit):
+    // NUR der Berger-KI-Wochenplan, alles andere läuft weiter allein im 05:00-Trigger.
+    if (event?.cron === BERGER_KI_ABEND_CRON) {
+      ctx.waitUntil(runBergerKiAbend(env));
+      return;
+    }
     ctx.waitUntil(runTagescheck(env));
     ctx.waitUntil(runBergerKiMorgen(env)); // Berger KI: Guten-Morgen-Push (nur an Geräte, die es eingeschaltet haben)
     // Läuft bewusst im selben (einzigen) Cron-Trigger statt mit einem

@@ -102,6 +102,8 @@ export function mitSonntagsplan(tage = [], { termine = [], baustellen = [], heut
     titel: `📅 ${vorname ? `${vorname}, deine` : 'Deine'} Woche ab ${kurzDatum(plan[0].datum)}`,
     text: `${anzahl} ${anzahl === 1 ? 'Einsatz' : 'Einsätze'} – ${wochenplanText(plan)}`.slice(0, 240),
     url: '#/woche',
+    abend: true,
   };
-  return [...tage.filter((t) => t.datum !== sonntag), eintrag].sort((a, b) => a.datum.localeCompare(b.datum));
+  // Der normale Guten-Morgen-Eintrag des Sonntags bleibt; der Wochenplan kommt am Abend.
+  return [...tage.filter((t) => !(t.datum === sonntag && t.abend)), eintrag].sort((a, b) => a.datum.localeCompare(b.datum) || (a.abend ? 1 : 0) - (b.abend ? 1 : 0));
 }

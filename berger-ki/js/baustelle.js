@@ -8,6 +8,9 @@ import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
 import { regiebericht } from './regie.js';
 import { materialAusNotiz, materialText, anforderung, anforderungenFuerTeam, restAusNotiz, restText, restEintrag } from './materialanforderung.js';
 import { pflichtfotosFuerBaustelle, mitPflichtfoto } from './pflichtfotos.js';
+import { messung, messText, messEintrag } from './messwerte.js';
+import { uebergabe, uebergabeText, uebergabeEintrag, alsGelesen, uebergabenFuerTeam, GELESEN_PRAEFIX } from './uebergabe.js';
+import { werkzeugMeldung, werkzeugText } from './werkzeugausgabe.js';
 import { zusatzAusNotiz, zusatzText, zusatzEintrag, zusaetzeFuerTeam, abnahmeMeldung, abnahmeAusMeldung, abnahmeUebernehmen, ABNAHME_PRAEFIX } from './zusatzabnahme.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
@@ -71,6 +74,8 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     zusaetze: zusaetzeFuerTeam(p),
     // Abnahme schon gemacht? (dann kein zweites Mal in der App)
     abnahme: p.abnahme ? { datum: p.abnahme.datum, name: text(p.abnahme.unterschrift?.name, 100), maengel: !!p.abnahme.maengel } : null,
+    // Schichtübergabe: die letzten Übergaben mit „gelesen von“
+    uebergaben: uebergabenFuerTeam(p),
     // Bauzeitenplan: wer wann was macht (ohne Notizen des Büros)
     ablauf: p.bauzeitenplan?.start ? ablaufFuerBaustelle(p.bauzeitenplan, { frei: freieTage(p.bauzeitenplan.start, betrieb?.bundesland) }) : [],
     // Stempeln mit Ortung (Einstellung des Betriebs) und Lage der Baustelle
@@ -110,6 +115,17 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
     const r = regiebericht(daten, { id, quelle: 'team', erstelltVon: name });
     if (!r.unterschrift) throw new Error('Bitte den Kunden unterschreiben lassen.');
     d = { datum: r.datum, arbeiten: r.arbeiten, lohn: r.lohn, material: r.material, unterschrift: r.unterschrift };
+  } else if (daten.messung) {
+    const ms = messung(daten.messung);
+    d = { text: messText(ms), messung: ms };
+  } else if (daten.uebergabe) {
+    const u = uebergabe(daten.uebergabe);
+    d = { text: uebergabeText(u), uebergabe: u, ...spracheVon(daten) };
+  } else if (daten.uebergabeGelesen) {
+    d = { text: GELESEN_PRAEFIX, uebergabeGelesen: String(daten.uebergabeGelesen).slice(0, 64) };
+  } else if (daten.werkzeug) {
+    const w = werkzeugMeldung(daten.werkzeug);
+    d = { text: werkzeugText(w), werkzeug: w };
   } else if (daten.abnahme || String(daten.text || '').startsWith(ABNAHME_PRAEFIX)) {
     // Abnahme mit Unterschrift: Text für die Akte plus geprüfte Daten
     d = abnahmeMeldung(daten.abnahme || {});
@@ -122,13 +138,15 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
 }
 
 /**
- * Übernimmt Meldungen ins Projekt. Liefert { projekt, akte: [neue Akte-Einträge], uebernommen }.
+ * Übernimmt Meldungen ins Projekt. Liefert { projekt, akte: [neue Akte-Einträge], uebernommen, werkzeug }.
+ * werkzeug: Scan-Meldungen (nehmen/zurück), die das Büro ins Inventar bucht.
  * Reihenfolge nach Zeitpunkt; doppelte Meldungen (gleiche ID) zählen einmal.
  */
 export function meldungenAnwenden(projekt, meldungen, { neueId }) {
   let p = projekt;
   const akte = [];
   let uebernommen = 0;
+  const werkzeug = [];
   const gesehen = new Set(p.meldungenUebernommen || []);
   for (const m of [...meldungen].sort((a, b) => String(a.am).localeCompare(String(b.am)))) {
     if (m.projektId !== p.id || gesehen.has(m.id)) continue;
@@ -157,6 +175,16 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
           const r = regiebericht(m.daten, { id: m.id, quelle: 'team', erstelltVon: m.name || '', jetzt: m.am });
           p = { ...p, regieberichte: [...(p.regieberichte || []), r] };
         }
+      } else if (m.art === 'notiz' && m.daten.messung) {
+        // Messwerte: warten im Projekt aufs Übernehmen ins Prüfprotokoll
+        if (!(p.messungen || []).some((x) => x.id === m.id)) p = { ...p, messungen: [...(p.messungen || []), messEintrag(m, m.daten.messung)] };
+      } else if (m.art === 'notiz' && m.daten.uebergabe) {
+        if (!(p.uebergaben || []).some((x) => x.id === m.id)) p = { ...p, uebergaben: [...(p.uebergaben || []), uebergabeEintrag(m, m.daten.uebergabe)] };
+        akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
+      } else if (m.art === 'notiz' && m.daten.uebergabeGelesen) {
+        p = alsGelesen(p, m.daten.uebergabeGelesen, { mitarbeiterId: m.mitarbeiterId, name: m.name, am: m.am });
+      } else if (m.art === 'notiz' && m.daten.werkzeug) {
+        werkzeug.push(m);
       } else if (m.art === 'notiz' && materialAusNotiz(m.daten.text)) {
         // Materialanforderung: eigene Liste im Projekt statt Notiz
         if (!(p.materialanforderungen || []).some((x) => x.id === m.id)) p = { ...p, materialanforderungen: [...(p.materialanforderungen || []), anforderung(m, materialAusNotiz(m.daten.text))] };
@@ -180,14 +208,15 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
     }
   }
   // Die letzten IDs merken, damit eine doppelt zugestellte Meldung nicht zweimal zählt.
-  return { projekt: { ...p, meldungenUebernommen: [...gesehen].slice(-200) }, akte, uebernommen };
+  return { projekt: { ...p, meldungenUebernommen: [...gesehen].slice(-200) }, akte, uebernommen, werkzeug };
 }
 
 // Texte für Push-Benachrichtigungen (siehe push.js)
 /** Text einer Baustellen-Meldung fürs Büro. */
 export function meldungPush(m, { titel = '', text = '' } = {}) {
   return {
-    titel: `👷 ${m.name || 'Mitarbeiter'}: ${m.art === 'notiz' && m.daten?.abnahme ? 'Abnahme ✍' : m.art === 'notiz' && zusatzAusNotiz(m.daten?.text) ? 'Zusatzarbeit' : MELDUNG_ARTEN[m.art] || 'Meldung'}`,
+    titel: `👷 ${m.name || 'Mitarbeiter'}: ${m.art === 'notiz' && m.daten?.abnahme ? 'Abnahme ✍' : m.art === 'notiz' && zusatzAusNotiz(m.daten?.text) ? 'Zusatzarbeit'
+      : m.art === 'notiz' && m.daten?.messung ? 'Messwerte 📏' : m.art === 'notiz' && m.daten?.uebergabe ? 'Übergabe 🤝' : m.art === 'notiz' && m.daten?.werkzeug ? 'Werkzeug 🧰' : MELDUNG_ARTEN[m.art] || 'Meldung'}`,
     text: [titel, text].filter(Boolean).join(' · '),
     url: `#/p/${encodeURIComponent(m.projektId || '')}`,
   };
@@ -213,7 +242,8 @@ export function zuUebersetzen(m) {
   const d = m?.daten || {};
   if (!MELDUNG_SPRACHEN.includes(d.sprache) || d.uebersetzt) return [];
   if (m.art === 'notiz') {
-    if (d.abnahme) return [];
+    if (d.abnahme || d.messung || d.werkzeug || d.uebergabeGelesen) return [];
+    if (d.uebergabe) return [['uebergabe', d.uebergabe.stand], ...d.uebergabe.offen.map((x, i) => [`offen${i}`, x]), ...(d.uebergabe.wo ? [['wo', d.uebergabe.wo]] : [])].filter(([, x]) => x);
     if (zusatzAusNotiz(d.text)) return [['zusatz', zusatzAusNotiz(d.text).text]];
     const mat = materialAusNotiz(d.text) || restAusNotiz(d.text);
     return mat ? [['artikel', mat.artikel]] : [['text', d.text]];
@@ -236,6 +266,9 @@ export function mitUebersetzung(m, werte = null) {
     const de = werte ? String(werte[i] || '').trim() : '';
     const neu = !werte ? `🌐 ${kennung}: ${orig}` : !de || de === orig ? orig : feld === 'text' && m.art === 'notiz' ? `${de}\n🌐 ${kennung}: ${orig}` : `${de} (🌐 ${kennung}: ${orig})`;
     if (feld === 'zusatz') d.text = zusatzText(neu);
+    else if (feld === 'uebergabe') { d.uebergabe = { ...d.uebergabe, stand: neu }; d.text = uebergabeText(d.uebergabe); }
+    else if (feld.startsWith('offen')) d.uebergabe = { ...d.uebergabe, offen: d.uebergabe.offen.map((x, j) => (`offen${j}` === feld ? neu : x)) };
+    else if (feld === 'wo') d.uebergabe = { ...d.uebergabe, wo: neu };
     else if (feld === 'artikel') d.text = restAusNotiz(d.text) ? restText({ ...restAusNotiz(d.text), artikel: neu }) : materialText({ ...materialAusNotiz(d.text), artikel: neu });
     else d[feld] = neu;
   });

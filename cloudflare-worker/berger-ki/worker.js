@@ -976,7 +976,16 @@ export async function morgenLauf(env, { fetchFn = fetch, jetzt = new Date() } = 
   return woche.personen ? { ...r, woche } : r;
 }
 
+/** Zweiter Cron (Sonntagabend, ABEND_CRON): nur der Wochenplan für die neue Woche. */
+export const ABEND_CRON = '0 17 * * 0';
+export async function abendLauf(env, { fetchFn = fetch, jetzt = new Date() } = {}) {
+  const dienst = pushDienst(env, { fetchFn });
+  if (!dienst || !env.GEMEINSAMER_BESTAND) return { gesendet: 0 };
+  const heute = jetzt.toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+  return dienst.morgenVerteilen(env.GEMEINSAMER_BESTAND, heute, { abend: true });
+}
+
 export default {
   fetch: (request, env) => handle(request, env),
-  scheduled: (event, env, ctx) => ctx.waitUntil(morgenLauf(env).catch((err) => console.warn('Guten Morgen:', err?.message || err))),
+  scheduled: (event, env, ctx) => ctx.waitUntil((event?.cron === ABEND_CRON ? abendLauf(env) : morgenLauf(env)).catch((err) => console.warn('Push-Lauf:', err?.message || err))),
 };

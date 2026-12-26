@@ -30,6 +30,11 @@ import { regieFormular } from './regie-ansicht.js';
 import { zusatzText, ABNAHME_PUNKTE, abnahmeBestaetigung } from './zusatzabnahme.js';
 import { planWochenStart, wochenplan, markiereAenderungen, planStand, mitSonntagsplan } from './wochenplan.js';
 import { regieStunden } from './regie.js';
+import { krankmeldung, istKrankmeldung, krankHinweis } from './krankmeldung.js';
+import { messStromkreis, messBewertung, MAX_STROMKREISE } from './messwerte.js';
+import { offeneUebergabe } from './uebergabe.js';
+import { werkzeugIdAusCode, pruefungAbgelaufen } from './werkzeugausgabe.js';
+import { SCHUTZ } from './pruefung.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl, gebiet } from './sprache.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
@@ -82,6 +87,7 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   if (eigen && teile[0] === 'stempel' && teile[1]) return renderStempelQr({ ...ctx, id: decodeURIComponent(teile[1]), qr: decodeURIComponent(teile[2] || '') });
   if (eigen && teile[0] === 'zeiten') return renderZeiten({ ...ctx, wocheRoh: teile[1] });
   if (eigen && teile[0] === 'urlaub') return renderUrlaub(ctx);
+  if (eigen && teile[0] === 'werkzeug') return renderWerkzeug(ctx);
   if (teile[0] === 'fahrten') return renderFahrten(ctx);
   if (teile[0] === 'woche') return renderWoche({ ...ctx, startRoh: teile[1] });
   if (teile[0] === 'unterweisung' && teile[1]) return renderUnterweisungMa({ ...ctx, id: decodeURIComponent(teile[1]) });
@@ -561,6 +567,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}
     ${uwOffen.length ? `<div class="karte uw-offen"><p style="margin:0 0 6px"><b>🦺 ${esc(tx('Unterweisungen'))}</b> <span class="marke warn">${esc(tx('{n} offen', { n: uwOffen.length }))}</span></p>${uwOffen.map((u) => `<a class="zeile" href="#/unterweisung/${encodeURIComponent(u.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(u.titel)}</span><span class="zeile-sub">${esc(formatDatum(u.datum))} · ${esc(tx('Bitte lesen und unterschreiben'))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
     ${eigen ? stempelKarte(laufend, baustellen) : ''}
+    ${eigen ? `<div class="reihe ma-schnell" style="margin:0 0 10px"><button type="button" class="btn sekundaer" id="krank-melden">🤒 ${esc(tx('Krank melden'))}</button><a class="btn sekundaer" href="#/werkzeug">🧰 ${esc(tx('Mein Werkzeug'))}</a></div>` : ''}
     ${tourLinks.map((l, i) => `<a class="btn sekundaer block tour-heute" href="${esc(l)}" target="_blank" rel="noopener" style="margin-bottom:10px">🧭 ${esc(tx('Heutige Route in Google Maps'))} ${stopps.length > 1 || tourLinks.length > 1 ? `<small>(${[stopps.length > 1 ? esc(tx('{n} Stopps', { n: stopps.length })) : '', tourLinks.length > 1 ? `${i + 1}/${tourLinks.length}` : ''].filter(Boolean).join(' · ')})</small>` : ''}</a>`).join('')}
     ${fahrtenKarte(fahrzeuge)}
     ${eigen ? `<h2 class="h2">${esc(tx('Meine Termine'))} <small>${esc(tx('nächste 2 Wochen'))}</small></h2>
@@ -580,6 +587,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
     <p class="mute klein">${esc(tx('Du siehst nur die Baustellen, denen dich das Büro zugeteilt hat – ohne Preise und Rechnungen.'))}</p>`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
   if (eigen) bindeStempel({ view, nutzer, maId, name, laufend, baustellen, zeiten: zeitDaten.zeiten, neu: () => { schliesseSheet(); return renderListe({ view, nutzer, maId, name, eigen, abmelden }); } });
+  view.querySelector('#krank-melden')?.addEventListener('click', () => krankSheet({ maId, name, nutzer, fertig: () => renderListe({ view, nutzer, maId, name, eigen, abmelden }) }));
 }
 
 async function meineOffenenUnterweisungen(maId) {
@@ -680,6 +688,19 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   const abnahmeStand = b.abnahme ? tx('Abgenommen am {datum} ({name})', { datum: formatDatum(b.abnahme.datum), name: b.abnahme.name })
     : abnahmeGemeldet ? tx('Abnahme ans Büro gemeldet ({name})', { name: abnahmeGemeldet.daten.abnahme.unterschrift?.name || '' }) : '';
   const zusaetze = [...(b.zusaetze || [])].reverse();
+  // Schichtübergabe: neueste Übergabe eines Kollegen, bis ich „Gelesen“ getippt habe
+  const gelesenGemeldet = new Set(offen.filter((m) => m.daten?.uebergabeGelesen).map((m) => m.daten.uebergabeGelesen));
+  const ueOffen = offeneUebergabe(b, maId);
+  const ue = (b.uebergaben || [])[0];
+  const ueHtml = ue ? `<div class="karte ue-karte ${ueOffen && !gelesenGemeldet.has(ue.id) ? 'ue-neu' : ''}" id="uebergabe-karte">
+      <p style="margin:0 0 6px"><b>🤝 ${esc(tx('Übergabe von {name}', { name: ue.von || tx('Kollege') }))}</b> <span class="mute klein">${esc(formatDatum(String(ue.am).slice(0, 10)))}</span></p>
+      ${ue.stand ? `<p class="text" style="white-space:pre-wrap;margin:0 0 6px"><b>${esc(tx('Stand'))}:</b> ${esc(ue.stand)}</p>` : ''}
+      ${ue.offen.length ? `<p style="margin:0"><b>${esc(tx('Offen'))}:</b></p><ul style="margin:2px 0 6px">${ue.offen.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${ue.wo ? `<p class="text" style="margin:0 0 6px"><b>${esc(tx('Wo liegt was'))}:</b> ${esc(ue.wo)}</p>` : ''}
+      ${ue.fotos.length ? `<div class="ue-fotos">${ue.fotos.map((f, i) => `<button type="button" class="ue-foto" data-ue-foto="${i}"><img src="${esc(f.url)}" alt="${esc(tx('Foto {n}', { n: i + 1 }))}" loading="lazy"></button>`).join('')}</div>` : ''}
+      ${ueOffen && !gelesenGemeldet.has(ue.id) ? `<button type="button" class="btn block" id="ue-gelesen">✓ ${esc(tx('Gelesen'))}</button>`
+        : ueOffen ? `<p class="mute klein">✓ ${esc(tx('Als gelesen gemeldet'))}</p>` : ue.mitarbeiterId === maId ? `<p class="mute klein">${esc(ue.gelesen.length ? tx('Gelesen von {n} Kollegen', { n: ue.gelesen.length }) : tx('Noch von niemandem gelesen'))}</p>` : ''}
+    </div>` : '';
 
   view.innerHTML = `${kopfzeile(name)}
     <a href="#/" class="mute klein">‹ ${esc(tx('Meine Baustellen'))}</a>
@@ -687,6 +708,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     ${adresse ? `<p class="text">📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(adresse)}" target="_blank" rel="noopener">${esc(adresse)}</a></p>` : ''}
     ${k ? `<div class="chip-reihe">${k.telefon ? `<a class="chip" href="tel:${esc(String(k.telefon).replace(/[^\d+]/g, ''))}">📞 ${esc(k.ansprechpartner || k.name)}</a>` : `<span class="chip grau">👤 ${esc(k.name)}</span>`}</div>` : ''}
     ${b.beschreibung ? `<p class="text">${esc(b.beschreibung)}</p>` : ''}
+    ${ueHtml}
 
     ${eigen ? '<div id="stempel-box"></div>' : ''}
     <div class="stack" style="margin:14px 0">
@@ -701,6 +723,10 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
         <button type="button" class="btn sekundaer" id="material-rest">↩️ ${esc(tx('Material übrig'))}</button>
       </div>
       <button type="button" class="btn sekundaer block" id="zusatz">➕ ${esc(tx('Zusatzarbeit melden'))}</button>
+      <div class="reihe">
+        <button type="button" class="btn sekundaer" id="messwerte">📏 ${esc(tx('Messwerte'))}</button>
+        <button type="button" class="btn sekundaer" id="uebergabe">🤝 ${esc(tx('Übergabe'))}</button>
+      </div>
       ${abnahmeStand ? `<p class="hinweis-band ok" id="abnahme-stand">✅ ${esc(abnahmeStand)}</p>` : `<button type="button" class="btn sekundaer block" id="abnahme">✅ ${esc(tx('Abnahme mit dem Kunden'))}</button>`}
       ${k && (k.mobil || k.telefon) ? `<button type="button" class="btn sekundaer block" id="unterwegs">🚐 ${esc(tx('Ich bin unterwegs'))}</button>` : ''}
       <button type="button" class="btn sekundaer block" id="regie">✍ ${esc(tx('Regiebericht mit Unterschrift'))}</button>
@@ -863,6 +889,13 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     <label class="feld"><span>${esc(tx('Was soll zusätzlich gemacht werden?'))}</span><textarea name="text" rows="3" required placeholder="${esc(tx('z. B. 2 Steckdosen Küche'))}"></textarea></label>
     <p class="mute klein">${esc(tx('Das Büro macht daraus einen Nachtrag für den Kunden. Ein Foto dazu hilft – danach einfach „Foto aufnehmen“.'))}</p>`, 'notiz', (d) => ({ text: zusatzText(d.text), ...(sprache() !== 'de' ? { sprache: sprache() } : {}) })));
   view.querySelector('#abnahme')?.addEventListener('click', () => abnahmeSheet(b, { maengelOffen, melde, neu }));
+  view.querySelector('#messwerte').addEventListener('click', () => messwerteSheet({ melde, neu }));
+  view.querySelector('#uebergabe').addEventListener('click', () => uebergabeSheet({ melde, neu }));
+  view.querySelector('#ue-gelesen')?.addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try { await melde('notiz', { uebergabeGelesen: ue.id }, tx('Als gelesen gemeldet')); neu(); } catch (err) { toast(fehlerText(err), 'fehler'); }
+  });
+  view.querySelectorAll('[data-ue-foto]').forEach((el) => el.addEventListener('click', () => oeffneDatei(ue.fotos[Number(el.dataset.ueFoto)].url)));
   view.querySelector('#material-fehlt').addEventListener('click', () => formular(tx('Material anfordern'), mengenFelder('NYM-J 3x1,5'), 'notiz', (d) => mengeDaten(d, materialText)));
   view.querySelector('#material-rest').addEventListener('click', () => formular(tx('Restmaterial melden'), `${mengenFelder('NYM-J 3x1,5')}<p class="mute klein">${esc(tx('Das Büro bucht es zurück ins Lager oder Fahrzeug.'))}</p>`, 'notiz', (d) => mengeDaten(d, restText)));
   // Pflichtfoto: Punkt merken, dann Kamera öffnen (der Tipp ist die Bedienung)
@@ -1092,12 +1125,13 @@ async function renderUrlaub({ view, nutzer, maId, name, eigen, abmelden }) {
   ]);
   const stand = staende[0] || null;
   const neu = () => renderUrlaub({ view, nutzer, maId, name, eigen, abmelden });
+  const nurUrlaub = antraege.filter((a) => !istKrankmeldung(a));
   // nächstes Jahr zeigen, sobald es dafür etwas gibt (oder ab Oktober)
   const jahre = [jahr];
   const naechstes = String(jahr + 1);
   if (heute.slice(5, 7) >= '10' || stand?.uebertrag?.[naechstes] !== undefined || [...antraege, ...(stand?.urlaub || [])].some((a) => a.bis >= `${naechstes}-01-01` && a.status !== 'zurueckgezogen' && a.status !== 'abgelehnt')) jahre.push(jahr + 1);
   const karte = (j) => {
-    const k = kontoAusSpiegel(stand, j, { heute, antraege });
+    const k = kontoAusSpiegel(stand, j, { heute, antraege: nurUrlaub });
     const teile = [
       [tx('Anspruch'), k.anspruch], [tx('Übertrag aus {jahr}', { jahr: j - 1 }), k.uebertrag], [tx('genommen'), k.genommen],
       [tx('geplant'), k.geplant], [tx('beantragt'), k.beantragt],
@@ -1111,17 +1145,19 @@ async function renderUrlaub({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${reiter('urlaub')}
     <h1 class="h1">🌴 ${esc(tx('Mein Urlaub'))}</h1>
     ${stand ? `<div class="kacheln">${jahre.map(karte).join('')}</div>` : `<p class="hinweis-band">${esc(tx('Das Büro hat deinen Urlaubsanspruch noch nicht eingetragen. Beantragen kannst du trotzdem.'))}</p>`}
-    <button type="button" class="btn block" id="urlaub-neu" style="margin-top:12px">＋ ${esc(tx('Urlaub beantragen'))}</button>
+    <div class="reihe" style="margin-top:12px"><button type="button" class="btn" id="urlaub-neu">＋ ${esc(tx('Urlaub beantragen'))}</button><button type="button" class="btn sekundaer" id="krank-neu">🤒 ${esc(tx('Krank melden'))}</button></div>
     ${liste.length ? `<h2 class="h2">${esc(tx('Meine Anträge'))}</h2><div class="karte">${liste.map((a) => {
-      const [farbe, text] = ANTRAG_MARKE[a.status] || ANTRAG_MARKE.offen;
-      return `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(zeitraum(a))}</span>
-        <span class="zeile-sub">${esc([tageTxt(a.tage), a.notiz, a.antwort ? `${tx('Büro')}: ${a.antwort}` : ''].filter(Boolean).join(' · '))}${istAusstehend(a) ? ` · ${esc(tx('wird gesendet'))}` : ''}</span></span>
-        <span class="marke ${farbe}">${esc(tx(text))}</span>${a.status === 'offen' && !istAusstehend(a) ? `<button type="button" class="btn klein sekundaer" data-zurueck="${esc(a.id)}">${esc(tx('Zurückziehen'))}</button>` : ''}</div>`;
+      const krank = istKrankmeldung(a);
+      const [farbe, text] = krank ? (a.status === 'genehmigt' ? ['ok', 'Zur Kenntnis genommen'] : ['warn', 'Gemeldet']) : ANTRAG_MARKE[a.status] || ANTRAG_MARKE.offen;
+      return `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${krank ? `🤒 ${esc(tx('Krank'))}: ` : ''}${esc(zeitraum(a))}</span>
+        <span class="zeile-sub">${esc([krank ? '' : tageTxt(a.tage), krank ? krankHinweis(a) : a.notiz, a.antwort ? `${tx('Büro')}: ${a.antwort}` : ''].filter(Boolean).join(' · '))}${istAusstehend(a) ? ` · ${esc(tx('wird gesendet'))}` : ''}</span></span>
+        <span class="marke ${farbe}">${esc(tx(text))}</span>${a.status === 'offen' && !krank && !istAusstehend(a) ? `<button type="button" class="btn klein sekundaer" data-zurueck="${esc(a.id)}">${esc(tx('Zurückziehen'))}</button>` : ''}</div>`;
     }).join('')}</div>` : ''}
     ${vomBuero.length ? `<h2 class="h2">${esc(tx('Vom Büro eingetragen'))}</h2><div class="karte">${vomBuero.map((u) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(zeitraum(u))}</span></span><span class="marke ok">${esc(tx('Genehmigt'))}</span></div>`).join('')}</div>` : ''}
-    <p class="mute klein">${esc(tx('Gezählt werden nur Arbeitstage, Wochenenden und Feiertage nicht. Krankheit trägt weiter das Büro ein.'))}</p>`;
+    <p class="mute klein">${esc(tx('Gezählt werden nur Arbeitstage, Wochenenden und Feiertage nicht. Krankheit trägt weiter das Büro ein.'))} ${esc(tx('Krankmeldungen zählen nicht als Urlaub.'))}</p>`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
-  view.querySelector('#urlaub-neu').addEventListener('click', () => urlaubFormular({ stand, antraege, maId, name, nutzer, fertig: neu }));
+  view.querySelector('#urlaub-neu').addEventListener('click', () => urlaubFormular({ stand, antraege: nurUrlaub, maId, name, nutzer, fertig: neu }));
+  view.querySelector('#krank-neu').addEventListener('click', () => krankSheet({ maId, name, nutzer, stand, antraege, fertig: neu }));
   view.querySelectorAll('[data-zurueck]').forEach((b) => b.addEventListener('click', async () => {
     const a = antraege.find((x) => x.id === b.dataset.zurueck);
     if (!a || !(await bestaetigen(tx('Antrag für {zeitraum} zurückziehen?', { zeitraum: zeitraum(a) }), { ja: tx('Zurückziehen'), nein: tx('Abbrechen') }))) return;
@@ -1169,6 +1205,194 @@ function urlaubFormular({ stand, antraege, maId, name, nutzer, fertig }) {
       toast(`${tx('Urlaubsantrag gesendet')}${online() ? '' : ` (${tx('wird gesendet, sobald Netz da ist')})`}`, 'ok');
       fertig();
     } catch (err) { toast(istNetzFehler(err) ? tx('Kein Netz – bitte gleich noch einmal.') : fehlerText(err), 'fehler'); }
+  });
+}
+
+/** Krankmeldung: ein Tipp, Zeitraum optional, keine Diagnose, keine AU (eAU). */
+async function krankSheet({ maId, name, nutzer, stand = null, antraege = null, fertig }) {
+  const heute = heuteIso();
+  const s = sheet(`<h3>🤒 ${esc(tx('Krank melden'))}</h3>
+    <form id="kf">
+      <div class="reihe">
+        <label class="feld"><span>${esc(tx('Ab'))}</span><input name="von" type="date" value="${heute}" min="${plusTageIso(heute, -3)}" max="${plusTageIso(heute, 1)}" required></label>
+        <label class="feld"><span>${esc(tx('Voraussichtlich bis'))}</span><input name="bis" type="date" value="${heute}" min="${plusTageIso(heute, -3)}"></label>
+      </div>
+      <label class="feld"><span>${esc(tx('Hinweis ans Büro (optional)'))}</span><input name="hinweis" maxlength="200" placeholder="${esc(tx('z. B. Arzttermin morgen, melde mich dann'))}"></label>
+      <p class="mute klein">${esc(tx('Bitte keine Diagnose angeben. Ein Foto der AU ist nicht nötig: Das Büro ruft die Arbeitsunfähigkeit (eAU) bei deiner Krankenkasse ab. Geh bei Bedarf zum Arzt.'))}</p>
+      <button class="btn block" type="submit">${esc(tx('Krankmeldung senden'))}</button>
+    </form>`);
+  const form = s.querySelector('#kf');
+  form.von.addEventListener('change', () => { if (!form.bis.value || form.bis.value < form.von.value) form.bis.value = form.von.value; });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const knopf = form.querySelector('button[type=submit]');
+    knopf.disabled = true;
+    try {
+      const st = stand ?? (await store.abfrage('urlaubskonten', 'mitarbeiterId', '==', maId).catch(() => []))[0] ?? null;
+      const bisher = antraege ?? (await store.abfrage('urlaubsantraege', 'mitarbeiterId', '==', maId).catch(() => [])).filter((a) => !a._geloescht);
+      const k = krankmeldung(formularDaten(form), { id: uid(), mitarbeiterId: maId, uid: nutzer.uid, name, stand: st, bisher, heute });
+      const geschrieben = store.put('urlaubsantraege', k);
+      if (online()) await geschrieben;
+      else geschrieben.catch((err) => toast(fehlerText(err), 'fehler'));
+      pushMelde('meldung', { titel: `🤒 ${name}: Krankmeldung`, text: `${zeitraumText(k, formatDatum)}`, url: '#/team' });
+      schliesseSheet();
+      toast(`${tx('Krankmeldung gesendet – gute Besserung!')}${online() ? '' : ` (${tx('wird gesendet, sobald Netz da ist')})`}`, 'ok');
+      fertig?.();
+    } catch (err) {
+      knopf.disabled = false;
+      toast(istNetzFehler(err) ? tx('Kein Netz – bitte gleich noch einmal.') : fehlerText(err), 'fehler');
+    }
+  });
+}
+
+/** Messwerte je Stromkreis erfassen (offline möglich, geht als Meldung ans Büro). */
+function messwerteSheet({ melde, neu }) {
+  const zeile = (i, d = {}) => `<fieldset class="karte mw-sk" data-sk="${i}">
+    <div class="reihe"><label class="feld mw-nr"><span>${esc(tx('Nr.'))}</span><input name="nr" value="${esc(d.nr || `F${i + 1}`)}" maxlength="12"></label>
+      <label class="feld"><span>${esc(tx('Stromkreis'))}</span><input name="bezeichnung" maxlength="80" placeholder="${esc(tx('z. B. Küche Steckdosen'))}" value="${esc(d.bezeichnung || '')}"></label></div>
+    <div class="reihe"><label class="feld"><span>${esc(tx('Schutzorgan'))}</span><select name="schutz">${SCHUTZ.map((x) => `<option ${x === (d.schutz || 'B') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <label class="feld"><span>In (A)</span><input name="in" inputmode="decimal" value="${esc(d.in || '16')}"></label>
+      <label class="feld"><span>RCD IΔn (mA)</span><input name="rcd" inputmode="decimal" value="${esc(d.rcd ?? '30')}" placeholder="${esc(tx('leer = ohne'))}"></label></div>
+    <div class="reihe"><label class="feld"><span>Riso (MΩ)</span><input name="riso" inputmode="decimal"></label>
+      <label class="feld"><span>Zs (Ω)</span><input name="zs" inputmode="decimal"></label></div>
+    <div class="reihe"><label class="feld"><span>${esc(tx('RCD Zeit'))} (ms)</span><input name="ta" inputmode="decimal"></label>
+      <label class="feld"><span>${esc(tx('RCD Strom'))} (mA)</span><input name="ia" inputmode="decimal"></label></div>
+    <p class="mw-bewertung klein" aria-live="polite"></p>
+  </fieldset>`;
+  const s = sheet(`<h3>📏 ${esc(tx('Messwerte'))}</h3>
+    <form id="mwf"><div id="mw-liste">${zeile(0)}</div>
+      <button type="button" class="btn sekundaer block" id="mw-plus">＋ ${esc(tx('Stromkreis'))}</button>
+      <label class="feld" style="margin-top:10px"><span>${esc(tx('Messgerät (optional)'))}</span><input name="geraet" maxlength="80"></label>
+      <p class="mute klein">${esc(tx('Rot = über dem üblichen Grenzwert. Das Büro übernimmt die Werte ins Prüfprotokoll; das Urteil trifft die prüfende Elektrofachkraft.'))}</p>
+      <button class="btn block" type="submit">${esc(tx('Ans Büro senden'))}</button></form>`);
+  const liste = s.querySelector('#mw-liste');
+  const lies = (fs) => Object.fromEntries([...fs.querySelectorAll('input,select')].map((el) => [el.name, el.value]));
+  const bewerte = (fs) => {
+    const sk = messStromkreis(lies(fs));
+    const b = ['riso', 'zs', 'ta', 'ia'].some((k) => sk[k] !== '') ? messBewertung(sk) : null;
+    const el = fs.querySelector('.mw-bewertung');
+    fs.classList.toggle('mw-mangel', b?.status === 'mangel');
+    el.className = `mw-bewertung klein ${b?.status === 'mangel' ? 'rot' : 'ok'}`;
+    el.textContent = !b ? '' : b.status === 'mangel' ? `⚠ ${b.maengel.join(' · ')}` : `✓ ${tx('im Grenzwert')}${b.hinweise.length ? ` · ${b.hinweise.join(' · ')}` : ''}`;
+  };
+  liste.addEventListener('input', (e) => { const fs = e.target.closest('.mw-sk'); if (fs) bewerte(fs); });
+  s.querySelector('#mw-plus').addEventListener('click', () => {
+    const n = liste.querySelectorAll('.mw-sk').length;
+    if (n >= MAX_STROMKREISE) return;
+    const vorher = lies(liste.lastElementChild);
+    liste.insertAdjacentHTML('beforeend', zeile(n, { schutz: vorher.schutz, in: vorher.in, rcd: vorher.rcd }));
+    liste.lastElementChild.querySelector('[name=bezeichnung]').focus();
+  });
+  s.querySelector('#mwf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const stromkreise = [...liste.querySelectorAll('.mw-sk')].map(lies);
+      await melde('notiz', { messung: { stromkreise, geraet: e.target.geraet.value, datum: heuteIso() } }, tx('Messwerte ans Büro geschickt'));
+      neu();
+    } catch (err) { toast(fehlerText(err), 'fehler'); }
+  });
+}
+
+/** Schichtübergabe: Stand, offene Punkte, wo liegt was, bis zu 3 Fotos. */
+function uebergabeSheet({ melde, neu }) {
+  const s = sheet(`<h3>🤝 ${esc(tx('Übergabe an den nächsten Kollegen'))}</h3>
+    <form id="uef">
+      <label class="feld"><span>${esc(tx('Stand'))}</span><textarea name="stand" rows="3" placeholder="${esc(tx('z. B. Bad fertig verdrahtet, Küche halb'))}"></textarea></label>
+      <label class="feld"><span>${esc(tx('Offene Punkte (eine Zeile je Punkt)'))}</span><textarea name="offen" rows="3"></textarea></label>
+      <label class="feld"><span>${esc(tx('Wo liegt was?'))}</span><input name="wo" maxlength="600" placeholder="${esc(tx('z. B. Schlüssel beim Nachbarn, Material im Keller'))}"></label>
+      <label class="feld"><span>${esc(tx('Fotos (optional, bis zu 3)'))}</span><input type="file" name="fotos" accept="image/*" multiple></label>
+      <button class="btn block" type="submit">${esc(tx('Übergabe senden'))}</button>
+    </form>`);
+  s.querySelector('#uef').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const knopf = f.querySelector('button[type=submit]');
+    knopf.disabled = true;
+    try {
+      const fotos = [];
+      const dateienListe = [...(f.fotos.files || [])].slice(0, 3);
+      if (dateienListe.length && !online()) toast(tx('Ohne Netz gehen die Fotos nicht mit – die Übergabe wird ohne Fotos gesendet.'));
+      else {
+        for (const d of dateienListe) {
+          const blob = await bildAlsBlob(d, dateien.inline ? { maxSeite: 900, qualitaet: 0.55 } : { maxSeite: 1600, qualitaet: 0.8 });
+          const dateiId = uid();
+          const { pfad, url } = await dateien.hochladen(dateiId, `Übergabe ${heuteIso()}.jpg`, blob, 'image/jpeg');
+          fotos.push({ url, pfad });
+        }
+      }
+      const offen = String(f.offen.value || '').split('\n');
+      await melde('notiz', { uebergabe: { stand: f.stand.value, offen, wo: f.wo.value, fotos }, ...(sprache() !== 'de' ? { sprache: sprache() } : {}) }, tx('Übergabe gesendet'));
+      neu();
+    } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
+  });
+}
+
+/** Mein Werkzeug: was ist bei mir (Prüffrist), Gerät per Scan nehmen oder zurückgeben. */
+async function renderWerkzeug({ view, nutzer, maId, name, eigen, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const [staende, baustellen, meldungen] = await Promise.all([
+    store.abfrage('urlaubskonten', 'mitarbeiterId', '==', maId).catch(() => []),
+    baustellenFuer(maId),
+    store.abfrage('meldungen', 'mitarbeiterId', '==', maId).catch(() => []),
+  ]);
+  const stand = staende[0] || {};
+  const beiMir = stand.werkzeug || [];
+  const gesperrt = new Set(stand.gesperrt || []);
+  const unterwegs = meldungen.filter((m) => m.daten?.werkzeug).sort((a, b) => String(b.am).localeCompare(String(a.am))).slice(0, 10);
+  const neu = () => renderWerkzeug({ view, nutzer, maId, name, eigen, abmelden });
+  const fristText = (w) => (!w.pruefung ? '' : w.pruefung < heute ? `⚠ ${tx('Prüfung abgelaufen am {datum}', { datum: formatDatum(w.pruefung) })}` : tx('Prüfung bis {datum}', { datum: formatDatum(w.pruefung) }));
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">🧰 ${esc(tx('Mein Werkzeug'))}</h1>
+    ${baustellen.length ? `<button type="button" class="btn block" id="wz-scan">📷 ${esc(tx('Gerät scannen'))}</button>` : `<p class="hinweis-band">${esc(tx('Zum Scannen brauchst du eine zugeteilte Baustelle.'))}</p>`}
+    <h2 class="h2">${esc(tx('Bei dir'))} <small>${beiMir.length || ''}</small></h2>
+    ${beiMir.length ? `<div class="karte">${beiMir.map((w) => `<div class="zeile ${w.pruefung && w.pruefung < heute ? 'wz-abgelaufen' : ''}"><span class="zeile-main"><span class="zeile-titel">${esc(w.name)}${w.nr ? ` <small class="mute">${esc(w.nr)}</small>` : ''}</span>
+      <span class="zeile-sub ${w.pruefung && w.pruefung < heute ? 'rot' : ''}">${esc([w.seit ? tx('seit {datum}', { datum: formatDatum(w.seit) }) : '', fristText(w)].filter(Boolean).join(' · '))}</span></span>
+      ${baustellen.length ? `<button type="button" class="btn klein sekundaer" data-zurueck="${esc(w.id)}">${esc(tx('Zurückgeben'))}</button>` : ''}</div>`).join('')}</div>`
+      : `<p class="mute">${esc(tx('Laut Büro hast du gerade kein Gerät.'))}</p>`}
+    ${unterwegs.length ? `<h2 class="h2">${esc(tx('Gemeldet'))}</h2><div class="karte">${unterwegs.map((m) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(m.daten.text)}</span><span class="zeile-sub">${esc(formatDatum(String(m.am).slice(0, 10)))}${istAusstehend(m) ? ` · ${esc(tx('wird gesendet'))}` : ''}</span></span></div>`).join('')}</div>` : ''}
+    <p class="mute klein">${esc(tx('Das Büro bucht deine Meldung ins Lager. Geräte mit abgelaufener Prüffrist sind gesperrt – bitte nicht benutzen und ins Büro bringen.'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const projektFuer = () => {
+    const mitTermin = baustellen.map((b) => ({ b, t: naechsterTermin(b, heute) })).filter((x) => x.t).sort((x, y) => `${x.t.datum}${x.t.von}`.localeCompare(`${y.t.datum}${y.t.von}`));
+    return (mitTermin[0]?.b || baustellen[0]).id;
+  };
+  const sende = async (id, aktion, wzName = '') => {
+    const m = meldung({ id: uid(), projektId: projektFuer(), mitarbeiterId: maId, uid: nutzer.uid, name, art: 'notiz', daten: { werkzeug: { id, aktion, name: wzName } } });
+    await store.put('meldungen', m);
+    pushMelde('meldung', meldungPush(m, { text: m.daten.text }));
+    toast(online() ? tx('Ans Büro gemeldet') : tx('{text} – wird gesendet, sobald wieder Netz da ist', { text: tx('Gespeichert') }), 'ok');
+  };
+  view.querySelectorAll('[data-zurueck]').forEach((b) => b.addEventListener('click', async () => {
+    const w = beiMir.find((x) => x.id === b.dataset.zurueck);
+    try { await sende(w.id, 'zurueck', w.name); neu(); } catch (err) { toast(fehlerText(err), 'fehler'); }
+  }));
+  view.querySelector('#wz-scan')?.addEventListener('click', () => {
+    const s = sheet(`<h3>📷 ${esc(tx('Gerät scannen'))}</h3>
+      ${kameraMoeglich() ? '<div class="scan-bild"><video id="wz-video" playsinline muted></video><div class="scan-rahmen"></div></div>' : ''}
+      <p class="mute klein" id="wz-info">${esc(tx('Kamera auf das Etikett am Gerät richten.'))}</p>
+      <form id="wz-hand" class="reihe"><label class="feld"><span>${esc(tx('Code von Hand'))}</span><input name="code" placeholder="BKI:inv:…"></label><button class="btn sekundaer" type="submit">OK</button></form>
+      <div id="wz-wahl"></div>`);
+    const gefunden = (roh) => {
+      const id = werkzeugIdAusCode(roh);
+      const info = s.querySelector('#wz-info');
+      if (!id) { info.textContent = tx('Das ist kein Etikett der App.'); return; }
+      const bei = beiMir.find((x) => x.id === id);
+      if (gesperrt.has(id) || (bei && pruefungAbgelaufen({ naechstePruefung: bei.pruefung }, heute))) {
+        info.innerHTML = `<b class="rot">⛔ ${esc(tx('Prüffrist abgelaufen – gesperrt. Bitte nicht benutzen und ins Büro bringen.'))}</b>`;
+        if (!bei) return;
+      }
+      s.querySelector('#wz-wahl').innerHTML = `<p><b>${esc(bei ? bei.name : tx('Gerät erkannt'))}</b></p><div class="reihe">
+        ${bei ? '' : `<button type="button" class="btn" data-aktion="nehmen">🧰 ${esc(tx('Nehme ich mit'))}</button>`}
+        <button type="button" class="btn ${bei ? '' : 'sekundaer'}" data-aktion="zurueck">↩️ ${esc(tx('Gebe ich zurück'))}</button></div>`;
+      s.querySelectorAll('[data-aktion]').forEach((b) => b.addEventListener('click', async () => {
+        try { await sende(id, b.dataset.aktion, bei?.name || ''); schliesseSheet(); neu(); } catch (err) { toast(fehlerText(err), 'fehler'); }
+      }));
+    };
+    s.querySelector('#wz-hand').addEventListener('submit', (e) => { e.preventDefault(); gefunden(e.target.code.value); });
+    const video = s.querySelector('#wz-video');
+    if (video) starteScanner(video, gefunden).catch((err) => { s.querySelector('#wz-info').textContent = fehlerText(err, 'Kamera nicht verfügbar'); });
   });
 }
 
