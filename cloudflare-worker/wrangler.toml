@@ -101,7 +101,9 @@ simple = { limit = 10, period = 60 }
 # Triggers manuell denselben Ausdruck eintragen (per "wrangler deploy",
 # z.B. über den GitHub-Actions-Workflow, passiert das automatisch).
 [triggers]
-crons = ["0 5 * * *"]
+# Zweiter Ausdruck "0 17 * * 0": nur der Berger-KI-Wochenplan am Sonntagabend
+# (scheduled() prüft event.cron und macht dann sonst nichts).
+crons = ["0 5 * * *", "0 17 * * 0"]
 
 # =============================================================================
 # Phase 10 - ISOLIERTE STAGING-UMGEBUNG (Vorlage/Platzhalter, bisher OHNE

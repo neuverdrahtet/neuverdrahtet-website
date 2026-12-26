@@ -1635,3 +1635,20 @@ html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); 
 /* Sprachbefehl „Foto“: Knopf kurz hervorheben */
 .puls { animation: kk-puls 1.2s ease-in-out 3; }
 @keyframes kk-puls { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--akzent, #2563eb) 35%, transparent); } }
+/* Runde 9: Krankmeldung, Plantafel-Konflikt, Messwerte, Übergabe, Werkzeug */
+.pt-zelle.pt-konflikt { background: rgba(220, 38, 38, .07); box-shadow: inset 0 0 0 2px rgba(220, 38, 38, .45); }
+.pt-konflikt-marke { font-size: .72rem; font-weight: 600; color: #b91c1c; }
+.zeile.krank-offen { background: rgba(220, 38, 38, .05); }
+.mw-sk { padding: 10px; margin: 0 0 10px; border: 1px solid var(--linie); }
+.mw-sk.mw-mangel { border-color: #dc2626; background: rgba(220, 38, 38, .05); }
+.mw-sk .feld { min-width: 0; }
+.mw-nr { max-width: 5.5rem; }
+.mw-bewertung { margin: 4px 0 0; min-height: 1em; }
+.mw-bewertung.rot, .mw-mangel-text { color: #b91c1c; font-weight: 600; }
+.ue-karte { border-left: 4px solid var(--linie); margin: 10px 0; }
+.ue-karte.ue-neu { border-left-color: var(--akzent, #0f5c57); background: rgba(15, 92, 87, .05); }
+.ue-fotos { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
+.ue-foto { border: 0; padding: 0; background: none; cursor: pointer; }
+.ue-foto img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+.wz-abgelaufen { background: rgba(220, 38, 38, .05); }
+.ma-schnell .btn { flex: 1; }
