@@ -303,6 +303,10 @@ export function inventarFaellig(inventar, heute, { tageVorher = HINWEIS_TAGE } =
       const fehlt = auffuellListe(inventar, x.id);
       if (fehlt.length) out.push({ eintrag: x, art: 'auffuellen', datum: heute, tage: 0, ueberfaellig: false, titel: `${x.name}: ${fehlt.length} Artikel auffüllen` });
       termin(x, 'reifen', x.reifen, `Reifenwechsel ${x.name}`);
+      // Mängel aus der Abfahrtskontrolle der Monteure, bis das Büro sie erledigt
+      for (const m of (x.abfahrtMaengel || []).filter((y) => !y.erledigtAm)) {
+        out.push({ eintrag: x, art: 'abfahrtMangel', datum: iso(m.datum) || heute, tage: 0, ueberfaellig: true, titel: `Mangel ${x.name}: ${m.text}`.slice(0, 160), mangelId: m.id });
+      }
       // Leasingende und Versicherung früher melden: Rückgabe bzw. Kündigung vorbereiten
       if (iso(x.leasingEnde) && tage(heute, x.leasingEnde) <= 90) out.push({ eintrag: x, art: 'leasing', datum: x.leasingEnde, tage: tage(heute, x.leasingEnde), ueberfaellig: tage(heute, x.leasingEnde) < 0, titel: `Leasingende ${x.name}` });
       if (iso(x.versicherungBis) && tage(heute, x.versicherungBis) <= 60) out.push({ eintrag: x, art: 'versicherung', datum: x.versicherungBis, tage: tage(heute, x.versicherungBis), ueberfaellig: tage(heute, x.versicherungBis) < 0, titel: `Versicherung ${x.name} läuft ab` });

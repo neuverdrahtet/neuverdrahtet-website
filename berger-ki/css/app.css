@@ -1652,3 +1652,23 @@ html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); 
 .ue-foto img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
 .wz-abgelaufen { background: rgba(220, 38, 38, .05); }
 .ma-schnell .btn { flex: 1; }
+
+/* Runde 10: Abfahrtskontrolle, Pakete, Fotobericht, Lagerhüter, Qualifikation */
+.ab-punkt { gap: 8px; flex-wrap: wrap; }
+.ab-punkt .chips-wrap { margin: 0; }
+.ab-mangel input:checked + span { background: rgba(220, 38, 38, .12); border-color: #dc2626; color: #b91c1c; }
+.pk-paket { border: 1px solid var(--linie, #e5e7eb); border-radius: 12px; padding: 10px 12px; margin: 0 0 10px; }
+.pk-summe { margin: 6px 0 0; }
+.pk-wahl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 0 0 14px; }
+.pk-karte { display: flex; flex-direction: column; gap: 4px; border: 2px solid var(--linie, #e5e7eb); border-radius: 14px; padding: 12px; cursor: pointer; background: var(--karte, #fff); }
+.pk-karte input { position: absolute; opacity: 0; pointer-events: none; }
+.pk-karte.gewaehlt { border-color: var(--akzent, #2563eb); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
+.pk-name { font-weight: 700; }
+.pk-preis { font-size: 1.25rem; }
+.pk-text { font-size: .85rem; line-height: 1.35; }
+.fb-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.fb-foto { display: flex; flex-direction: column; gap: 4px; }
+.fb-foto img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: #eee; }
+.lh-hinweis { font-size: .9rem; }
+.pt-quali { background: rgba(217, 119, 6, .14); color: #92400e; }
+.lh-zeile .zeile-sub b { font-weight: 600; }

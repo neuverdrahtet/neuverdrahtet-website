@@ -6,6 +6,7 @@ import { CONFIG } from './config.js';
 import { portale } from './links.js';
 import { esc, toast } from './ui.js';
 import { portalNachricht } from './portal.js';
+import { terminwunschText, slotsNachTag } from './terminbuchung.js';
 
 const view = document.getElementById('view');
 const token = decodeURIComponent(location.hash.replace(/^#/, ''));
@@ -77,6 +78,9 @@ function projektKarte(p) {
         <span class="beleg-rechts"><span>${esc(euro(a.betrag))}</span>${a.angenommen ? '<span class="marke ok">angenommen</span>' : ''}</span>
       </div>` : ''}
       ${p.belege.map(belegZeile).join('')}
+      ${p.fotobericht ? `<div class="zeile portal-beleg"><span class="aufgabe-icon" aria-hidden="true">📸</span><span class="zeile-main"><span class="zeile-titel">Vorher/Nachher-Fotobericht</span>
+        <span class="zeile-sub">${esc(datum(p.fotobericht.datum))}${p.fotobericht.anzahl ? ` · ${p.fotobericht.anzahl} Fotos` : ''}</span>
+        ${p.fotobericht.datei ? `<span class="chip-reihe portal-aktionen"><button type="button" class="chip" data-datei="${esc(p.fotobericht.datei)}">📄 PDF</button></span>` : ''}</span></div>` : ''}
       ${p.termine.map((t) => `<div class="zeile"><span class="aufgabe-icon" aria-hidden="true">📅</span><span class="zeile-main"><span class="zeile-titel">${esc(t.titel)}</span><span class="zeile-sub">${esc(tag(t.datum))}${t.von ? `, ${esc(t.von)}${t.bis ? `–${esc(t.bis)}` : ''} Uhr` : ''}</span></span></div>`).join('')}
       ${terminUrl ? `<a class="zeile" href="${esc(terminUrl)}" target="_blank" rel="noopener"><span class="aufgabe-icon" aria-hidden="true">🗓</span><span class="zeile-main"><span class="zeile-titel">Termin auswählen</span><span class="zeile-sub">Wir haben Ihnen Terminvorschläge geschickt</span></span><span class="pfeil">›</span></a>` : ''}
     </div>
@@ -101,6 +105,24 @@ async function zeigePdf(id, knopf) {
   } finally { knopf.disabled = false; }
 }
 
+/** Kundendienst-Termin online buchen (freie Fenster vom Betrieb). */
+function buchungHtml(pt) {
+  const slots = pt.buchung?.slots || [];
+  if (!slots.length) return '';
+  let i = 0;
+  const gruppen = slotsNachTag(slots).map((g) => `<optgroup label="${esc(tag(g.datum))}">${g.slots.map((x) => `<option value="${i++}">${esc(tag(x.datum))}, ${esc(x.von)}–${esc(x.bis)} Uhr</option>`).join('')}</optgroup>`).join('');
+  return `<h2 class="h2" style="margin-top:28px">📅 Kundendienst-Termin buchen</h2>
+    <form id="buchung" class="karte" style="padding:12px 14px">
+      ${pt.buchung.hinweis ? `<p class="mute klein" style="margin-top:0">${esc(pt.buchung.hinweis)}</p>` : ''}
+      <label class="feld"><span>Wunschtermin</span><select name="slot" required>${gruppen}</select></label>
+      <label class="feld"><span>Was ist das Problem?</span><textarea name="anliegen" rows="3" required minlength="3" maxlength="1500" placeholder="z. B. Sicherung fliegt raus, Steckdose ohne Strom, Wallbox prüfen"></textarea></label>
+      <div class="reihe"><label class="feld"><span>Ihr Name</span><input name="name" required maxlength="100" autocomplete="name" value="${esc(pt.kunde?.name || '')}"></label>
+      <label class="feld"><span>Telefon für Rückfragen</span><input name="telefon" required maxlength="40" type="tel" autocomplete="tel"></label></div>
+      <button type="submit" class="btn block">Termin anfragen</button>
+      <p class="mute klein" style="margin-bottom:0">Der Termin ist verbindlich, sobald wir ihn bestätigt haben.</p>
+    </form>`;
+}
+
 async function zeige() {
   let pt;
   try { pt = await portale.lies(token, { alsKunde: true }); } catch { pt = null; }
@@ -120,6 +142,8 @@ async function zeige() {
       <div class="karte"><div class="zeile"><span class="aufgabe-icon" aria-hidden="true">📅</span><span class="zeile-main"><span class="zeile-titel">${esc(tag(termine[0].datum))}${termine[0].von ? `, ${esc(termine[0].von)} Uhr` : ''}</span><span class="zeile-sub">${esc([termine[0].titel, termine[0].projekt].filter(Boolean).join(' · '))}</span></span></div></div>` : ''}
     ${projekte.length ? projekte.map(projektKarte).join('') : '<p class="mute" style="margin-top:18px">Zurzeit liegen keine Angebote oder Rechnungen vor.</p>'}
 
+    ${buchungHtml(pt)}
+
     <h2 class="h2" style="margin-top:28px">Nachricht an ${esc(b.firmenname || 'uns')}</h2>
     <form id="nachricht" class="karte" style="padding:12px 14px">
       <label class="feld"><span>Ihr Name</span><input name="name" required maxlength="100" autocomplete="name" value="${esc(pt.kunde?.name || '')}"></label>
@@ -135,6 +159,26 @@ async function zeige() {
     ${fusszeile(b)}`;
 
   view.querySelectorAll('[data-datei]').forEach((k) => k.addEventListener('click', () => zeigePdf(k.dataset.datei, k)));
+  view.querySelector('#buchung')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const knopf = f.querySelector('[type="submit"]');
+    try {
+      const slot = pt.buchung.slots[Number(f.slot.value)];
+      if (!slot) throw new Error('Bitte ein Zeitfenster wählen.');
+      if (!String(f.telefon.value || '').trim()) throw new Error('Bitte eine Telefonnummer für Rückfragen angeben.');
+      const text = terminwunschText({ ...slot, anliegen: f.anliegen.value });
+      const n = portalNachricht({ name: f.name.value, telefon: f.telefon.value, text });
+      knopf.disabled = true;
+      knopf.textContent = 'Wird gesendet …';
+      await portale.sendeNachricht(token, n, { meldeUrl: pt.meldeUrl });
+      f.innerHTML = `<p style="margin:4px 0">✓ Danke! Ihr Terminwunsch für ${esc(tag(slot.datum))}, ${esc(slot.von)}–${esc(slot.bis)} Uhr ist angekommen. ${esc(b.firmenname || 'Wir')} bestätigt ihn kurz per Telefon oder E-Mail.</p>`;
+    } catch (err) {
+      knopf.disabled = false;
+      knopf.textContent = 'Termin anfragen';
+      toast(err.message, 'fehler');
+    }
+  });
   view.querySelector('#nachricht').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;

@@ -1431,9 +1431,24 @@ export function linkInhalt(projekt, betrieb, kunde, { detailgrad = 'einzelpreise
       ort: projekt.ort || '',
       ergebnis: { betreff: projekt.ergebnis?.betreff || '', positionen },
       angebot: nimm(projekt.angebot, ['nummer', 'datum', 'gueltigBis']),
+      ...(linkPakete(projekt, positionen).length ? { pakete: linkPakete(projekt, positionen) } : {}),
       ...((projekt.zahlungsplan || []).length ? { zahlungsplan: projekt.zahlungsplan.map((r) => ({ text: String(r.text || ''), prozent: Number(r.prozent) || 0 })) } : {}),
     },
   };
+}
+
+/** Gut/Besser/Best-Pakete fürs Online-Angebot (nur, wenn sie zu den Positionen passen). */
+function linkPakete(projekt, positionen) {
+  const ids = new Set(variantenPositionen(positionen).map((x) => x.id));
+  const pk = Array.isArray(projekt.pakete) ? projekt.pakete : [];
+  if (pk.length < 2 || pk.some((x) => (x.wahl || []).some((id) => !ids.has(id)))) return [];
+  return pk.filter((x) => ['gut', 'besser', 'best'].includes(x.id)).map((x) => ({ id: x.id, name: String(x.name || '').slice(0, 30), text: String(x.text || '').slice(0, 200), wahl: (x.wahl || []).map(String) }));
+}
+
+/** Name des Pakets aus der Wahl ('paket:<id>'), sonst ''. */
+export function paketName(projekt, wahl = []) {
+  const id = (wahl || []).find((x) => typeof x === 'string' && x.startsWith('paket:'))?.slice(6);
+  return id ? (projekt?.pakete || []).find((x) => x.id === id)?.name || '' : '';
 }
 
 /** Text, den der Kunde mit seiner Unterschrift bestätigt (wahl = gewählte Bedarfs-/Alternativpositionen). */
@@ -1442,7 +1457,8 @@ export function auftragsText(projekt, betrieb, wahl = []) {
   const positionen = a.positionen || projekt.ergebnis?.positionen || [];
   const sum = summenMitWahl(positionen, wahl, steuerFuer(betrieb, projekt));
   const gewaehlt = variantenPositionen(positionen).filter((pos) => (wahl || []).includes(pos.id));
-  const zusatz = gewaehlt.length ? ` einschließlich ${gewaehlt.length === 1 ? 'der gewählten Position' : `der ${gewaehlt.length} gewählten Positionen`} ${gewaehlt.map((pos) => `„${pos.bezeichnung}“`).join(', ')}` : '';
+  const paket = paketName(projekt, wahl);
+  const zusatz = paket ? ` im Paket „${paket}“` : gewaehlt.length ? ` einschließlich ${gewaehlt.length === 1 ? 'der gewählten Position' : `der ${gewaehlt.length} gewählten Positionen`} ${gewaehlt.map((pos) => `„${pos.bezeichnung}“`).join(', ')}` : '';
   return `Hiermit erteile ich den Auftrag gemäß Angebot ${a.nummer} vom ${formatDatum(a.datum)}${zusatz} über ${formatEuro(betrieb.kleinunternehmer ? sum.netto : sum.brutto)}${betrieb.kleinunternehmer ? '' : ' (brutto)'}.`;
 }
 
@@ -1481,9 +1497,10 @@ export function linkAntwortUebernehmen(projekt, link) {
     angebotLink,
   };
   if (spaet || !variantenPositionen(angeboten).length) return neu;
+  const paket = paketName(link.projekt || projekt, wahl) || paketName(projekt, wahl);
   try {
     const ergebnis = variantenWahlUebernehmen(neu, wahl);
-    return { ...ergebnis, angebot: { ...ergebnis.angebot, positionen: angeboten } };
+    return { ...ergebnis, angebot: { ...ergebnis.angebot, positionen: angeboten, ...(paket ? { paket } : {}) } };
   } catch {
     // Ungültige Wahl (z. B. zwei Alternativen zu einer Position): das Büro entscheidet
     return { ...neu, angebot: { ...neu.angebot, wahl } };
