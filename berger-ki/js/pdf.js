@@ -2835,3 +2835,50 @@ export async function knxPdf({ projekt, r, material = [], betrieb, kunde }) {
     hinweise: r.hinweise,
   });
 }
+
+/** Hauspass: Anlagen, Prüfungen, nächste Termine und unsere Aufträge an einer Adresse. */
+export async function hauspassPdf({ daten: d, betrieb, empfaenger = null, heute = heuteIso() }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = 50;
+  doc.setFontSize(16).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Hauspass Elektro', RAND, y);
+  y += 9;
+  doc.setFontSize(9.5).setFont('helvetica', 'normal');
+  [['Objekt', d.adresse], ...(empfaenger ? [['Für', empfaenger]] : []), ['Erstellt von', [betrieb.firmenname, betrieb.telefon].filter(Boolean).join(' · ')], ['Stand', formatDatum(heute)]].forEach(([k, v]) => {
+    const z = doc.splitTextToSize(String(v || ''), BREITE - 38);
+    doc.setTextColor(...grau).text(k, RAND, y);
+    doc.setTextColor(0).text(z, RAND + 38, y);
+    y += 5.2 * z.length;
+  });
+  y += 4;
+  const stil = { theme: 'grid', styles: { font: 'helvetica', fontSize: 8.8, cellPadding: 1.8, valign: 'top', overflow: 'linebreak', lineColor: [229, 231, 235] }, headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' }, margin: { left: RAND, right: RAND, bottom: 28 }, didDrawPage: () => fusszeile(doc, betrieb, RAND, grau) };
+  const abschnitt = (titel, head, body, extra = {}) => {
+    if (y > 250) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 30; }
+    doc.setFontSize(11.5).setFont('helvetica', 'bold').setTextColor(...dunkel).text(titel, RAND, y);
+    y += 3;
+    if (!body.length) {
+      doc.setFontSize(9).setFont('helvetica', 'normal').setTextColor(...grau).text('– keine Einträge –', RAND, y + 5);
+      y += 14;
+      return;
+    }
+    doc.autoTable({ ...stil, startY: y, head: [head], body, ...extra });
+    y = doc.lastAutoTable.finalY + 10;
+  };
+  abschnitt('Nächste Termine', ['Fällig', 'Was'], d.termine.map((t) => [`${formatDatum(t.datum)}${t.ueberfaellig ? '\nüberfällig' : ''}`, t.was]), {
+    columnStyles: { 0: { cellWidth: 28 } },
+    didParseCell: (c) => { if (c.section === 'body' && c.column.index === 0 && String(c.cell.raw).includes('überfällig')) c.cell.styles.textColor = [153, 27, 27]; },
+  });
+  abschnitt('Anlagen', ['Anlage', 'Standort', 'Gerät / Seriennr.', 'In Betrieb', 'Nächste'], d.anlagen.map((a) => [[a.typ, a.bezeichnung].filter(Boolean).join('\n'), a.standort, [a.geraet, a.seriennummer ? `SN ${a.seriennummer}` : ''].filter(Boolean).join('\n'), a.inbetrieb ? formatDatum(a.inbetrieb) : '', a.naechste ? formatDatum(a.naechste) : '']), {
+    columnStyles: { 0: { cellWidth: 46 }, 3: { cellWidth: 22 }, 4: { cellWidth: 22 } },
+  });
+  abschnitt('Prüfungen', ['Datum', 'Prüfung', 'Nächste'], d.pruefungen.map((x) => [x.datum ? formatDatum(x.datum) : '', x.titel.replace(/^Prüfprotokoll /, ''), x.naechste ? formatDatum(x.naechste) : '']), {
+    columnStyles: { 0: { cellWidth: 22 }, 2: { cellWidth: 22 } },
+  });
+  abschnitt('Aufträge an diesem Objekt', ['Datum', 'Auftrag'], d.arbeiten.map((a) => [a.datum ? formatDatum(a.datum) : '', a.titel]), { columnStyles: { 0: { cellWidth: 22 } } });
+  if (y > 265) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 30; }
+  doc.setFontSize(8).setFont('helvetica', 'normal').setTextColor(...grau)
+    .text(doc.splitTextToSize('Zusammenstellung aus unseren Unterlagen zu diesem Objekt. Prüfprotokolle und Rechnungen bleiben die maßgeblichen Nachweise; Arbeiten anderer Betriebe sind hier nicht enthalten.', BREITE), RAND, y);
+  seitenzahlen(doc, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname: `Hauspass_${dateiTeil(d.adresse).slice(0, 50)}.pdf` };
+}

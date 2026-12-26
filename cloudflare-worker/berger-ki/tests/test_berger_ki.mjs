@@ -255,7 +255,7 @@ await pruefe('B13: Push - Mitarbeiter darf Benachrichtigungen (Einplanung, Chat,
   const ma = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('mitarbeiter-1'), body: { subscription } }), ENV);
   assert(ma.status === 200, `Mitarbeiter ${ma.status} ${await ma.clone().text()}`);
   const d = await ma.json();
-  assert(JSON.stringify(d.ereignisse) === '["einplanung","chat","morgen"]', `Ereignisse ${JSON.stringify(d.ereignisse)}`);
+  assert(JSON.stringify(d.ereignisse) === '["einplanung","chat","morgen","material"]', `Ereignisse ${JSON.stringify(d.ereignisse)}`);
   assert([...intern.keys()].some((k) => k.startsWith('bergerKiIntern/gemeinsam/abos/')), 'Abo im gemeinsamen Bestand');
   const kd = await worker.fetch(anfrage('/berger-ki/api/push/abo', { tok: await idToken('kunde-1'), body: { subscription } }), ENV);
   assert(kd.status === 403, `Kunde erwartet 403, war ${kd.status}`);

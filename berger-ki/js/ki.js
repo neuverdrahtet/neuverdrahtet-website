@@ -81,7 +81,7 @@ export const ki = {
   /** Angesagte Maße in Aufmaß-Zeilen umwandeln (zählt nicht zum Kontingent). */
   aufmass: ({ text, einheit, bezeichnung }) => anfrage('/api/aufmass', { method: 'POST', body: { text, einheit, bezeichnung } }),
   /** Belegtexte ins Englische übersetzen (Liste rein, gleich lange Liste raus; zählt nicht zum Kontingent). */
-  uebersetzen: ({ texte }) => anfrage('/api/uebersetzen', { method: 'POST', body: { texte } }),
+  uebersetzen: ({ texte, ziel }) => anfrage('/api/uebersetzen', { method: 'POST', body: ziel ? { texte, ziel } : { texte } }),
   gliederung: ({ positionen, beschreibung }) => anfrage('/api/gliederung', { method: 'POST', body: { positionen, beschreibung } }),
   spalten: ({ art, felder, kopf, beispiele }) => anfrage('/api/spalten', { method: 'POST', body: { art, felder, kopf, beispiele } }),
   /** Lieferanten-Preisliste auslesen: { datei } (Foto/PDF als data:-URL) oder { text } (Tabelle); zählt nicht zum Kontingent. */

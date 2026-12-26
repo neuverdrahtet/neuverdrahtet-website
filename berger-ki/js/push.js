@@ -15,6 +15,7 @@ const TEXTE = {
   einplanung: ['Ich wurde eingeplant', 'Neuer oder geänderter Termin für mich'],
   chat: ['Chat-Nachrichten', 'Neue Nachricht zu einer Baustelle (Büro ↔ Team)'],
   aufgabe: ['Mir wurde eine Aufgabe zugewiesen', 'Jemand im Büro weist dir eine Aufgabe zu'],
+  material: ['Material ist da', 'Mein angefordertes Material ist geliefert'],
   morgen: ['Guten Morgen', 'Jeden Morgen gegen 6 Uhr (Sommerzeit 7 Uhr): deine Termine und was ansteht'],
   budget: ['Stundenbudget', 'Ein Auftrag erreicht 80 % bzw. 100 % der kalkulierten Stunden'],
   woche: ['Wochenbericht', 'Montags früh: Umsatz, Angebote, offene Rechnungen, Stunden der Vorwoche'],

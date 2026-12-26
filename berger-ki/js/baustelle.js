@@ -6,7 +6,7 @@
 import { tagebuchEintrag, mitTagebuch, mangel, checklistePunkte, hakeCheckliste, akteEintrag, kundenName, anzeigeTitel } from './logik.js';
 import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
 import { regiebericht } from './regie.js';
-import { materialAusNotiz, anforderung } from './materialanforderung.js';
+import { materialAusNotiz, materialText, anforderung, anforderungenFuerTeam } from './materialanforderung.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
 import { raumbuchFuerBaustelle, hakeRaumbuch, PRAEFIX as RB_PRAEFIX } from './raumbuch.js';
@@ -61,6 +61,8 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     altbau: altbauFuerBaustelle(p),
     tagebuch: (p.tagebuch || []).slice(-30).map((e) => ({ id: e.id, datum: e.datum, arbeiten: e.arbeiten, besonderheiten: e.besonderheiten || '', anwesend: e.anwesend || '' })),
     maengel: (p.maengel || []).map((m) => ({ id: m.id, text: m.text, ort: m.ort || '', frist: m.frist || '', status: m.status })),
+    // Materialanforderungen mit Stand (offen, bestellt, geliefert, erledigt)
+    material: anforderungenFuerTeam(p),
     // Bauzeitenplan: wer wann was macht (ohne Notizen des Büros)
     ablauf: p.bauzeitenplan?.start ? ablaufFuerBaustelle(p.bauzeitenplan, { frei: freieTage(p.bauzeitenplan.start, betrieb?.bundesland) }) : [],
     // Stempeln mit Ortung (Einstellung des Betriebs) und Lage der Baustelle
@@ -73,16 +75,20 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
 }
 
 /** Eine Meldung von der Baustelle (wird geprüft, damit nur Sinnvolles ankommt). */
+// Sprache freier Texte (Sprachbefehl in der App-Sprache): das Büro übersetzt beim Übernehmen
+const MELDUNG_SPRACHEN = ['en', 'pl', 'ro', 'tr', 'ru', 'uk', 'hr'];
+const spracheVon = (daten) => (MELDUNG_SPRACHEN.includes(daten?.sprache) ? { sprache: daten.sprache } : {});
+
 export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, daten = {}, jetzt = new Date().toISOString() }) {
   if (!MELDUNG_ARTEN[art]) throw new Error('Unbekannte Meldung.');
   if (!projektId || !mitarbeiterId || !uid) throw new Error('Meldung ohne Projekt oder Mitarbeiter.');
   let d;
   if (art === 'tagebuch') {
     const e = tagebuchEintrag({ id: id, datum: daten.datum, arbeiten: daten.arbeiten, besonderheiten: daten.besonderheiten, wetter: daten.wetter, temperatur: daten.temperatur });
-    d = { datum: e.datum, arbeiten: e.arbeiten, besonderheiten: e.besonderheiten, wetter: e.wetter, temperatur: e.temperatur };
+    d = { datum: e.datum, arbeiten: e.arbeiten, besonderheiten: e.besonderheiten, wetter: e.wetter, temperatur: e.temperatur, ...spracheVon(daten) };
   } else if (art === 'mangel') {
     const m = mangel({ id, text: daten.text, ort: daten.ort });
-    d = { text: m.text, ort: m.ort };
+    d = { text: m.text, ort: m.ort, ...spracheVon(daten) };
   } else if (art === 'mangelErledigt') {
     if (!daten.mangelId) throw new Error('Welcher Mangel?');
     d = { mangelId: String(daten.mangelId) };
@@ -99,7 +105,7 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
   } else {
     const t = text(daten.text);
     if (!t) throw new Error('Bitte einen Text eingeben.');
-    d = { text: t };
+    d = { text: t, ...spracheVon(daten) };
   }
   return { id: String(id), projektId: String(projektId), mitarbeiterId: String(mitarbeiterId), uid: String(uid), name: text(name, 80), art, daten: d, am: jetzt };
 }
@@ -176,4 +182,35 @@ export const stempelQrUrl = (basis, projektId, qr) => new URL(`#/stempel/${encod
 export function stempelQrLesen(text) {
   const m = String(text || '').match(/#\/stempel\/([\w-]{1,64})\/([\w-]{16,64})(?:$|[/?])/);
   return m ? { projektId: m[1], qr: m[2] } : null;
+}
+
+/** Freie Texte einer Meldung, die ins Deutsche übersetzt werden sollen: [[feld, text], …]. */
+export function zuUebersetzen(m) {
+  const d = m?.daten || {};
+  if (!MELDUNG_SPRACHEN.includes(d.sprache) || d.uebersetzt) return [];
+  if (m.art === 'notiz') {
+    const mat = materialAusNotiz(d.text);
+    return mat ? [['artikel', mat.artikel]] : [['text', d.text]];
+  }
+  if (m.art === 'mangel') return [['text', d.text]];
+  if (m.art === 'tagebuch') return [['arbeiten', d.arbeiten], ...(d.besonderheiten ? [['besonderheiten', d.besonderheiten]] : [])];
+  return [];
+}
+
+/**
+ * Meldung mit deutscher Übersetzung (werte parallel zu zuUebersetzen); das
+ * Original bleibt dahinter lesbar. Ohne werte (keine KI) nur mit Sprachkennung.
+ */
+export function mitUebersetzung(m, werte = null) {
+  const teile = zuUebersetzen(m);
+  if (!teile.length) return m;
+  const kennung = m.daten.sprache.toUpperCase();
+  const d = { ...m.daten, uebersetzt: !!werte };
+  teile.forEach(([feld, orig], i) => {
+    const de = werte ? String(werte[i] || '').trim() : '';
+    const neu = !werte ? `🌐 ${kennung}: ${orig}` : !de || de === orig ? orig : feld === 'text' && m.art === 'notiz' ? `${de}\n🌐 ${kennung}: ${orig}` : `${de} (🌐 ${kennung}: ${orig})`;
+    if (feld === 'artikel') d.text = materialText({ ...materialAusNotiz(d.text), artikel: neu });
+    else d[feld] = neu;
+  });
+  return { ...m, daten: d };
 }
