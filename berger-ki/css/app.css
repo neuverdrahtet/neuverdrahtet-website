@@ -1689,3 +1689,11 @@ html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); 
 .emp-werber + .emp-werber { border-top: 1px solid rgba(148, 163, 184, .3); }
 .emp-geworben { padding-left: 22px; }
 .kunde-empfehlung .emp-code { font-size: 1.15rem; letter-spacing: .05em; }
+
+/* Runde 12: Zugang, Schlüssel, PSA, Einarbeitung */
+.fortschritt span { display: block; height: 100%; background: var(--akzent); border-radius: 99px; transition: width .3s; }
+.zugang-karte { border-left: 4px solid #2563eb; margin: 10px 0; }
+.zugang-karte.zugang-warn { border-left-color: #d97706; background: rgba(217, 119, 6, .06); }
+.zugang-band { margin: 8px 0 4px; }
+.tour-zugang { color: #1d4ed8; }
+.zugang-felder .chips-wrap { margin-bottom: 8px; }

@@ -2,6 +2,7 @@
 // geschätzten Fahrzeiten, bessere Reihenfolge, Zeitvorschlag und Link für
 // Google Maps. Reine Funktionen; Koordinaten kommen von außen (geo.js).
 import { OHNE } from './plantafel.js';
+import { zugangFuer, zugangKurz } from './zugangshinweise.js';
 
 export const STANDARD_DAUER = 60; // Minuten, wenn ein Termin kein Ende hat
 const RASTER = 5; // Ankunftszeiten auf 5 Minuten runden
@@ -43,6 +44,7 @@ export function tourStopps({ eintraege = [], tag, zeile = '', projekte = [], kun
       return {
         id: e.id, quelle: e.quelle, titel: e.titel, kunde: e.kunde || kName(k), adresse, von, dauer, mehrtaegig,
         mitarbeiterIds: e.mitarbeiterIds, kiProjektId: e.kiProjektId || '', terminId: e.terminId || '', roh: e.roh || null,
+        zugang: p ? zugangKurz(zugangFuer(k, p)) : '',
       };
     })
     .sort((a, b) => (a.von || '99').localeCompare(b.von || '99') || a.titel.localeCompare(b.titel, 'de'));

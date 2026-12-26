@@ -40,6 +40,10 @@ import { BERICHT_HINWEIS, BERICHT_STATUS, montag, wocheText, berichtEntwurf, off
 import { AUSLAGE_ARTEN, AUSLAGE_ICON, AUSLAGE_HINWEIS, auslageAusEingabe } from './auslagen.js';
 import { NOTDIENST_HINWEIS, tauschWunsch } from './notdienst.js';
 import { SICHERHEITSREGELN, GEFAHREN, SICHERHEIT_HINWEIS, sicherheitsCheck } from './sicherheit.js';
+import { PSA_ARTEN, PSA_NAME } from './psa.js';
+import { SCHADEN_ARTEN, SCHADEN_ICON, SCHADEN_HINWEIS, PERSON_HINWEIS, schadenAusEingabe } from './schaden.js';
+import { IDEE_KATEGORIEN, IDEE_ICON } from './ideen.js';
+import { zugangZeilen } from './zugangshinweise.js';
 import { LEITFAEDEN, FEHLERSUCHE_HINWEIS, EFK_HINWEIS, leitfaden, gehe, fehlersucheText } from './fehlersuche.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl, gebiet } from './sprache.js';
 import {
@@ -98,6 +102,11 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   if (eigen && teile[0] === 'berichtsheft') return renderBerichtsheft({ ...ctx, wocheRoh: teile[1] });
   if (eigen && teile[0] === 'auslage') return renderAuslage(ctx);
   if (eigen && teile[0] === 'bereitschaft') return renderBereitschaft(ctx);
+  if (eigen && teile[0] === 'schluessel') return renderSchluesselMa(ctx);
+  if (eigen && teile[0] === 'psa') return renderPsaMa(ctx);
+  if (eigen && teile[0] === 'schaden') return renderSchadenMa(ctx);
+  if (eigen && teile[0] === 'einarbeitung') return renderEinarbeitungMa(ctx);
+  if (eigen && teile[0] === 'idee') return renderIdeeMa(ctx);
   if (teile[0] === 'fehlersuche') return renderFehlersuche(ctx);
   if (teile[0] === 'fahrten') return renderFahrten(ctx);
   if (teile[0] === 'woche') return renderWoche({ ...ctx, startRoh: teile[1] });
@@ -582,7 +591,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}
     ${uwOffen.length ? `<div class="karte uw-offen"><p style="margin:0 0 6px"><b>🦺 ${esc(tx('Unterweisungen'))}</b> <span class="marke warn">${esc(tx('{n} offen', { n: uwOffen.length }))}</span></p>${uwOffen.map((u) => `<a class="zeile" href="#/unterweisung/${encodeURIComponent(u.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(u.titel)}</span><span class="zeile-sub">${esc(formatDatum(u.datum))} · ${esc(tx('Bitte lesen und unterschreiben'))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
     ${eigen ? stempelKarte(laufend, baustellen) : ''}
-    ${eigen ? `<div class="reihe ma-schnell" style="margin:0 0 10px"><button type="button" class="btn sekundaer" id="krank-melden">🤒 ${esc(tx('Krank melden'))}</button><a class="btn sekundaer" href="#/werkzeug">🧰 ${esc(tx('Mein Werkzeug'))}</a>${fahrzeuge.length ? `<a class="btn ${abfahrtOffen ? '' : 'sekundaer'}" href="#/abfahrt" id="abfahrt-knopf">🚐 ${esc(tx('Abfahrtskontrolle'))}${abfahrtOffen ? ` <span class="marke warn">${esc(tx('heute offen'))}</span>` : ' ✓'}</a>` : ''}${stand.azubi ? `<a class="btn sekundaer" href="#/berichtsheft">📒 ${esc(tx('Berichtsheft'))}${bhOffen ? ` <span class="marke warn">${bhOffen}</span>` : ''}</a>` : ''}<a class="btn sekundaer" href="#/auslage" id="auslage-knopf">🧾 ${esc(tx('Auslage'))}</a><a class="btn sekundaer" href="#/fehlersuche" id="fehlersuche-knopf">🔎 ${esc(tx('Fehlersuche'))}</a>${stand.notdienst?.wochen?.length ? `<a class="btn ${stand.notdienst.wochen[0] <= heuteIso() ? '' : 'sekundaer'}" href="#/bereitschaft" id="bereitschaft-knopf">🚨 ${esc(tx('Bereitschaft'))}${stand.notdienst.wochen[0] <= heuteIso() ? ` <span class="marke warn">${esc(tx('diese Woche'))}</span>` : ''}</a>` : ''}</div>` : ''}
+    ${eigen ? `<div class="reihe ma-schnell" style="margin:0 0 10px"><button type="button" class="btn sekundaer" id="krank-melden">🤒 ${esc(tx('Krank melden'))}</button><a class="btn sekundaer" href="#/werkzeug">🧰 ${esc(tx('Mein Werkzeug'))}</a>${fahrzeuge.length ? `<a class="btn ${abfahrtOffen ? '' : 'sekundaer'}" href="#/abfahrt" id="abfahrt-knopf">🚐 ${esc(tx('Abfahrtskontrolle'))}${abfahrtOffen ? ` <span class="marke warn">${esc(tx('heute offen'))}</span>` : ' ✓'}</a>` : ''}${stand.azubi ? `<a class="btn sekundaer" href="#/berichtsheft">📒 ${esc(tx('Berichtsheft'))}${bhOffen ? ` <span class="marke warn">${bhOffen}</span>` : ''}</a>` : ''}<a class="btn sekundaer" href="#/auslage" id="auslage-knopf">🧾 ${esc(tx('Auslage'))}</a><a class="btn sekundaer" href="#/fehlersuche" id="fehlersuche-knopf">🔎 ${esc(tx('Fehlersuche'))}</a>${Object.keys(stand.schluessel || {}).length ? `<a class="btn sekundaer" href="#/schluessel" id="schluessel-knopf">🔑 ${esc(tx('Bei mir: {n} Schlüssel', { n: Object.keys(stand.schluessel).length }))}</a>` : ''}<a class="btn sekundaer" href="#/psa" id="psa-knopf">🦺 ${esc(tx('PSA'))}</a><a class="btn sekundaer" href="#/schaden" id="schaden-knopf">💥 ${esc(tx('Schaden melden'))}</a><a class="btn sekundaer" href="#/idee" id="idee-knopf">💡 ${esc(tx('Idee'))}</a>${stand.einarbeitung ? `<a class="btn" href="#/einarbeitung" id="einarbeitung-knopf">🧭 ${esc(tx('Einarbeitung'))} <span class="marke warn">${stand.einarbeitung.punkte.filter((p) => !p.erledigt && !p.gemeldet).length}</span></a>` : ''}${stand.notdienst?.wochen?.length ? `<a class="btn ${stand.notdienst.wochen[0] <= heuteIso() ? '' : 'sekundaer'}" href="#/bereitschaft" id="bereitschaft-knopf">🚨 ${esc(tx('Bereitschaft'))}${stand.notdienst.wochen[0] <= heuteIso() ? ` <span class="marke warn">${esc(tx('diese Woche'))}</span>` : ''}</a>` : ''}</div>` : ''}
     ${tourLinks.map((l, i) => `<a class="btn sekundaer block tour-heute" href="${esc(l)}" target="_blank" rel="noopener" style="margin-bottom:10px">🧭 ${esc(tx('Heutige Route in Google Maps'))} ${stopps.length > 1 || tourLinks.length > 1 ? `<small>(${[stopps.length > 1 ? esc(tx('{n} Stopps', { n: stopps.length })) : '', tourLinks.length > 1 ? `${i + 1}/${tourLinks.length}` : ''].filter(Boolean).join(' · ')})</small>` : ''}</a>`).join('')}
     ${fahrtenKarte(fahrzeuge)}
     ${eigen ? `<h2 class="h2">${esc(tx('Meine Termine'))} <small>${esc(tx('nächste 2 Wochen'))}</small></h2>
@@ -724,6 +733,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     <h1 class="h1 h1-detail">${esc(b.titel)}</h1>
     ${adresse ? `<p class="text">📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(adresse)}" target="_blank" rel="noopener">${esc(adresse)}</a></p>` : ''}
     ${k ? `<div class="chip-reihe">${k.telefon ? `<a class="chip" href="tel:${esc(String(k.telefon).replace(/[^\d+]/g, ''))}">📞 ${esc(k.ansprechpartner || k.name)}</a>` : `<span class="chip grau">👤 ${esc(k.name)}</span>`}</div>` : ''}
+    ${zugangKarte(b)}
     ${b.beschreibung ? `<p class="text">${esc(b.beschreibung)}</p>` : ''}
     ${ueHtml}
 
@@ -1833,4 +1843,202 @@ async function renderFehlersuche({ view, name, abmelden }) {
     if (!text) return;
     view.querySelector('#fs-text').innerHTML = `<h2 class="h2">${esc(tx('Ergebnis'))}</h2><pre class="fs-protokoll">${esc(text)}</pre><p class="mute klein">${esc(tx('Für den Regiebericht die Baustelle öffnen und dort „Fehlersuche-Leitfaden“ wählen.'))}</p>`;
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Runde 12: Schlüssel, Zugangshinweise, PSA, Schaden, Einarbeitung, Ideen
+// ---------------------------------------------------------------------------
+const meinStand = (maId) => store.abfrage('urlaubskonten', 'mitarbeiterId', '==', maId).then((l) => l[0] || {}).catch(() => ({}));
+
+async function sendeNotiz({ baustellen, maId, nutzer, name, daten, projektId = '' }) {
+  const m = meldung({ id: uid(), projektId: projektId || meldeProjektId(baustellen, heuteIso()), mitarbeiterId: maId, uid: nutzer.uid, name, art: 'notiz', daten });
+  await store.put('meldungen', m);
+  pushMelde('meldung', meldungPush(m, { text: m.daten.text }));
+  return m;
+}
+
+const ohneBaustelle = () => `<p class="hinweis-band">${esc(tx('Zum Senden brauchst du eine zugeteilte Baustelle.'))}</p>`;
+
+/** Baustelle: Zugangshinweise und Schlüssel ganz oben. */
+function zugangKarte(b) {
+  const zeilen = zugangZeilen(b.zugang, tx);
+  const sl = b.schluessel || [];
+  if (!zeilen.length && !sl.length) return '';
+  const warn = (b.zugang?.marken || []).some((k) => ['hund', 'allergie'].includes(k));
+  return `<div class="karte zugang-karte ${warn ? 'zugang-warn' : ''}" id="zugang-karte"><p style="margin:0 0 6px"><b>🚪 ${esc(tx('Zugang'))}</b></p>
+    ${zeilen.map(([t, v]) => `<p class="text" style="margin:0 0 4px">${v ? `<b>${esc(t)}:</b> ${esc(v)}` : `• ${esc(t)}`}</p>`).join('')}
+    ${sl.map((s) => `<p class="text" style="margin:0 0 4px">🔑 ${esc(s.nr)} · ${esc(s.bezeichnung)} – <i>${esc(tx(s.wo))}</i></p>`).join('')}</div>`;
+}
+
+async function renderSchluesselMa({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const [baustellen, stand] = await Promise.all([baustellenFuer(maId), meinStand(maId)]);
+  const liste = Object.entries(stand.schluessel || {}).map(([id, s]) => ({ id, ...s }));
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">🔑 ${esc(tx('Bei mir: {n} Schlüssel', { n: liste.length }))}</h1>
+    <p class="mute klein" style="margin-top:-6px">${esc(tx('Schlüssel nie mit Adresse beschriften und nicht im Fahrzeug liegen lassen. Rückgabe hier melden – das Büro bestätigt.'))}</p>
+    ${liste.length ? `<div class="karte" id="sl-ma">${liste.map((s) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(s.nr)} · ${esc(s.bezeichnung)}${s.gemeldet ? ` <span class="marke grau">${esc(tx('Rückgabe gemeldet'))}</span>` : ''}</span>
+      <span class="zeile-sub">${esc(s.kunde)} · ${esc(tx('seit {datum}', { datum: formatDatum(s.seit) }))}${s.rueckgabeBis ? ` · ${esc(tx('zurück bis {datum}', { datum: formatDatum(s.rueckgabeBis) }))}` : ''}</span></span>
+      ${!s.gemeldet && baustellen.length ? `<button type="button" class="btn klein sekundaer" data-sl-rueck="${esc(s.id)}">${esc(tx('Zurückgeben'))}</button>` : ''}</div>`).join('')}</div>` : `<p class="mute">${esc(tx('Du hast keine Schlüssel.'))}</p>`}
+    ${liste.length && !baustellen.length ? ohneBaustelle() : ''}`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelectorAll('[data-sl-rueck]').forEach((b) => b.addEventListener('click', () => {
+    const s = liste.find((x) => x.id === b.dataset.slRueck);
+    const sh = sheet(`<h3>🔑 ${esc(s.nr)} ${esc(tx('zurückgeben'))}</h3><form id="slr-f" class="stack">
+      <div class="chips-wrap">${[['buero', 'Ins Büro gebracht'], ['kunde', 'Dem Kunden gegeben'], ['verloren', 'Verloren']].map(([k, t], i) => `<label class="chip-radio"><input type="radio" name="wohin" value="${k}" ${i === 0 ? 'checked' : ''}><span>${esc(tx(t))}</span></label>`).join('')}</div>
+      <label class="feld"><span>${esc(tx('Notiz (optional)'))}</span><input name="notiz" maxlength="200"></label>
+      <button class="btn block" type="submit">${esc(tx('Ans Büro senden'))}</button></form>`);
+    sh.querySelector('#slr-f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = formularDaten(e.target);
+      try {
+        await sendeNotiz({ baustellen, maId, nutzer, name, daten: { schluesselRueckgabe: { id: s.id, wohin: d.wohin, notiz: d.notiz }, schluesselNr: s.nr } });
+        schliesseSheet();
+        toast(tx('Ans Büro gemeldet'), 'ok');
+        location.hash = '#/';
+      } catch (err) { toast(fehlerText(err), 'fehler'); }
+    });
+  }));
+}
+
+async function renderPsaMa({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const [baustellen, stand] = await Promise.all([baustellenFuer(maId), meinStand(maId)]);
+  const psa = stand.psa || { teile: [], groessen: {}, wuensche: [] };
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">🦺 ${esc(tx('Meine PSA & Kleidung'))}</h1>
+    ${psa.teile.length ? `<div class="karte" id="psa-ma">${psa.teile.map((x) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(tx(PSA_NAME[x.art] || x.art))}${x.groesse ? ` · ${esc(x.groesse)}` : ''}</span>
+      <span class="zeile-sub">${esc(tx('seit {datum}', { datum: formatDatum(x.datum) }))}${x.faellig ? ` · ${esc(tx(x.typ === 'pruefung' ? 'Prüfung' : 'Austausch'))} <span class="marke ${x.faellig < heute ? 'rot' : ''}">${esc(formatDatum(x.faellig))}</span>` : ''}</span></span></div>`).join('')}</div>` : `<p class="mute">${esc(tx('Noch nichts erfasst.'))}</p>`}
+    ${psa.wuensche.length ? `<p class="mute klein">${esc(tx('Gewünscht: {liste}', { liste: psa.wuensche.map((w) => tx(PSA_NAME[w.art] || w.art)).join(', ') }))}</p>` : ''}
+    <h2 class="h2">${esc(tx('Ersatz anfordern'))}</h2>
+    ${baustellen.length ? `<form id="psaw-f" class="stack">
+      <label class="feld"><span>${esc(tx('Was brauchst du?'))}</span><select name="art">${PSA_ARTEN.map(([k, n, gf]) => `<option value="${k}" data-g="${esc(psa.groessen?.[gf] || '')}">${esc(tx(n))}</option>`).join('')}</select></label>
+      <label class="feld"><span>${esc(tx('Größe'))}</span><input name="groesse" maxlength="12"></label>
+      <label class="feld"><span>${esc(tx('Grund'))}</span><input name="grund" required maxlength="300" placeholder="${esc(tx('z. B. kaputt, zu klein, verloren'))}"></label>
+      <button class="btn block" type="submit">${esc(tx('Ans Büro senden'))}</button></form>` : ohneBaustelle()}
+    <p class="mute klein">${esc(tx('Beschädigte Schutzausrüstung nicht weiter benutzen – sofort melden.'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const f = view.querySelector('#psaw-f');
+  if (!f) return;
+  const gr = () => { f.groesse.value = f.art.selectedOptions[0].dataset.g || ''; };
+  f.art.addEventListener('change', gr);
+  gr();
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await sendeNotiz({ baustellen, maId, nutzer, name, daten: { psaWunsch: formularDaten(f) } });
+      toast(tx('Ans Büro gemeldet'), 'ok');
+      location.hash = '#/';
+    } catch (err) { toast(fehlerText(err), 'fehler'); }
+  });
+}
+
+async function renderSchadenMa({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const [baustellen, fahrzeuge] = await Promise.all([baustellenFuer(maId), meineFahrzeuge(maId)]);
+  const vorschlag = meldeProjektId(baustellen, heute);
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">💥 ${esc(tx('Schaden melden'))}</h1>
+    <p class="hinweis-band">${esc(tx(PERSON_HINWEIS))}</p>
+    ${baustellen.length ? `<form id="sd-f" class="stack">
+      <div class="chips-wrap">${SCHADEN_ARTEN.map(([k, t], i) => `<label class="chip-radio"><input type="radio" name="art" value="${k}" ${i === 0 ? 'checked' : ''}><span>${SCHADEN_ICON[k]} ${esc(tx(t))}</span></label>`).join('')}</div>
+      <label class="feld"><span>${esc(tx('Was ist beschädigt?'))}</span><input name="was" required maxlength="200" placeholder="${esc(tx('z. B. Parkett im Flur, Stoßstange hinten'))}"></label>
+      <label class="feld"><span>${esc(tx('Wie ist es passiert?'))}</span><textarea name="hergang" required rows="4" maxlength="1500"></textarea></label>
+      <div class="reihe"><label class="feld"><span>${esc(tx('Datum'))}</span><input type="date" name="datum" value="${esc(heute)}" max="${esc(heute)}"></label><label class="feld"><span>${esc(tx('Uhrzeit'))}</span><input type="time" name="uhrzeit"></label></div>
+      <label class="feld"><span>${esc(tx('Auftrag'))}</span><select name="projektId">${baustellen.map((b) => `<option value="${esc(b.id)}" ${b.id === vorschlag ? 'selected' : ''}>${esc(b.titel)}</option>`).join('')}</select></label>
+      ${fahrzeuge.length ? `<label class="feld sd-fahrzeug"><span>${esc(tx('Fahrzeug'))}</span><select name="fahrzeugId"><option value="">–</option>${fahrzeuge.map((x) => `<option value="${esc(x.id)}">${esc(x.name || x.kennzeichen || '')}</option>`).join('')}</select></label>` : ''}
+      <label class="feld"><span>${esc(tx('Andere Beteiligte (Name, Kennzeichen, Versicherung)'))}</span><input name="gegner" maxlength="300"></label>
+      <label class="feld"><span>${esc(tx('Zeugen'))}</span><input name="zeugen" maxlength="300"></label>
+      <label class="check"><input type="checkbox" name="kundeInformiert"> ${esc(tx('Kunde ist informiert'))}</label>
+      <label class="check"><input type="checkbox" name="personen"> ${esc(tx('Personen waren beteiligt'))}</label>
+      <label class="feld"><span>${esc(tx('Fotos (bis zu 4)'))}</span><input type="file" name="fotos" accept="image/*" capture="environment" multiple></label>
+      <button class="btn block" type="submit">${esc(tx('Ans Büro senden'))}</button>
+    </form>` : ohneBaustelle()}
+    <p class="mute klein">${esc(tx(SCHADEN_HINWEIS))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const form = view.querySelector('#sd-f');
+  if (!form) return;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const knopf = form.querySelector('button[type=submit]');
+    const d = formularDaten(form);
+    try {
+      const fz = fahrzeuge.find((x) => x.id === d.fahrzeugId);
+      const eingabe = { art: d.art, was: d.was, hergang: d.hergang, datum: d.datum, uhrzeit: d.uhrzeit, fahrzeugId: fz?.id || '', fahrzeugName: fz ? (fz.name || fz.kennzeichen || '') : '', gegner: d.gegner, zeugen: d.zeugen, kundeInformiert: !!d.kundeInformiert, personen: !!d.personen };
+      schadenAusEingabe(eingabe, { heute });
+      knopf.disabled = true;
+      const fotos = [];
+      const liste = [...(form.fotos.files || [])].slice(0, 4);
+      if (liste.length) {
+        if (!online()) toast(tx('Ohne Netz gehen die Fotos nicht mit – die Meldung wird ohne Fotos gesendet.'));
+        else for (const f of liste) {
+          const blob = await bildAlsBlob(f, dateien.inline ? { maxSeite: 900, qualitaet: 0.55 } : { maxSeite: 1600, qualitaet: 0.8 });
+          const { pfad, url } = await dateien.hochladen(uid(), `Schaden ${name} ${d.datum}.jpg`, blob, 'image/jpeg');
+          fotos.push({ url, pfad });
+        }
+      }
+      await sendeNotiz({ baustellen, maId, nutzer, name, projektId: d.projektId, daten: { schaden: { ...eingabe, fotos } } });
+      toast(online() ? tx('Ans Büro gemeldet') : tx('{text} – wird gesendet, sobald wieder Netz da ist', { text: tx('Gespeichert') }), 'ok');
+      location.hash = '#/';
+    } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
+  });
+}
+
+async function renderEinarbeitungMa({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const [baustellen, stand] = await Promise.all([baustellenFuer(maId), meinStand(maId)]);
+  const e = stand.einarbeitung;
+  const punkte = e?.punkte || [];
+  const fertig = punkte.filter((p) => p.erledigt).length;
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">🧭 ${esc(tx('Meine Einarbeitung'))}</h1>
+    ${e ? `<p class="mute klein" style="margin-top:-6px">${esc(tx('{fertig} von {gesamt} erledigt', { fertig, gesamt: punkte.length }))}${e.pate ? ` · ${esc(tx('Dein Pate: {name}', { name: e.pate }))}` : ''}</p>
+      <div class="fortschritt"><span style="width:${punkte.length ? Math.round((fertig / punkte.length) * 100) : 0}%"></span></div>
+      <div class="karte" id="ea-ma">${punkte.map((p) => `<div class="zeile"><span class="aufgabe-icon" aria-hidden="true">${p.erledigt ? '✅' : p.gemeldet ? '📤' : '⬜'}</span><span class="zeile-main"><span class="zeile-titel">${esc(tx(p.text))}</span><span class="zeile-sub">${esc(tx(p.gruppe))}</span></span>
+        ${!p.erledigt && !p.gemeldet && baustellen.length ? `<button type="button" class="btn klein sekundaer" data-ea-ma="${esc(p.id)}">✓ ${esc(tx('Erledigt'))}</button>` : ''}</div>`).join('')}</div>
+      ${!baustellen.length ? ohneBaustelle() : ''}` : `<p class="mute">${esc(tx('Keine Einarbeitung angelegt.'))}</p>`}`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelectorAll('[data-ea-ma]').forEach((b) => b.addEventListener('click', async () => {
+    const p = punkte.find((x) => x.id === b.dataset.eaMa);
+    b.disabled = true;
+    try {
+      await sendeNotiz({ baustellen, maId, nutzer, name, daten: { einarbeitung: { punktId: p.id }, punktText: p.text } });
+      toast(tx('Ans Büro gemeldet'), 'ok');
+      b.replaceWith(Object.assign(document.createElement('span'), { className: 'marke grau', textContent: tx('gemeldet') }));
+    } catch (err) { b.disabled = false; toast(fehlerText(err), 'fehler'); }
+  }));
+}
+
+const IDEE_STATUS_TEXT = { neu: 'eingereicht', geprueft: 'wird geprüft', umgesetzt: 'umgesetzt', abgelehnt: 'nicht umgesetzt' };
+
+async function renderIdeeMa({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const [baustellen, stand] = await Promise.all([baustellenFuer(maId), meinStand(maId)]);
+  const meine = Object.entries(stand.ideen || {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => String(b.am).localeCompare(String(a.am)));
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">💡 ${esc(tx('Idee einreichen'))}</h1>
+    <p class="mute klein" style="margin-top:-6px">${esc(tx('Was könnten wir besser machen? Jede Idee wird gelesen und beantwortet.'))}</p>
+    ${baustellen.length ? `<form id="idee-f" class="stack">
+      <label class="feld"><span>${esc(tx('Bereich'))}</span><select name="kategorie">${IDEE_KATEGORIEN.map(([k, t]) => `<option value="${k}">${IDEE_ICON[k]} ${esc(tx(t))}</option>`).join('')}</select></label>
+      <label class="feld"><span>${esc(tx('Titel'))}</span><input name="titel" required maxlength="100"></label>
+      <label class="feld"><span>${esc(tx('Deine Idee'))}</span><textarea name="text" required rows="4" maxlength="1500"></textarea></label>
+      <button class="btn block" type="submit">${esc(tx('Ans Büro senden'))}</button></form>` : ohneBaustelle()}
+    ${meine.length ? `<h2 class="h2">${esc(tx('Meine Ideen'))}</h2><div class="karte" id="ideen-ma">${meine.map((i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${IDEE_ICON[i.kategorie] || '💡'} ${esc(i.titel)} <span class="marke ${i.status === 'umgesetzt' ? 'ok' : i.status === 'abgelehnt' ? 'grau' : ''}">${esc(tx(IDEE_STATUS_TEXT[i.status] || i.status))}</span></span>
+      <span class="zeile-sub">${esc(formatDatum(i.am))}${i.antwort ? ` · ${esc(i.antwort)}` : ''}${i.praemie ? ` · ${esc(tx('Prämie {betrag} €', { betrag: Number(i.praemie).toFixed(2).replace('.', ',') }))}` : ''}</span></span></div>`).join('')}</div>` : ''}`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelector('#idee-f')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await sendeNotiz({ baustellen, maId, nutzer, name, daten: { idee: formularDaten(e.target) } });
+      toast(tx('Danke! Ans Büro gemeldet'), 'ok');
+      location.hash = '#/';
+    } catch (err) { toast(fehlerText(err), 'fehler'); }
+  });
 }
