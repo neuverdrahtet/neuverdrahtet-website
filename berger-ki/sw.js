@@ -2,7 +2,7 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v107';
+const CACHE = 'kk-v108';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg',
@@ -23,6 +23,7 @@ const DATEIEN = [
   './js/rechnungscheck.js', './js/kontoauszug.js', './js/lieferantenbewertung.js', './js/abcanalyse.js', './js/fehlzeiten.js', './js/routinen.js', './js/ablaufplaene.js',
   './js/angebotscheck.js', './js/auftragscockpit.js', './js/anlagenqr.js', './js/materialreservierung.js', './js/praemien.js', './js/loeschfristen.js', './js/notfallordner.js',
   './js/bankmappe.js', './js/preisblatt.js', './js/vertragsrendite.js', './js/fristenkalender.js', './js/packliste.js', './js/pfand.js', './js/jahresrueckblick.js', './js/buergschaften.js', './js/aushang.js', './js/nichtangetroffen.js', './js/zeitencheck.js', './js/mietgeraete.js', './js/tankkarte.js', './js/werkzeugkosten.js', './js/verpflegung.js',
+  './js/forderung.js', './js/umplanung.js', './js/fuehrerschein.js', './js/dubletten.js', './js/gewerke.js', './js/verbrauch.js', './js/kleinmaterial.js', './js/paragraf14a.js',
   './js/quellen.js',
   './js/bausteine.js', './js/bausteinrechner.js',
   './js/arbeitszeit.js',

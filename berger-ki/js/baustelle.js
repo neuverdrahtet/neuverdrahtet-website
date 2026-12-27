@@ -3,6 +3,7 @@
 // zugeteilt sind – ohne Preise, Angebote und Rechnungen. Sie melden
 // Tagebuch, Mängel, Checkliste, Fotos und Notizen; das Büro übernimmt die
 // Meldungen ins Projekt. Reine Logik ohne DOM, in Node testbar.
+import { fsMeldung, fsText } from './fuehrerschein.js';
 import { tagebuchEintrag, mitTagebuch, mangel, checklistePunkte, hakeCheckliste, akteEintrag, kundenName, anzeigeTitel } from './logik.js';
 import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
 import { regiebericht } from './regie.js';
@@ -159,6 +160,9 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
   } else if (daten.berichtsheft) {
     const b = berichtAusEingabe(daten.berichtsheft);
     d = { text: `📒 Berichtsheft ${wocheText(b.woche)}`, berichtsheft: b };
+  } else if (daten.fuehrerschein) {
+    const f = fsMeldung(daten.fuehrerschein);
+    d = { text: fsText(), fuehrerschein: f };
   } else if (daten.auslage) {
     const a = auslageAusEingabe(daten.auslage, { heute: jetzt.slice(0, 10) });
     d = { text: auslageText(a), auslage: a };
@@ -295,7 +299,7 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
       } else if (m.art === 'notiz' && m.daten.geraete) {
         p = geraeteAusMeldung(p, m.daten.geraete, { neueId, pruefer: m.name || '' });
         akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
-      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft || m.daten.auslage || m.daten.notdienstTausch || m.daten.schluesselRueckgabe || m.daten.psaWunsch || m.daten.einarbeitung || m.daten.idee || m.daten.gespraech || m.daten.reservierung || m.daten.inventur || m.daten.schulungWunsch || m.daten.wochenzettel)) {
+      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft || m.daten.fuehrerschein || m.daten.auslage || m.daten.notdienstTausch || m.daten.schluesselRueckgabe || m.daten.psaWunsch || m.daten.einarbeitung || m.daten.idee || m.daten.gespraech || m.daten.reservierung || m.daten.inventur || m.daten.schulungWunsch || m.daten.wochenzettel)) {
         // Abfahrtskontrolle (Fahrzeug) und Berichtsheft (Mitarbeiterakte) bucht das Büro außerhalb des Projekts
         extern.push(m);
       } else if (m.art === 'notiz' && materialAusNotiz(m.daten.text)) {
