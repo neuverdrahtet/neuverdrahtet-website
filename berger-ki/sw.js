@@ -2,7 +2,7 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v102';
+const CACHE = 'kk-v103';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg',
@@ -19,6 +19,7 @@ const DATEIEN = [
   './js/wochenzettel.js',
   './js/betriebsurlaub.js',
   './js/rueckgewinnung.js',
+  './js/zahlungsmoral.js', './js/preisanfrage.js', './js/urlaubskalender.js', './js/bwa.js', './js/fahrzeugkosten.js', './js/leistungsstand.js', './js/firmennachweise.js',
   './js/quellen.js',
   './js/bausteine.js', './js/bausteinrechner.js',
   './js/arbeitszeit.js',

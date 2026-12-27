@@ -33,6 +33,7 @@ import { regieStunden } from './regie.js';
 import { krankmeldung, istKrankmeldung, krankHinweis } from './krankmeldung.js';
 import { messStromkreis, messBewertung, MAX_STROMKREISE } from './messwerte.js';
 import { offeneUebergabe } from './uebergabe.js';
+import { fortschrittMeldung } from './leistungsstand.js';
 import { werkzeugIdAusCode, pruefungAbgelaufen } from './werkzeugausgabe.js';
 import { SCHUTZ } from './pruefung.js';
 import { ABFAHRT_PUNKTE, ABFAHRT_HINWEIS, abfahrtKontrolle, abfahrtHeute } from './abfahrt.js';
@@ -790,6 +791,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
         <button type="button" class="btn sekundaer" id="material-rest">↩️ ${esc(tx('Material übrig'))}</button>
       </div>
       <button type="button" class="btn sekundaer block" id="zusatz">➕ ${esc(tx('Zusatzarbeit melden'))}</button>
+      <button type="button" class="btn sekundaer block" id="fortschritt">📐 ${esc(tx('Fortschritt melden'))}</button>
       <div class="reihe">
         <button type="button" class="btn sekundaer" id="messwerte">📏 ${esc(tx('Messwerte'))}</button>
         <button type="button" class="btn sekundaer" id="uebergabe">🤝 ${esc(tx('Übergabe'))}</button>
@@ -964,6 +966,9 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     if (!(menge > 0)) throw new Error('Bitte eine Menge angeben.');
     return { text: fn({ menge, einheit: String(d.einheit || 'Stk').trim(), artikel: String(d.artikel || '').trim() }) };
   };
+  view.querySelector('#fortschritt').addEventListener('click', () => formular(tx('Fortschritt melden'), `
+    <label class="feld"><span>${esc(tx('Wie weit ist die Baustelle? (%)'))}</span><input name="prozent" type="number" min="1" max="100" inputmode="numeric" required></label>
+    <label class="feld"><span>${esc(tx('Was ist fertig? (optional)'))}</span><input name="text" maxlength="300"></label>`, 'notiz', (d) => fortschrittMeldung(d, { projektName: b.titel })));
   view.querySelector('#zusatz').addEventListener('click', () => formular(tx('Zusatzarbeit melden'), `
     <label class="feld"><span>${esc(tx('Was soll zusätzlich gemacht werden?'))}</span><textarea name="text" rows="3" required placeholder="${esc(tx('z. B. 2 Steckdosen Küche'))}"></textarea></label>
     <p class="mute klein">${esc(tx('Das Büro macht daraus einen Nachtrag für den Kunden. Ein Foto dazu hilft – danach einfach „Foto aufnehmen“.'))}</p>`, 'notiz', (d) => ({ text: zusatzText(d.text), ...(sprache() !== 'de' ? { sprache: sprache() } : {}) })));
