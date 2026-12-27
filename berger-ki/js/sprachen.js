@@ -221,6 +221,8 @@ const ZEILEN = [
   ['{text} – wird gesendet, sobald wieder Netz da ist', '{text} – will be sent once there is signal again', '{text} – zostanie wysłane, gdy wróci zasięg', '{text} – se trimite când revine semnalul', '{text} – bağlantı gelince gönderilecek', '{text} — отправится, когда снова будет сеть', '{text} — надішлеться, коли знову буде мережа', '{text} – poslat će se kad opet bude signala'],
   ['Abgehakt', 'Ticked', 'Odhaczone', 'Bifat', 'İşaretlendi', 'Отмечено', 'Позначено', 'Označeno'],
   ['Haken entfernt', 'Tick removed', 'Usunięto zaznaczenie', 'Bifă eliminată', 'İşaret kaldırıldı', 'Отметка снята', 'Позначку знято', 'Oznaka uklonjena'],
+  ['Packliste', 'Packing list', 'Lista pakowania', 'Listă de încărcare', 'Yükleme listesi', 'Список погрузки', 'Список завантаження', 'Popis za utovar'],
+  ['Beim Laden abhaken – das Büro sieht, was fehlt.', 'Tick off while loading – the office sees what is missing.', 'Odhaczaj przy załadunku – biuro widzi, czego brakuje.', 'Bifează la încărcare – biroul vede ce lipsește.', 'Yüklerken işaretle – ofis eksikleri görür.', 'Отмечайте при погрузке – офис видит, чего не хватает.', 'Позначайте під час завантаження – офіс бачить, чого бракує.', 'Označi pri utovaru – ured vidi što nedostaje.'],
   ['Altbau-Begehung', 'Survey of existing installation', 'Przegląd starej instalacji', 'Inspecția instalației vechi', 'Eski tesisat incelemesi', 'Осмотр старой проводки', 'Огляд старої проводки', 'Pregled stare instalacije'],
   ['{anzahl} Befunde', '{anzahl} findings', 'Ustalenia: {anzahl}', '{anzahl} constatări', '{anzahl} bulgu', 'Замечаний: {anzahl}', 'Зауважень: {anzahl}', 'Nalaza: {anzahl}'],
   ['Zutreffendes anhaken. Fotos und Hinweise über „Foto“ und „Notiz“ melden.',

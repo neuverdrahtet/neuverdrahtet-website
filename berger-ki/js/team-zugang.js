@@ -824,6 +824,13 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     ${(b.dokumente || []).length ? `<h2 class="h2">${esc(tx('Unterlagen'))} <small>${b.dokumente.length}</small></h2><div class="karte">${b.dokumente.map((d, i) => `<button type="button" class="zeile" data-unterlage="${i}"><span class="zeile-main"><span class="zeile-titel">${dokSymbol(d.mime)} ${esc(d.name)}</span><span class="zeile-sub">${esc(tx(DOK_ORDNER[d.ordner] || DOK_ORDNER.sonstiges))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
     ${(b.leistungen || []).length ? `<h2 class="h2">${esc(tx('Leistungen'))}</h2><div class="karte">${b.leistungen.map((l) => `<div class="pos"><span class="pos-kopf"><span>${esc(l.bezeichnung)}</span><span>${esc(formatMenge(l.menge))} ${esc(l.einheit)}</span></span>${l.beschreibung ? `<span class="pos-sub">${esc(l.beschreibung)}</span>` : ''}</div>`).join('')}</div>` : ''}
 
+    ${(b.packliste || []).length ? (() => {
+      const istAn = (pt) => (pt.id in checkOffen ? checkOffen[pt.id] : pt.erledigt);
+      const GR = { material: '📦 Material', werkzeug: '🧰 Werkzeug', geraet: '📏 Messgeräte', extra: '➕ Sonstiges' };
+      return `<details class="karte rb-raum" id="packliste"${b.packliste.every(istAn) ? '' : ' open'}><summary class="zeile"><span class="zeile-main"><span class="zeile-titel">🧰 ${esc(tx('Packliste'))}</span><span class="zeile-sub">${esc(tx('Beim Laden abhaken – das Büro sieht, was fehlt.'))}</span></span><b>${b.packliste.filter(istAn).length}/${b.packliste.length}</b></summary>
+        ${Object.entries(GR).map(([g, t]) => { const l = b.packliste.filter((pt) => pt.gruppe === g); return l.length ? `<p class="label" style="margin:8px 12px 2px">${esc(t)}</p>${l.map((pt) => `<label class="check zeile"><input type="checkbox" data-check="${esc(pt.id)}" ${istAn(pt) ? 'checked' : ''}> <span>${esc(pt.text)}</span></label>`).join('')}` : ''; }).join('')}</details>`;
+    })() : ''}
+
     <h2 class="h2">${esc(tx('Checkliste'))}</h2>
     <div class="karte" id="checkliste">${(b.checkliste || []).map((c) => {
       const an = c.id in checkOffen ? checkOffen[c.id] : c.erledigt;
@@ -1168,7 +1175,7 @@ function meldungKurz(m, b) {
   if (m.art === 'tagebuch') return `${formatDatum(d.datum)}: ${d.arbeiten}`;
   if (m.art === 'mangel' || m.art === 'notiz') return d.text;
   if (m.art === 'mangelErledigt') return (b.maengel || []).find((x) => x.id === d.mangelId)?.text || tx('Mangel');
-  if (m.art === 'check') return `${(b.checkliste || []).find((c) => c.id === d.punktId)?.text || [...(b.raumbuch || []), ...(b.altbau || [])].flatMap((r) => r.punkte.map((pt) => ({ ...pt, text: `${r.name}: ${pt.text}` }))).find((pt) => pt.id === d.punktId)?.text || d.punktId}: ${d.an ? tx('erledigt') : tx('offen')}`;
+  if (m.art === 'check') return `${(b.checkliste || []).find((c) => c.id === d.punktId)?.text || [...(b.raumbuch || []), ...(b.altbau || [])].flatMap((r) => r.punkte.map((pt) => ({ ...pt, text: `${r.name}: ${pt.text}` }))).find((pt) => pt.id === d.punktId)?.text || ((b.packliste || []).find((pt) => pt.id === d.punktId) ? `🧰 ${b.packliste.find((pt) => pt.id === d.punktId).text}` : '') || d.punktId}: ${d.an ? tx('erledigt') : tx('offen')}`;
   if (m.art === 'foto') return d.name;
   if (m.art === 'regie') return `${formatDatum(d.datum)}: ${zahl(regieStunden(d))} ${tx('Std.')}${(d.material || []).length ? ` · ${tx('{n} Material', { n: d.material.length })}` : ''} ✍`;
   return '';

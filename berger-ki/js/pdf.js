@@ -3206,11 +3206,16 @@ export async function annahmescheinPdf({ projekt: p, betrieb, kunde }) {
 
 /** Notfallordner: mehrere Tabellen-Abschnitte in einem PDF. */
 export async function notfallordnerPdf({ betrieb, abschnitte = [], hinweis = '', dateiname = 'Notfallordner.pdf' }) {
+  return berichtPdf({ betrieb, titel: 'Notfallordner', untertitel: `Stand ${new Date().toLocaleDateString('de-DE')} – vertraulich, sicher aufbewahren`, abschnitte, hinweis, dateiname });
+}
+
+/** Runde 19: allgemeiner Bericht (Bankmappe, Preisblatt, Jahresrückblick …): Titel, Tabellen, Textzeilen, Hinweis. */
+export async function berichtPdf({ betrieb, titel, untertitel = '', abschnitte = [], texte = [], hinweis = '', dateiname = 'Bericht.pdf' }) {
   const JsPDF = await jsPdf();
   const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
   await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
-  doc.setFont('helvetica', 'bold').setFontSize(15).setTextColor(...dunkel).text('Notfallordner', RAND, 58);
-  doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(...grau).text(`Stand ${new Date().toLocaleDateString('de-DE')} – vertraulich, sicher aufbewahren`, RAND, 64);
+  doc.setFont('helvetica', 'bold').setFontSize(15).setTextColor(...dunkel).text(String(titel), RAND, 58);
+  if (untertitel) doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(...grau).text(String(untertitel), RAND, 64);
   let y = 72;
   for (const ab of abschnitte) {
     if (y > 250) { doc.addPage(); y = 24; }
@@ -3227,6 +3232,13 @@ export async function notfallordnerPdf({ betrieb, abschnitte = [], hinweis = '',
     });
     y = doc.lastAutoTable.finalY + 9;
   }
+  for (const t of texte) {
+    const zeilen = doc.splitTextToSize(`• ${t}`, BREITE);
+    if (y + zeilen.length * 4.4 > 270) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 24; }
+    doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(...dunkel).text(zeilen, RAND, y);
+    y += zeilen.length * 4.4 + 1.5;
+  }
+  if (texte.length) y += 4;
   if (hinweis) {
     if (y > 265) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 24; }
     doc.setFont('helvetica', 'italic').setFontSize(8).setTextColor(...grau).text(doc.splitTextToSize(String(hinweis), BREITE), RAND, y);
