@@ -21,6 +21,9 @@ import { rueckgabeMeldung, rueckgabeText, schluesselFuerBaustelle } from './schl
 import { psaWunsch, psaWunschText } from './psa.js';
 import { einarbeitungMeldung } from './einarbeitung.js';
 import { ideeAusEingabe, ideeText } from './ideen.js';
+import { entsorgungAusEingabe, entsorgungText, entsorgungUebernehmen } from './entsorgung.js';
+import { vorbereitungAusEingabe, gespraechText } from './gespraeche.js';
+import { reservierungAusEingabe, reservierungText } from './reservierung.js';
 import { zugangFuer } from './zugangshinweise.js';
 import { zusatzAusNotiz, zusatzText, zusatzEintrag, zusaetzeFuerTeam, abnahmeMeldung, abnahmeAusMeldung, abnahmeUebernehmen, ABNAHME_PRAEFIX } from './zusatzabnahme.js';
 
@@ -170,6 +173,16 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
   } else if (daten.idee) {
     const i = ideeAusEingabe(daten.idee);
     d = { text: ideeText(i), idee: i };
+  } else if (daten.entsorgung) {
+    const x = entsorgungAusEingabe(daten.entsorgung, { heute: jetzt.slice(0, 10) });
+    d = { text: entsorgungText(x), entsorgung: x };
+  } else if (daten.gespraech) {
+    const v = vorbereitungAusEingabe(daten.gespraech);
+    d = { text: gespraechText(String(daten.gespraechArt || '')), gespraech: v };
+  } else if (daten.reservierung) {
+    const r = reservierungAusEingabe(daten.reservierung, { heute: jetzt.slice(0, 10) });
+    if (!r.geraetId) throw new Error('Welches Gerät?');
+    d = { text: reservierungText(text(daten.geraetName, 80) || 'Gerät', r), reservierung: r };
   } else if (daten.abnahme || String(daten.text || '').startsWith(ABNAHME_PRAEFIX)) {
     // Abnahme mit Unterschrift: Text für die Akte plus geprüfte Daten
     d = abnahmeMeldung(daten.abnahme || {});
@@ -238,7 +251,10 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
         if (!(p.schaeden || []).some((x) => x.id === m.id)) p = { ...p, schaeden: [...(p.schaeden || []), schadenEintrag(m)].slice(-100) };
         akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}\n${m.daten.schaden.hergang}`, jetzt: m.am }));
         (m.daten.schaden.fotos || []).forEach((f, i) => akte.push(akteEintrag({ id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: `Schaden ${i + 1} – ${m.daten.schaden.was}`.slice(0, 120), mime: 'image/jpeg', pfad: f.pfad, url: f.url, jetzt: m.am })));
-      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft || m.daten.auslage || m.daten.notdienstTausch || m.daten.schluesselRueckgabe || m.daten.psaWunsch || m.daten.einarbeitung || m.daten.idee)) {
+      } else if (m.art === 'notiz' && m.daten.entsorgung) {
+        p = entsorgungUebernehmen(p, m);
+        (m.daten.entsorgung.fotos || []).forEach((f, i) => akte.push(akteEintrag({ id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: `Entsorgungsnachweis ${i + 1}${von}`.slice(0, 120), mime: 'image/jpeg', pfad: f.pfad, url: f.url, jetzt: m.am })));
+      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft || m.daten.auslage || m.daten.notdienstTausch || m.daten.schluesselRueckgabe || m.daten.psaWunsch || m.daten.einarbeitung || m.daten.idee || m.daten.gespraech || m.daten.reservierung)) {
         // Abfahrtskontrolle (Fahrzeug) und Berichtsheft (Mitarbeiterakte) bucht das Büro außerhalb des Projekts
         extern.push(m);
       } else if (m.art === 'notiz' && materialAusNotiz(m.daten.text)) {

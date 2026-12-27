@@ -3007,3 +3007,79 @@ export async function gutscheinPdf({ gutschein: g, betrieb }) {
   doc.setFontSize(7.5).text('Keine Barauszahlung. Restwerte bleiben bis zum Ablaufdatum erhalten.', 105, y + h + 6, { align: 'center' });
   return { blob: doc.output('blob'), dateiname: `Gutschein_${g.code}.pdf` };
 }
+
+/** Protokoll Mitarbeitergespräch (Leitfaden, Vorbereitung, Notizen, Ziele, Unterschriften). */
+export async function gespraechPdf({ betrieb, mitarbeiter: m, gespraech: g, fragen = [] }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  const titel = { jahr: 'Jahresgespräch', probezeit: 'Probezeitgespräch', feedback: 'Feedbackgespräch' }[g.art] || 'Mitarbeitergespräch';
+  const p = g.protokoll || {};
+  let y = 58;
+  doc.setFont('helvetica', 'bold').setFontSize(15).setTextColor(...dunkel).text(`${titel} – Protokoll`, RAND, y);
+  y += 8;
+  doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(0).text(`Mitarbeiter: ${m.name}   ·   Datum: ${formatDatum(p.am || g.datum)}${p.von ? `   ·   Gesprächsführung: ${p.von}` : ''}`, RAND, y);
+  y += 8;
+  const absatz = (kopfText, text) => {
+    if (!text) return;
+    const z = doc.splitTextToSize(String(text), BREITE);
+    if (y + 8 + z.length * 5 > 270) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 24; }
+    doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...dunkel).text(kopfText, RAND, y);
+    doc.setFont('helvetica', 'normal').setTextColor(0).text(z, RAND, y + 5);
+    y += 8 + z.length * 5;
+  };
+  const v = g.vorbereitung?.antworten || {};
+  if (Object.keys(v).length) for (const [k, t] of fragen) absatz(t, v[k] ? `Vorbereitung: ${v[k]}` : '');
+  absatz('Gesprächsnotizen', p.notizen);
+  if ((p.ziele || []).length) absatz('Vereinbarte Ziele', p.ziele.map((z) => `• ${z.text}${z.bis ? ` (bis ${formatDatum(z.bis)})` : ''}${z.erreicht ? ' – erreicht' : ''}`).join('\n'));
+  absatz('Weiterbildung', p.weiterbildung);
+  if (p.naechstes) absatz('Nächstes Gespräch', formatDatum(p.naechstes));
+  if (y > 230) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 30; }
+  y += 6;
+  const breite = (BREITE - 10) / 2;
+  [[p.unterschriftChef, 'Vorgesetzter'], [p.unterschriftMa, m.name]].forEach(([u, wer], i) => {
+    const x = RAND + i * (breite + 10);
+    if (u?.bild && bildFormat(u.bild)) { try { doc.addImage(u.bild, bildFormat(u.bild), x, y, 50, 18); } catch { /* defekt */ } }
+    doc.setDrawColor(...grau).line(x, y + 20, x + breite, y + 20);
+    doc.setFontSize(8).setTextColor(...grau).text(`${wer}${u?.am ? `, ${formatDatum(String(u.am).slice(0, 10))}` : ''}`, x, y + 24);
+  });
+  doc.setFontSize(7.5).setTextColor(...grau).text('Vertraulich – nur für die Personalakte. Keine Gesundheitsdaten.', RAND, 282);
+  fusszeile(doc, betrieb, RAND, grau);
+  seitenzahlen(doc, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname: `${titel}_${dateiTeil(m.name).slice(0, 30)}_${p.am || g.datum}.pdf` };
+}
+
+/** Referenzliste: je Referenz Titel, Ort, Datum, Leistungen und bis zu zwei Fotos. */
+export async function referenzenPdf({ betrieb, eintraege = [] }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  let y = 58;
+  doc.setFont('helvetica', 'bold').setFontSize(16).setTextColor(...dunkel).text('Referenzen', RAND, y);
+  doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(...grau).text(`Eine Auswahl unserer Arbeiten · ${betrieb.firmenname || ''}`, RAND, y + 6);
+  y += 14;
+  const spalte = (BREITE - 6) / 2;
+  for (const e of eintraege) {
+    const hoehe = e.fotos.length ? 72 : 22;
+    if (y + hoehe > 272) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 24; }
+    doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(0).text(String(e.titel).slice(0, 80), RAND, y);
+    doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(...grau).text([e.ort, e.datum, e.leistungen].filter(Boolean).join(' · ').slice(0, 120), RAND, y + 5);
+    y += 8;
+    if (e.text) { const z = doc.splitTextToSize(e.text, BREITE).slice(0, 2); doc.setTextColor(0).text(z, RAND, y + 2); y += z.length * 4.5 + 1; }
+    let h = 0;
+    for (const [k, f] of e.fotos.slice(0, 2).entries()) {
+      if (!bildFormat(f.bild)) continue;
+      const mm = await bildMasse(f.bild);
+      let w = spalte; let hh = mm ? (mm.h / mm.w) * w : 55;
+      if (hh > 55) { hh = 55; w = mm ? (mm.w / mm.h) * hh : spalte; }
+      try { doc.addImage(f.bild, bildFormat(f.bild), RAND + k * (spalte + 6), y + 2, w, hh); } catch { /* defekt */ }
+      doc.setFontSize(7.5).setTextColor(...grau).text(f.phase === 'vorher' ? 'vorher' : 'nachher', RAND + k * (spalte + 6), y + hh + 5);
+      h = Math.max(h, hh + 6);
+    }
+    y += h + 8;
+  }
+  doc.setFontSize(7.5).setTextColor(...grau).text('Veröffentlichung mit Einwilligung der Auftraggeber.', RAND, 282);
+  fusszeile(doc, betrieb, RAND, grau);
+  seitenzahlen(doc, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname: 'Referenzen.pdf' };
+}
