@@ -10,6 +10,7 @@ import { leistungsstand } from './leistungsstand.js';
 import { AMPEL } from './deckungsbeitrag.js';
 import { kapazitaetWochen, auftragsBestand } from './kapazitaet.js';
 import { kalenderwoche } from './team.js';
+import { mietSumme } from './mietgeraete.js';
 
 const werktageZwischen = (von, bis) => {
   let n = 0;
@@ -65,7 +66,9 @@ export function auftragsCockpit(projekt, { betrieb = {}, zeiten = [], belege = [
   const summe = (...arten) => cent(einkaeufe.filter((e) => arten.includes(e.art)).reduce((n, e) => n + (Number(e.betrag) || 0), 0));
   const obligo = bestellObligo(projekt.id, bestellungen, belege);
   const stundenIst = cent(istMinuten(projekt, zeiten, jetzt) / 60);
-  const ist = { stunden: stundenIst, lohn: cent(stundenIst * kostenStunde), material: cent(summe('material') + obligo), fremd: summe('fremd', 'sonstiges'), obligo };
+  // Mietgeräte vom Verleih: Kosten bis heute als Fremdkosten, bis Mietende in der Prognose
+  const miete = mietSumme(projekt, new Date(jetzt).toISOString().slice(0, 10));
+  const ist = { stunden: stundenIst, lohn: cent(stundenIst * kostenStunde), material: cent(summe('material') + obligo), fremd: cent(summe('fremd', 'sonstiges') + miete.ist), obligo, miete: miete.ist };
   ist.kosten = cent(ist.lohn + ist.material + ist.fremd);
 
   const fortschritt = fortschrittVon(projekt, betrieb);
@@ -73,7 +76,7 @@ export function auftragsCockpit(projekt, { betrieb = {}, zeiten = [], belege = [
   // Lohn: hochgerechnet aus Fortschritt, sonst mindestens Soll; Material/Fremd: mindestens Soll (meist vorab gekauft)
   const lohnP = f ? cent(ist.lohn / f) : Math.max(ist.lohn, soll.lohn);
   const stundenP = f ? cent(ist.stunden / f) : Math.max(ist.stunden, soll.stunden);
-  const prognose = { stunden: stundenP, lohn: lohnP, material: Math.max(ist.material, soll.material), fremd: Math.max(ist.fremd, soll.fremd), erloes };
+  const prognose = { stunden: stundenP, lohn: lohnP, material: Math.max(ist.material, soll.material), fremd: Math.max(cent(ist.fremd - miete.ist + miete.gesamt), soll.fremd), erloes };
   prognose.kosten = cent(prognose.lohn + prognose.material + prognose.fremd);
   prognose.ergebnis = cent(erloes - prognose.kosten);
   prognose.marge = quote(prognose.ergebnis, erloes);
