@@ -28,6 +28,7 @@ import { zugangFuer } from './zugangshinweise.js';
 import { inventurMeldung, inventurText } from './inventur.js';
 import { geraeteMeldung, geraeteText, geraeteAusMeldung, geraeteFuerBaustelle } from './geraetevorort.js';
 import { schulungWunsch, schulungWunschText } from './weiterbildung.js';
+import { wochenzettelPruefen } from './wochenzettel.js';
 import { zusatzAusNotiz, zusatzText, zusatzEintrag, zusaetzeFuerTeam, abnahmeMeldung, abnahmeAusMeldung, abnahmeUebernehmen, ABNAHME_PRAEFIX } from './zusatzabnahme.js';
 
 export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
@@ -197,6 +198,9 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
   } else if (daten.schulungWunsch) {
     const w = schulungWunsch(daten.schulungWunsch);
     d = { text: schulungWunschText(w), schulungWunsch: w };
+  } else if (daten.wochenzettel) {
+    const w = wochenzettelPruefen(daten.wochenzettel);
+    d = { text: text(daten.text) || `Wochenzettel ab ${w.montag} bestätigt`, wochenzettel: w };
   } else if (daten.abnahme || String(daten.text || '').startsWith(ABNAHME_PRAEFIX)) {
     // Abnahme mit Unterschrift: Text für die Akte plus geprüfte Daten
     d = abnahmeMeldung(daten.abnahme || {});
@@ -271,7 +275,7 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
       } else if (m.art === 'notiz' && m.daten.geraete) {
         p = geraeteAusMeldung(p, m.daten.geraete, { neueId, pruefer: m.name || '' });
         akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
-      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft || m.daten.auslage || m.daten.notdienstTausch || m.daten.schluesselRueckgabe || m.daten.psaWunsch || m.daten.einarbeitung || m.daten.idee || m.daten.gespraech || m.daten.reservierung || m.daten.inventur || m.daten.schulungWunsch)) {
+      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft || m.daten.auslage || m.daten.notdienstTausch || m.daten.schluesselRueckgabe || m.daten.psaWunsch || m.daten.einarbeitung || m.daten.idee || m.daten.gespraech || m.daten.reservierung || m.daten.inventur || m.daten.schulungWunsch || m.daten.wochenzettel)) {
         // Abfahrtskontrolle (Fahrzeug) und Berichtsheft (Mitarbeiterakte) bucht das Büro außerhalb des Projekts
         extern.push(m);
       } else if (m.art === 'notiz' && materialAusNotiz(m.daten.text)) {
