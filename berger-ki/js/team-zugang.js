@@ -49,6 +49,7 @@ import { inventurMeldung } from './inventur.js';
 import { GERAETE_FELDER } from './geraetevorort.js';
 import { SCHUTZKLASSEN, bewerteGeraet } from './geraete.js';
 import { SCHULUNG_STATUS } from './weiterbildung.js';
+import { wochenDaten, bestaetigbar, wochenzettelMeldung } from './wochenzettel.js';
 import { LEITFAEDEN, FEHLERSUCHE_HINWEIS, EFK_HINWEIS, leitfaden, gehe, fehlersucheText } from './fehlersuche.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl, gebiet } from './sprache.js';
 import {
@@ -443,7 +444,7 @@ async function renderZeiten({ view, nutzer, maId, name, abmelden, wocheRoh }) {
   const woche = /^\d{4}-\d{2}-\d{2}$/.test(wocheRoh || '') ? wochenStart(wocheRoh) : wochenStart(heuteIso());
   view.innerHTML = `${kopfzeile(name)}${reiter('zeiten')}<p class="mute">${esc(tx('Lade …'))}</p>`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
-  const [{ zeiten, freigaben, buchungen }, baustellen] = await Promise.all([meineZeiten(maId), baustellenFuer(maId)]);
+  const [{ zeiten, freigaben, buchungen }, baustellen, stand] = await Promise.all([meineZeiten(maId), baustellenFuer(maId), meinStand(maId)]);
   const laufend = zeiten.find((z) => z.laeuft);
   const bis = plusTageIso(woche, 6);
   const inWoche = zeiten.filter((z) => z.datum >= woche && z.datum <= bis).sort((a, b) => `${a.datum}${a.startzeit}`.localeCompare(`${b.datum}${b.startzeit}`));
@@ -453,6 +454,14 @@ async function renderZeiten({ view, nutzer, maId, name, abmelden, wocheRoh }) {
   const { kw, jahr } = kalenderwoche(woche);
   const bName = Object.fromEntries(baustellen.map((b) => [b.id, b.titel]));
   const tage = [...new Set(inWoche.map((z) => z.datum))];
+  const wd = wochenDaten(zeiten, maId, woche);
+  const wzV = stand.wochenzettel?.[woche] || null;
+  const wzStatus = wzV ? (wzV.hash === wd.hash ? 'bestaetigt' : 'geaendert') : '';
+  const wzKarte = !wd.anzahl ? '' : wzStatus === 'bestaetigt'
+    ? `<p class="hinweis-band ok klein" id="wz-stand">✍️ ${esc(tx('Wochenzettel bestätigt am {datum}', { datum: formatDatum(String(wzV.am).slice(0, 10)) }))}</p>`
+    : bestaetigbar(woche, heuteIso())
+      ? `${wzStatus === 'geaendert' ? `<p class="hinweis-band klein">${esc(tx('Nach deiner Bestätigung wurden Zeiten geändert – bitte neu bestätigen.'))}</p>` : ''}<button type="button" class="btn block" id="wz-bestaetigen" style="margin:10px 0">✍️ ${esc(tx('Woche bestätigen'))} (${esc(std(wd.minuten))})</button>`
+      : '';
   view.innerHTML = `${kopfzeile(name)}${reiter('zeiten')}
     ${stempelKarte(laufend, baustellen)}
     <div class="woche-nav">
@@ -473,6 +482,7 @@ async function renderZeiten({ view, nutzer, maId, name, abmelden, wocheRoh }) {
           <span class="zeile-sub">${esc([bName[z.projektId] || (z.projektId ? tx('Baustelle') : ''), z.taetigkeit, z.beschreibung].filter(Boolean).join(' · ') || '–')}${istAusstehend(z) ? ` · 📴 ${esc(tx('noch nicht übertragen'))}` : ''}</span></span>
           <span class="betrag">${z.laeuft ? '…' : esc(std(Number(z.dauerMinuten) || 0))}</span></button>`).join('')}</div>`;
     }).join('') : `<div class="leer"><p>${esc(tx('Keine Zeiten in dieser Woche.'))}</p></div>`}
+    ${wzKarte}
     ${fw ? `<p class="mute klein">${esc(tx('Diese Woche ist freigegeben. Änderungen bitte im Büro melden.'))}</p>` : `<button type="button" class="btn sekundaer block" id="nachtragen" style="margin-top:14px">＋ ${esc(tx('Zeit nachtragen'))}</button>`}`;
   view.querySelector('#abmelden').addEventListener('click', abmelden);
   const neu = () => { schliesseSheet(); return renderZeiten({ view, nutzer, maId, name, abmelden, wocheRoh: woche }); };
@@ -503,6 +513,17 @@ async function renderZeiten({ view, nutzer, maId, name, abmelden, wocheRoh }) {
     });
   };
   view.querySelector('#nachtragen')?.addEventListener('click', () => bearbeite(null));
+  view.querySelector('#wz-bestaetigen')?.addEventListener('click', async () => {
+    if (!baustellen.length) { toast(tx('Zum Senden brauchst du eine zugeteilte Baustelle.'), 'fehler'); return; }
+    const text = `${tx('Ich bestätige meine Arbeitszeiten der KW {kw}/{jahr}: {dauer}.', { kw: wd.kw, jahr: wd.jahr, dauer: std(wd.minuten) })}\n${wd.tage.map((t) => `${wochentag(t.datum)} ${formatDatum(t.datum)}: ${std(t.minuten)}`).join('\n')}`;
+    const u = await unterschreibenLassen({ titel: tx('Wochenzettel bestätigen'), text, name, tx });
+    if (!u) return;
+    try {
+      await sendeNotiz({ baustellen, maId, nutzer, name, daten: wochenzettelMeldung(wd, { unterschrift: u, name }) });
+      toast(tx('Wochenzettel ans Büro geschickt'), 'ok');
+      neu();
+    } catch (err) { toast(fehlerText(err), 'fehler'); }
+  });
   view.querySelectorAll('[data-z]').forEach((b) => b.addEventListener('click', () => bearbeite(inWoche.find((z) => z.id === b.dataset.z))));
 }
 
@@ -588,6 +609,10 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
     .sort((x, y) => (x.t ? `${x.t.datum}${x.t.von}` : '9').localeCompare(y.t ? `${y.t.datum}${y.t.von}` : '9') || x.b.titel.localeCompare(y.b.titel));
   const laufend = zeitDaten?.zeiten.find((z) => z.laeuft);
   const bis = plusTageIso(heute, 13);
+  const wzMontag = bestaetigbar(wochenStart(heute), heute) ? wochenStart(heute) : plusTageIso(wochenStart(heute), -7);
+  const wzWoche = eigen && zeitDaten ? wochenDaten(zeitDaten.zeiten, maId, wzMontag) : null;
+  const wzOffen = wzWoche?.anzahl && stand.wochenzettel?.[wzMontag]?.hash !== wzWoche.hash;
+  const buInfo = stand.betriebsurlaub && stand.betriebsurlaub.bis >= heute ? stand.betriebsurlaub : null;
   const kommend = termine.filter((t) => !t._geloescht && t.status !== 'storniert')
     .filter((t) => { const { datum } = terminZeit(t); const ende = t.ende || datum; return ende >= heute && datum <= bis; })
     .sort((a, b) => String(a.start).localeCompare(String(b.start))).slice(0, 10);
@@ -602,6 +627,8 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}
     ${uwOffen.length ? `<div class="karte uw-offen"><p style="margin:0 0 6px"><b>🦺 ${esc(tx('Unterweisungen'))}</b> <span class="marke warn">${esc(tx('{n} offen', { n: uwOffen.length }))}</span></p>${uwOffen.map((u) => `<a class="zeile" href="#/unterweisung/${encodeURIComponent(u.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(u.titel)}</span><span class="zeile-sub">${esc(formatDatum(u.datum))} · ${esc(tx('Bitte lesen und unterschreiben'))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
     ${eigen ? stempelKarte(laufend, baustellen) : ''}
+    ${wzOffen ? `<a class="hinweis-band" id="wz-hinweis" href="#/zeiten/${wzMontag}" style="display:block">✍️ ${esc(tx('Wochenzettel KW {kw} bitte bestätigen', { kw: wzWoche.kw }))} ›</a>` : ''}
+    ${buInfo ? `<p class="hinweis-band klein" id="bu-hinweis">🏖 ${esc(tx('Betriebsurlaub: {von} – {bis}', { von: formatDatum(buInfo.von), bis: formatDatum(buInfo.bis) }))}${buInfo.titel && buInfo.titel !== 'Betriebsurlaub' ? ` (${esc(buInfo.titel)})` : ''}</p>` : ''}
     ${eigen ? `<div class="reihe ma-schnell" style="margin:0 0 10px"><button type="button" class="btn sekundaer" id="krank-melden">🤒 ${esc(tx('Krank melden'))}</button><a class="btn sekundaer" href="#/werkzeug">🧰 ${esc(tx('Mein Werkzeug'))}</a>${fahrzeuge.length ? `<a class="btn ${abfahrtOffen ? '' : 'sekundaer'}" href="#/abfahrt" id="abfahrt-knopf">🚐 ${esc(tx('Abfahrtskontrolle'))}${abfahrtOffen ? ` <span class="marke warn">${esc(tx('heute offen'))}</span>` : ' ✓'}</a>` : ''}${stand.azubi ? `<a class="btn sekundaer" href="#/berichtsheft">📒 ${esc(tx('Berichtsheft'))}${bhOffen ? ` <span class="marke warn">${bhOffen}</span>` : ''}</a>` : ''}<a class="btn sekundaer" href="#/auslage" id="auslage-knopf">🧾 ${esc(tx('Auslage'))}</a><a class="btn sekundaer" href="#/fehlersuche" id="fehlersuche-knopf">🔎 ${esc(tx('Fehlersuche'))}</a>${Object.keys(stand.schluessel || {}).length ? `<a class="btn sekundaer" href="#/schluessel" id="schluessel-knopf">🔑 ${esc(tx('Bei mir: {n} Schlüssel', { n: Object.keys(stand.schluessel).length }))}</a>` : ''}<a class="btn sekundaer" href="#/psa" id="psa-knopf">🦺 ${esc(tx('PSA'))}</a><a class="btn sekundaer" href="#/schaden" id="schaden-knopf">💥 ${esc(tx('Schaden melden'))}</a><a class="btn sekundaer" href="#/idee" id="idee-knopf">💡 ${esc(tx('Idee'))}</a><a class="btn sekundaer" href="#/entsorgung" id="entsorgung-knopf">♻️ ${esc(tx('Schrott'))}</a>${(stand.reservierbar || []).length ? `<a class="btn sekundaer" href="#/reservieren" id="reservieren-knopf">📅 ${esc(tx('Gerät reservieren'))}</a>` : ''}${stand.gespraech ? `<a class="btn ${stand.gespraech.vorbereitet ? 'sekundaer' : ''}" href="#/gespraech" id="gespraech-knopf">🗣 ${esc(tx('Gespräch {datum}', { datum: formatDatum(stand.gespraech.datum) }))}</a>` : (stand.ziele || []).length ? `<a class="btn sekundaer" href="#/gespraech" id="gespraech-knopf">🎯 ${esc(tx('Meine Ziele'))}</a>` : ''}${stand.inventur ? `<a class="btn" href="#/inventur" id="inventur-knopf">📋 ${esc(tx('Inventur'))} <span class="marke warn">${esc(formatDatum(stand.inventur.stichtag))}</span></a>` : ''}<a class="btn sekundaer" href="#/schulungen" id="schulungen-knopf">🎓 ${esc(tx('Schulungen'))}${(stand.schulungen || []).some((x) => ['geplant', 'angemeldet'].includes(x.status)) ? ` <span class="marke">${(stand.schulungen || []).filter((x) => ['geplant', 'angemeldet'].includes(x.status)).length}</span>` : ''}</a>${stand.einarbeitung ? `<a class="btn" href="#/einarbeitung" id="einarbeitung-knopf">🧭 ${esc(tx('Einarbeitung'))} <span class="marke warn">${stand.einarbeitung.punkte.filter((p) => !p.erledigt && !p.gemeldet).length}</span></a>` : ''}${stand.notdienst?.wochen?.length ? `<a class="btn ${stand.notdienst.wochen[0] <= heuteIso() ? '' : 'sekundaer'}" href="#/bereitschaft" id="bereitschaft-knopf">🚨 ${esc(tx('Bereitschaft'))}${stand.notdienst.wochen[0] <= heuteIso() ? ` <span class="marke warn">${esc(tx('diese Woche'))}</span>` : ''}</a>` : ''}</div>` : ''}
     ${tourLinks.map((l, i) => `<a class="btn sekundaer block tour-heute" href="${esc(l)}" target="_blank" rel="noopener" style="margin-bottom:10px">🧭 ${esc(tx('Heutige Route in Google Maps'))} ${stopps.length > 1 || tourLinks.length > 1 ? `<small>(${[stopps.length > 1 ? esc(tx('{n} Stopps', { n: stopps.length })) : '', tourLinks.length > 1 ? `${i + 1}/${tourLinks.length}` : ''].filter(Boolean).join(' · ')})</small>` : ''}</a>`).join('')}
     ${fahrtenKarte(fahrzeuge)}

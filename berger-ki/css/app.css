@@ -1735,3 +1735,31 @@ html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); 
 .bo-balken i { position: absolute; top: -3px; width: 2px; height: 16px; background: var(--text); opacity: .55; }
 .ju-detail { font-size: 12px; }
 .ju-fehlt .zeile-titel { color: var(--rot, #dc2626); }
+
+/* Runde 15: Rechnungsprüfung, Zahlungsvorschlag, Preis-Check, Wochenzettel, Betriebsurlaub */
+.rp-liste { padding: 4px 12px; }
+.rp-zeile { padding: 8px 0; border-bottom: 1px solid var(--linie); }
+.rp-zeile:last-child { border-bottom: 0; }
+.rp-kopf { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.rp-preis b, .rp-menge b, .rp-nichtGeliefert b, .rp-nichtBestellt b { color: var(--rot); }
+.zv-zeile { display: flex; align-items: center; gap: 10px; }
+.zv-zeile .zv-wahl { width: 20px; height: 20px; flex: none; accent-color: var(--akzent); }
+.link-zeile { background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; flex: 1; min-width: 0; }
+.preischeck { padding: 12px 14px; margin: 12px 0; }
+.preischeck summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; }
+.preischeck.pc-warn { border-left: 4px solid var(--rot); }
+.preischeck.pc-ok { border-left: 4px solid var(--akzent); }
+.wz-reihe { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.wz-chip { display: inline-flex; flex-direction: column; align-items: center; border: 1px solid var(--linie); border-radius: 10px; padding: 4px 8px; font: inherit; font-size: 12px; background: var(--karte); color: var(--text); cursor: pointer; }
+.wz-chip small { color: var(--mute); }
+.wz-chip.wz-bestaetigt { background: var(--akzent-hell); border-color: var(--akzent); }
+.wz-chip.wz-offen { background: #fdf3dc; border-color: var(--gold); }
+.wz-chip.wz-geaendert { background: #fbe9e7; border-color: var(--rot); }
+.wz-chip.wz-leer { opacity: .55; }
+.wz-legende .wz-chip { cursor: default; display: inline-block; }
+.wz-unterschrift { display: block; max-width: 100%; max-height: 140px; margin-top: 10px; background: #fff; border: 1px solid var(--linie); border-radius: 10px; }
+.bu-text { width: 100%; font: inherit; font-size: 14px; border: 1px solid var(--linie); border-radius: 10px; padding: 8px; background: var(--karte); color: var(--text); }
+html.dunkel .wz-chip.wz-offen { background: #3a3220; }
+html.dunkel .wz-chip.wz-geaendert { background: #3a2220; }
+.kachel b.gruen, .betrag.gruen { color: #15803d; }
+html.dunkel .kachel b.gruen, html.dunkel .betrag.gruen { color: #7fd19c; }
