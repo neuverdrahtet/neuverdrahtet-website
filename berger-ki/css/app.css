@@ -1697,3 +1697,21 @@ html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); 
 .zugang-band { margin: 8px 0 4px; }
 .tour-zugang { color: #1d4ed8; }
 .zugang-felder .chips-wrap { margin-bottom: 8px; }
+
+/* Runde 13: Rückrufe, Reservierung, Referenzen */
+.rr-dringend { border-left: 4px solid #dc2626; }
+.pt-res-marke { display: block; font-size: .72rem; font-weight: 600; color: #7c3aed; margin-bottom: 2px; }
+.res-raster { overflow-x: auto; padding: 8px; }
+.res-kopf, .res-zeile { display: grid; grid-template-columns: minmax(110px, 1.6fr) repeat(14, minmax(26px, 1fr)); gap: 2px; align-items: center; }
+.res-kopf span { font-size: .68rem; text-align: center; color: var(--mute, #64748b); line-height: 1.15; }
+.res-kopf span.heute { font-weight: 700; color: inherit; }
+.res-name { background: none; border: 0; padding: 4px 2px; text-align: left; font: inherit; font-size: .85rem; color: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res-tag { height: 26px; border-radius: 4px; background: rgba(148, 163, 184, .15); font-size: .66rem; display: flex; align-items: center; justify-content: center; }
+.res-tag.belegt { background: rgba(124, 58, 237, .22); font-weight: 600; }
+.res-tag.verliehen { background: rgba(217, 119, 6, .22); }
+.ref-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.ref-foto { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; }
+.ref-foto img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; }
+.ref-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-top: 10px; }
+.ref-karte { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 10px; background: var(--karte, #fff); box-shadow: 0 1px 3px rgba(0, 0, 0, .08); color: inherit; text-decoration: none; }
+.ref-karte img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; }

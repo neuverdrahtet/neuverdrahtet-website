@@ -43,6 +43,7 @@ import { SICHERHEITSREGELN, GEFAHREN, SICHERHEIT_HINWEIS, sicherheitsCheck } fro
 import { PSA_ARTEN, PSA_NAME } from './psa.js';
 import { SCHADEN_ARTEN, SCHADEN_ICON, SCHADEN_HINWEIS, PERSON_HINWEIS, schadenAusEingabe } from './schaden.js';
 import { IDEE_KATEGORIEN, IDEE_ICON } from './ideen.js';
+import { ENTSORGUNG_ARTEN, ENTSORGUNG_EINHEITEN, ENTSORGUNG_HINWEIS, entsorgungAusEingabe } from './entsorgung.js';
 import { zugangZeilen } from './zugangshinweise.js';
 import { LEITFAEDEN, FEHLERSUCHE_HINWEIS, EFK_HINWEIS, leitfaden, gehe, fehlersucheText } from './fehlersuche.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl, gebiet } from './sprache.js';
@@ -107,6 +108,9 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   if (eigen && teile[0] === 'schaden') return renderSchadenMa(ctx);
   if (eigen && teile[0] === 'einarbeitung') return renderEinarbeitungMa(ctx);
   if (eigen && teile[0] === 'idee') return renderIdeeMa(ctx);
+  if (eigen && teile[0] === 'entsorgung') return renderEntsorgungMa(ctx);
+  if (eigen && teile[0] === 'gespraech') return renderGespraechMa(ctx);
+  if (eigen && teile[0] === 'reservieren') return renderReservierenMa(ctx);
   if (teile[0] === 'fehlersuche') return renderFehlersuche(ctx);
   if (teile[0] === 'fahrten') return renderFahrten(ctx);
   if (teile[0] === 'woche') return renderWoche({ ...ctx, startRoh: teile[1] });
@@ -591,7 +595,7 @@ async function renderListe({ view, nutzer, maId, name, eigen, abmelden }) {
   view.innerHTML = `${kopfzeile(name)}${eigen ? reiter('liste') : ''}
     ${uwOffen.length ? `<div class="karte uw-offen"><p style="margin:0 0 6px"><b>🦺 ${esc(tx('Unterweisungen'))}</b> <span class="marke warn">${esc(tx('{n} offen', { n: uwOffen.length }))}</span></p>${uwOffen.map((u) => `<a class="zeile" href="#/unterweisung/${encodeURIComponent(u.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(u.titel)}</span><span class="zeile-sub">${esc(formatDatum(u.datum))} · ${esc(tx('Bitte lesen und unterschreiben'))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : ''}
     ${eigen ? stempelKarte(laufend, baustellen) : ''}
-    ${eigen ? `<div class="reihe ma-schnell" style="margin:0 0 10px"><button type="button" class="btn sekundaer" id="krank-melden">🤒 ${esc(tx('Krank melden'))}</button><a class="btn sekundaer" href="#/werkzeug">🧰 ${esc(tx('Mein Werkzeug'))}</a>${fahrzeuge.length ? `<a class="btn ${abfahrtOffen ? '' : 'sekundaer'}" href="#/abfahrt" id="abfahrt-knopf">🚐 ${esc(tx('Abfahrtskontrolle'))}${abfahrtOffen ? ` <span class="marke warn">${esc(tx('heute offen'))}</span>` : ' ✓'}</a>` : ''}${stand.azubi ? `<a class="btn sekundaer" href="#/berichtsheft">📒 ${esc(tx('Berichtsheft'))}${bhOffen ? ` <span class="marke warn">${bhOffen}</span>` : ''}</a>` : ''}<a class="btn sekundaer" href="#/auslage" id="auslage-knopf">🧾 ${esc(tx('Auslage'))}</a><a class="btn sekundaer" href="#/fehlersuche" id="fehlersuche-knopf">🔎 ${esc(tx('Fehlersuche'))}</a>${Object.keys(stand.schluessel || {}).length ? `<a class="btn sekundaer" href="#/schluessel" id="schluessel-knopf">🔑 ${esc(tx('Bei mir: {n} Schlüssel', { n: Object.keys(stand.schluessel).length }))}</a>` : ''}<a class="btn sekundaer" href="#/psa" id="psa-knopf">🦺 ${esc(tx('PSA'))}</a><a class="btn sekundaer" href="#/schaden" id="schaden-knopf">💥 ${esc(tx('Schaden melden'))}</a><a class="btn sekundaer" href="#/idee" id="idee-knopf">💡 ${esc(tx('Idee'))}</a>${stand.einarbeitung ? `<a class="btn" href="#/einarbeitung" id="einarbeitung-knopf">🧭 ${esc(tx('Einarbeitung'))} <span class="marke warn">${stand.einarbeitung.punkte.filter((p) => !p.erledigt && !p.gemeldet).length}</span></a>` : ''}${stand.notdienst?.wochen?.length ? `<a class="btn ${stand.notdienst.wochen[0] <= heuteIso() ? '' : 'sekundaer'}" href="#/bereitschaft" id="bereitschaft-knopf">🚨 ${esc(tx('Bereitschaft'))}${stand.notdienst.wochen[0] <= heuteIso() ? ` <span class="marke warn">${esc(tx('diese Woche'))}</span>` : ''}</a>` : ''}</div>` : ''}
+    ${eigen ? `<div class="reihe ma-schnell" style="margin:0 0 10px"><button type="button" class="btn sekundaer" id="krank-melden">🤒 ${esc(tx('Krank melden'))}</button><a class="btn sekundaer" href="#/werkzeug">🧰 ${esc(tx('Mein Werkzeug'))}</a>${fahrzeuge.length ? `<a class="btn ${abfahrtOffen ? '' : 'sekundaer'}" href="#/abfahrt" id="abfahrt-knopf">🚐 ${esc(tx('Abfahrtskontrolle'))}${abfahrtOffen ? ` <span class="marke warn">${esc(tx('heute offen'))}</span>` : ' ✓'}</a>` : ''}${stand.azubi ? `<a class="btn sekundaer" href="#/berichtsheft">📒 ${esc(tx('Berichtsheft'))}${bhOffen ? ` <span class="marke warn">${bhOffen}</span>` : ''}</a>` : ''}<a class="btn sekundaer" href="#/auslage" id="auslage-knopf">🧾 ${esc(tx('Auslage'))}</a><a class="btn sekundaer" href="#/fehlersuche" id="fehlersuche-knopf">🔎 ${esc(tx('Fehlersuche'))}</a>${Object.keys(stand.schluessel || {}).length ? `<a class="btn sekundaer" href="#/schluessel" id="schluessel-knopf">🔑 ${esc(tx('Bei mir: {n} Schlüssel', { n: Object.keys(stand.schluessel).length }))}</a>` : ''}<a class="btn sekundaer" href="#/psa" id="psa-knopf">🦺 ${esc(tx('PSA'))}</a><a class="btn sekundaer" href="#/schaden" id="schaden-knopf">💥 ${esc(tx('Schaden melden'))}</a><a class="btn sekundaer" href="#/idee" id="idee-knopf">💡 ${esc(tx('Idee'))}</a><a class="btn sekundaer" href="#/entsorgung" id="entsorgung-knopf">♻️ ${esc(tx('Schrott'))}</a>${(stand.reservierbar || []).length ? `<a class="btn sekundaer" href="#/reservieren" id="reservieren-knopf">📅 ${esc(tx('Gerät reservieren'))}</a>` : ''}${stand.gespraech ? `<a class="btn ${stand.gespraech.vorbereitet ? 'sekundaer' : ''}" href="#/gespraech" id="gespraech-knopf">🗣 ${esc(tx('Gespräch {datum}', { datum: formatDatum(stand.gespraech.datum) }))}</a>` : (stand.ziele || []).length ? `<a class="btn sekundaer" href="#/gespraech" id="gespraech-knopf">🎯 ${esc(tx('Meine Ziele'))}</a>` : ''}${stand.einarbeitung ? `<a class="btn" href="#/einarbeitung" id="einarbeitung-knopf">🧭 ${esc(tx('Einarbeitung'))} <span class="marke warn">${stand.einarbeitung.punkte.filter((p) => !p.erledigt && !p.gemeldet).length}</span></a>` : ''}${stand.notdienst?.wochen?.length ? `<a class="btn ${stand.notdienst.wochen[0] <= heuteIso() ? '' : 'sekundaer'}" href="#/bereitschaft" id="bereitschaft-knopf">🚨 ${esc(tx('Bereitschaft'))}${stand.notdienst.wochen[0] <= heuteIso() ? ` <span class="marke warn">${esc(tx('diese Woche'))}</span>` : ''}</a>` : ''}</div>` : ''}
     ${tourLinks.map((l, i) => `<a class="btn sekundaer block tour-heute" href="${esc(l)}" target="_blank" rel="noopener" style="margin-bottom:10px">🧭 ${esc(tx('Heutige Route in Google Maps'))} ${stopps.length > 1 || tourLinks.length > 1 ? `<small>(${[stopps.length > 1 ? esc(tx('{n} Stopps', { n: stopps.length })) : '', tourLinks.length > 1 ? `${i + 1}/${tourLinks.length}` : ''].filter(Boolean).join(' · ')})</small>` : ''}</a>`).join('')}
     ${fahrtenKarte(fahrzeuge)}
     ${eigen ? `<h2 class="h2">${esc(tx('Meine Termine'))} <small>${esc(tx('nächste 2 Wochen'))}</small></h2>
@@ -2038,6 +2042,122 @@ async function renderIdeeMa({ view, nutzer, maId, name, abmelden }) {
     try {
       await sendeNotiz({ baustellen, maId, nutzer, name, daten: { idee: formularDaten(e.target) } });
       toast(tx('Danke! Ans Büro gemeldet'), 'ok');
+      location.hash = '#/';
+    } catch (err) { toast(fehlerText(err), 'fehler'); }
+  });
+}
+
+// --- Runde 13: Entsorgung, Gesprächsvorbereitung, Gerätereservierung ----------
+async function renderEntsorgungMa({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const baustellen = await baustellenFuer(maId);
+  const vorschlag = meldeProjektId(baustellen, heute);
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">♻️ ${esc(tx('Schrott / Entsorgung'))}</h1>
+    <p class="mute klein" style="margin-top:-6px">${esc(tx('Was hast du abgegeben? Foto vom Wiege- oder Übernahmeschein nicht vergessen.'))}</p>
+    ${baustellen.length ? `<form id="ent-ma" class="stack">
+      <label class="feld"><span>${esc(tx('Auftrag'))}</span><select name="projektId">${baustellen.map((b) => `<option value="${esc(b.id)}" ${b.id === vorschlag ? 'selected' : ''}>${esc(b.titel)}</option>`).join('')}</select></label>
+      <div class="chips-wrap">${ENTSORGUNG_ARTEN.map(([k, t, i], n) => `<label class="chip-radio"><input type="radio" name="art" value="${k}" ${n === 0 ? 'checked' : ''}><span>${i} ${esc(tx(t))}</span></label>`).join('')}</div>
+      <div class="reihe"><label class="feld"><span>${esc(tx('Menge'))}</span><input name="menge" inputmode="decimal" required></label>
+        <label class="feld"><span>${esc(tx('Einheit'))}</span><select name="einheit">${ENTSORGUNG_EINHEITEN.map((e) => `<option>${e}</option>`).join('')}</select></label></div>
+      <div class="reihe"><label class="feld"><span>${esc(tx('Kosten (€)'))}</span><input name="kosten" inputmode="decimal"></label>
+        <label class="feld"><span>${esc(tx('Erlös (€)'))}</span><input name="erloes" inputmode="decimal"></label></div>
+      <div class="reihe"><label class="feld"><span>${esc(tx('Wo abgegeben?'))}</span><input name="entsorger" maxlength="80"></label>
+        <label class="feld"><span>${esc(tx('Schein-Nr.'))}</span><input name="nachweisNr" maxlength="60"></label></div>
+      <label class="feld"><span>${esc(tx('Datum'))}</span><input type="date" name="datum" value="${esc(heute)}" max="${esc(heute)}"></label>
+      <label class="feld"><span>${esc(tx('Fotos (bis zu 3)'))}</span><input type="file" name="fotos" accept="image/*" capture="environment" multiple></label>
+      <button class="btn block" type="submit">${esc(tx('Ans Büro senden'))}</button></form>` : ohneBaustelle()}
+    <p class="mute klein">${esc(tx(ENTSORGUNG_HINWEIS))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const form = view.querySelector('#ent-ma');
+  if (!form) return;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const knopf = form.querySelector('button[type=submit]');
+    const d = formularDaten(form);
+    try {
+      const eingabe = { art: d.art, menge: d.menge, einheit: d.einheit, kosten: d.kosten, erloes: d.erloes, entsorger: d.entsorger, nachweisNr: d.nachweisNr, datum: d.datum };
+      entsorgungAusEingabe(eingabe, { heute });
+      knopf.disabled = true;
+      const fotos = [];
+      const liste = [...(form.fotos.files || [])].slice(0, 3);
+      if (liste.length) {
+        if (!online()) toast(tx('Ohne Netz gehen die Fotos nicht mit – die Meldung wird ohne Fotos gesendet.'));
+        else for (const f of liste) {
+          const blob = await bildAlsBlob(f, dateien.inline ? { maxSeite: 900, qualitaet: 0.55 } : { maxSeite: 1600, qualitaet: 0.8 });
+          const { pfad, url } = await dateien.hochladen(uid(), `Entsorgung ${name} ${d.datum}.jpg`, blob, 'image/jpeg');
+          fotos.push({ url, pfad });
+        }
+      }
+      await sendeNotiz({ baustellen, maId, nutzer, name, projektId: d.projektId, daten: { entsorgung: { ...eingabe, fotos } } });
+      toast(tx('Ans Büro gemeldet'), 'ok');
+      location.hash = '#/';
+    } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
+  });
+}
+
+async function renderGespraechMa({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const [baustellen, stand] = await Promise.all([baustellenFuer(maId), meinStand(maId)]);
+  const g = stand.gespraech;
+  const ziele = stand.ziele || [];
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">🗣 ${esc(tx('Mitarbeitergespräch'))}</h1>
+    ${g ? `<p class="mute" style="margin-top:-6px">${esc(tx(GESPRAECH_ART_TEXT[g.art] || 'Gespräch'))} · ${esc(formatDatum(g.datum))}${g.uhrzeit ? ` ${esc(g.uhrzeit)}` : ''}${g.ort ? ` · ${esc(g.ort)}` : ''}</p>
+      ${g.vorbereitet ? `<p class="hinweis-band">✓ ${esc(tx('Deine Vorbereitung ist beim Büro.'))}</p>` : ''}
+      ${baustellen.length ? `<p class="mute klein">${esc(tx('Bereite dich vor: Was dir wichtig ist, kannst du hier vorab notieren. Alles ist freiwillig.'))}</p>
+      <form id="gs-ma" class="stack">${(g.fragen || []).map((f) => `<label class="feld"><span>${esc(tx(f.t))}</span><textarea name="a_${esc(f.k)}" rows="2" maxlength="800"></textarea></label>`).join('')}
+        <button class="btn block" type="submit">${esc(tx(g.vorbereitet ? 'Erneut senden' : 'Ans Büro senden'))}</button></form>
+      <p class="mute klein">${esc(tx('Bitte keine Angaben zu Krankheiten oder Gesundheit.'))}</p>` : ohneBaustelle()}`
+    : `<p class="mute">${esc(tx('Zurzeit ist kein Gespräch geplant.'))}</p>`}
+    ${ziele.length ? `<h2 class="h2">${esc(tx('Meine Ziele'))}</h2><div class="karte" id="ziele-ma">${ziele.map((z) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${z.erreicht ? '✅' : '🎯'} ${esc(z.text)}</span>${z.bis ? `<span class="zeile-sub">${esc(tx('bis {datum}', { datum: formatDatum(z.bis) }))}</span>` : ''}</span></div>`).join('')}</div>` : ''}`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelector('#gs-ma')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const antworten = Object.fromEntries(Object.entries(d).filter(([k, v]) => k.startsWith('a_') && String(v).trim()).map(([k, v]) => [k.slice(2), v]));
+    try {
+      await sendeNotiz({ baustellen, maId, nutzer, name, daten: { gespraech: { gespraechId: g.id, antworten }, gespraechArt: g.art } });
+      toast(tx('Ans Büro gemeldet'), 'ok');
+      location.hash = '#/';
+    } catch (err) { toast(fehlerText(err), 'fehler'); }
+  });
+}
+const GESPRAECH_ART_TEXT = { jahr: 'Jahresgespräch', probezeit: 'Probezeitgespräch', feedback: 'Feedbackgespräch' };
+
+async function renderReservierenMa({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const [baustellen, stand] = await Promise.all([baustellenFuer(maId), meinStand(maId)]);
+  const geraete = stand.reservierbar || [];
+  const meine = stand.reservierungen || [];
+  const belegtText = (w) => (w.belegt || []).map((b) => `${formatDatum(b.von)}${b.bis !== b.von ? `–${formatDatum(b.bis)}` : ''}${b.ich ? ` (${tx('ich')})` : ''}`).join(', ');
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    <h1 class="h1">📅 ${esc(tx('Gerät reservieren'))}</h1>
+    ${meine.length ? `<h2 class="h2">${esc(tx('Meine Reservierungen'))}</h2><div class="karte" id="res-meine">${meine.map((r) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(r.geraet)}</span><span class="zeile-sub">${esc(formatDatum(r.von))}${r.bis !== r.von ? ` – ${esc(formatDatum(r.bis))}` : ''}</span></span></div>`).join('')}</div>` : ''}
+    ${geraete.length ? `<div class="karte" id="res-geraete">${geraete.map((w) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(w.name)}${w.gesperrt ? ` <span class="marke warn">${esc(tx('Prüfung abgelaufen'))}</span>` : ''}</span><span class="zeile-sub">${w.belegt?.length ? `${esc(tx('belegt'))}: ${esc(belegtText(w))}` : esc(tx('frei'))}</span></span></div>`).join('')}</div>
+      ${baustellen.length ? `<form id="res-ma" class="stack" style="margin-top:12px">
+        <label class="feld"><span>${esc(tx('Gerät'))}</span><select name="geraetId">${geraete.filter((w) => !w.gesperrt).map((w) => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('')}</select></label>
+        <div class="reihe"><label class="feld"><span>${esc(tx('Von'))}</span><input type="date" name="von" value="${esc(heute)}" min="${esc(heute)}" required></label><label class="feld"><span>${esc(tx('Bis'))}</span><input type="date" name="bis" value="${esc(heute)}" min="${esc(heute)}"></label></div>
+        <label class="feld"><span>${esc(tx('Auftrag'))}</span><select name="projektId">${baustellen.map((b) => `<option value="${esc(b.id)}">${esc(b.titel)}</option>`).join('')}</select></label>
+        <button class="btn block" type="submit">${esc(tx('Reservieren'))}</button>
+        <p class="mute klein">${esc(tx('Das Büro bestätigt – bei Doppelbelegung bekommst du Bescheid.'))}</p></form>` : ohneBaustelle()}`
+    : `<p class="mute">${esc(tx('Keine Geräte zum Reservieren freigegeben.'))}</p>`}`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelector('#res-ma')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    const w = geraete.find((x) => x.id === d.geraetId);
+    const b = baustellen.find((x) => x.id === d.projektId);
+    try {
+      const ueberschneidung = (w?.belegt || []).find((x) => x.von <= (d.bis || d.von) && d.von <= x.bis);
+      if (ueberschneidung) throw new Error(tx('Das Gerät ist in diesem Zeitraum schon belegt.'));
+      await sendeNotiz({ baustellen, maId, nutzer, name, projektId: d.projektId, daten: { reservierung: { geraetId: d.geraetId, von: d.von, bis: d.bis || d.von, projektId: d.projektId, projektName: b?.titel || '' }, geraetName: w?.name || '' } });
+      toast(tx('Ans Büro gemeldet'), 'ok');
       location.hash = '#/';
     } catch (err) { toast(fehlerText(err), 'fehler'); }
   });
