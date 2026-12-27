@@ -12,6 +12,7 @@ export const AUFTRAGSARTEN = {
   sanierung: { titel: 'Altbau / Sanierung', icon: '🏚' },
   smarthome: { titel: 'Smart Home / KNX', icon: '🏠' },
   kundendienst: { titel: 'Kundendienst / Störung', icon: '🚨' },
+  reparatur: { titel: 'Reparatur (Werkstatt)', icon: '🛠' },
   installation: { titel: 'Elektroinstallation', icon: '⚡' },
 };
 
@@ -32,6 +33,7 @@ const text = (p) => [p?.titel, p?.beschreibung, ...((p?.angebot?.positionen || p
 /** Erkannte Art (ohne Eintrag im Projekt). */
 export function auftragsartErkennen(p) {
   if (p?.art === 'kundendienst') return 'kundendienst';
+  if (p?.art === 'reparatur') return 'reparatur';
   const t = text(p);
   for (const [id, re] of MUSTER) if (re.test(t)) return id;
   return 'installation';

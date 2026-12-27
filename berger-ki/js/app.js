@@ -107,6 +107,14 @@ import { ENTSORGUNG_ARTEN, ENTSORGUNG_NAME, ENTSORGUNG_ICON, ENTSORGUNG_EINHEITE
 import { LEIH_HINWEIS, KAUTION_HINWEIS, verleihEinstellen, istLeihgeraet, leihscheinText, verleihen, zurueckgeben, laufendeMiete, leihUeberfaellig, leihOffen, leihPosition, alsAbgerechnet, kautionKasse, leihUebersicht } from './leihgeraete.js';
 import { istReservierbar, reservierungAusEingabe, konflikte, reservieren, stornieren, aufraeumen, reservierungsRaster, belegung, reservierungSpiegel, reservierungUebernehmen } from './reservierung.js';
 import { BV_ARTEN, BV_NAME, BV_ICON, BV_INTERVALL_NAME, BV_HINWEIS, plusMonate as plusMonateBv, bvAusEingabe, bvTitel, aktuellesEnde, bvFristen, bvUebersicht, bvFesteKosten, versicherungFuerSchaden, kuendigungText } from './betriebsvertraege.js';
+import { INVENTUR_HINWEIS, neueInventur, zaehlListe, zaehlen, inventurStand, inventurAbschliessen, inventurCsv, inventurZumJahr, inventurSpiegel, inventurAusMeldung } from './inventur.js';
+import { zipStore } from './zip.js';
+import { UEBERGABE_HINWEIS, PUNKT_STATUS, jahresCheck, offenePostenCsv, rechnungenCsv as jahresRechnungenCsv, vertraegeCsv, uebergabeText } from './jahresuebergabe.js';
+import { geraetePositionen, geraeteDesKunden } from './geraetevorort.js';
+import { BONUS_HINWEIS, staffelAusEingabe, bonusUebersicht, bonusErinnerungen, bonusAnforderungText, einkaufsvolumen, bonusStand } from './bonus.js';
+import { SCHULUNG_STATUS, WEITERBILDUNG_HINWEIS, schulungAusEingabe, schulungAbschliessen, weiterbildungJahr, schulungAufgaben, schulungSpiegel, schulungAusWunsch, weiterbildungCsv } from './weiterbildung.js';
+import { freigabeRegel, freigabeRegelAusEingabe, freigabeStand, freigabeAnfragen, darfFreigeben, freigabeEntscheiden, offeneFreigaben } from './angebotsfreigabe.js';
+import { REP_STATUS, REP_REIHE, REP_HINWEIS, istReparatur, naechsteRepNr, reparaturAnnahme, reparaturStatus, ueberKostengrenze, abholNachricht, reparaturUebersicht } from './reparatur.js';
 import { GESPRAECH_ARTEN, GESPRAECH_NAME, LEITFADEN, GESPRAECH_HINWEIS, gespraechPlanen, gespraechAbsagen, vorbereitungUebernehmen, protokollSpeichern, protokollUnterschreiben, zielAbhaken, gespraecheFaellig, offeneZiele, gespraechSpiegel } from './gespraeche.js';
 import { FREIGABE_UMFANG, FREIGABE_NAME, REFERENZ_HINWEIS, MAX_REFERENZ_FOTOS, freigabeText, freigabeErteilen, freigabeWiderrufen, freigabeAktiv, referenzSetzen, referenzEntfernen, referenzOrt, referenzListe, referenzKandidaten, referenzDatum } from './referenzen.js';
 import { messBewertung, messungInPruefung, offeneMessungen } from './messwerte.js';
@@ -513,6 +521,13 @@ function route({ scroll = 0 } = {}) {
     betriebsvertraege: [renderBetriebsvertraege, ''],
     gespraeche: [renderGespraeche, 'mitarbeiter'],
     referenzen: [renderReferenzen, 'kunden'],
+    inventur: [() => (teile[1] ? renderInventurOrt(decodeURIComponent(teile[1])) : renderInventur()), 'inventar'],
+    jahresuebergabe: [renderJahresuebergabe, ''],
+    dguv: [renderDguv, ''],
+    bonus: [renderBonus, ''],
+    weiterbildung: [renderWeiterbildung, 'mitarbeiter'],
+    freigaben: [renderFreigaben, 'angebote'],
+    reparaturen: [renderReparaturen, ''],
     ids: [renderIdsRueckweg, ''],
   };
   let render;
@@ -990,6 +1005,8 @@ function menue() {
       { route: 'netzanmeldungen', icon: '⚡', titel: 'Netzanmeldungen', sub: 'Wallbox, PV, Speicher, Wärmepumpe: Netzbetreiber und Marktstammdatenregister' },
       { route: 'gewaehrleistung', icon: '🛡', titel: 'Gewährleistung & Reklamationen', kurz: 'Gewährleistung', sub: 'Fristen ab Abnahme, Erinnerung vor dem Ende, Reklamationen bearbeiten' },
       { route: 'entsorgung', icon: '♻️', titel: 'Entsorgung & Schrott', kurz: 'Entsorgung', sub: 'Altkabel, Kupfer, Elektroschrott, Bauschutt je Auftrag – Kosten, Erlöse, Nachweise' },
+      { route: 'reparaturen', icon: '🛠', titel: 'Reparaturannahme (Werkstatt)', kurz: 'Reparaturen', sub: 'Gerät annehmen mit Unterschrift, Status bis zur Abholung, Abholnachricht an den Kunden' },
+      { route: 'dguv', icon: '🔌', titel: 'Geräteprüfung beim Kunden (DGUV V3)', kurz: 'Geräteprüfung', sub: 'Ortsveränderliche Geräte je Kunde: Prüfung vor Ort, Plaketten, Protokoll, Abrechnung nach Stück' },
       { route: 'schaeden', icon: '💥', titel: 'Schäden & Versicherung', kurz: 'Schäden', sub: 'Schadensmeldungen von der Baustelle, Status, Kosten, Meldung an die Versicherung' },
       { route: 'subunternehmer', icon: '🤝', titel: 'Subunternehmer', sub: 'Nachunternehmer mit Freistellungsbescheinigung, Nachweisen, Vergaben und Kosten' },
     ] },
@@ -1007,6 +1024,7 @@ function menue() {
     { id: 'belege', icon: '🧾', titel: 'Angebote & Rechnungen', eintraege: [
       { route: 'angebote', icon: '📄', titel: 'Angebote', sub: 'Entwürfe, versendet, angenommen, abgelehnt – mit Summen', zaehler: 'angebote' },
       { route: 'rechnungen', icon: '📤', titel: 'Rechnungen', sub: 'Alle Rechnungen und Abschläge: offen, überfällig, bezahlt – mit Summen und CSV', zaehler: 'rechnungen' },
+      !mitarbeiterModus && { route: 'freigaben', icon: '👀', titel: 'Vier-Augen-Freigabe', kurz: 'Freigaben', sub: 'Große oder knappe Angebote gibt der Chef frei, bevor sie rausgehen' },
       { route: 'mahnlauf', icon: '⚠️', titel: 'Mahnlauf', sub: 'Fällige Zahlungserinnerungen und Mahnungen prüfen und senden' },
       { route: 'gutscheine', icon: '🎁', titel: 'Gutscheine', sub: 'Wertgutscheine mit Code als PDF, Einlösung auf Rechnungen, Restwert' },
       { route: 'vorlagen', icon: '★', titel: 'Angebotsvorlagen', kurz: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
@@ -1024,6 +1042,8 @@ function menue() {
       { route: 'bausteine', icon: '🧱', titel: 'Leistungsbausteine', kurz: 'Bausteine', sub: 'z. B. Steckdose komplett: Material + Arbeitszeit mit einem Tipp ins Angebot' },
       { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', kurz: 'Großhandel', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
       { route: 'inventar', icon: '📦', titel: 'Lager, Werkzeug & Fahrzeuge', kurz: 'Lager & Fahrzeuge', sub: 'Bestand, Entnahmen fürs Projekt, wer hat welches Gerät, Prüfungen, HU' },
+      { route: 'inventur', icon: '📋', titel: 'Inventur zum Stichtag', kurz: 'Inventur', sub: 'Lager und Fahrzeuge zählen (auch in der Mitarbeiter-App), Differenzen buchen, Inventurliste mit Wert' },
+      { route: 'bonus', icon: '🏷', titel: 'Großhändler-Bonus', kurz: 'Bonus', sub: 'Einkaufsvolumen je Großhändler, Bonusstaffel, was zur nächsten Stufe fehlt, Bonus anfordern' },
       { route: 'leihgeraete', icon: '🔌', titel: 'Leihgeräte an Kunden', kurz: 'Leihgeräte', sub: 'Bautrockner, Notstrom, Heizlüfter verleihen: Leihschein, Kaution, Miete auf die Rechnung' },
       { route: 'reservierung', icon: '📅', titel: 'Gerätereservierung', kurz: 'Reservierung', sub: 'Teure Geräte tageweise reservieren, Doppelbelegung erkennen' },
       { route: 'bestellungen', icon: '🚚', titel: 'Bestellungen', sub: 'Beim Großhandel bestellen, Liefertermin, Wareneingang und Teillieferungen ins Lager' },
@@ -1041,6 +1061,7 @@ function menue() {
       { route: 'psa', icon: '🦺', titel: 'PSA & Arbeitskleidung', kurz: 'PSA', sub: 'Größen, Ausgaben mit Unterschrift, Austausch- und Prüftermine, Bestellliste' },
       { route: 'einarbeitung', icon: '🧭', titel: 'Einarbeitung', sub: 'Checkliste für neue Mitarbeiter mit Pate und Fortschritt' },
       { route: 'ideen', icon: '💡', titel: 'Ideenbox', sub: 'Verbesserungsvorschläge der Mitarbeiter bewerten, Prämien' },
+      { route: 'weiterbildung', icon: '🎓', titel: 'Weiterbildungsplan', kurz: 'Weiterbildung', sub: 'Schulungen je Mitarbeiter mit Termin, Kosten, Budget – Nachweis landet bei den Qualifikationen' },
       { route: 'gespraeche', icon: '🗣', titel: 'Mitarbeitergespräche', kurz: 'Gespräche', sub: 'Jahres- und Probezeitgespräch mit Leitfaden, Vorbereitung in der App, Protokoll' },
       { route: 'arbeitsschutz', icon: '🦺', titel: 'Arbeitsschutz', sub: 'Unterweisungen mit Unterschrift, Nachweise, Gefährdungsbeurteilung' },
       { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
@@ -1053,6 +1074,7 @@ function menue() {
       { route: 'betriebsvertraege', icon: '📑', titel: 'Verträge & Versicherungen', kurz: 'Betriebsverträge', sub: 'Beiträge, Laufzeiten, Kündigungsfristen mit Erinnerung, Fixkosten' },
       { route: 'wochenbericht', icon: '📰', titel: 'Wochenbericht', sub: 'Die letzte Woche auf einen Blick: Umsatz, Eingang, Angebote, offene Rechnungen, Stunden' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, Angebotsquote, Anfragen nach Herkunft, Kalkulation vs. Ist' },
+      { route: 'jahresuebergabe', icon: '🗂', titel: 'Jahresübergabe an den Steuerberater', kurz: 'Jahresübergabe', sub: 'Checkliste fürs Geschäftsjahr, Lücken finden, alles als ein Paket (ZIP)' },
       { route: 'datev', icon: '📤', titel: 'DATEV-Export', sub: 'Ausgangs- und Eingangsrechnungen als Buchungsstapel fürs Steuerbüro' },
       { route: 'automatik', icon: '✉️', titel: 'Automatik: Versand & Buchhaltung', kurz: 'Automatik', sub: `Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}, Angebote nachfassen` },
       { route: 'stundensatz', icon: '🧮', titel: 'Stundensatz-Rechner', kurz: 'Stundensatz', sub: 'Kostendeckender Stundenverrechnungssatz und Materialaufschlag aus deinen Kosten' },
@@ -1496,6 +1518,24 @@ async function renderProjekte(modus = startModus) {
     if (refGesperrt.length) aufgaben.push({ art: 'referenz', projekt: { id: '' }, titel: `Referenz ohne Freigabe: ${refGesperrt.length}`, sub: 'Kunde hat widerrufen – Referenz und Fotos entfernen', href: '#/referenzen', warn: true });
     const entOffen = projekte.flatMap((p) => (p.entsorgung || []).filter((x) => x.quelle === 'team' && x.erloes > 0 && !x.erloesGebucht).map((x) => ({ p, x })));
     if (entOffen.length) aufgaben.push({ art: 'entsorgung', projekt: entOffen[0].p, titel: `Schrotterlös prüfen: ${entOffen.length}`, sub: entOffen.map(({ x }) => `${formatEuro(x.erloes)} ${ENTSORGUNG_NAME[x.art]}`).slice(0, 3).join(', '), href: `#/p/${encodeURIComponent(entOffen[0].p.id)}` });
+    // Runde 14: Freigaben, Inventur, Jahresübergabe, Bonus, Schulungen, Reparaturen
+    for (const x of offeneFreigaben(projekte).slice(0, 5)) {
+      if (darfFreigeben(x.angebotFreigabe, { uid: nutzer?.uid, istChef: istAdmin(), einzelnutzer: !eigeneKonten() })) aufgaben.push({ art: 'freigabe', projekt: x, titel: `Angebot freigeben: ${anzeigeTitel(x)}`, sub: [x.angebotFreigabe.angefragtVon?.name, formatEuro(x.angebotFreigabe.netto) + ' netto', ...(x.angebotFreigabe.gruende || []).slice(0, 1)].filter(Boolean).join(' · '), href: `#/p/${encodeURIComponent(x.id)}`, warn: true });
+    }
+    for (const x of projekte.filter((y) => !y._geloescht && y.angebotFreigabe?.status === 'abgelehnt' && (!eigeneKonten() || y.angebotFreigabe.angefragtVon?.uid === nutzer?.uid)).slice(0, 3)) aufgaben.push({ art: 'freigabe', projekt: x, titel: `Freigabe abgelehnt: ${anzeigeTitel(x)}`, sub: x.angebotFreigabe.entschieden?.notiz || '', href: `#/p/${encodeURIComponent(x.id)}` });
+    const invOffen = (betrieb.inventuren || []).find((i) => i.status === 'offen');
+    if (invOffen) { const st = inventurStand(inventar, invOffen); aufgaben.push({ art: 'inventur', projekt: { id: '' }, titel: `Inventur zum ${formatDatum(invOffen.stichtag)}: ${st.gezaehlt}/${st.gesamt} gezählt`, sub: st.differenzen.length ? `${st.differenzen.length} Differenzen · ${formatEuro(st.wertDiff)}` : 'Zählung läuft', href: '#/inventur' }); }
+    else if (heuteIso().slice(5, 7) === '12' && heuteIso().slice(8) >= '15' && inventar.some((x) => x.art === 'lager' && !x._geloescht) && !inventurZumJahr(betrieb.inventuren, Number(heuteIso().slice(0, 4)))) aufgaben.push({ art: 'inventur', projekt: { id: '' }, titel: 'Inventur zum 31.12. vorbereiten', sub: 'Zähllisten für Lager und Fahrzeuge', href: '#/inventur' });
+    if (['01', '02', '03'].includes(heuteIso().slice(5, 7)) && !betrieb.jahresuebergabe?.[Number(heuteIso().slice(0, 4)) - 1]) aufgaben.push({ art: 'steuer', projekt: { id: '' }, titel: `Jahresunterlagen ${Number(heuteIso().slice(0, 4)) - 1} für den Steuerberater`, sub: 'Checkliste prüfen und Paket schicken', kopf: 'Finanzen', href: '#/jahresuebergabe' });
+    try {
+      const lief = (await store.list('lieferanten').catch(() => [])).filter((l) => (l.bonusStaffel || []).length);
+      if (lief.length) for (const b of bonusErinnerungen({ lieferanten: lief, belege: await store.list('belege').catch(() => []), heute: heuteIso() }).slice(0, 3)) aufgaben.push({ art: 'bonus', projekt: { id: '' }, titel: b.art === 'anfordern' ? `Bonus ${b.jahr} anfordern: ${b.lieferant.name}` : `Bonus-Stufe knapp: ${b.lieferant.name}`, sub: b.art === 'anfordern' ? `ca. ${formatEuro(b.bonus)} (${String(b.prozent).replace('.', ',')} %)` : `noch ${formatEuro(b.fehlt)} bis ${String(b.prozent).replace('.', ',')} %`, kopf: 'Finanzen', href: '#/bonus' });
+    } catch { /* ohne Bonus */ }
+    for (const x of schulungAufgaben(akten, heuteIso()).slice(0, 4)) aufgaben.push({ art: 'schulung', projekt: { id: '' }, titel: x.art === 'wunsch' ? `Schulungswunsch: ${x.s.titel}` : x.art === 'bald' ? `Schulung: ${x.s.titel}` : `Teilnahme bestätigen: ${x.s.titel}`, sub: [x.m.name, x.s.von ? formatDatum(x.s.von) : ''].filter(Boolean).join(' · '), kopf: 'Team', href: '#/weiterbildung' });
+    const rep = reparaturUebersicht(projekte, heuteIso());
+    for (const x of rep.ueberfaellig.slice(0, 3)) aufgaben.push({ art: 'reparatur', projekt: x, titel: `Reparatur überfällig: ${x.reparatur.geraet}`, sub: `${x.reparatur.nr} · fertig bis ${formatDatum(x.reparatur.fertigBis)}`, href: `#/p/${encodeURIComponent(x.id)}`, warn: true });
+    for (const x of rep.je.fertig.filter((y) => !y.reparatur.benachrichtigtAm).slice(0, 3)) aufgaben.push({ art: 'reparatur', projekt: x, titel: `Abholnachricht senden: ${x.reparatur.geraet}`, sub: x.reparatur.nr, href: `#/p/${encodeURIComponent(x.id)}` });
+    if (rep.liegen.length) aufgaben.push({ art: 'reparatur', projekt: { id: '' }, titel: `${rep.liegen.length} Reparatur${rep.liegen.length === 1 ? '' : 'en'} nicht abgeholt`, sub: 'seit über 14 Tagen fertig', href: '#/reparaturen' });
     const retStand = retourenUebersicht(bestellungenRoh, heuteIso());
     if (retStand.ueberfaellig) aufgaben.push({ art: 'retoure', projekt: { id: '' }, titel: `${retStand.ueberfaellig} Retoure${retStand.ueberfaellig === 1 ? '' : 'n'} ohne Gutschrift`, sub: `seit über ${RETOURE_FRIST} Tagen · ${retStand.liste.map((r) => r.lieferant).slice(0, 2).join(', ')}`, kopf: 'Einkauf', href: '#/retouren', warn: true });
     for (const p of projekte.filter((x) => fotoberichtFaellig(x) && String(x.abnahme?.datum || '') >= plusTageIso(heuteIso(), -30)).slice(0, 3)) {
@@ -1591,7 +1631,7 @@ async function renderProjekte(modus = startModus) {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡', leih: '🔌', vertrag: '📑', gespraech: '🗣', referenz: '🖼', entsorgung: '♻️' };
+  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡', leih: '🔌', vertrag: '📑', gespraech: '🗣', referenz: '🖼', entsorgung: '♻️', freigabe: '👀', inventur: '📋', steuer: '🗂', bonus: '🏷', schulung: '🎓', reparatur: '🛠' };
   const kachel = (titel, wert, sub, warn = false, href = '') => `<${href ? `a href="${href}"` : 'div'} class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</${href ? 'a' : 'div'}>`;
 
   const brauchtAnzahl = aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length;
@@ -2900,6 +2940,22 @@ async function bucheExterneMeldungen(liste) {
         toast(`📅 Reservierung nicht möglich: ${r.fehler}`, 'fehler');
         if (teamZugangMoeglich()) pushMelde('einplanung', { titel: '📅 Reservierung nicht möglich', text: r.fehler, url: '#/reservieren', mitarbeiterIds: [meld.mitarbeiterId] });
       }
+    } else if (meld.daten.inventur) {
+      const liste = betrieb.inventuren || [];
+      const inv = liste.find((i) => i.id === meld.daten.inventur.inventurId);
+      const neu = inv && inventurAusMeldung(inv, meld.daten.inventur, { wer: meld.name || '', am: meld.am });
+      if (!neu || neu === inv) continue;
+      await speichereBetrieb({ inventuren: liste.map((i) => (i.id === neu.id ? neu : i)) });
+      const m = ma.find((x) => x.id === meld.mitarbeiterId);
+      if (m) await spiegleUrlaub(m, undefined, inventar);
+    } else if (meld.daten.schulungWunsch) {
+      const m = ma.find((x) => x.id === meld.mitarbeiterId);
+      if (!m) continue;
+      const neu = schulungAusWunsch(m, meld.daten.schulungWunsch, { id: meld.id, am: meld.am });
+      if (neu === m) continue;
+      await store.put('mitarbeiter', neu);
+      Object.assign(m, neu);
+      await spiegleUrlaub(neu);
     } else if (meld.daten.auslage || meld.daten.notdienstTausch || meld.daten.psaWunsch || meld.daten.einarbeitung || meld.daten.idee) {
       const m = ma.find((x) => x.id === meld.mitarbeiterId);
       const neu = meld.daten.auslage ? auslageUebernehmen(m, meld) : meld.daten.notdienstTausch ? tauschUebernehmen(m, meld) : meld.daten.psaWunsch ? psaWunschUebernehmen(m, meld) : meld.daten.einarbeitung ? einarbeitungUebernehmen(m, meld) : ideeUebernehmen(m, meld);
@@ -3282,7 +3338,7 @@ async function renderProjekt(id) {
     ${sammelHinweis(p)}
 
     <div class="spalten"><div class="spalte-info">
-    ${istKundendienst(p) ? kdAbschnitt(p, kunde) : `<h2 class="h2">Beschreibung</h2>
+    ${istKundendienst(p) ? kdAbschnitt(p, kunde) : istReparatur(p) ? repAbschnitt(p, kunde) : `<h2 class="h2">Beschreibung</h2>
     <p class="text gekuerzt" id="beschreibung">${esc(p.beschreibung)}</p>`}
 
     ${akteAbschnitt(akteFuerProjekt(akte, id).filter((e) => !istKontakt(e)), { kiFotos, ordner: true })}
@@ -3385,7 +3441,7 @@ async function renderProjekt(id) {
         ${zahlungsplanAbschnitt(p)}
         ${abschlagAbschnitt(p)}
         ${nachtragAbschnitt(p)}
-        ${p.angebot || p.rechnung || p.werkora?.wartungId || p.vertragId || (p.regieberichte || []).some((r) => r.abgerechnet) ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
+        ${p.angebot || p.rechnung || p.werkora?.wartungId || p.vertragId || (p.regieberichte || []).some((r) => r.abgerechnet) || (istReparatur(p) && pos.length) ? `<button type="button" class="btn ${p.rechnung || p.status === 'angenommen' ? '' : 'sekundaer'} block" id="rechnung">🧾 ${p.rechnung ? `${(p.rechnung.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung'} ${esc(p.rechnung.nummer)} öffnen / senden` : aktiveAbschlaege(p).length ? 'Schlussrechnung erstellen' : 'Rechnung erstellen'}</button>` : ''}
         ${p.rechnung && p.status !== 'bezahlt' && p.rechnung.faelligAm < heuteIso() ? `<button type="button" class="btn warn block" id="mahnen">⚠ Überfällig seit ${esc(formatDatum(p.rechnung.faelligAm))} – mahnen</button>` : ''}
         ${p.rechnung ? (p.status === 'bezahlt' ? einbehaltAnzeige(p) : `
           <button type="button" class="btn sekundaer block" id="bezahlt-dialog">✓ Als bezahlt markieren</button>`) : p.angebot ? `
@@ -3552,6 +3608,7 @@ async function renderProjekt(id) {
   view.querySelector('#quali')?.addEventListener('click', () => qualiSheet(p).catch((err) => toast(err.message, 'fehler')));
   view.querySelector('#fotobericht')?.addEventListener('click', () => fotoberichtSheet(p).catch((err) => toast(err.message, 'fehler')));
   view.querySelector('#entsorgung-p')?.addEventListener('click', () => entsorgungSheet(p));
+  if (istReparatur(p)) bindeRep(p, kunde);
   view.querySelector('#referenz-p')?.addEventListener('click', () => referenzSheet(p).catch((err) => toast(err.message, 'fehler')));
   view.querySelector('#restmaterial')?.addEventListener('click', () => restmaterialSheet(p));
   view.querySelector('#stempel-qr')?.addEventListener('click', () => stempelQrSheet(p).catch((err) => toast(err.message, 'fehler')));
@@ -4489,6 +4546,8 @@ async function dokumentSheet(p, typ, beleg = null) {
   const bezahlt = aktuelleRechnung && (istAbschlag ? !!dok.bezahlt : p.status === 'bezahlt');
   const offen = aktuelleRechnung && !bezahlt;
   const ueberfaelligTage = offen && dok.faelligAm < heuteIso() ? Math.round((new Date(`${heuteIso()}T12:00:00`) - new Date(`${dok.faelligAm}T12:00:00`)) / 86400000) : 0;
+  const fg = !istRechnung && !beleg && !p.angebot?.unterschrift && !['angenommen', 'abgeschlossen', 'berechnet', 'bezahlt'].includes(p.status) ? angebotFreigabe(p) : null;
+  const gesperrt4 = !!fg && !fg.darfSenden;
   const s = sheet(`
     <h3>${name} ${esc(dok.nummer)}</h3>
     <p class="mute" style="margin-top:-8px">vom ${esc(formatDatum(dok.datum))}, ${istStorno ? `zu ${istAbschlag ? 'Abschlagsrechnung' : 'Rechnung'} ${esc(dok.bezug?.nummer)}` : istRechnung ? (aktuelleRechnung ? `fällig am ${esc(formatDatum(dok.faelligAm))}` : 'storniert') : `gültig bis ${esc(formatDatum(dok.gueltigBis))}`} · an ${esc(kundenName(kunde))}</p>
@@ -4508,7 +4567,8 @@ async function dokumentSheet(p, typ, beleg = null) {
         <button type="button" class="zeile" data-mahnung="${i}"><span class="zeile-main"><span class="zeile-titel">${esc(m.titel)} vom ${esc(formatDatum(m.datum))}</span><span class="zeile-sub">${esc(formatEuro(m.gesamt))} · Frist ${esc(formatDatum(m.frist))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}` : ''}
     ${!istRechnung ? (dok.unterschrift
       ? `<p class="zahl-status ok"><span>✍ Auftrag unterschrieben</span><b>${esc(dok.unterschrift.name)}, ${esc(formatDatum(dok.unterschrift.datum))}</b></p>`
-      : `<button type="button" class="btn sekundaer block" id="unterschreiben" style="margin-bottom:12px">✍ Auftrag jetzt unterschreiben lassen</button>${linkBlock(p)}`) : ''}
+      : `<button type="button" class="btn sekundaer block" id="unterschreiben" style="margin-bottom:12px">✍ Auftrag jetzt unterschreiben lassen</button>${gesperrt4 ? '' : linkBlock(p)}`) : ''}
+    ${fg && fg.status !== 'frei' ? freigabeBlock(p, fg) : ''}
     ${!istRechnung && (dok.unterschrift || ['angenommen', 'berechnet', 'bezahlt'].includes(p.status)) ? '<button type="button" class="btn sekundaer block" id="ab-pdf" style="margin-bottom:12px">📄 Auftragsbestätigung (PDF)</button>' : ''}
     ${!istRechnung && !beleg ? versionenBlock(p) : ''}
     ${belegSprache(kunde) === 'en' && !istStorno ? englischBlock(p, dok, istRechnung) : ''}
@@ -4517,7 +4577,7 @@ async function dokumentSheet(p, typ, beleg = null) {
       <label><input type="radio" name="detail" value="abschnitte"><span>Nur Summen je Bereich</span></label>
     </div>
     ${textFuer ? texteBlock({ fuer: textFuer, typ: istRechnung ? 'rechnung' : 'angebot', beleg: dok, kunde }) : ''}
-    <div class="stack">
+    <div class="stack" ${gesperrt4 ? 'style="display:none"' : ''}>
       ${plattform.kannTeilen ? '<button type="button" class="btn block" data-a="teilen">Senden / Teilen …</button>' : ''}
       <button type="button" class="btn ${plattform.kannTeilen ? 'sekundaer' : ''} block" data-a="laden">PDF herunterladen</button>
       ${istRechnung && mail.verfuegbar && (kunde?.rechnungEmail || kunde?.email) ? `<button type="button" class="btn sekundaer block" id="gmail-senden">✉️ ${dok.versendetAm ? 'Erneut per' : 'Per'} E-Mail an ${esc(kunde.rechnungEmail || kunde.email)} senden</button>` : ''}
@@ -4647,7 +4707,9 @@ async function dokumentSheet(p, typ, beleg = null) {
   const alsVersendet = async () => {
     if (!istRechnung && ['kalkuliert', 'entwurf', 'fragen'].includes(p.status)) await speichereProjekt({ ...p, status: 'versendet', angebot: { ...p.angebot, versendetAm: heuteIso() } });
   };
+  if (fg) bindeFreigabe(s, p, fg);
   s.querySelectorAll('[data-a]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (gesperrt4) { toast('Das Angebot braucht erst die Freigabe (Vier-Augen-Prinzip).', 'fehler'); return; }
     btn.disabled = true;
     try {
       const { blob, dateiname } = await pdf();
@@ -6873,6 +6935,7 @@ async function sendeLink(p, art) {
  * nach einer neuen Angebotsversion); sonst gibt es einen neuen Schlüssel.
  */
 async function angebotLinkSchreiben(p, kunde, { detailgrad = 'einzelpreise', t = null, behalteToken = false } = {}) {
+  if (!p.angebot?.unterschrift && !['angenommen', 'abgeschlossen', 'berechnet', 'bezahlt'].includes(p.status) && !angebotFreigabe(p).darfSenden) throw new Error('Das Angebot braucht erst die Freigabe (Vier-Augen-Prinzip).');
   if (!kunde) throw new Error('Bitte zuerst einen Kunden auswählen.');
   const alterToken = p.angebotLink?.status === 'offen' ? p.angebotLink.token : '';
   if (alterToken) await links.loesche(alterToken);
@@ -11967,7 +12030,7 @@ async function renderGeraetepruefung(id, gpId) {
       <h1 class="h1">Geräteprüfung</h1>
       <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))}${kunde ? ` · ${esc(kundenName(kunde))}` : ''}</p>
       ${zu ? `<div class="karte pr-zu"><p>✍ Abgeschlossen am ${esc(formatDatum(x.unterschrift?.datum || x.datum))} von ${esc(x.unterschrift?.name || x.pruefer)}. Zum Ändern wieder öffnen.</p>
-        <div class="stack"><button type="button" class="btn block" id="g-pdf">📄 Protokoll als PDF</button><button type="button" class="btn sekundaer block" id="g-plaketten">🏷 Prüfplaketten drucken</button><button type="button" class="btn sekundaer block" id="g-csv">⤓ Geräteliste (CSV)</button><button type="button" class="btn sekundaer block" id="g-oeffnen">Wieder öffnen</button></div></div>` : ''}
+        <div class="stack"><button type="button" class="btn block" id="g-pdf">📄 Protokoll als PDF</button><button type="button" class="btn sekundaer block" id="g-plaketten">🏷 Prüfplaketten drucken</button><button type="button" class="btn sekundaer block" id="g-csv">⤓ Geräteliste (CSV)</button>${p.rechnung ? '' : '<button type="button" class="btn sekundaer block" id="g-abrechnen">🧾 Nach Stückzahl abrechnen</button>'}<button type="button" class="btn sekundaer block" id="g-oeffnen">Wieder öffnen</button></div></div>` : ''}
       <form id="gf"><fieldset ${zu ? 'disabled' : ''} class="pr-fs">
         <div class="karte pr-karte">
           <label class="feld"><span>Art der Prüfung</span>${auswahl('art', x.art, Object.entries(G_ARTEN))}</label>
@@ -12023,6 +12086,7 @@ async function renderGeraetepruefung(id, gpId) {
     } else {
       view.querySelector('#g-pdf').addEventListener('click', pdfAnzeigen);
       view.querySelector('#g-plaketten').addEventListener('click', plakettenSheet);
+      view.querySelector('#g-abrechnen')?.addEventListener('click', () => geraeteAbrechnenSheet(p, gp()));
       view.querySelector('#g-csv').addEventListener('click', async () => {
         const name = dateiName(`Geraeteliste_${gp().bereich || anzeigeTitel(p)}_${gp().datum}`);
         await plattform.speichere(new Blob([`﻿${geraeteCsv(gp())}`], { type: 'text/csv;charset=utf-8' }), `${name}.csv`);
@@ -12089,7 +12153,7 @@ async function renderGeraetepruefung(id, gpId) {
         <div class="reihe vier">${mess('rpe', 'R<sub>PE</sub>', 'Ω')}${mess('riso', 'R<sub>iso</sub>', 'MΩ', '>200')}${mess('ipe', 'I<sub>PE</sub>', 'mA')}${mess('ib', 'I<sub>B</sub>', 'mA')}</div>
         <div id="ge-bew" class="sk-bew"></div>
         <label class="feld"><span>Urteil</span>${auswahl('urteil', g.urteil, Object.entries(URTEILE).map(([k, t]) => [k, k ? `${t} (von Hand)` : 'automatisch aus den Messwerten']))}</label>
-        <label class="feld"><span>Bemerkung</span><input name="bemerkung" value="${esc(g.bemerkung)}" placeholder="z. B. Stecker getauscht"></label>
+        <div class="reihe"><label class="feld"><span>Bemerkung</span><input name="bemerkung" value="${esc(g.bemerkung)}" placeholder="z. B. Stecker getauscht"></label><label class="feld"><span>Prüfplakette Nr.</span><input name="plakette" value="${esc(g.plakette || '')}" maxlength="30"></label></div>
         <div class="stack">
           <button class="btn block" type="submit">Speichern</button>
           <button class="btn sekundaer block" type="submit" data-weiter>Speichern + nächstes Gerät</button>
@@ -16967,7 +17031,7 @@ async function renderMitarbeiter() {
     ${tafel.eigen ? '<p class="mute">Tippe auf einen Mitarbeiter für die Akte: Vertrag, persönliche Daten, Urlaub, Krankheit, Stunden je Monat und Dokumente. Jeder Mitarbeiter bekommt eine Zeile auf der Plantafel.</p>' : '<p class="hinweis-band">Berger KI ist mit Werkora verbunden: Name, Farbe und Login kommen aus Werkora. Vertrag, Personaldaten, Urlaub und Dokumente pflegst du hier in der Akte.</p>'}
     <div id="urlaub-antraege"></div>
     ${alle.length ? `<div class="karte">${alle.map(zeile).join('')}</div>` : '<div class="leer"><div class="leer-icon">🧑‍🔧</div><p>Noch keine Mitarbeiter.</p></div>'}
-    ${alle.length ? '<div class="reihe" style="margin-top:14px"><a class="btn sekundaer" href="#/auslagen" id="ma-auslagen">🧾 Auslagen</a><a class="btn sekundaer" href="#/notdienst" id="ma-notdienst">🚨 Bereitschaft</a><a class="btn sekundaer" href="#/psa" id="ma-psa">🦺 PSA</a><a class="btn sekundaer" href="#/einarbeitung" id="ma-einarbeitung">🧭 Einarbeitung</a><a class="btn sekundaer" href="#/ideen" id="ma-ideen">💡 Ideen</a><a class="btn sekundaer" href="#/gespraeche" id="ma-gespraeche">🗣 Gespräche</a></div>' : ''}
+    ${alle.length ? '<div class="reihe" style="margin-top:14px"><a class="btn sekundaer" href="#/auslagen" id="ma-auslagen">🧾 Auslagen</a><a class="btn sekundaer" href="#/notdienst" id="ma-notdienst">🚨 Bereitschaft</a><a class="btn sekundaer" href="#/psa" id="ma-psa">🦺 PSA</a><a class="btn sekundaer" href="#/einarbeitung" id="ma-einarbeitung">🧭 Einarbeitung</a><a class="btn sekundaer" href="#/ideen" id="ma-ideen">💡 Ideen</a><a class="btn sekundaer" href="#/gespraeche" id="ma-gespraeche">🗣 Gespräche</a><a class="btn sekundaer" href="#/weiterbildung" id="ma-weiterbildung">🎓 Weiterbildung</a></div>' : ''}
     ${alle.length ? `<button type="button" class="btn sekundaer block" id="ma-uebertrag" style="margin-top:14px">🌴 Resturlaub ${uebertragJahr()} ins Jahr ${uebertragJahr() + 1} übertragen</button>` : ''}
     ${tafel.eigen ? '<button type="button" class="btn block" id="ma-neu" style="margin-top:14px">＋ Mitarbeiter anlegen</button>' : ''}
     ${tafel.eigen && werkora.verfuegbar ? `<button type="button" class="btn sekundaer block" id="ma-werkora" style="margin-top:10px">⇄ Mitarbeiter, Termine und Zeiten aus Werkora übernehmen</button>
@@ -17047,7 +17111,8 @@ async function spiegleUrlaub(m, vorhanden = undefined, inventar = undefined, kun
     const kd = kunden ?? (await store.list('kunden').catch(() => []));
     const neu = { ...urlaubSpiegel(m, { land: betrieb?.bundesland || 'NW' }), ...werkzeugSpiegel(inv, m.id, { heute: heuteIso() }), ...berichtsheftSpiegel(m), ...auslagenSpiegel(m), ...notdienstSpiegel(betrieb?.notdienst, m.id, heuteIso()),
       ...schluesselSpiegel(kd, m.id, kundenName), ...psaSpiegel(m), ...einarbeitungSpiegel(m), ...ideenSpiegel(m),
-      ...gespraechSpiegel(m, { heute: heuteIso() }), ...reservierungSpiegel(inv, m.id, { heute: heuteIso() }) };
+      ...gespraechSpiegel(m, { heute: heuteIso() }), ...reservierungSpiegel(inv, m.id, { heute: heuteIso() }),
+      ...inventurSpiegel(betrieb?.inventuren || [], inv, m.id), ...schulungSpiegel(m, { heute: heuteIso() }) };
     const alt = vorhanden !== undefined ? vorhanden : await store.get('urlaubskonten', m.id).catch(() => null);
     if (!spiegelGleich(alt, neu)) await store.put('urlaubskonten', neu);
   } catch (err) { console.warn('Urlaubsstand:', err?.message || err); }
@@ -24222,5 +24287,703 @@ async function renderReferenzen() {
         return (await import('./pdf.js')).referenzenPdf({ betrieb, eintraege });
       },
     });
+  });
+}
+
+// ===========================================================================
+// Runde 14: Vier-Augen-Freigabe, Reparaturannahme, Inventur, Jahresübergabe,
+// Geräteprüfung beim Kunden, Großhändler-Bonus, Weiterbildungsplan
+// ===========================================================================
+
+// --- Vier-Augen-Freigabe für Angebote ------------------------------------------
+function angebotFreigabe(p) {
+  const regel = freigabeRegel(betrieb);
+  if (!regel.aktiv || !p?.ergebnis) return { status: 'frei', darfSenden: true, gruende: [], f: p?.angebotFreigabe || null };
+  const pos = p.ergebnis.positionen || [];
+  const netto = summen(pos, steuerFuer(betrieb, p)).netto;
+  let marge = null;
+  try { marge = deckungsbeitrag(p, betrieb).quote; } catch { marge = null; }
+  return { ...freigabeStand(p, { regel, netto, marge, kennung: positionenKennung(pos), istChef: istAdmin() }), netto, marge, kennung: positionenKennung(pos) };
+}
+
+const FREIGABE_TEXT = {
+  noetig: '👀 Freigabe nötig, bevor das Angebot rausgeht',
+  angefragt: '⏳ Freigabe angefragt – wartet auf den Chef',
+  freigegeben: '✅ Vom Chef freigegeben',
+  abgelehnt: '✖ Freigabe abgelehnt – bitte überarbeiten',
+  veraltet: '⚠ Angebot nach der Freigabe geändert – bitte neu freigeben lassen',
+};
+
+function freigabeBlock(p, fg) {
+  const f = fg.f;
+  const darf = darfFreigeben(f, { uid: nutzer?.uid, istChef: istAdmin(), einzelnutzer: !eigeneKonten() });
+  return `<div class="karte fg-block fg-${esc(fg.status)}" id="fg-block">
+    <p style="margin:0"><b>${esc(FREIGABE_TEXT[fg.status] || '')}</b></p>
+    <p class="mute klein" style="margin:4px 0 0">${esc(fg.gruende.join(' · '))}</p>
+    ${f?.angefragtVon?.name && fg.status !== 'noetig' ? `<p class="klein" style="margin:6px 0 0">Angefragt von ${esc(f.angefragtVon.name)} am ${esc(formatDatum(String(f.angefragtAm).slice(0, 10)))}${f.notiz ? ` · „${esc(f.notiz)}“` : ''}</p>` : ''}
+    ${f?.entschieden ? `<p class="klein" style="margin:6px 0 0">${f.status === 'freigegeben' ? 'Freigegeben' : 'Entschieden'} von ${esc(f.entschieden.name || 'Chef')} am ${esc(formatDatum(String(f.entschieden.am).slice(0, 10)))}${f.entschieden.notiz ? ` · „${esc(f.entschieden.notiz)}“` : ''}</p>` : ''}
+    <div class="stack" style="margin-top:8px">
+      ${['noetig', 'abgelehnt', 'veraltet'].includes(fg.status) ? '<button type="button" class="btn block" id="fg-anfragen">👀 Freigabe beim Chef anfordern</button>' : ''}
+      ${darf && fg.status === 'angefragt' ? '<div class="reihe"><button type="button" class="btn" id="fg-ja">✅ Freigeben</button><button type="button" class="btn sekundaer" id="fg-nein">✖ Zurück mit Hinweis</button></div>' : ''}
+    </div>
+  </div>`;
+}
+
+function bindeFreigabe(s, p, fg) {
+  s.querySelector('#fg-anfragen')?.addEventListener('click', async () => {
+    const notiz = window.prompt('Hinweis für den Chef (optional):', '') ?? null;
+    if (notiz === null) return;
+    try {
+      const a = await ladeProjekt(p.id);
+      const neu = freigabeAnfragen(a, { kennung: fg.kennung, von: { uid: nutzer?.uid || '', name: meinName() || 'Büro' }, notiz, netto: fg.netto, marge: fg.marge, gruende: fg.gruende });
+      await speichereProjekt(neu);
+      pushMelde('meldung', { titel: `👀 Freigabe: ${anzeigeTitel(neu)}`, text: `${formatEuro(fg.netto)} netto · ${fg.gruende.join(' · ')}`, url: `#/p/${encodeURIComponent(p.id)}` });
+      schliesseSheet(); toast('Freigabe angefragt', 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  const entscheide = async (ja) => {
+    const notiz = ja ? '' : window.prompt('Was soll geändert werden?', '');
+    if (!ja && !notiz) return;
+    try {
+      const a = await ladeProjekt(p.id);
+      const neu = freigabeEntscheiden(a, { ja, notiz: notiz || '', von: { uid: nutzer?.uid || '', name: meinName() || 'Chef' } });
+      await speichereProjekt(neu);
+      const empf = a.angebotFreigabe?.angefragtVon?.uid;
+      if (empf && empf !== nutzer?.uid) pushMelde('aufgabe', { titel: ja ? `✅ Angebot freigegeben: ${anzeigeTitel(neu)}` : `✖ Angebot zurück: ${anzeigeTitel(neu)}`, text: notiz || 'Kann jetzt raus.', url: `#/p/${encodeURIComponent(p.id)}`, empfaengerUid: empf });
+      schliesseSheet(); toast(ja ? 'Freigegeben' : 'Zurückgegeben', 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  };
+  s.querySelector('#fg-ja')?.addEventListener('click', () => entscheide(true));
+  s.querySelector('#fg-nein')?.addEventListener('click', () => entscheide(false));
+}
+
+async function renderFreigaben() {
+  const regel = freigabeRegel(betrieb);
+  const projekte = (await store.list('projekte')).filter((p) => !p._geloescht);
+  const offen = offeneFreigaben(projekte);
+  const entschieden = projekte.filter((p) => p.angebotFreigabe?.entschieden).sort((a, b) => String(b.angebotFreigabe.entschieden.am).localeCompare(String(a.angebotFreigabe.entschieden.am))).slice(0, 10);
+  const zeile = (p) => {
+    const f = p.angebotFreigabe;
+    return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="aufgabe-icon" aria-hidden="true">${f.status === 'freigegeben' ? '✅' : f.status === 'abgelehnt' ? '✖' : '⏳'}</span><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc([formatEuro(f.netto) + ' netto', f.angefragtVon?.name, ...(f.gruende || [])].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`;
+  };
+  view.innerHTML = `${kopf({ zurueck: '#/' })}
+    <h1 class="h1">👀 Vier-Augen-Freigabe</h1>
+    <p class="mute">Große oder knapp kalkulierte Angebote gibt der Chef frei, bevor sie rausgehen. Bis dahin sind Senden, PDF und Online-Link gesperrt; ändert sich das Angebot danach, braucht es eine neue Freigabe.</p>
+    <form id="fr-f" class="karte stack" style="padding:12px">
+      <label class="check"><input type="checkbox" name="aktiv" ${regel.aktiv ? 'checked' : ''} ${istAdmin() ? '' : 'disabled'}> Freigabe einschalten</label>
+      <div class="reihe"><label class="feld"><span>ab Angebotssumme (netto, €)</span><input name="abBetrag" inputmode="decimal" value="${regel.abBetrag ? esc(String(regel.abBetrag).replace('.', ',')) : ''}" placeholder="z. B. 10.000" ${istAdmin() ? '' : 'disabled'}></label>
+      <label class="feld"><span>oder Marge unter (%)</span><input name="unterMarge" inputmode="decimal" value="${regel.unterMarge ? esc(String(regel.unterMarge).replace('.', ',')) : ''}" placeholder="z. B. 15" ${istAdmin() ? '' : 'disabled'}></label></div>
+      <label class="check"><input type="checkbox" name="fuerAlle" ${regel.fuerAlle ? 'checked' : ''} ${istAdmin() ? '' : 'disabled'}> Auch Angebote von Admins brauchen eine Freigabe (durch einen anderen Admin)</label>
+      ${istAdmin() ? '<button class="btn block" type="submit">Speichern</button>' : '<p class="mute klein">Nur Admins können die Regel ändern.</p>'}
+      <p class="mute klein">Marge = Deckungsbeitrag laut Kalkulation (Erlös minus Material, Lohnkosten aus den Firmendaten und Fremdleistung).</p>
+    </form>
+    <h2 class="h2">Wartet auf Freigabe <small>${offen.length || ''}</small></h2>
+    ${offen.length ? `<div class="karte" id="fr-offen">${offen.map(zeile).join('')}</div>` : '<p class="mute">Nichts offen.</p>'}
+    ${entschieden.length ? `<h2 class="h2">Zuletzt entschieden</h2><div class="karte">${entschieden.map(zeile).join('')}</div>` : ''}`;
+  view.querySelector('#fr-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const d = formularDaten(ev.target);
+      await speichereBetrieb({ freigabeRegel: freigabeRegelAusEingabe({ ...d, aktiv: !!d.aktiv, fuerAlle: !!d.fuerAlle }) });
+      toast('Gespeichert', 'ok'); route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// --- Reparaturannahme ------------------------------------------------------------
+function repAbschnitt(p, kunde) {
+  const r = p.reparatur;
+  const i = REP_REIHE.indexOf(r.status);
+  const naechste = { angenommen: 'arbeit', arbeit: 'fertig', rueckfrage: 'arbeit', fertig: 'abgeholt' }[r.status];
+  const netto = summen(p.ergebnis?.positionen || [], steuerFuer(betrieb, p)).netto;
+  return `<h2 class="h2">🛠 Reparatur ${esc(r.nr)}</h2>
+    <div class="karte rep-karte" id="rep-karte">
+      <div class="rep-schritte">${REP_REIHE.filter((s) => s !== 'rueckfrage' || r.status === 'rueckfrage').map((s) => `<span class="rep-schritt ${REP_REIHE.indexOf(s) <= i ? 'an' : ''} ${s === r.status ? 'jetzt' : ''}">${REP_STATUS[s].icon} ${esc(REP_STATUS[s].name)}</span>`).join('')}</div>
+      <p style="margin:8px 0 2px"><b>${esc(r.geraet)}</b>${r.hersteller ? ` · ${esc(r.hersteller)}` : ''}${r.seriennr ? ` · SN ${esc(r.seriennr)}` : ''}</p>
+      <p class="text">${esc(r.fehler)}</p>
+      <p class="klein">${r.zubehoer ? `Zubehör: ${esc(r.zubehoer)} · ` : ''}${r.kostengrenze ? `Kostengrenze ${esc(formatEuro(r.kostengrenze))}` : 'Kostenvoranschlag vorher'}${r.fertigBis ? ` · fertig bis ${esc(formatDatum(r.fertigBis))}` : ''}</p>
+      ${ueberKostengrenze(p, belegBrutto(p)) ? `<p class="warn-text">⚠ Positionen (${esc(formatEuro(belegBrutto(p)))} brutto) liegen über der Kostengrenze – vorher beim Kunden nachfragen.</p>` : ''}
+      ${r.benachrichtigtAm ? `<p class="mute klein">📨 Kunde benachrichtigt am ${esc(formatDatum(r.benachrichtigtAm))}</p>` : ''}
+      <div class="stack" style="margin-top:8px">
+        ${naechste ? `<button type="button" class="btn block" id="rep-weiter" data-rep="${naechste}">${REP_STATUS[naechste].icon} ${naechste === 'abgeholt' ? 'Abgeholt (mit Unterschrift)' : `Status: ${esc(REP_STATUS[naechste].name)}`}</button>` : ''}
+        ${['angenommen', 'arbeit'].includes(r.status) ? '<button type="button" class="btn sekundaer block" id="rep-rueckfrage">☎️ Rückfrage beim Kunden</button>' : ''}
+        ${r.status === 'fertig' && (kunde?.email || kunde?.mobil || kunde?.telefon) ? '<button type="button" class="btn sekundaer block" id="rep-nachricht">📨 Abholnachricht an den Kunden</button>' : ''}
+        <button type="button" class="btn sekundaer block" id="rep-schein">📄 Annahmeschein (PDF)</button>
+      </div>
+      ${netto ? '' : '<p class="mute klein">Arbeitszeit und Teile unten als Positionen eintragen – dann wie gewohnt die Rechnung erstellen.</p>'}
+    </div>`;
+}
+const belegBrutto = (p) => summen(p.ergebnis?.positionen || [], steuerFuer(betrieb, p)).brutto;
+
+function bindeRep(p, kunde) {
+  const setze = async (status, extra = {}) => {
+    try {
+      const a = await ladeProjekt(p.id);
+      await speichereProjekt(reparaturStatus(a, status, { von: meinName(), ...extra }));
+      toast(REP_STATUS[status].name, 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  };
+  view.querySelector('#rep-weiter')?.addEventListener('click', async (ev) => {
+    const st = ev.currentTarget.dataset.rep;
+    if (st === 'abgeholt') {
+      const u = await unterschreibenLassen({ titel: 'Gerät abgeholt', text: `Ich habe das Gerät „${p.reparatur.geraet}“ (${p.reparatur.nr}) zurückerhalten.`, name: kunde ? kundenName(kunde) : '' });
+      if (!u) return;
+      await setze('abgeholt', { unterschrift: u });
+    } else await setze(st);
+  });
+  view.querySelector('#rep-rueckfrage')?.addEventListener('click', async () => {
+    const notiz = window.prompt('Worum geht es bei der Rückfrage?', '');
+    if (notiz) await setze('rueckfrage', { notiz });
+  });
+  view.querySelector('#rep-schein')?.addEventListener('click', () => pdfSheet({
+    titel: 'Annahmeschein', untertitel: `${p.reparatur.nr} · ${p.reparatur.geraet}`, kunde,
+    erzeuge: async () => (await import('./pdf.js')).annahmescheinPdf({ projekt: p, betrieb, kunde }),
+    mail: { betreff: `Annahmeschein ${p.reparatur.nr}`, text: `Guten Tag,\n\nanbei der Annahmeschein für Ihr Gerät „${p.reparatur.geraet}“.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}` },
+  }));
+  view.querySelector('#rep-nachricht')?.addEventListener('click', () => {
+    const n = abholNachricht(p, { kunde, betrieb, betrag: belegBrutto(p) || null });
+    const tel = String(kunde?.mobil || kunde?.telefon || '').replace(/[^\d+]/g, '');
+    const s = sheet(`<h3>📨 Abholnachricht</h3>
+      <label class="feld"><span>Text</span><textarea id="rep-text" rows="8">${esc(n.text)}</textarea></label>
+      <div class="stack">
+        ${kunde?.email ? `<a class="btn block" id="rep-mail" href="mailto:${esc(kunde.email)}?subject=${encodeURIComponent(n.betreff)}&body=${encodeURIComponent(n.text)}">✉️ E-Mail an ${esc(kunde.email)}</a>` : ''}
+        ${tel ? `<a class="btn sekundaer block" id="rep-sms" href="sms:${esc(tel)}?&body=${encodeURIComponent(n.kurz)}">💬 SMS an ${esc(kunde.mobil || kunde.telefon)}</a>` : ''}
+        ${tel ? `<a class="btn sekundaer block" href="https://wa.me/${esc(tel.replace(/^0/, '49').replace(/^\+/, ''))}?text=${encodeURIComponent(n.kurz)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+        <button type="button" class="btn sekundaer block" id="rep-gesendet">✓ Als benachrichtigt markieren</button>
+      </div>`);
+    const merke = async () => {
+      const a = await ladeProjekt(p.id);
+      await speichereProjekt({ ...a, reparatur: { ...a.reparatur, benachrichtigtAm: heuteIso() } });
+    };
+    s.querySelector('#rep-mail')?.addEventListener('click', () => { merke().catch(() => {}); });
+    s.querySelector('#rep-sms')?.addEventListener('click', () => { merke().catch(() => {}); });
+    s.querySelector('#rep-gesendet').addEventListener('click', async () => { await merke(); schliesseSheet(); route({ scroll: window.scrollY }); });
+  });
+}
+
+async function renderReparaturen() {
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const heute = heuteIso();
+  const u = reparaturUebersicht(projekte, heute);
+  const kName = (id) => { const k = kunden.find((x) => x.id === id); return k ? kundenName(k) : ''; };
+  const zeile = (p) => `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="aufgabe-icon" aria-hidden="true">${REP_STATUS[p.reparatur.status].icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(p.reparatur.nr)} · ${esc(p.reparatur.geraet)}</span><span class="zeile-sub">${esc([kName(p.kundeId), REP_STATUS[p.reparatur.status].name, p.reparatur.fertigBis && p.reparatur.status !== 'fertig' ? `bis ${formatDatum(p.reparatur.fertigBis)}` : '', p.reparatur.status === 'fertig' && p.reparatur.fertigAm ? `fertig seit ${formatDatum(p.reparatur.fertigAm)}` : ''].filter(Boolean).join(' · '))}</span></span>${u.ueberfaellig.includes(p) || u.liegen.includes(p) ? '<span class="marke warn">!</span>' : ''}<span class="pfeil">›</span></a>`;
+  view.innerHTML = `${kopf({ zurueck: '#/' })}
+    <h1 class="h1">🛠 Reparaturannahme</h1>
+    <p class="mute">Geräte in der Werkstatt annehmen – mit Fehler, Zubehör, Kostengrenze und Unterschrift. Abgerechnet wird wie bei jedem Auftrag über die Positionen.</p>
+    <button type="button" class="btn block" id="rep-neu">＋ Gerät annehmen</button>
+    <div class="kacheln" style="margin-top:12px">${REP_REIHE.filter((s) => s !== 'abgeholt').map((s) => `<div class="kachel"><span class="kachel-titel">${REP_STATUS[s].icon} ${esc(REP_STATUS[s].name)}</span><b>${u.je[s].length}</b></div>`).join('')}</div>
+    <h2 class="h2">In der Werkstatt <small>${u.offen.length || ''}</small></h2>
+    ${u.offen.length ? `<div class="karte" id="rep-liste">${u.offen.sort((a, b) => REP_REIHE.indexOf(b.reparatur.status) - REP_REIHE.indexOf(a.reparatur.status)).map(zeile).join('')}</div>` : '<p class="mute">Keine Geräte in der Werkstatt.</p>'}
+    ${u.abgeholt.length ? `<h2 class="h2">Zuletzt abgeholt</h2><div class="karte">${u.abgeholt.sort((a, b) => String(b.reparatur.abgeholtAm).localeCompare(String(a.reparatur.abgeholtAm))).slice(0, 10).map(zeile).join('')}</div>` : ''}
+    <p class="mute klein">${esc(REP_HINWEIS)}</p>`;
+  view.querySelector('#rep-neu').addEventListener('click', () => repNeuSheet(kunden, projekte));
+}
+
+function repNeuSheet(kunden, projekte) {
+  const namen = kunden.filter((k) => !k._geloescht).map((k) => ({ k, n: `${kundenName(k)}${k.ort ? ` (${k.ort})` : ''}` })).sort((a, b) => a.n.localeCompare(b.n, 'de'));
+  const s = sheet(`<h3>🛠 Gerät annehmen</h3>
+    <form id="rep-f" class="stack">
+      <label class="feld"><span>Kunde</span><input name="kunde" list="rep-kunden" autocomplete="off" placeholder="Name eingeben …" required><datalist id="rep-kunden">${namen.map((x) => `<option value="${esc(x.n)}">`).join('')}</datalist></label>
+      <div id="rep-neukunde" hidden><p class="mute klein">Neuer Kunde – wird angelegt.</p><div class="reihe"><label class="feld"><span>Telefon</span><input name="kTelefon" type="tel"></label><label class="feld"><span>E-Mail</span><input name="kEmail" type="email"></label></div></div>
+      <div class="reihe"><label class="feld"><span>Gerät</span><input name="geraet" required maxlength="120" placeholder="z. B. Bohrhammer, Kaffeevollautomat"></label><label class="feld"><span>Hersteller / Typ</span><input name="hersteller" maxlength="80"></label></div>
+      <label class="feld"><span>Serien-Nr.</span><input name="seriennr" maxlength="60"></label>
+      <label class="feld"><span>Fehler laut Kunde</span><textarea name="fehler" rows="3" required placeholder="z. B. geht beim Einschalten aus, FI löst aus"></textarea></label>
+      <label class="feld"><span>Zubehör</span><input name="zubehoer" maxlength="300" placeholder="z. B. Koffer, Ladegerät, 2 Akkus"></label>
+      <label class="feld"><span>Zustand / Schäden</span><input name="zustand" maxlength="300" placeholder="z. B. Gehäuse zerkratzt"></label>
+      <div class="reihe"><label class="feld"><span>Kostengrenze (€ brutto)</span><input name="kostengrenze" inputmode="decimal" placeholder="z. B. 150"></label><label class="feld"><span>Fertig bis ca.</span><input type="date" name="fertigBis" value="${esc(plusTageIso(heuteIso(), 7))}"></label></div>
+      <label class="check"><input type="checkbox" name="kva"> Kostenvoranschlag vor der Reparatur</label>
+      <label class="check"><input type="checkbox" name="unterschreiben" checked> Kunde unterschreibt den Annahmeschein</label>
+      <button class="btn block" type="submit">Annehmen</button>
+      <p class="mute klein">${esc(REP_HINWEIS)}</p>
+    </form>`);
+  const form = s.querySelector('#rep-f');
+  const gefunden = () => namen.find((x) => x.n === form.kunde.value.trim())?.k || kunden.find((k) => kundenName(k).toLowerCase() === form.kunde.value.trim().toLowerCase()) || null;
+  form.kunde.addEventListener('input', () => { s.querySelector('#rep-neukunde').hidden = !form.kunde.value.trim() || !!gefunden(); });
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(form);
+    try {
+      let k = gefunden();
+      if (!k) {
+        const name = String(d.kunde || '').trim();
+        if (name.length < 2) throw new Error('Bitte den Namen des Kunden eingeben.');
+        const teile = name.split(/\s+/);
+        k = await speichereKunde({ id: uid(), vorname: teile.length > 1 ? teile.slice(0, -1).join(' ') : '', nachname: teile.at(-1), telefon: d.kTelefon || '', email: d.kEmail || '' });
+      }
+      const probe = reparaturAnnahme(d, { id: 'x', kundeId: k.id, heute: heuteIso() });
+      let unterschrift = null;
+      if (d.unterschreiben) {
+        unterschrift = await unterschreibenLassen({ titel: 'Annahmeschein', text: `Ich gebe das Gerät „${probe.reparatur.geraet}“ zur Reparatur ab${probe.reparatur.kostengrenze ? ` und stimme einer Reparatur bis ${formatEuro(probe.reparatur.kostengrenze)} ohne Rückfrage zu` : ''}.`, name: kundenName(k) });
+        if (!unterschrift) return;
+      }
+      const p = reparaturAnnahme({ ...d, unterschrift }, { id: uid(), nr: naechsteRepNr(projekte, heuteIso()), kundeId: k.id, heute: heuteIso(), von: meinName() });
+      await speichereProjekt({ ...p, ergebnis: { betreff: p.titel, positionen: [] } });
+      schliesseSheet(); toast(`Angenommen: ${p.reparatur.nr}`, 'ok');
+      geheZu(`#/p/${encodeURIComponent(p.id)}`);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// --- Inventur zum Stichtag ---------------------------------------------------
+const inventurListe = () => betrieb.inventuren || [];
+async function speichereInventur(inv) {
+  await speichereBetrieb({ inventuren: [...inventurListe().filter((i) => i.id !== inv.id), inv].sort((a, b) => a.stichtag.localeCompare(b.stichtag)).slice(-MAX_INVENTUREN_APP) });
+}
+const MAX_INVENTUREN_APP = 12;
+
+async function renderInventur() {
+  const inventar = await store.list('inventar').catch(() => []);
+  const fahrzeuge = inventar.filter((x) => x.art === 'fahrzeug' && !x._geloescht);
+  const offen = inventurListe().find((i) => i.status === 'offen');
+  const fertige = inventurListe().filter((i) => i.status === 'abgeschlossen').sort((a, b) => b.stichtag.localeCompare(a.stichtag));
+  const st = offen ? inventurStand(inventar, offen) : null;
+  view.innerHTML = `${kopf({ zurueck: '#/inventar' })}
+    <h1 class="h1">📋 Inventur</h1>
+    <p class="mute">Bestandsaufnahme zum Stichtag: Hauptlager und Fahrzeuge zählen – im Büro oder durch die Monteure in der App. Differenzen werden beim Abschluss ins Lager gebucht, die Inventurliste mit Wert geht an den Steuerberater.</p>
+    ${offen ? `
+      <div class="karte" style="padding:12px" id="inv-offen">
+        <p style="margin:0"><b>Inventur zum ${esc(formatDatum(offen.stichtag))}</b> · ${st.gezaehlt} von ${st.gesamt} Positionen gezählt</p>
+        <div class="fortschritt" style="margin:8px 0"><span style="width:${st.gesamt ? Math.round(st.gezaehlt / st.gesamt * 100) : 0}%"></span></div>
+        ${st.differenzen.length ? `<p class="klein">${st.differenzen.length} Differenzen · Wert ${esc(formatEuro(st.wertDiff))}</p>` : ''}
+      </div>
+      <h2 class="h2">Orte</h2>
+      <div class="karte">${st.orte.map((o) => `<a class="zeile" href="#/inventur/${encodeURIComponent(o.id)}" data-ort="${esc(o.id)}"><span class="aufgabe-icon" aria-hidden="true">${o.id === 'lager' ? '🏬' : '🚐'}</span><span class="zeile-main"><span class="zeile-titel">${esc(o.name)}</span><span class="zeile-sub">${o.gezaehlt}/${o.gesamt} gezählt${o.id !== 'lager' && fahrzeuge.find((f) => f.id === o.id)?.fahrerId ? ' · Fahrer zählt in der App' : ''}</span></span><span class="marke ${o.gezaehlt === o.gesamt && o.gesamt ? 'ok' : 'grau'}">${o.gesamt ? Math.round(o.gezaehlt / o.gesamt * 100) : 0} %</span><span class="pfeil">›</span></a>`).join('')}</div>
+      ${st.differenzen.length ? `<h2 class="h2">Differenzen</h2><div class="karte">${st.differenzen.slice(0, 30).map((d) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(d.name)}</span><span class="zeile-sub">${esc(d.ortName)} · laut App ${esc(formatMenge(d.soll))} ${esc(d.einheit)}, gezählt ${esc(formatMenge(d.ist))}</span></span><span class="marke ${d.diff < 0 ? 'rot' : 'ok'}">${d.diff > 0 ? '+' : ''}${esc(formatMenge(d.diff))}</span></div>`).join('')}</div>` : ''}
+      <div class="stack" style="margin-top:12px">
+        <button type="button" class="btn block" id="inv-abschluss">✓ Inventur abschließen und Differenzen buchen</button>
+        <button type="button" class="btn sekundaer block" id="inv-zaehlliste">🖨 Zähllisten drucken (PDF)</button>
+        <button type="button" class="btn gefahr block" id="inv-weg">Inventur verwerfen</button>
+      </div>` : '<button type="button" class="btn block" id="inv-neu">＋ Inventur starten</button>'}
+    ${fertige.length ? `<h2 class="h2">Abgeschlossen</h2><div class="karte" id="inv-fertig">${fertige.map((i) => `<button type="button" class="zeile" data-inv="${esc(i.id)}"><span class="zeile-main"><span class="zeile-titel">Inventur zum ${esc(formatDatum(i.stichtag))}</span><span class="zeile-sub">${i.ergebnis.anzahl} Positionen · Wert ${esc(formatEuro(i.ergebnis.summe))}${i.ergebnis.ungezaehlt ? ` · ${i.ergebnis.ungezaehlt} nicht gezählt` : ''}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
+    <p class="mute klein">${esc(INVENTUR_HINWEIS)}</p>`;
+  view.querySelector('#inv-neu')?.addEventListener('click', () => {
+    const jahr = heuteIso().slice(0, 4);
+    const vorschlag = heuteIso().slice(5, 7) === '12' ? `${jahr}-12-31` : heuteIso().slice(5, 7) === '01' ? `${Number(jahr) - 1}-12-31` : heuteIso();
+    const s = sheet(`<h3>📋 Inventur starten</h3>
+      <form id="inv-f" class="stack">
+        <label class="feld"><span>Stichtag</span><input type="date" name="stichtag" value="${esc(vorschlag)}" required></label>
+        <div class="label">Was wird gezählt?</div>
+        <label class="check"><input type="checkbox" name="o_lager" checked> 🏬 Hauptlager</label>
+        ${fahrzeuge.map((f) => `<label class="check"><input type="checkbox" name="o_${esc(f.id)}" checked> 🚐 ${esc(f.name || f.kennzeichen || 'Fahrzeug')}${f.fahrerId ? ' <span class="mute klein">(Fahrer zählt in der App)</span>' : ''}</label>`).join('')}
+        <button class="btn block" type="submit">Starten</button>
+        <p class="mute klein">Zählt am besten am Stichtag selbst; Entnahmen bis dahin vorher buchen.</p>
+      </form>`);
+    s.querySelector('#inv-f').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const d = formularDaten(ev.target);
+      try {
+        const orte = Object.keys(d).filter((k) => k.startsWith('o_') && d[k]).map((k) => k.slice(2));
+        await speichereInventur(neueInventur({ id: uid(), stichtag: d.stichtag, orte, fahrzeuge, wer: meinName() }));
+        spiegleAlleReservierungen().catch(() => {});
+        schliesseSheet(); toast('Inventur gestartet', 'ok'); route();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+  });
+  view.querySelector('#inv-zaehlliste')?.addEventListener('click', () => pdfSheet({
+    titel: 'Zähllisten', untertitel: `Stichtag ${formatDatum(offen.stichtag)}`, kunde: null,
+    erzeuge: async () => {
+      const zeilen = st.orte.flatMap((o) => o.liste.map((x) => [o.name, x.lagerort || '', x.nr || '', x.name, x.einheit, x.gezaehlt ? formatMenge(x.ist) : '']));
+      return (await import('./pdf.js')).tabellePdf({ betrieb, titel: `Zählliste Inventur ${formatDatum(offen.stichtag)}`, untertitel: 'Bitte die tatsächlich vorhandene Menge eintragen.', kopf: ['Ort', 'Lagerplatz', 'Art.-Nr.', 'Bezeichnung', 'Einheit', 'Gezählt'], zeilen, spalten: { 5: { cellWidth: 26 } }, unterschrift: ['Gezählt von (Name, Datum)', 'Kontrolliert von'], dateiname: `Zaehlliste_${offen.stichtag}.pdf` });
+    },
+  }));
+  view.querySelector('#inv-abschluss')?.addEventListener('click', async () => {
+    if (!st.gezaehlt) { toast('Noch nichts gezählt.', 'fehler'); return; }
+    if (st.offen && !(await bestaetigen(`${st.offen} Positionen sind nicht gezählt – für sie bleibt der Bestand laut App. Trotzdem abschließen?`, { ja: 'Abschließen', gefahr: false }))) return;
+    try {
+      const aktuell = await store.list('inventar').catch(() => []);
+      const { artikel, inv } = inventurAbschliessen(aktuell, offen, { wer: meinName(), idFn: uid });
+      for (const a of artikel) await store.put('inventar', a);
+      await speichereInventur(inv);
+      spiegleAlleReservierungen().catch(() => {});
+      toast(`Inventur abgeschlossen · ${artikel.length} Artikel korrigiert`, 'ok'); route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#inv-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Inventur mit allen Zählungen verwerfen?', { ja: 'Verwerfen' }))) return;
+    await speichereBetrieb({ inventuren: inventurListe().filter((i) => i.id !== offen.id) });
+    spiegleAlleReservierungen().catch(() => {});
+    route();
+  });
+  view.querySelectorAll('[data-inv]').forEach((b) => b.addEventListener('click', () => {
+    const inv = fertige.find((i) => i.id === b.dataset.inv);
+    const s = sheet(`<h3>Inventur zum ${esc(formatDatum(inv.stichtag))}</h3>
+      <p>${inv.ergebnis.anzahl} Positionen · Wert <b>${esc(formatEuro(inv.ergebnis.summe))}</b>${inv.ergebnis.differenzen ? ` · ${inv.ergebnis.differenzen} Differenzen (${esc(formatEuro(inv.ergebnis.wertDiff))})` : ''}</p>
+      <p class="mute klein">Abgeschlossen am ${esc(formatDatum(String(inv.abgeschlossenAm).slice(0, 10)))}${inv.abgeschlossenVon ? ` von ${esc(inv.abgeschlossenVon)}` : ''}</p>
+      <div class="stack"><button type="button" class="btn block" id="inv-pdf">📄 Inventurliste (PDF)</button><button type="button" class="btn sekundaer block" id="inv-csv">⤓ Inventurliste (CSV)</button></div>`);
+    s.querySelector('#inv-pdf').addEventListener('click', () => { schliesseSheet(); inventurPdfSheet(inv); });
+    s.querySelector('#inv-csv').addEventListener('click', () => plattform.speichere(new Blob([`\ufeff${inventurCsv(inv)}`], { type: 'text/csv;charset=utf-8' }), `Inventur_${inv.stichtag}.csv`));
+  }));
+}
+
+function inventurPdfSheet(inv) {
+  pdfSheet({
+    titel: 'Inventurliste', untertitel: `Stichtag ${formatDatum(inv.stichtag)} · ${formatEuro(inv.ergebnis.summe)}`, kunde: null,
+    erzeuge: async () => (await import('./pdf.js')).tabellePdf({
+      betrieb, titel: `Inventurliste zum ${formatDatum(inv.stichtag)}`, untertitel: `${inv.ergebnis.anzahl} Positionen, bewertet zum Einkaufspreis netto${inv.ergebnis.ungezaehlt ? ` · ${inv.ergebnis.ungezaehlt} nicht gezählt (Bestand laut App, mit * markiert)` : ''}`,
+      kopf: ['Ort', 'Art.-Nr.', 'Bezeichnung', 'Menge', 'EK', 'Wert'],
+      zeilen: inv.ergebnis.zeilen.map((z) => [z.ort, z.nr || '', `${z.name}${z.gezaehlt ? '' : ' *'}`, `${formatMenge(z.menge)} ${z.einheit}`, formatEuro(z.ek), formatEuro(z.wert)]),
+      spalten: { 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
+      fuss: [`Summe Warenbestand: ${formatEuro(inv.ergebnis.summe)} netto`],
+      unterschrift: ['Aufgenommen (Name, Datum)', 'Geprüft'], hinweis: INVENTUR_HINWEIS, dateiname: `Inventurliste_${inv.stichtag}.pdf`,
+    }),
+    mail: { betreff: `Inventurliste zum ${formatDatum(inv.stichtag)}`, text: `Guten Tag,\n\nanbei die Inventurliste zum ${formatDatum(inv.stichtag)} (Wert ${formatEuro(inv.ergebnis.summe)} netto).\n\nViele Grüße\n${betrieb.inhaber || betrieb.firmenname || ''}` },
+  });
+}
+
+async function renderInventurOrt(ort) {
+  const inventar = await store.list('inventar').catch(() => []);
+  let inv = inventurListe().find((i) => i.status === 'offen');
+  const o = inv?.orte.find((x) => x.id === ort);
+  if (!inv || !o) { plattform.ersetze('#/inventur'); return; }
+  let filter = '';
+  let kette = Promise.resolve();
+  const zeichne = () => {
+    const liste = zaehlListe(inventar, inv, ort).filter((x) => !filter || normalisiereSuche(`${x.name} ${x.nr} ${x.lagerort}`).includes(normalisiereSuche(filter)));
+    view.querySelector('#io-liste').innerHTML = liste.map((x) => `<div class="zeile io-zeile"><span class="zeile-main"><span class="zeile-titel">${esc(x.name)}</span><span class="zeile-sub">${esc([x.nr, x.lagerort, `laut App ${formatMenge(x.soll)} ${x.einheit}`].filter(Boolean).join(' · '))}</span></span><input class="eingabe io-menge ${x.gezaehlt ? 'gezaehlt' : ''}" data-art="${esc(x.artikelId)}" inputmode="decimal" value="${x.gezaehlt ? esc(formatMenge(x.ist)) : ''}" placeholder="${esc(x.einheit)}" aria-label="Menge ${esc(x.name)}"></div>`).join('') || '<p class="mute" style="padding:12px">Nichts gefunden.</p>';
+    const z = zaehlListe(inventar, inv, ort);
+    view.querySelector('#io-stand').textContent = `${z.filter((x) => x.gezaehlt).length} von ${z.length} gezählt`;
+    view.querySelectorAll('.io-menge').forEach((el) => el.addEventListener('change', () => {
+      const wert = el.value.trim();
+      kette = kette.then(async () => {
+        inv = zaehlen(inv, { artikelId: el.dataset.art, ort, menge: wert, wer: meinName() });
+        await speichereInventur(inv);
+        el.classList.toggle('gezaehlt', wert !== '');
+        const z2 = zaehlListe(inventar, inv, ort);
+        view.querySelector('#io-stand').textContent = `${z2.filter((x) => x.gezaehlt).length} von ${z2.length} gezählt`;
+      }).catch((err) => toast(err.message, 'fehler'));
+    }));
+  };
+  view.innerHTML = `${kopf({ zurueck: '#/inventur' })}
+    <h1 class="h1">${ort === 'lager' ? '🏬' : '🚐'} ${esc(o.name)}</h1>
+    <p class="mute" style="margin-top:-12px">Inventur zum ${esc(formatDatum(inv.stichtag))} · <span id="io-stand"></span></p>
+    <input class="eingabe" id="io-suche" type="search" placeholder="Suchen: Bezeichnung, Nr., Lagerplatz …" style="margin-bottom:10px">
+    <div class="karte" id="io-liste"></div>
+    <p class="mute klein">Gezählte Menge eintragen; leer lassen = nicht gezählt. Wird sofort gespeichert.</p>`;
+  view.querySelector('#io-suche').addEventListener('input', (e) => { filter = e.target.value; zeichne(); });
+  zeichne();
+}
+
+// --- Jahresübergabe an den Steuerberater -------------------------------------
+async function renderJahresuebergabe() {
+  const heute = heuteIso();
+  const st = renderJahresuebergabe.stand ||= { jahr: Number(heute.slice(5, 7)) <= 6 ? Number(heute.slice(0, 4)) - 1 : Number(heute.slice(0, 4)), dateien: false };
+  const [projekte, belege, kasse, fahrten, inventar, kunden] = await Promise.all([store.list('projekte'), store.list('belege').catch(() => []), store.list('kasse').catch(() => []), store.list('fahrten').catch(() => []), store.list('inventar').catch(() => []), store.list('kunden')]);
+  const fahrzeuge = inventar.filter((x) => x.art === 'fahrzeug' && !x._geloescht);
+  const check = jahresCheck({ jahr: st.jahr, projekte, belege, kasse, fahrten, fahrzeuge, inventar, inventuren: betrieb.inventuren || [], vertraege: betrieb.betriebsvertraege || [], betrieb, heute });
+  const uebergeben = betrieb.jahresuebergabe?.[st.jahr];
+  const jahre = [Number(heute.slice(0, 4)), Number(heute.slice(0, 4)) - 1, Number(heute.slice(0, 4)) - 2];
+  view.innerHTML = `${kopf({ zurueck: '#/' })}
+    <h1 class="h1">🗂 Jahresübergabe an den Steuerberater</h1>
+    <p class="mute">Was fürs Geschäftsjahr vorliegen sollte – mit Warnungen bei Lücken. Am Ende alles als ein ZIP-Paket: DATEV-Buchungsstapel, Rechnungslisten, offene Posten, Kassenbuch, Fahrtenbücher, Inventur und Verträge.</p>
+    <div class="segment" role="radiogroup" aria-label="Jahr">${jahre.map((j) => `<label><input type="radio" name="jahr" value="${j}" ${j === st.jahr ? 'checked' : ''}><span>${j}</span></label>`).join('')}</div>
+    <div class="kacheln" style="margin-top:12px"><div class="kachel"><span class="kachel-titel">✅ in Ordnung</span><b>${check.ok}</b></div><div class="kachel"><span class="kachel-titel">⚠️ prüfen</span><b>${check.warn}</b></div><div class="kachel"><span class="kachel-titel">❌ fehlt</span><b>${check.fehlt}</b></div></div>
+    <div class="karte" id="ju-liste">${check.punkte.map((pt) => `<a class="zeile ju-${pt.status}" href="${esc(pt.href)}" data-punkt="${esc(pt.key)}"><span class="aufgabe-icon" aria-hidden="true">${PUNKT_STATUS[pt.status]}</span><span class="zeile-main"><span class="zeile-titel">${esc(pt.titel)}</span><span class="zeile-sub">${esc(pt.text)}</span>${pt.details.map((d) => `<span class="zeile-sub ju-detail">– ${esc(d)}</span>`).join('')}</span><span class="pfeil">›</span></a>`).join('')}</div>
+    <label class="check" style="margin-top:12px"><input type="checkbox" id="ju-dateien" ${st.dateien ? 'checked' : ''}> Beleg-Dateien der Eingangsrechnungen mitnehmen (Fotos/PDFs, kann dauern)</label>
+    <div class="stack" style="margin-top:10px">
+      <button type="button" class="btn block" id="ju-zip">📦 Paket ${st.jahr} herunterladen (ZIP)</button>
+      <button type="button" class="btn sekundaer block" id="ju-pdf">📄 Checkliste als PDF</button>
+      ${uebergeben ? `<p class="mute klein">✓ Als übergeben markiert am ${esc(formatDatum(uebergeben))}</p>` : '<button type="button" class="btn sekundaer block" id="ju-fertig">✓ Als an den Steuerberater übergeben markieren</button>'}
+    </div>
+    <p class="mute klein">${esc(UEBERGABE_HINWEIS)}</p>`;
+  view.querySelectorAll('[name="jahr"]').forEach((r) => r.addEventListener('change', () => { st.jahr = Number(r.value); route(); }));
+  view.querySelector('#ju-dateien').addEventListener('change', (e) => { st.dateien = e.target.checked; });
+  view.querySelector('#ju-fertig')?.addEventListener('click', async () => { await speichereBetrieb({ jahresuebergabe: { ...(betrieb.jahresuebergabe || {}), [st.jahr]: heute } }); route(); });
+  view.querySelector('#ju-pdf').addEventListener('click', () => pdfSheet({
+    titel: 'Checkliste Jahresübergabe', untertitel: String(st.jahr), kunde: null,
+    erzeuge: async () => (await import('./pdf.js')).tabellePdf({ betrieb, titel: `Jahresunterlagen ${st.jahr}`, untertitel: `Stand ${formatDatum(heute)}`, kopf: ['', 'Bereich', 'Stand', 'Hinweise'], zeilen: check.punkte.map((pt) => [{ ok: 'OK', warn: 'prüfen', fehlt: 'fehlt', entfaellt: '–' }[pt.status], pt.titel, pt.text, pt.details.join('\n')]), spalten: { 0: { cellWidth: 14 } }, hinweis: UEBERGABE_HINWEIS, dateiname: `Jahresunterlagen_${st.jahr}.pdf` }),
+  }));
+  view.querySelector('#ju-zip').addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    const altText = btn.textContent;
+    btn.textContent = '⏳ Paket wird erstellt …';
+    try {
+      const von = `${st.jahr}-01-01`;
+      const bis = `${st.jahr}-12-31`;
+      const kName = (id) => { const k = kunden.find((x) => x.id === id); return k ? kundenName(k) : ''; };
+      const bom = (t) => `\ufeff${t}`;
+      const dateien = [{ name: 'LIESMICH.txt', daten: uebergabeText(check, { betriebName: betrieb.firmenname || '', erstellt: formatDatum(heute) }) }];
+      try {
+        const debitorKonten = Object.fromEntries(kunden.filter((k) => /^\d{5}$/.test(String(k.datevKonto || ''))).map((k) => [k.id, String(k.datevKonto)]));
+        const { buchungen } = datevBuchungen({ projekte, belege, kunden, betrieb, von, bis, ausgang: true, eingang: true, debitorKonten, kasse, mitKasse: true });
+        if (buchungen.length) dateien.push({ name: datevDateiname(von, bis), daten: cp1252(datevStapel(buchungen, { betrieb, von, bis, bezeichnung: `Berger KI ${st.jahr}` })) });
+      } catch (err) { dateien.push({ name: 'DATEV_HINWEIS.txt', daten: `DATEV-Export nicht möglich: ${err.message}` }); }
+      dateien.push({ name: `Ausgangsrechnungen_${st.jahr}.csv`, daten: bom(jahresRechnungenCsv(check.rechnungen, { kundeName: kName })) });
+      dateien.push({ name: `Offene_Posten_${st.jahr}-12-31.csv`, daten: bom(offenePostenCsv(check.offenePosten, { kundeName: kName })) });
+      dateien.push({ name: `Eingangsrechnungen_${st.jahr}.csv`, daten: belegeCsv(check.eingang, projekte) });
+      if (kasse.some((e) => String(e.datum).startsWith(`${st.jahr}-`))) dateien.push({ name: `Kassenbuch_${st.jahr}.csv`, daten: kassenCsv(kasse, { von, bis }) });
+      for (const f of fahrzeuge) if (fahrten.some((x) => x.fahrzeugId === f.id && String(x.datum).startsWith(`${st.jahr}-`))) dateien.push({ name: `Fahrtenbuch_${dateiName(f.name || f.kennzeichen || f.id)}_${st.jahr}.csv`, daten: (fahrtenCsv(fahrten, f.id, { von, bis, projektName: (id) => anzeigeTitel(projekte.find((p) => p.id === id) || {}) })) });
+      const inv = inventurZumJahr(betrieb.inventuren || [], st.jahr);
+      if (inv) dateien.push({ name: `Inventur_${inv.stichtag}.csv`, daten: bom(inventurCsv(inv)) });
+      if ((betrieb.betriebsvertraege || []).length) dateien.push({ name: 'Vertraege_und_Versicherungen.csv', daten: bom(vertraegeCsv(betrieb.betriebsvertraege)) });
+      if (st.dateien) {
+        let n = 0;
+        for (const b of check.eingang.filter((x) => x.datei?.url)) {
+          try {
+            const res = await fetch(b.datei.url);
+            if (!res.ok) continue;
+            const typ = (b.datei.name || '').split('.').pop() || (res.headers.get('Content-Type') || '').split('/').pop() || 'pdf';
+            dateien.push({ name: `Belege/${b.datum}_${dateiName(b.lieferant || 'Lieferant')}_${dateiName(b.rechnungsnummer || b.id)}.${typ}`, daten: new Uint8Array(await res.arrayBuffer()) });
+            n++;
+            btn.textContent = `⏳ ${n} Belege geladen …`;
+          } catch { /* Datei fehlt */ }
+        }
+      }
+      const zip = zipStore(dateien);
+      await plattform.speichere(new Blob([zip], { type: 'application/zip' }), `Jahresunterlagen_${st.jahr}_${dateiName(betrieb.firmenname || 'Betrieb')}.zip`);
+      toast(`Paket mit ${dateien.length} Dateien erstellt`, 'ok');
+    } catch (err) { toast(err.message || 'Paket fehlgeschlagen', 'fehler'); }
+    btn.disabled = false;
+    btn.textContent = altText;
+  });
+}
+
+// --- Geräteprüfung beim Kunden (DGUV V3) --------------------------------------
+async function renderDguv() {
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const aktiv = projekte.filter((p) => !p._geloescht);
+  const heute = heuteIso();
+  const kName = (id) => { const k = kunden.find((x) => x.id === id); return k ? kundenName(k) : 'Kunde'; };
+  const offen = aktiv.flatMap((p) => (p.geraetepruefungen || []).filter((gp) => !gp.abgeschlossen).map((gp) => ({ p, gp })));
+  const faellig = faelligeGeraetepruefungen(aktiv, { heute, tage: 60 });
+  const mitGeraeten = [...new Set(aktiv.filter((p) => (p.geraetepruefungen || []).some((gp) => (gp.geraete || []).length)).map((p) => p.kundeId).filter(Boolean))]
+    .map((id) => ({ id, name: kName(id), geraete: geraeteDesKunden(aktiv, id) })).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  view.innerHTML = `${kopf({ zurueck: '#/' })}
+    <h1 class="h1">🔌 Geräteprüfung beim Kunden</h1>
+    <p class="mute">Ortsveränderliche Geräte prüfen (DGUV Vorschrift 3, DIN EN 50699 / VDE 0702): Geräteliste je Kunde, Messwerte vor Ort – auch durch die Monteure in der App –, Prüfplaketten, Protokoll und Abrechnung nach Stückzahl.</p>
+    <button type="button" class="btn block" id="dg-neu">＋ Neue Geräteprüfung beim Kunden</button>
+    ${offen.length ? `<h2 class="h2">In Arbeit <small>${offen.length}</small></h2><div class="karte" id="dg-offen">${offen.map(({ p, gp }) => { const z = bewerteGeraetepruefung(gp); return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/geraete/${encodeURIComponent(gp.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(kName(p.kundeId))}${gp.bereich ? ` · ${esc(gp.bereich)}` : ''}</span><span class="zeile-sub">${esc(formatDatum(gp.datum))} · ${(gp.geraete || []).length} Geräte · ${z.ok} bestanden · ${z.mangel} Mangel · ${z.offen} offen${(p.mitarbeiterIds || []).length ? ' · Monteur zugewiesen' : ''}</span></span><span class="pfeil">›</span></a>`; }).join('')}</div>` : ''}
+    ${faellig.length ? `<h2 class="h2">Fällig in 60 Tagen <small>${faellig.length}</small></h2><div class="karte">${faellig.map((f) => `<button type="button" class="zeile" data-wieder="${esc(f.projekt.id)}" data-gp="${esc(f.gp.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(kName(f.projekt.kundeId))}${f.gp.bereich ? ` · ${esc(f.gp.bereich)}` : ''}</span><span class="zeile-sub">nächste Prüfung ${esc(formatDatum(f.naechste))} · ${(f.gp.geraete || []).length} Geräte</span></span>${f.ueberfaellig ? '<span class="marke rot">überfällig</span>' : ''}<span class="btn klein">Neu prüfen</span></button>`).join('')}</div>` : ''}
+    <h2 class="h2">Kunden mit Geräten <small>${mitGeraeten.length || ''}</small></h2>
+    ${mitGeraeten.length ? `<div class="karte">${mitGeraeten.map((k) => { const mangel = k.geraete.filter((g) => g.status === 'mangel').length; return `<button type="button" class="zeile" data-kunde="${esc(k.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(k.name)}</span><span class="zeile-sub">${k.geraete.length} Geräte${mangel ? ` · ${mangel} nicht bestanden` : ''}</span></span><span class="pfeil">›</span></button>`; }).join('')}</div>` : '<p class="mute">Noch keine Geräteprüfungen.</p>'}`;
+  view.querySelector('#dg-neu').addEventListener('click', () => dguvNeuSheet(kunden, aktiv, null));
+  view.querySelectorAll('[data-wieder]').forEach((b) => b.addEventListener('click', () => {
+    const p = aktiv.find((x) => x.id === b.dataset.wieder);
+    dguvNeuSheet(kunden, aktiv, { kundeId: p.kundeId, gp: p.geraetepruefungen.find((g) => g.id === b.dataset.gp) });
+  }));
+  view.querySelectorAll('[data-kunde]').forEach((b) => b.addEventListener('click', () => {
+    const k = mitGeraeten.find((x) => x.id === b.dataset.kunde);
+    sheet(`<h3>🔌 ${esc(k.name)}</h3><p class="mute" style="margin-top:-8px">${k.geraete.length} Geräte, jeweils letzter Prüfstand</p>
+      <div class="karte">${k.geraete.map((x) => `<a class="zeile" href="#/p/${encodeURIComponent(x.projektId)}/geraete/${encodeURIComponent(x.gpId)}"><span class="zeile-main"><span class="zeile-titel">${esc(x.geraet.nr ? `${x.geraet.nr} · ` : '')}${esc(x.geraet.bezeichnung || 'Gerät')}</span><span class="zeile-sub">${esc([x.bereich, x.geraet.standort, formatDatum(x.datum), x.geraet.plakette ? `Plakette ${x.geraet.plakette}` : ''].filter(Boolean).join(' · '))}</span></span><span class="marke ${x.status === 'ok' ? 'ok' : x.status === 'mangel' ? 'rot' : 'grau'}">${esc({ ok: 'bestanden', mangel: 'Mangel', offen: 'offen', fehlt: 'fehlt' }[x.status])}</span></a>`).join('')}</div>`);
+  }));
+}
+
+async function dguvNeuSheet(kunden, projekte, vorgabe) {
+  let ma = [];
+  try { ma = (await tafel.mitarbeiter()).filter((m) => !m.ausgeschieden); } catch { /* ohne Team */ }
+  const namen = kunden.filter((k) => !k._geloescht).map((k) => ({ k, n: `${kundenName(k)}${k.ort ? ` (${k.ort})` : ''}` })).sort((a, b) => a.n.localeCompare(b.n, 'de'));
+  const vk = vorgabe ? namen.find((x) => x.k.id === vorgabe.kundeId) : null;
+  const s = sheet(`<h3>🔌 Neue Geräteprüfung</h3>
+    <form id="dg-f" class="stack">
+      <label class="feld"><span>Kunde</span><input name="kunde" list="dg-kunden" autocomplete="off" required value="${esc(vk?.n || '')}"><datalist id="dg-kunden">${namen.map((x) => `<option value="${esc(x.n)}">`).join('')}</datalist></label>
+      <div class="reihe"><label class="feld"><span>Bereich / Standort</span><input name="bereich" value="${esc(vorgabe?.gp?.bereich || '')}" placeholder="z. B. Büro 1. OG"></label><label class="feld"><span>Prüfdatum</span><input type="date" name="datum" value="${esc(heuteIso())}"></label></div>
+      ${ma.length ? `<div class="label">Wer prüft vor Ort? (sieht die Geräteliste in der App)</div><div class="chips-wrap">${ma.map((m) => `<label class="chip-radio"><input type="checkbox" name="ma_${esc(m.id)}"><span>${esc(m.name)}</span></label>`).join('')}</div>` : ''}
+      <p class="mute klein">${vorgabe?.gp ? `${(vorgabe.gp.geraete || []).length} Geräte aus der letzten Prüfung werden übernommen.` : 'Gibt es beim Kunden schon eine Prüfung, werden die Geräte übernommen.'}</p>
+      <button class="btn block" type="submit">Anlegen</button>
+    </form>`);
+  s.querySelector('#dg-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    const d = formularDaten(form);
+    const k = namen.find((x) => x.n === String(d.kunde).trim())?.k || kunden.find((x) => kundenName(x).toLowerCase() === String(d.kunde).trim().toLowerCase());
+    if (!k) { toast('Bitte einen vorhandenen Kunden wählen.', 'fehler'); return; }
+    const vorlage = vorgabe?.gp || fruehereGeraetepruefungen(projekte, { kundeId: k.id }).find((x) => !d.bereich || String(x.gp.bereich).toLowerCase() === String(d.bereich).toLowerCase())?.gp || null;
+    const gp = neueGeraetepruefung({ id: uid(), datum: d.datum || heuteIso(), pruefer: betrieb.inhaber || '', bereich: d.bereich, vorlage, idFn: uid });
+    const maIds = Object.keys(d).filter((x) => x.startsWith('ma_') && d[x]).map((x) => x.slice(3));
+    const titel = `Geräteprüfung DGUV V3${d.bereich ? ` – ${d.bereich}` : ''}`;
+    const p = { id: uid(), kundeId: k.id, titel, beschreibung: 'Prüfung ortsveränderlicher elektrischer Geräte', status: 'angenommen', ort: [k.strasse, [k.plz, k.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '), fragen: [], frageIndex: 0, antworten: [], termine: [], mitarbeiterIds: maIds, ergebnis: { betreff: titel, positionen: [] }, geraetepruefungen: [gp], erstelltAm: new Date().toISOString() };
+    await speichereProjekt(p);
+    if (maIds.length && teamZugangMoeglich()) pushMelde('einplanung', { titel: `🔌 Geräteprüfung: ${kundenName(k)}`, text: [d.bereich, formatDatum(gp.datum)].filter(Boolean).join(' · '), url: '#/', mitarbeiterIds: maIds });
+    schliesseSheet();
+    geheZu(`#/p/${encodeURIComponent(p.id)}/geraete/${encodeURIComponent(gp.id)}`);
+  });
+}
+
+function geraeteAbrechnenSheet(p, gp) {
+  const pr = betrieb.geraetePreise || {};
+  const z = bewerteGeraetepruefung(gp);
+  const s = sheet(`<h3>🧾 Nach Stückzahl abrechnen</h3>
+    <p class="mute" style="margin-top:-8px">${z.ok + z.mangel} geprüfte Geräte (${z.ok} bestanden, ${z.mangel} nicht bestanden)</p>
+    <form id="ga-f" class="stack">
+      <div class="reihe"><label class="feld"><span>Preis je Gerät (€ netto)</span><input name="preisJeGeraet" inputmode="decimal" required value="${pr.jeGeraet ? esc(String(pr.jeGeraet).replace('.', ',')) : ''}" placeholder="z. B. 7,50"></label>
+      <label class="feld"><span>Pauschale Anfahrt (€)</span><input name="pauschale" inputmode="decimal" value="${pr.pauschale ? esc(String(pr.pauschale).replace('.', ',')) : ''}"></label></div>
+      <label class="feld"><span>Prüfplakette je Stück (€)</span><input name="plakettePreis" inputmode="decimal" value="${pr.plakette ? esc(String(pr.plakette).replace('.', ',')) : ''}"></label>
+      <button class="btn block" type="submit">Positionen übernehmen</button>
+    </form>`);
+  s.querySelector('#ga-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const pos = geraetePositionen(gp, { ...d, neueId: uid });
+      const a = await ladeProjekt(p.id);
+      await speichereProjekt({ ...a, ergebnis: { betreff: a.ergebnis?.betreff || a.titel, ...(a.ergebnis || {}), positionen: [...(a.ergebnis?.positionen || []), ...pos] } });
+      const zahl = (v) => Number(String(v || '').replace(',', '.')) || 0;
+      await speichereBetrieb({ geraetePreise: { jeGeraet: zahl(d.preisJeGeraet), pauschale: zahl(d.pauschale), plakette: zahl(d.plakettePreis) } });
+      schliesseSheet(); toast(`${pos.length} Positionen übernommen`, 'ok');
+      geheZu(`#/p/${encodeURIComponent(p.id)}`);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// --- Großhändler-Bonus ---------------------------------------------------------
+async function renderBonus() {
+  const heute = heuteIso();
+  const st = renderBonus.stand ||= { jahr: Number(heute.slice(0, 4)) };
+  const [lieferanten, belege] = await Promise.all([store.list('lieferanten').catch(() => []), store.list('belege').catch(() => [])]);
+  const liste = bonusUebersicht({ lieferanten, belege, jahr: st.jahr, heute });
+  const ohne = lieferanten.filter((l) => !l._geloescht && !liste.some((x) => x.lieferant.id === l.id));
+  const jahre = [Number(heute.slice(0, 4)), Number(heute.slice(0, 4)) - 1];
+  const prozent = (n) => `${String(n).replace('.', ',')} %`;
+  view.innerHTML = `${kopf({ zurueck: '#/' })}
+    <h1 class="h1">🏷 Großhändler-Bonus</h1>
+    <p class="mute">Einkaufsvolumen je Großhändler aus den Eingangsrechnungen, Bonusstaffel, was zur nächsten Stufe fehlt und Hochrechnung aufs Jahr. Im neuen Jahr erinnert die App, den Bonus anzufordern.</p>
+    <div class="segment" role="radiogroup" aria-label="Jahr">${jahre.map((j) => `<label><input type="radio" name="jahr" value="${j}" ${j === st.jahr ? 'checked' : ''}><span>${j}</span></label>`).join('')}</div>
+    <div id="bo-liste" style="margin-top:12px">${liste.map((x) => {
+      const s = x.stand;
+      const max = x.staffel.length ? Math.max(x.staffel.at(-1).ab, x.netto) : x.netto || 1;
+      return `<div class="karte bo-karte" data-lief="${esc(x.lieferant.id)}" style="padding:12px;margin-bottom:10px">
+        <div class="bo-kopf"><b>${esc(x.lieferant.name)}</b><span>${esc(formatEuro(x.netto))} netto · ${x.anzahl} Rechnungen</span></div>
+        ${x.staffel.length ? `<div class="bo-balken"><span style="width:${Math.min(100, Math.round(x.netto / max * 100))}%"></span>${x.staffel.map((t) => `<i style="left:${Math.round(t.ab / max * 100)}%" title="${esc(formatEuro(t.ab))}: ${esc(prozent(t.prozent))}"></i>`).join('')}</div>
+        <p class="klein" style="margin:6px 0 0">${s.stufe >= 0 ? `Stufe ${prozent(s.prozent)} erreicht → Bonus ca. <b>${esc(formatEuro(s.bonus))}</b>` : 'Noch keine Bonusstufe erreicht'}${s.naechste ? ` · noch <b>${esc(formatEuro(s.naechste.fehlt))}</b> bis ${prozent(s.naechste.prozent)}` : ''}</p>
+        ${st.jahr === Number(heute.slice(0, 4)) && s.anteil < 1 ? `<p class="mute klein" style="margin:2px 0 0">Hochrechnung aufs Jahr: ${esc(formatEuro(s.hochrechnung))}${s.hochrechnungStufe > s.stufe ? ` → ${prozent(x.staffel[s.hochrechnungStufe].prozent)}` : ''}</p>` : ''}
+        ${st.jahr < Number(heute.slice(0, 4)) && s.bonus > 0 ? (x.angefordert ? `<p class="mute klein">✓ Angefordert am ${esc(formatDatum(x.angefordert))}</p>` : '<button type="button" class="btn sekundaer block" data-anfordern style="margin-top:8px">✉️ Bonus anfordern</button>') : ''}`
+        : '<p class="mute klein" style="margin:6px 0 0">Keine Bonusstaffel hinterlegt.</p>'}
+        <button type="button" class="link-btn" data-staffel>Staffel bearbeiten</button>
+      </div>`;
+    }).join('') || '<p class="mute">Noch keine Eingangsrechnungen von Lieferanten in diesem Jahr.</p>'}</div>
+    ${ohne.length ? `<h2 class="h2">Weitere Lieferanten</h2><div class="karte">${ohne.map((l) => `<button type="button" class="zeile" data-neu-staffel="${esc(l.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(l.name)}</span><span class="zeile-sub">kein Umsatz in ${st.jahr}</span></span><span class="btn klein">Staffel</span></button>`).join('')}</div>` : ''}
+    <p class="mute klein">${esc(BONUS_HINWEIS)}</p>`;
+  view.querySelectorAll('[name="jahr"]').forEach((r) => r.addEventListener('change', () => { st.jahr = Number(r.value); route(); }));
+  const lief = (id) => lieferanten.find((l) => l.id === id);
+  view.querySelectorAll('[data-staffel]').forEach((b) => b.addEventListener('click', () => bonusSheet(lief(b.closest('[data-lief]').dataset.lief))));
+  view.querySelectorAll('[data-neu-staffel]').forEach((b) => b.addEventListener('click', () => bonusSheet(lief(b.dataset.neuStaffel))));
+  view.querySelectorAll('[data-anfordern]').forEach((b) => b.addEventListener('click', async () => {
+    const x = liste.find((y) => y.lieferant.id === b.closest('[data-lief]').dataset.lief);
+    const t = bonusAnforderungText({ lieferant: x.lieferant, jahr: st.jahr, netto: x.netto, prozent: x.stand.prozent, bonus: x.stand.bonus, betrieb });
+    const an = x.lieferant.bonusEmail || x.lieferant.bestellEmail || '';
+    location.href = `mailto:${encodeURIComponent(an)}?subject=${encodeURIComponent(t.betreff)}&body=${encodeURIComponent(t.text)}`;
+    await store.put('lieferanten', { ...x.lieferant, bonusAngefordert: { ...(x.lieferant.bonusAngefordert || {}), [st.jahr]: heute } });
+    setTimeout(() => route({ scroll: window.scrollY }), 300);
+  }));
+}
+
+function bonusSheet(l) {
+  if (!l) return;
+  const staffel = [...(l.bonusStaffel || []), {}, {}].slice(0, Math.max(3, (l.bonusStaffel || []).length + 1));
+  const s = sheet(`<h3>🏷 Bonusstaffel ${esc(l.name)}</h3>
+    <form id="bs-f" class="stack">
+      ${staffel.map((t, i) => `<div class="reihe"><label class="feld"><span>ab Umsatz (€ netto)</span><input name="ab${i}" inputmode="decimal" value="${t.ab ? esc(String(t.ab).replace('.', ',')) : ''}"></label><label class="feld"><span>Bonus (%)</span><input name="pr${i}" inputmode="decimal" value="${t.prozent ? esc(String(t.prozent).replace('.', ',')) : ''}"></label></div>`).join('')}
+      <label class="feld"><span>Weitere Namen auf den Rechnungen (Komma)</span><input name="namen" value="${esc((l.bonusNamen || []).join(', '))}" placeholder="z. B. Niederlassung Essen"></label>
+      <label class="feld"><span>E-Mail für die Bonusabrechnung</span><input name="email" type="email" value="${esc(l.bonusEmail || '')}" placeholder="${esc(l.bestellEmail || '')}"></label>
+      <button class="btn block" type="submit">Speichern</button>
+      <p class="mute klein">Die Stufe gilt für den ganzen Jahresumsatz (z. B. ab 50.000 € → 1,5 % auf alles).</p>
+    </form>`);
+  s.querySelector('#bs-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const st = staffelAusEingabe(staffel.map((_, i) => ({ ab: d[`ab${i}`], prozent: d[`pr${i}`] })));
+      const aktuell = (await store.get('lieferanten', l.id)) || l;
+      await store.put('lieferanten', { ...aktuell, bonusStaffel: st, bonusNamen: String(d.namen || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 5), bonusEmail: String(d.email || '').trim().slice(0, 120) });
+      schliesseSheet(); toast('Gespeichert', 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// --- Weiterbildungsplan ----------------------------------------------------------
+async function renderWeiterbildung() {
+  const heute = heuteIso();
+  const st = renderWeiterbildung.stand ||= { jahr: Number(heute.slice(0, 4)) };
+  const ma = (await store.list('mitarbeiter').catch(() => [])).filter((m) => !m._geloescht);
+  const budget = betrieb.weiterbildungBudget?.[st.jahr] || 0;
+  const j = weiterbildungJahr(ma, st.jahr, budget);
+  const wuensche = ma.flatMap((m) => (m.schulungen || []).filter((s) => s.status === 'wunsch').map((s) => ({ m, s })));
+  const jahre = [Number(heute.slice(0, 4)) + 1, Number(heute.slice(0, 4)), Number(heute.slice(0, 4)) - 1];
+  const zeile = (m, s) => `<button type="button" class="zeile" data-ma="${esc(m.id)}" data-sch="${esc(s.id)}"><span class="aufgabe-icon" aria-hidden="true">${SCHULUNG_STATUS[s.status]?.icon || '🎓'}</span><span class="zeile-main"><span class="zeile-titel">${esc(s.titel)}</span><span class="zeile-sub">${esc([s.anbieter, s.von ? `${formatDatum(s.von)}${s.bis && s.bis !== s.von ? `–${formatDatum(s.bis)}` : ''}` : '', s.tage ? `${s.tage} Tag${s.tage === 1 ? '' : 'e'}` : '', s.kosten || s.reisekosten ? formatEuro((s.kosten || 0) + (s.reisekosten || 0)) : '', s.freistellung ? 'Freistellung' : '', SCHULUNG_STATUS[s.status]?.name].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></button>`;
+  view.innerHTML = `${kopf({ zurueck: '#/mitarbeiter' })}
+    <h1 class="h1">🎓 Weiterbildungsplan</h1>
+    <p class="mute">Schulungen je Mitarbeiter mit Termin, Kosten und Freistellung. Nach der Teilnahme landet der Nachweis automatisch bei den Qualifikationen (Arbeitsschutz). Mitarbeiter sehen ihre Schulungen in der App und können sich welche wünschen.</p>
+    <div class="segment" role="radiogroup" aria-label="Jahr">${jahre.map((x) => `<label><input type="radio" name="jahr" value="${x}" ${x === st.jahr ? 'checked' : ''}><span>${x}</span></label>`).join('')}</div>
+    <div class="kacheln" style="margin-top:12px"><div class="kachel"><span class="kachel-titel">Kosten ${st.jahr}</span><b>${esc(formatEuro(j.kosten))}</b></div><button type="button" class="kachel" id="wb-budget"><span class="kachel-titel">Budget</span><b>${budget ? esc(formatEuro(budget)) : '–'}</b><span class="kachel-sub">${j.rest !== null ? `${j.ueber ? 'überschritten um' : 'frei'} ${esc(formatEuro(Math.abs(j.rest)))}` : 'festlegen'}</span></button><div class="kachel"><span class="kachel-titel">Schulungstage</span><b>${j.tage}</b></div></div>
+    <button type="button" class="btn block" id="wb-neu" style="margin-top:10px">＋ Schulung planen</button>
+    ${wuensche.length ? `<h2 class="h2">💭 Wünsche aus dem Team <small>${wuensche.length}</small></h2><div class="karte" id="wb-wuensche">${wuensche.map(({ m, s }) => zeile(m, s).replace('<span class="zeile-titel">', `<span class="zeile-titel">${esc(m.name)}: `)).join('')}</div>` : ''}
+    ${j.je.filter((x) => x.anzahl || (x.m.schulungen || []).some((s) => s.status !== 'wunsch' && String(s.von || s.erledigtAm || '').startsWith(`${st.jahr}-`))).map((x) => `<h2 class="h2">${esc(x.m.name)} <small>${x.anzahl} · ${esc(formatEuro(x.kosten))}</small></h2><div class="karte">${(x.m.schulungen || []).filter((s) => s.status !== 'wunsch' && String(s.von || s.erledigtAm || '').startsWith(`${st.jahr}-`)).sort((a, b) => String(a.von).localeCompare(String(b.von))).map((s) => zeile(x.m, s)).join('')}</div>`).join('') || '<p class="mute" style="margin-top:12px">Für dieses Jahr ist noch nichts geplant.</p>'}
+    <div class="stack" style="margin-top:12px"><button type="button" class="btn sekundaer block" id="wb-csv">⤓ Plan als CSV</button><button type="button" class="btn sekundaer block" id="wb-pdf">📄 Plan als PDF</button></div>
+    <p class="mute klein">${esc(WEITERBILDUNG_HINWEIS)}</p>`;
+  view.querySelectorAll('[name="jahr"]').forEach((r) => r.addEventListener('change', () => { st.jahr = Number(r.value); route(); }));
+  view.querySelector('#wb-neu').addEventListener('click', () => schulungSheet(ma, null, null));
+  view.querySelectorAll('[data-sch]').forEach((b) => b.addEventListener('click', () => {
+    const m = ma.find((x) => x.id === b.dataset.ma);
+    schulungSheet(ma, m, (m.schulungen || []).find((s) => s.id === b.dataset.sch));
+  }));
+  view.querySelector('#wb-budget').addEventListener('click', async () => {
+    const w = window.prompt(`Weiterbildungsbudget ${st.jahr} (€):`, budget ? String(budget).replace('.', ',') : '');
+    if (w === null) return;
+    const n = Number(String(w).replace(/\./g, '').replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0) { toast('Bitte eine Zahl eingeben.', 'fehler'); return; }
+    await speichereBetrieb({ weiterbildungBudget: { ...(betrieb.weiterbildungBudget || {}), [st.jahr]: Math.round(n * 100) / 100 } });
+    route();
+  });
+  view.querySelector('#wb-csv').addEventListener('click', () => plattform.speichere(new Blob([`\ufeff${weiterbildungCsv(ma, st.jahr)}`], { type: 'text/csv;charset=utf-8' }), `Weiterbildung_${st.jahr}.csv`));
+  view.querySelector('#wb-pdf').addEventListener('click', () => pdfSheet({
+    titel: 'Weiterbildungsplan', untertitel: String(st.jahr), kunde: null,
+    erzeuge: async () => (await import('./pdf.js')).tabellePdf({
+      betrieb, titel: `Weiterbildungsplan ${st.jahr}`, untertitel: `Kosten ${formatEuro(j.kosten)}${budget ? ` · Budget ${formatEuro(budget)}` : ''} · ${j.tage} Schulungstage`,
+      kopf: ['Mitarbeiter', 'Schulung', 'Anbieter', 'Termin', 'Tage', 'Kosten', 'Status'],
+      zeilen: ma.flatMap((m) => (m.schulungen || []).filter((s) => s.status !== 'wunsch' && s.status !== 'abgesagt' && String(s.von || s.erledigtAm || '').startsWith(`${st.jahr}-`)).map((s) => [m.name, s.titel, s.anbieter || '', s.von ? `${formatDatum(s.von)}${s.bis && s.bis !== s.von ? ` – ${formatDatum(s.bis)}` : ''}` : '', String(s.tage || ''), formatEuro((s.kosten || 0) + (s.reisekosten || 0)), SCHULUNG_STATUS[s.status]?.name || ''])),
+      spalten: { 4: { halign: 'right' }, 5: { halign: 'right' } }, hinweis: WEITERBILDUNG_HINWEIS, dateiname: `Weiterbildungsplan_${st.jahr}.pdf`,
+    }),
+  }));
+}
+
+function schulungSheet(ma, m, s) {
+  const x = s || { status: 'geplant' };
+  const aktiv = ma.filter((y) => !y.austrittsdatum || y.austrittsdatum >= heuteIso());
+  const sh = sheet(`<h3>🎓 ${s ? esc(s.titel) : 'Schulung planen'}</h3>
+    <form id="sch-f" class="stack">
+      ${m ? `<p class="mute" style="margin-top:-8px">${esc(m.name)}</p>` : `<label class="feld"><span>Mitarbeiter</span><select name="maId" required>${aktiv.map((y) => `<option value="${esc(y.id)}">${esc(y.name)}</option>`).join('')}</select></label>`}
+      <div class="reihe"><label class="feld"><span>Schulung</span><input name="titel" required maxlength="120" value="${esc(x.titel || '')}" placeholder="z. B. Wallbox-Fachkraft"></label><label class="feld"><span>Anbieter</span><input name="anbieter" maxlength="120" value="${esc(x.anbieter || '')}" placeholder="z. B. HWK, Hersteller"></label></div>
+      <label class="feld"><span>Nachweis bei den Qualifikationen als</span><select name="art"><option value="">Sonstiger Nachweis (Titel der Schulung)</option>${Object.entries(QUALI_ARTEN).filter(([k]) => k !== 'sonstiges').map(([k, q]) => `<option value="${k}" ${x.art === k ? 'selected' : ''}>${esc(q.titel)}</option>`).join('')}</select></label>
+      <div class="reihe"><label class="feld"><span>von</span><input type="date" name="von" value="${esc(x.von || '')}"></label><label class="feld"><span>bis</span><input type="date" name="bis" value="${esc(x.bis || '')}"></label></div>
+      <label class="feld"><span>Ort</span><input name="ort" maxlength="120" value="${esc(x.ort || '')}"></label>
+      <div class="reihe"><label class="feld"><span>Kursgebühr (€)</span><input name="kosten" inputmode="decimal" value="${x.kosten ? esc(String(x.kosten).replace('.', ',')) : ''}"></label><label class="feld"><span>Reise/Hotel (€)</span><input name="reisekosten" inputmode="decimal" value="${x.reisekosten ? esc(String(x.reisekosten).replace('.', ',')) : ''}"></label></div>
+      <div class="reihe"><label class="feld"><span>Status</span><select name="status">${Object.entries(SCHULUNG_STATUS).filter(([k]) => k !== 'erledigt' || x.status === 'erledigt').map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v.icon} ${esc(v.name)}</option>`).join('')}</select></label><label class="feld"><span>Gültig (Monate, 0 = unbefristet)</span><input name="gueltigMonate" type="number" min="0" max="120" value="${esc(String(x.gueltigMonate || ''))}"></label></div>
+      <label class="check"><input type="checkbox" name="freistellung" ${x.freistellung ? 'checked' : ''}> Bezahlte Freistellung (Arbeitszeit)</label>
+      <label class="feld"><span>Notiz</span><input name="notiz" maxlength="500" value="${esc(x.notiz || '')}"></label>
+      <button class="btn block" type="submit">Speichern</button>
+      ${s && s.status !== 'erledigt' && s.status !== 'wunsch' ? '<button type="button" class="btn sekundaer block" id="sch-fertig">🎓 Teilnahme bestätigen → Nachweis</button>' : ''}
+      ${s?.status === 'erledigt' ? `<p class="mute klein">✓ Teilgenommen am ${esc(formatDatum(s.erledigtAm))} – Nachweis bei den Qualifikationen.</p>` : ''}
+      ${s ? '<button type="button" class="btn gefahr block" id="sch-weg">Löschen</button>' : ''}
+      <p class="mute klein">${esc(WEITERBILDUNG_HINWEIS)}</p>
+    </form>`);
+  const speichere = async (fn) => {
+    const maId = m?.id || sh.querySelector('[name="maId"]').value;
+    const akt = await store.get('mitarbeiter', maId);
+    const neu = fn(akt);
+    await store.put('mitarbeiter', neu);
+    await spiegleUrlaub(neu);
+    return neu;
+  };
+  sh.querySelector('#sch-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const neuS = schulungAusEingabe({ ...d, freistellung: !!d.freistellung }, { alt: s, id: uid() });
+      await speichere((akt) => ({ ...akt, schulungen: [...(akt.schulungen || []).filter((y) => y.id !== neuS.id), neuS].slice(-100) }));
+      schliesseSheet(); toast('Gespeichert', 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  sh.querySelector('#sch-fertig')?.addEventListener('click', async () => {
+    const datum = window.prompt('Teilgenommen am (JJJJ-MM-TT):', s.bis || s.von || heuteIso());
+    if (!datum) return;
+    try {
+      await speichere((akt) => schulungAbschliessen(akt, s.id, { datum, idFn: uid }));
+      schliesseSheet(); toast('Nachweis eingetragen', 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  sh.querySelector('#sch-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Schulung löschen?', { ja: 'Löschen' }))) return;
+    await speichere((akt) => ({ ...akt, schulungen: (akt.schulungen || []).filter((y) => y.id !== s.id) }));
+    schliesseSheet(); route({ scroll: window.scrollY });
   });
 }
