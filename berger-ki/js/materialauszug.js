@@ -5,6 +5,7 @@
 // Reine Logik (tests/materialauszug.test.mjs).
 import { VARIANTEN, artVon } from './logik.js';
 import { bestellStatus } from './bestellungen.js';
+import { artikelFuerMaterial, angeboteZuEan } from './datanorm.js';
 
 const rund = (n) => Math.round(n * 1000) / 1000;
 const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').replace(/,/g, '.').trim();
@@ -60,10 +61,14 @@ export function materialAuszug(projekte = [], { inventar = [], bestellungen = []
       z.projekte.push({ projektId: p.id, posId: id, titel: p.titel || p.ergebnis?.betreff || 'Projekt', menge });
     }
   }
+  // Runde 18/19: Reservierungen anderer Aufträge sind nicht frei, eigene schon
+  const imAuszug = new Set(projekte.map((p) => p.id));
+  const fremdReserviert = (a) => (a.reservierungen || []).filter((r) => !imAuszug.has(r.projektId)).reduce((n, r) => n + (Number(r.menge) || 0), 0);
   return [...zeilen.values()].map((z) => {
     const a = lagerTreffer(inventar, z);
-    const lager = a ? rund(Math.max(0, Number(a.bestand) || 0)) : 0;
-    return { ...z, lagerId: a?.id || '', lager, fehlt: rund(Math.max(0, z.menge - lager)) };
+    const reserviert = a ? rund(fremdReserviert(a)) : 0;
+    const lager = a ? rund(Math.max(0, (Number(a.bestand) || 0) - reserviert)) : 0;
+    return { ...z, lagerId: a?.id || '', lager, reserviert, fehlt: rund(Math.max(0, z.menge - lager)) };
   }).sort((a, b) => (a.lieferant || 'zzz').localeCompare(b.lieferant || 'zzz', 'de') || a.bezeichnung.localeCompare(b.bezeichnung, 'de'));
 }
 
@@ -80,4 +85,50 @@ export function auszugBestellgruppen(zeilen = [], { auswahl = null } = {}) {
     });
   }
   return [...gruppen.values()].sort((a, b) => (a.lieferantId ? 0 : 1) - (b.lieferantId ? 0 : 1) || a.lieferant.localeCompare(b.lieferant, 'de'));
+}
+
+/**
+ * Runde 19 – Sammelbestellung zum besten Preis: je Zeile mit Artikelnummer den
+ * günstigsten Großhändler mit gleicher EAN aus den Katalogen wählen. Liefert
+ * die Zeilen (umgestellt) und die Ersparnis auf die Fehlmengen.
+ */
+export function auszugGuenstigster(zeilen = [], index = []) {
+  let vorher = 0;
+  let nachher = 0;
+  let umgestellt = 0;
+  const neu = zeilen.map((z) => {
+    if (!z.artikelnummer || !(z.fehlt > 0)) return z;
+    const akt = artikelFuerMaterial(index, { artikelNr: z.artikelnummer, lieferantId: z.lieferantId, lieferant: z.lieferant });
+    if (!akt?.ean) return z;
+    const best = angeboteZuEan(index, akt.ean)[0];
+    if (!best) return z;
+    vorher += (akt.ek || z.ek || 0) * z.fehlt;
+    nachher += best.ek * z.fehlt;
+    if (best.lieferantId === akt.lieferantId || !(best.ek < akt.ek)) return { ...z, ek: z.ek ?? akt.ek };
+    umgestellt += 1;
+    return { ...z, lieferantId: best.lieferantId, lieferant: best.lieferant, artikelnummer: best.nr, ek: best.ek, vorher: { lieferant: z.lieferant, ek: akt.ek } };
+  });
+  const r = (n) => Math.round(n * 100) / 100;
+  return { zeilen: neu, umgestellt, vorher: r(vorher), nachher: r(nachher), ersparnis: r(vorher - nachher) };
+}
+
+/**
+ * Gelieferte Menge einer Sammelbestellungs-Position auf die Aufträge verteilen
+ * (in der Reihenfolge der Quellen, höchstens die Menge im jeweiligen Auftrag).
+ * projekte: Map id → Projekt. Ergebnis: [{ projektId, projektName, menge }].
+ */
+export function quellenAufteilung(menge, quellen = [], projekte = new Map()) {
+  let rest = Number(menge) || 0;
+  const out = [];
+  for (const q of quellen) {
+    if (!(rest > 0)) break;
+    const p = projekte.get(q.projektId);
+    if (!p) continue;
+    const pos = (p.ergebnis?.positionen || []).find((x, i) => (x.id || `i${i}`) === q.posId);
+    const m = Math.min(rest, Number(pos?.menge) || rest);
+    if (!(m > 0)) continue;
+    out.push({ projektId: p.id, projektName: p.titel || p.ergebnis?.betreff || 'Projekt', menge: rund(m) });
+    rest = rund(rest - m);
+  }
+  return out;
 }
