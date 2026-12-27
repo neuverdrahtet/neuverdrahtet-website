@@ -1715,3 +1715,23 @@ html.dunkel .kf-quelle { background: rgba(27, 32, 30, .85); color: var(--mute); 
 .ref-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-top: 10px; }
 .ref-karte { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 10px; background: var(--karte, #fff); box-shadow: 0 1px 3px rgba(0, 0, 0, .08); color: inherit; text-decoration: none; }
 .ref-karte img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; }
+
+/* Runde 14: Freigabe, Reparatur, Inventur, Bonus, Jahresübergabe */
+.fg-block { padding: 12px; margin: 0 0 12px; border-left: 4px solid var(--warn, #d97706); }
+.fg-block.fg-freigegeben { border-left-color: var(--ok, #16a34a); }
+.fg-block.fg-abgelehnt, .fg-block.fg-veraltet { border-left-color: var(--rot, #dc2626); }
+.rep-karte { padding: 12px; }
+.rep-schritte { display: flex; flex-wrap: wrap; gap: 6px; }
+.rep-schritt { font-size: 12.5px; padding: 3px 8px; border-radius: 99px; background: var(--linie); color: var(--mute); }
+.rep-schritt.an { background: color-mix(in srgb, var(--akzent) 18%, transparent); color: var(--text); }
+.rep-schritt.jetzt { background: var(--akzent); color: #fff; font-weight: 600; }
+.io-zeile { align-items: center; gap: 10px; }
+.io-menge { width: 92px; flex: none; text-align: right; }
+.io-menge.gezaehlt { border-color: var(--ok, #16a34a); background: color-mix(in srgb, var(--ok, #16a34a) 8%, transparent); }
+.bo-kopf { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.bo-kopf span { color: var(--mute); font-size: 13px; }
+.bo-balken { position: relative; height: 10px; border-radius: 99px; background: var(--linie); margin: 10px 0 2px; overflow: visible; }
+.bo-balken span { display: block; height: 100%; border-radius: 99px; background: var(--akzent); }
+.bo-balken i { position: absolute; top: -3px; width: 2px; height: 16px; background: var(--text); opacity: .55; }
+.ju-detail { font-size: 12px; }
+.ju-fehlt .zeile-titel { color: var(--rot, #dc2626); }

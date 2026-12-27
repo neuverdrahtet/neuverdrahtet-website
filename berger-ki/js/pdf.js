@@ -1637,7 +1637,7 @@ export async function geraetepruefungPdf({ projekt, gp, betrieb, kunde }) {
     margin: { left: RAND, right: RAND, bottom: 28 },
     head: [['Nr.', 'Gerät', 'Standort', 'SK', 'Sicht', 'RPE Ω', 'Riso MΩ', 'IPE mA', 'IB mA', 'Funkt.', 'Ergebnis', 'Nächste']],
     body: z.geraete.map(({ g, b }) => [
-      g.nr || '', [g.bezeichnung, [g.hersteller, g.typ].filter(Boolean).join(' '), g.seriennr ? `SN ${g.seriennr}` : '', g.bemerkung].filter(Boolean).join('\n'),
+      g.nr || '', [g.bezeichnung, [g.hersteller, g.typ].filter(Boolean).join(' '), g.seriennr ? `SN ${g.seriennr}` : '', g.plakette ? `Plakette ${g.plakette}` : '', g.bemerkung].filter(Boolean).join('\n'),
       g.standort || '', g.schutzklasse || '', kurz[g.sicht] || '', g.rpe || '', g.riso || '', g.ipe || '', g.ib || '', kurz[g.funktion] || '',
       { content: ST[b.status].content, styles: ST[b.status].styles || {} },
       b.status === 'ok' ? formatDatum(naechsteFuerGeraet(g, gp.datum)) : '',
@@ -3082,4 +3082,90 @@ export async function referenzenPdf({ betrieb, eintraege = [] }) {
   fusszeile(doc, betrieb, RAND, grau);
   seitenzahlen(doc, RAND, grau);
   return { blob: await fertig(doc, betrieb), dateiname: 'Referenzen.pdf' };
+}
+
+/**
+ * Einfache Liste als Tabelle mit Briefkopf (Zählliste, Inventurliste,
+ * Checkliste, Weiterbildungsplan …). zeilen: Arrays von Texten.
+ * fuss: Zeilen unter der Tabelle; unterschrift: Linien für Unterschriften.
+ */
+export async function tabellePdf({ betrieb, titel, untertitel = '', kopf, zeilen = [], spalten = {}, fuss = [], unterschrift = [], dateiname = 'Liste.pdf', hinweis = '' }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  doc.setFont('helvetica', 'bold').setFontSize(15).setTextColor(...dunkel).text(String(titel), RAND, 58);
+  if (untertitel) doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(...grau).text(doc.splitTextToSize(String(untertitel), BREITE).slice(0, 2), RAND, 64);
+  doc.autoTable({
+    startY: untertitel ? 72 : 64,
+    margin: { left: RAND, right: RAND, top: 20, bottom: 22 },
+    head: [kopf],
+    body: zeilen.length ? zeilen : [[{ content: 'Keine Einträge.', colSpan: kopf.length }]],
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 1.6, valign: 'top', overflow: 'linebreak', lineColor: [229, 231, 235] },
+    headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+    columnStyles: spalten,
+    didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+  });
+  let y = doc.lastAutoTable.finalY + 8;
+  if (fuss.length) {
+    if (y > 250) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 24; }
+    doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(0);
+    for (const z of fuss) {
+      const t = doc.splitTextToSize(String(z), BREITE);
+      doc.text(t, RAND, y);
+      y += t.length * 5 + 1;
+    }
+  }
+  if (unterschrift.length) {
+    if (y > 245) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 30; }
+    y += 14;
+    const breite = (BREITE - 10) / 2;
+    unterschrift.slice(0, 2).forEach((wer, i) => {
+      const x = RAND + i * (breite + 10);
+      doc.setDrawColor(...grau).line(x, y, x + breite, y);
+      doc.setFontSize(8).setTextColor(...grau).text(String(wer), x, y + 4);
+    });
+  }
+  if (hinweis) doc.setFontSize(7.5).setTextColor(...grau).text(doc.splitTextToSize(String(hinweis), BREITE).slice(0, 2), RAND, 280);
+  seitenzahlen(doc, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname };
+}
+
+/** Annahmeschein einer Reparatur mit Unterschrift des Kunden (und Abholung). */
+export async function annahmescheinPdf({ projekt: p, betrieb, kunde }) {
+  const r = p.reparatur;
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  anschriftUndInfo(doc, { betrieb, kunde, info: [['Auftrag', r.nr], ['Angenommen', formatDatum(r.angenommenAm)], ...(r.fertigBis ? [['Fertig bis ca.', formatDatum(r.fertigBis)]] : [])], RAND, grau });
+  let y = 106;
+  doc.setFont('helvetica', 'bold').setFontSize(15).setTextColor(...dunkel).text('Annahmeschein Reparatur', RAND, y);
+  y += 9;
+  const feld = (k, v) => {
+    if (!v) return;
+    const t = doc.splitTextToSize(String(v), BREITE - 42);
+    doc.setFont('helvetica', 'bold').setFontSize(9.5).setTextColor(...dunkel).text(k, RAND, y);
+    doc.setFont('helvetica', 'normal').setTextColor(0).text(t, RAND + 42, y);
+    y += Math.max(6, t.length * 4.8 + 1.5);
+  };
+  feld('Gerät', [r.geraet, r.hersteller].filter(Boolean).join(' · '));
+  feld('Serien-Nr.', r.seriennr);
+  feld('Fehler laut Kunde', r.fehler);
+  feld('Zubehör', r.zubehoer || 'ohne Zubehör');
+  feld('Zustand', r.zustand);
+  feld('Kostengrenze', r.kostengrenze ? `Reparatur bis ${r.kostengrenze.toLocaleString('de-DE', { minimumFractionDigits: 2 })} € (brutto) ohne Rückfrage; darüber rufen wir vorher an.` : 'Keine – vor der Reparatur erhalten Sie einen Kostenvoranschlag.');
+  if (r.kva) feld('Kostenvoranschlag', 'Gewünscht – Reparatur erst nach Freigabe.');
+  y += 4;
+  doc.setFontSize(8.5).setTextColor(...grau).text(doc.splitTextToSize(betrieb.reparaturBedingungen || 'Bitte bringen Sie diesen Schein zur Abholung mit. Für Daten auf dem Gerät übernehmen wir keine Haftung. Nicht abgeholte Geräte lagern wir bis zu drei Monate.', BREITE), RAND, y);
+  y += 16;
+  const breite = (BREITE - 10) / 2;
+  [[r.unterschrift, `Kunde bei Annahme${r.unterschrift?.name ? `: ${r.unterschrift.name}` : ''}`], [r.abholUnterschrift, r.abgeholtAm ? `Abgeholt am ${formatDatum(r.abgeholtAm)}${r.abholUnterschrift?.name ? `: ${r.abholUnterschrift.name}` : ''}` : 'Abholung (Datum, Unterschrift)']].forEach(([u, wer], i) => {
+    const x = RAND + i * (breite + 10);
+    if (u?.bild && bildFormat(u.bild)) { try { doc.addImage(u.bild, bildFormat(u.bild), x, y, 50, 18); } catch { /* defekt */ } }
+    doc.setDrawColor(...grau).line(x, y + 20, x + breite, y + 20);
+    doc.setFontSize(8).setTextColor(...grau).text(wer, x, y + 24);
+  });
+  fusszeile(doc, betrieb, RAND, grau);
+  seitenzahlen(doc, RAND, grau);
+  return { blob: await fertig(doc, betrieb), dateiname: `Annahmeschein_${dateiTeil(r.nr || 'Reparatur')}.pdf` };
 }

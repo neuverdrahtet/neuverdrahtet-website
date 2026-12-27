@@ -114,7 +114,7 @@ export function neuesGeraet(vorlage = {}, idFn = neueId) {
     typ: vorlage.typ || '', seriennr: vorlage.seriennr || '', standort: vorlage.standort || '',
     schutzklasse: vorlage.schutzklasse || 'I', laenge: vorlage.laenge || '', heizKw: vorlage.heizKw || '',
     intervall: vorlage.intervall || 12,
-    sicht: '', rpe: '', riso: '', ipe: '', ib: '', funktion: '', urteil: '', bemerkung: '',
+    sicht: '', rpe: '', riso: '', ipe: '', ib: '', funktion: '', urteil: '', bemerkung: '', plakette: '',
   };
 }
 
