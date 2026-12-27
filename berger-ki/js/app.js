@@ -1620,11 +1620,13 @@ async function renderProjekte(modus = startModus) {
       }
     }
     // Runde 17: Büro-Routinen, Fehlzeiten (BEM / 6 Wochen)
+    const spaeteAufgaben = [];
     if (!mitarbeiterModus) {
       try {
-        for (const r of faelligeRoutinen(betrieb.routinen || {}, heuteIso(), await routinenKontext()).filter((x) => x.art === 'monat' || x.ueberfaellig || heuteIso() <= plusTageIso(x.ab, 20))) {
-          aufgaben.push({ art: 'routine', projekt: { id: '' }, titel: `${r.titel} ${r.text}: ${r.fertig} von ${r.gesamt} erledigt`, sub: r.ueberfaellig ? `Ziel war der ${formatDatum(r.frist)}` : `bis ${formatDatum(r.frist)}`, kopf: 'Finanzen', href: '#/routinen', warn: r.ueberfaellig });
-        }
+        const rf = faelligeRoutinen(betrieb.routinen || {}, heuteIso(), await routinenKontext()).filter((x) => x.art === 'monat' || x.ueberfaellig || heuteIso() <= plusTageIso(x.ab, 20));
+        const r = rf[0];
+        if (rf.length === 1) spaeteAufgaben.push({ art: 'routine', projekt: { id: '' }, titel: `${r.titel} ${r.text}: ${r.fertig} von ${r.gesamt} erledigt`, sub: r.ueberfaellig ? `Ziel war der ${formatDatum(r.frist)}` : `bis ${formatDatum(r.frist)}`, kopf: 'Finanzen', href: '#/routinen', warn: r.ueberfaellig });
+        else if (rf.length > 1) spaeteAufgaben.push({ art: 'routine', projekt: { id: '' }, titel: `${rf.length} Büro-Routinen offen`, sub: rf.map((x) => `${x.titel} ${x.text}`).join(', '), kopf: 'Finanzen', href: '#/routinen', warn: rf.some((x) => x.ueberfaellig) });
       } catch { /* ohne Routinen */ }
       try {
         const fz = fehlzeiten(await alleMitarbeiterR16(), { jahr: Number(heuteIso().slice(0, 4)), land: betrieb.bundesland || 'NW', heute: heuteIso() });
@@ -1681,6 +1683,7 @@ async function renderProjekte(modus = startModus) {
     for (const x of stilleProjekte(projekte, heuteIso(), 30).slice(0, 5)) {
       aufgaben.push({ art: 'still', projekt: x.projekt, titel: `Seit ${x.tage} Tagen still`, sub: STATUS[x.projekt.status] || '' });
     }
+    aufgaben.push(...spaeteAufgaben);
   }
   if (heuteModus) for (let i = aufgaben.length - 1; i >= 0; i--) if (aufgaben[i].art === 'termin') aufgaben.splice(i, 1);
   const ueberfaelligIds = new Set(aufgaben.filter((a) => a.art === 'mahnen').map((a) => a.projekt.id));
