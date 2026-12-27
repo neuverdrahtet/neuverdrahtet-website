@@ -20,6 +20,7 @@ import { belegSprache, datumEn, euroEn, mengeEn, einheitEn, ART_TITEL_EN, posTex
 import { zeitachse, kw } from './bauzeitenplan.js';
 import { zeitpunkt } from './fahrtenbuch.js';
 import { briefpapierEinstellung, mitBriefpapier } from './briefpapier.js';
+import { gueltigePakete, paketeMitSummen, paketAusWahl } from './pakete.js';
 
 function ladeSkript(src) {
   return new Promise((resolve, reject) => {
@@ -512,6 +513,36 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
       y += 2;
       zeichneZeilen([[steuer.kleinunternehmer || steuer.steuerart === '13b' ? tt('Beauftragt (mit Wahl, netto)', 'Ordered (with selection, net)') : tt('Beauftragt (mit Wahl)', 'Ordered (with selection)'), fE(steuer.kleinunternehmer || steuer.steuerart === '13b' ? sw.netto : sw.brutto)]]);
     } catch { /* widersprüchliche Wahl: nur Grundangebot zeigen */ }
+  }
+  // Gut/Besser/Best-Pakete: Gegenüberstellung im Angebot (bzw. gewähltes Paket nach der Unterschrift)
+  const pdfPakete = mitVarianten && !en ? gueltigePakete(positionen, projekt.pakete) : [];
+  if (pdfPakete.length) {
+    const gewaehlt = a.unterschrift ? paketAusWahl(wahlAngebot, pdfPakete) : null;
+    if (gewaehlt) {
+      y += 2;
+      doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(...grau).text(`Beauftragtes Paket: ${gewaehlt.name}`, 110, y);
+      y += 5;
+    } else {
+      const ps = paketeMitSummen(positionen, pdfPakete, steuer).filter((x) => x.summen);
+      const netto = steuer.kleinunternehmer || steuer.steuerart === '13b';
+      const hoehe = 12 + ps.length * 9;
+      if (y + hoehe > 262) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = OBEN; }
+      y += 4;
+      doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...dunkel).text('Ihre Paket-Auswahl', RAND, y);
+      y += 5;
+      const breite = (BREITE - (ps.length - 1) * 4) / ps.length;
+      ps.forEach((x, i) => {
+        const left = RAND + i * (breite + 4);
+        doc.setDrawColor(...(x.id === 'besser' ? dunkel : [210, 210, 210])).setLineWidth(x.id === 'besser' ? 0.6 : 0.3).roundedRect(left, y, breite, 22, 2, 2);
+        doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(0).text(x.name, left + 3, y + 5.5);
+        doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(...dunkel).text(fE(netto ? x.summen.netto : x.summen.brutto), left + breite - 3, y + 5.5, { align: 'right' });
+        if (x.text) doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(...grau).text(doc.splitTextToSize(x.text, breite - 6).slice(0, 3), left + 3, y + 10.5);
+      });
+      doc.setLineWidth(0.2);
+      y += 26;
+      doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(...grau).text(`Beträge ${netto ? 'netto' : 'inkl. MwSt.'}. Das Paket wählen Sie bei der Auftragserteilung – online über den Angebotslink oder auf dem Auftrag.`, RAND, y, { maxWidth: BREITE });
+      y += 6;
+    }
   }
   if (abzugZeilen.length) {
     if (y > 245) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = OBEN; }
