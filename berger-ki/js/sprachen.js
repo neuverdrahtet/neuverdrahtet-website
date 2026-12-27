@@ -1052,6 +1052,10 @@ const ZEILEN = [
   ['Wochenzettel ans Büro geschickt', 'Timesheet sent to the office', 'Karta tygodniowa wysłana do biura', 'Pontaj trimis la birou', 'Haftalık çizelge ofise gönderildi', 'Табель отправлен в офис', 'Табель надіслано в офіс', 'Tjedni list poslan u ured'],
   ['Wochenzettel KW {kw} bitte bestätigen', 'Please confirm timesheet for week {kw}', 'Potwierdź kartę tygodniową tydz. {kw}', 'Te rog confirmă pontajul săpt. {kw}', 'Lütfen {kw}. hafta çizelgesini onayla', 'Подтверди табель за неделю {kw}', 'Підтверди табель за тиждень {kw}', 'Molim potvrdi tjedni list za tjedan {kw}'],
   ['Betriebsurlaub: {von} – {bis}', 'Company holiday: {von} – {bis}', 'Urlop firmowy: {von} – {bis}', 'Concediu colectiv: {von} – {bis}', 'Şirket tatili: {von} – {bis}', 'Отпуск фирмы: {von} – {bis}', 'Відпустка фірми: {von} – {bis}', 'Kolektivni godišnji: {von} – {bis}'],
+  ['Fortschritt melden', 'Report progress', 'Zgłoś postęp', 'Raportează progresul', 'İlerleme bildir', 'Сообщить о ходе работ', 'Повідомити про хід робіт', 'Prijavi napredak'],
+  ['Wie weit ist die Baustelle? (%)', 'How far along is the site? (%)', 'Na jakim etapie jest budowa? (%)', 'Cât de avansat e șantierul? (%)', 'Şantiye ne kadar ilerledi? (%)', 'Насколько готов объект? (%)', 'Наскільки готовий об\'єкт? (%)', 'Koliko je gradilište gotovo? (%)'],
+  ['Was ist fertig? (optional)', 'What is finished? (optional)', 'Co jest gotowe? (opcjonalnie)', 'Ce e gata? (opțional)', 'Ne bitti? (isteğe bağlı)', 'Что готово? (необязательно)', 'Що готово? (необов\'язково)', 'Što je gotovo? (neobavezno)'],
+  ['Bitte den Fortschritt in Prozent angeben.', 'Please enter the progress in percent.', 'Podaj postęp w procentach.', 'Te rog indică progresul în procente.', 'Lütfen ilerlemeyi yüzde olarak gir.', 'Укажи ход работ в процентах.', 'Вкажи хід робіт у відсотках.', 'Molim unesi napredak u postocima.'],
 ];
 
 export const SPRACH_CODES = ['en', 'pl', 'ro', 'tr', 'ru', 'uk', 'hr'];

@@ -109,6 +109,13 @@ import { istReservierbar, reservierungAusEingabe, konflikte, reservieren, storni
 import { BV_ARTEN, BV_NAME, BV_ICON, BV_INTERVALL_NAME, BV_HINWEIS, plusMonate as plusMonateBv, bvAusEingabe, bvTitel, aktuellesEnde, bvFristen, bvUebersicht, bvFesteKosten, versicherungFuerSchaden, kuendigungText } from './betriebsvertraege.js';
 import { INVENTUR_HINWEIS, neueInventur, zaehlListe, zaehlen, inventurStand, inventurAbschliessen, inventurCsv, inventurZumJahr, inventurSpiegel, inventurAusMeldung } from './inventur.js';
 import { zipStore } from './zip.js';
+import { MORAL_AMPEL, kundenMoral, zahlungsmoralListe, anzahlungVorschlag } from './zahlungsmoral.js';
+import { anfragePositionen, preisanfrageNeu, preisanfrageMail, alsGesendet, antwortErfassen, preisanfrageVergleich, preiseUebernehmen, ANFRAGE_STATUS } from './preisanfrage.js';
+import { KAL_ARTEN, MB_QUALIS, MB_HINWEIS, urlaubskalender, mbRegel, regelAktiv, besetzungsLuecken, antragsLuecken, lueckenText } from './urlaubskalender.js';
+import { BWA_HINWEIS, KOSTENARTEN, fixkosten, bwa, bwaVergleich, bwaCsv } from './bwa.js';
+import { FZ_KOSTEN, fahrzeugFix, fahrzeugVergleich, kmSatzVorschlag } from './fahrzeugkosten.js';
+import { leistungsstand, standSpeichern, alleAuf, abschlagPruefen, abschlagText, aufstellung, letzterFortschritt } from './leistungsstand.js';
+import { FN_HINWEIS, FN_ARTEN, FN_MAPPEN, fnTitel, firmennachweis, fnStatus, aktuelleNachweise, fnWarnungen, mappeInhalt, mappeDateiname, mappeLiesmich } from './firmennachweise.js';
 import { UEBERGABE_HINWEIS, PUNKT_STATUS, jahresCheck, offenePostenCsv, rechnungenCsv as jahresRechnungenCsv, vertraegeCsv, uebergabeText } from './jahresuebergabe.js';
 import { geraetePositionen, geraeteDesKunden } from './geraetevorort.js';
 import { BONUS_HINWEIS, staffelAusEingabe, bonusUebersicht, bonusErinnerungen, bonusAnforderungText, einkaufsvolumen, bonusStand } from './bonus.js';
@@ -541,6 +548,11 @@ function route({ scroll = 0 } = {}) {
     wochenzettel: [renderWochenzettel, 'mitarbeiter'],
     betriebsurlaub: [renderBetriebsurlaub, 'mitarbeiter'],
     rueckgewinnung: [renderRueckgewinnung, ''],
+    zahlungsmoral: [renderZahlungsmoral, ''],
+    urlaubskalender: [renderUrlaubskalender, 'mitarbeiter'],
+    bwa: [renderBwa, ''],
+    fahrzeugkosten: [renderFahrzeugkosten, ''],
+    firmennachweise: [renderFirmennachweise, ''],
     ids: [renderIdsRueckweg, ''],
   };
   let render;
@@ -1034,6 +1046,7 @@ function menue() {
       { route: 'referenzen', icon: '🖼', titel: 'Referenzen & Fotofreigabe', kurz: 'Referenzen', sub: 'Vorher/Nachher-Fotos mit Einwilligung des Kunden, Referenzliste als PDF' },
       { route: 'zufriedenheit', icon: '⭐', titel: 'Kundenzufriedenheit', kurz: 'Zufriedenheit', sub: 'Umfragen nach dem Auftrag: Sterne je Monat und Monteur, Kritik' },
       { route: 'rueckgewinnung', icon: '📞', titel: 'Kunden zurückgewinnen', kurz: 'Rückgewinnung', sub: 'Kunden ohne Auftrag seit Langem nach Umsatz und Anlagenalter, Anlass mit Mailvorschlag, Werbe-Einwilligung beachtet' },
+      !mitarbeiterModus && { route: 'zahlungsmoral', icon: '💳', titel: 'Zahlungsmoral', sub: 'Wie schnell zahlen deine Kunden? Ampel je Kunde, schlechteste Zahler, Anzahlung vorschlagen' },
     ] },
     { id: 'belege', icon: '🧾', titel: 'Angebote & Rechnungen', eintraege: [
       { route: 'angebote', icon: '📄', titel: 'Angebote', sub: 'Entwürfe, versendet, angenommen, abgelehnt – mit Summen', zaehler: 'angebote' },
@@ -1078,9 +1091,11 @@ function menue() {
       { route: 'weiterbildung', icon: '🎓', titel: 'Weiterbildungsplan', kurz: 'Weiterbildung', sub: 'Schulungen je Mitarbeiter mit Termin, Kosten, Budget – Nachweis landet bei den Qualifikationen' },
       !mitarbeiterModus && { route: 'wochenzettel', icon: '✍️', titel: 'Wochenzettel', sub: 'Mitarbeiter bestätigen ihre Wochenstunden mit Unterschrift – wer ist offen, was wurde danach geändert' },
       !mitarbeiterModus && { route: 'betriebsurlaub', icon: '🏖', titel: 'Betriebsurlaub & Brückentage', kurz: 'Betriebsurlaub', sub: 'Betriebsferien planen, Urlaub bei allen eintragen, Kundentexte, Brückentag-Vorschläge' },
+      !mitarbeiterModus && { route: 'urlaubskalender', icon: '👥', titel: 'Urlaubskalender & Mindestbesetzung', kurz: 'Urlaubskalender', sub: 'Wer fehlt wann? Monatsübersicht aller Mitarbeiter, Warnung bei zu wenig Leuten oder ohne Fachkraft' },
       { route: 'gespraeche', icon: '🗣', titel: 'Mitarbeitergespräche', kurz: 'Gespräche', sub: 'Jahres- und Probezeitgespräch mit Leitfaden, Vorbereitung in der App, Protokoll' },
       { route: 'arbeitsschutz', icon: '🦺', titel: 'Arbeitsschutz', sub: 'Unterweisungen mit Unterschrift, Nachweise, Gefährdungsbeurteilung' },
       { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
+      !mitarbeiterModus && { route: 'fahrzeugkosten', icon: '🚐', titel: 'Fahrzeugkosten je km', kurz: 'Fahrzeugkosten', sub: 'Belege je Fahrzeug durch Fahrtenbuch-km, Fahrzeuge vergleichen, km-Satz in den Bausteinrechner' },
     ] },
     { id: 'finanzen', icon: '💶', titel: 'Finanzen', eintraege: [
       { route: 'eingang', icon: '🧾', titel: 'Eingangsrechnungen', sub: 'Lieferantenrechnungen per Foto oder PDF mit KI erfassen, Projekten zuordnen' },
@@ -1093,6 +1108,7 @@ function menue() {
       { route: 'betriebsvertraege', icon: '📑', titel: 'Verträge & Versicherungen', kurz: 'Betriebsverträge', sub: 'Beiträge, Laufzeiten, Kündigungsfristen mit Erinnerung, Fixkosten' },
       { route: 'wochenbericht', icon: '📰', titel: 'Wochenbericht', sub: 'Die letzte Woche auf einen Blick: Umsatz, Eingang, Angebote, offene Rechnungen, Stunden' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, Angebotsquote, Anfragen nach Herkunft, Kalkulation vs. Ist' },
+      !mitarbeiterModus && { route: 'bwa', icon: '📈', titel: 'Einnahmen & Ausgaben', kurz: 'Monatsauswertung', sub: 'BWA light: Umsatz, Kosten nach Kostenarten, Ergebnis je Monat, Vorjahresvergleich, PDF/CSV' },
       { route: 'jahresuebergabe', icon: '🗂', titel: 'Jahresübergabe an den Steuerberater', kurz: 'Jahresübergabe', sub: 'Checkliste fürs Geschäftsjahr, Lücken finden, alles als ein Paket (ZIP)' },
       { route: 'datev', icon: '📤', titel: 'DATEV-Export', sub: 'Ausgangs- und Eingangsrechnungen als Buchungsstapel fürs Steuerbüro' },
       { route: 'automatik', icon: '✉️', titel: 'Automatik: Versand & Buchhaltung', kurz: 'Automatik', sub: `Rechnungen automatisch per E-Mail senden${lexware.verfuegbar ? ' und in Lexware buchen' : ''}, Angebote nachfassen` },
@@ -1104,6 +1120,7 @@ function menue() {
       { route: 'abgelehnt', icon: '✕', titel: 'Abgelehnte Angebote', kurz: 'Abgelehnt', sub: 'Getrennt von den laufenden Projekten, jederzeit wieder aufnehmbar' },
       { route: 'protokollvorlagen', icon: '📋', titel: 'Protokolle & Formulare', kurz: 'Protokollvorlagen', sub: 'Eigene Protokolle mit Prüfpunkten, Feldern und Tabellen' },
       { route: 'gobd', icon: '📘', titel: 'GoBD-Verfahrensdokumentation', kurz: 'GoBD-Dokumentation', sub: 'Für Finanzamt und Steuerbüro als PDF' },
+      !mitarbeiterModus && { route: 'firmennachweise', icon: '📁', titel: 'Firmennachweise & Ausschreibungsmappe', kurz: 'Firmennachweise', sub: 'Freistellung, Unbedenklichkeit, Haftpflicht mit Ablaufdatum – Mappe als ZIP' },
     ] },
     { id: 'einstellungen', icon: '⚙', titel: 'Einstellungen', eintraege: [
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
@@ -1574,6 +1591,19 @@ async function renderProjekte(modus = startModus) {
         if (wz.length) aufgaben.push({ art: 'wochenzettel', projekt: { id: '' }, titel: `Wochenzettel offen: ${wz.length} Mitarbeiter`, sub: wz.slice(0, 4).map((x) => x.m.name).join(', '), kopf: 'Team', href: '#/wochenzettel' });
       } catch { /* ohne Wochenzettel */ }
     }
+    // Runde 16: Firmennachweise, Preisanfragen, Leistungsstand, Mindestbesetzung
+    if (!mitarbeiterModus) {
+      for (const w of fnWarnungen(betrieb.firmennachweise || [], heuteIso()).slice(0, 3)) aufgaben.push({ art: 'firmennachweis', projekt: { id: '' }, titel: `${fnTitel(w.n)} ${w.status === 'abgelaufen' ? 'abgelaufen' : 'läuft ab'}`, sub: `gültig bis ${formatDatum(w.n.gueltigBis)} – neue Bescheinigung anfordern`, kopf: 'Ablage', href: '#/firmennachweise', warn: w.status === 'abgelaufen' });
+      for (const p of projekte.filter((x) => !x.rechnung && (x.preisanfragen || []).some((a) => ['offen', 'teilweise'].includes(a.status) && a.frist && a.frist < heuteIso())).slice(0, 3)) aufgaben.push({ art: 'preisanfrage', projekt: p, titel: `Preisanfrage nachhaken: ${anzeigeTitel(p)}`, sub: 'Antwortfrist vorbei – Antworten eintragen oder erinnern' });
+      for (const p of projekte.filter((x) => !x.rechnung && letzterFortschritt(x) && String(letzterFortschritt(x).am) > String(x.leistungsstand?.datum || '') && String(letzterFortschritt(x).am).slice(0, 10) >= plusTageIso(heuteIso(), -14)).slice(0, 3)) aufgaben.push({ art: 'fortschritt', projekt: p, titel: `Fortschritt ${formatMenge(letzterFortschritt(p).prozent)} %: ${anzeigeTitel(p)}`, sub: `${letzterFortschritt(p).von || 'Monteur'} meldet – Abschlag nach Leistungsstand?` });
+      const mb = mbRegel(betrieb.mindestbesetzung || {});
+      if (regelAktiv(mb)) {
+        try {
+          const l = besetzungsLuecken(await alleMitarbeiterR16(), mb, { von: heuteIso(), bis: plusTageIso(heuteIso(), 14), land: betrieb.bundesland || 'NW', betriebsurlaub: betrieb.betriebsurlaub || [] });
+          if (l.length) aufgaben.push({ art: 'besetzung', projekt: { id: '' }, titel: 'Mindestbesetzung in den nächsten 2 Wochen unterschritten', sub: lueckenText(l, 3), kopf: 'Team', href: '#/urlaubskalender', warn: true });
+        } catch { /* ohne Mindestbesetzung */ }
+      }
+    }
     const buBald = naechsterBetriebsurlaub(betrieb.betriebsurlaub || [], heuteIso());
     if (buBald && buBald.von > heuteIso() && buBald.von <= plusTageIso(heuteIso(), 21)) aufgaben.push({ art: 'betriebsurlaub', projekt: { id: '' }, titel: `${buBald.titel || 'Betriebsurlaub'} ab ${formatDatum(buBald.von)}`, sub: 'Kunden informieren: Hinweistexte für Mail, Website und Abwesenheitsnotiz', kopf: 'Team', href: '#/betriebsurlaub' });
     const retStand = retourenUebersicht(bestellungenRoh, heuteIso());
@@ -1671,7 +1701,7 @@ async function renderProjekte(modus = startModus) {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡', leih: '🔌', vertrag: '📑', gespraech: '🗣', referenz: '🖼', entsorgung: '♻️', freigabe: '👀', inventur: '📋', steuer: '🗂', bonus: '🏷', schulung: '🎓', reparatur: '🛠', rechnungspruefung: '🔎', skonto: '💸', wochenzettel: '✍️', betriebsurlaub: '🏖' };
+  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡', leih: '🔌', vertrag: '📑', gespraech: '🗣', referenz: '🖼', entsorgung: '♻️', freigabe: '👀', inventur: '📋', steuer: '🗂', bonus: '🏷', schulung: '🎓', reparatur: '🛠', rechnungspruefung: '🔎', skonto: '💸', wochenzettel: '✍️', betriebsurlaub: '🏖', firmennachweis: '📁', zahlungsmoral: '💳', preisanfrage: '📨', fortschritt: '📐', besetzung: '👥' };
   const kachel = (titel, wert, sub, warn = false, href = '') => `<${href ? `a href="${href}"` : 'div'} class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</${href ? 'a' : 'div'}>`;
 
   const brauchtAnzahl = aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length;
@@ -3472,6 +3502,7 @@ async function renderProjekt(id) {
       ${zeitAbschnitt(p, gruppen)}
       ${p.status === 'angenommen' && !p.rechnung ? '<div id="budget-box"></div>' : ''}
       ${!p.rechnung && ['entwurf', 'versendet', 'angenommen'].includes(p.status || 'entwurf') && (p.ergebnis?.positionen || []).length ? '<div id="preischeck-box"></div>' : ''}
+      ${!p.rechnung && !mitarbeiterModus ? '<div id="r16-box"></div>' : ''}
       ${nachkalkulationAbschnitt(p, projektBelege)}
       ${vergabenAbschnitt(p, subs, projektBelege)}
       ${baustelleAbschnitt(p)}
@@ -3610,6 +3641,12 @@ async function renderProjekt(id) {
   bindeNachkalkulation(p, projektBelege);
   zeichneBudget(view.querySelector('#budget-box'), p).catch((err) => console.warn('Stundenbudget:', err.message));
   zeichnePreisCheck(view.querySelector('#preischeck-box'), p).catch((err) => console.warn('Preis-Check:', err.message));
+  zeichneRunde16Projekt(view.querySelector('#r16-box'), p).catch((err) => console.warn('Runde 16:', err.message));
+  view.querySelector('#abschlag-ls')?.addEventListener('click', () => {
+    if (!p.kundeId) { toast('Bitte zuerst einen Kunden auswählen.'); waehleKunde(p, kunden, { danach: (neu) => leistungsstandSheet(neu) }); return; }
+    leistungsstandSheet(p);
+  });
+  view.querySelectorAll('[data-ls-pdf]').forEach((b) => b.addEventListener('click', () => leistungsAufstellungPdf(p, p.abschlaege[Number(b.dataset.lsPdf)])));
   bindeVergaben(p, subs);
   view.querySelector('#gutschrift-neu')?.addEventListener('click', () => gutschriftDialog(p));
   view.querySelectorAll('[data-gutschrift]').forEach((b) => b.addEventListener('click', () => dokumentSheet(p, 'storno', p.gutschriften[Number(b.dataset.gutschrift)])));
@@ -10662,7 +10699,8 @@ function abschlagAbschnitt(p) {
             <span class="beleg-rechts"><span>${esc(formatEuro(b.zahlbetrag))}</span><span class="marke ${marke[0]}">${marke[1]}</span></span>
           </button>`;
       }).join('')}</div>` : ''}
-    ${p.rechnung ? '' : '<button type="button" class="btn sekundaer block" id="abschlag-neu">💶 Abschlagsrechnung erstellen</button>'}`;
+    ${liste.some((a) => a.leistung && !a.storno) ? `<div class="reihe" style="gap:6px;flex-wrap:wrap">${liste.map((a, i) => (a.leistung && !a.storno ? `<button type="button" class="btn klein sekundaer" data-ls-pdf="${i}">📐 Aufstellung ${esc(a.nummer)}</button>` : '')).join('')}</div>` : ''}
+    ${p.rechnung ? '' : `<div class="reihe"><button type="button" class="btn sekundaer" id="abschlag-neu">💶 Abschlagsrechnung</button><button type="button" class="btn sekundaer" id="abschlag-ls">📐 nach Leistungsstand${letzterFortschritt(p) ? ` <small>(${esc(formatMenge(letzterFortschritt(p).prozent))} % gemeldet)</small>` : ''}</button></div>`}`;
 }
 
 async function abschlagDialog(p) {
@@ -15778,7 +15816,7 @@ async function renderKunde(id) {
       <div><span class="zahl ${ueb.offen ? 'warn' : ''}">${esc(formatEuro(ueb.offen))}</span><span>Offen</span></div>
     </div>
 
-    ${mitarbeiterModus ? '' : '<div id="verlauf-box"></div>'}
+    ${mitarbeiterModus ? '' : '<div id="moral-kunde"></div><div id="verlauf-box"></div>'}
 
     <h2 class="h2">Projekte <small>${ueb.projekte.length || ''}</small></h2>
     ${ueb.projekte.length ? `<div class="karte">${ueb.projekte.map((p) => `
@@ -15838,6 +15876,7 @@ async function renderKunde(id) {
   view.querySelector('#sepa-pdf')?.addEventListener('click', () => sepaMandatPdf(kunde));
   wiedervorlagenAbschnitt(view.querySelector('#wv-box'), { kundeId: kunde.id }).catch((err) => console.warn('Wiedervorlagen:', err.message));
   verlaufAbschnitt(view.querySelector('#verlauf-box'), kunde, { projekte, akte }).catch((err) => console.warn('Verlauf:', err.message));
+  if (!mitarbeiterModus) view.querySelector('#moral-kunde').innerHTML = moralZeile(kundenMoral(kunde.id, projekte, { heute: heuteIso() }), { link: ' <a href="#/zahlungsmoral" class="klein">Alle Kunden</a>' });
   view.querySelectorAll('[data-anlage]').forEach((b) => b.addEventListener('click', () => anlageSheet(kunde.id, b.dataset.anlage)));
   view.querySelector('#neues-projekt').addEventListener('click', () => {
     sichereEntwurf({ ...ladeEntwurf(), kundeId: id });
@@ -17229,6 +17268,7 @@ async function antragSheet(a) {
     ${a.notiz ? `<p class="mute">„${esc(a.notiz)}“</p>` : ''}
     ${vorher ? `<p class="mute klein">Resturlaub ${jahr}: ${esc(tageZahl(vorher.rest))} Tage, danach ${esc(tageZahl(vorher.rest - a.tage))} Tage${vorher.rest - a.tage < 0 ? ' – <b class="rot">mehr als vorhanden</b>' : ''}.</p>` : '<p class="fehler">Mitarbeiter nicht gefunden.</p>'}
     ${ueberschneidung.length ? `<p class="hinweis-band">Schon eingetragen in diesem Zeitraum: ${esc(ueberschneidung.map((x) => `${ABWESENHEITEN.find(([k]) => k === x.art)?.[1] || x.art} ${formatDatum(x.von)}`).join(', '))}</p>` : ''}
+    <div id="an-mb"></div>
     <label class="feld"><span>Antwort an ${esc(a.name || 'den Mitarbeiter')} (optional)</span><input id="an-antwort" maxlength="300" placeholder="z. B. Geht klar / Bitte eine Woche später"></label>
     <div class="reihe"><button type="button" class="btn" id="an-ja" ${m ? '' : 'disabled'}>✓ Genehmigen</button><button type="button" class="btn gefahr" id="an-nein">✕ Ablehnen</button></div>
     <p class="mute klein">Genehmigter Urlaub steht danach in der Akte und auf der Plantafel. ${esc(a.name || 'Der Mitarbeiter')} bekommt eine Benachrichtigung, wenn sie in der App eingeschaltet ist.</p>`);
@@ -17247,6 +17287,7 @@ async function antragSheet(a) {
       route({ scroll: window.scrollY });
     } catch (err) { toast(err.message, 'fehler'); }
   };
+  zeichneAntragBesetzung(s.querySelector('#an-mb'), a).catch((err) => console.warn('Mindestbesetzung:', err.message));
   s.querySelector('#an-ja').addEventListener('click', () => entscheide('genehmigt'));
   s.querySelector('#an-nein').addEventListener('click', () => entscheide('abgelehnt'));
 }
@@ -19973,6 +20014,11 @@ function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei =
         <label class="feld"><span>Rechnungsnummer</span><input name="rechnungsnummer" value="${esc(d.rechnungsnummer || '')}"></label>
         <label class="feld"><span>Art</span><select name="art">${BELEG_ARTEN.map(([k, l]) => `<option value="${k}" ${d.art === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       </div>
+      <div class="reihe" id="bf-r16">
+        <label class="feld"><span>Kostenart (Auswertung)</span><select name="kostenart"><option value="">automatisch</option>${Object.entries(KOSTENARTEN).map(([k, l]) => `<option value="${k}" ${d.kostenart === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <label class="feld"><span>Fahrzeug</span><select name="fahrzeugId"><option value="">–</option>${d.fahrzeugId ? `<option value="${esc(d.fahrzeugId)}" selected>…</option>` : ''}</select></label>
+        <label class="feld" id="bf-fzart" ${d.fahrzeugId ? '' : 'hidden'}><span>Fahrzeugkosten</span><select name="fahrzeugArt">${Object.entries(FZ_KOSTEN).map(([k, l]) => `<option value="${k}" ${(d.fahrzeugArt || 'tanken') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      </div>
       <div class="reihe">
         <label class="feld"><span>Rechnungsdatum</span><input name="datum" type="date" value="${esc(d.datum || '')}" required></label>
         <label class="feld"><span>Fällig am</span><input name="faelligAm" type="date" value="${esc(d.faelligAm || '')}"></label>
@@ -20009,6 +20055,13 @@ function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei =
       ${neu ? '' : '<button type="button" class="btn gefahr block" id="bf-weg" style="margin-top:10px">Löschen</button>'}
     </form>`);
   const form = s.querySelector('#bf');
+  store.list('inventar').then((inv) => {
+    const sel = form.fahrzeugId;
+    const fz = inv.filter((x) => !x._geloescht && x.art === 'fahrzeug' && (!x.ausgemustert || x.id === d.fahrzeugId));
+    sel.innerHTML = `<option value="">–</option>${fz.map((f) => `<option value="${esc(f.id)}" ${d.fahrzeugId === f.id ? 'selected' : ''}>${esc(f.name || f.kennzeichen || 'Fahrzeug')}</option>`).join('')}`;
+    if (!fz.length && !d.fahrzeugId) sel.closest('.feld').hidden = true;
+  }).catch(() => {});
+  form.fahrzeugId.addEventListener('change', () => { s.querySelector('#bf-fzart').hidden = !form.fahrzeugId.value; });
   let warnungGezeigt = false;
   const zeigeDoppelt = (x) => {
     if (s.querySelector('#bf-doppelt')) return;
@@ -20098,6 +20151,9 @@ function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, datei =
         }
       }
     }
+    neuBeleg.kostenart = form.kostenart.value || '';
+    neuBeleg.fahrzeugId = form.fahrzeugId.value || '';
+    neuBeleg.fahrzeugArt = neuBeleg.fahrzeugId ? form.fahrzeugArt.value : '';
     neuBeleg.geaendertAm = new Date().toISOString();
     await store.put('belege', neuBeleg);
     retoureZuBelegPruefen(neuBeleg);
@@ -25473,7 +25529,7 @@ function rueckgewinnSheet(x) {
       <button type="button" class="btn sekundaer block" id="rg-anruf">📞 Angerufen – vermerken</button>
       <button type="button" class="btn sekundaer block" id="rg-brief">✉️ Brief geschickt – vermerken</button>
       <button type="button" class="btn sekundaer block" id="rg-kein">🚫 Kein Interesse – nicht mehr vorschlagen</button>
-      <a class="btn sekundaer block" href="#/kunde/${esc(x.kunde.id)}">Kundenakte öffnen</a>
+      <a class="btn sekundaer block" href="#/k/${esc(x.kunde.id)}">Kundenakte öffnen</a>
     </div>`);
   const fuelle = () => { const m = rueckgewinnMail({ kunde: x.kunde, anlass, betrieb }); s.querySelector('#rg-betreff').value = m.betreff; s.querySelector('#rg-text').value = m.text; };
   s.querySelectorAll('[name="rg-anlass"]').forEach((r) => r.addEventListener('change', () => { anlass = x.anlaesse[Number(r.value)]; fuelle(); }));
@@ -25499,5 +25555,544 @@ function rueckgewinnSheet(x) {
   });
   s.querySelector('#rg-kein').addEventListener('click', async () => {
     try { await vermerke('kein', 'sonstiges', 'Rückgewinnung: kein Interesse – nicht mehr vorschlagen'); schliesseSheet(); toast('Wird nicht mehr vorgeschlagen', 'ok'); route({ scroll: window.scrollY }); } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+// ===========================================================================
+// Runde 16: Zahlungsmoral, Preisanfrage, Urlaubskalender & Mindestbesetzung,
+// Monatsauswertung (BWA-light), Fahrzeugkosten, Abschlag nach Leistungsstand,
+// Firmennachweise
+// ===========================================================================
+
+// --- Zahlungsmoral je Kunde ---------------------------------------------------------
+function moralZeile(m, { link = '' } = {}) {
+  if (!m || m.ampel === 'neu') return '';
+  const a = MORAL_AMPEL[m.ampel];
+  const daten = [m.bezahlt ? `zahlt im Schnitt nach ${m.schnittTage} Tagen` : '', m.bezahlt ? `${m.puenktlich} % pünktlich` : '', m.gemahnt ? `${m.gemahnt}× gemahnt` : '', m.ueberfaellig ? `${formatEuro(m.ueberfaelligBetrag)} überfällig` : ''].filter(Boolean).join(' · ');
+  return `<div class="moral moral-${esc(m.ampel)}" id="moral-box"><b>${a.icon} Zahlungsmoral: ${esc(a.name)}</b><span class="mute klein">${esc(daten)}${m.ampel !== 'gruen' && m.gruende.length ? ` – ${esc(m.gruende.join(', '))}` : ''}</span>${link}</div>`;
+}
+
+async function renderZahlungsmoral() {
+  const heute = heuteIso();
+  const [kunden, projekte] = await Promise.all([store.list('kunden'), store.list('projekte')]);
+  const liste = zahlungsmoralListe(kunden, projekte, { heute });
+  const st = renderZahlungsmoral.stand ||= { filter: 'schlecht' };
+  const zeigen = st.filter === 'schlecht' ? liste.filter((x) => x.moral.ampel !== 'gruen') : liste;
+  const z = { rot: liste.filter((x) => x.moral.ampel === 'rot').length, gelb: liste.filter((x) => x.moral.ampel === 'gelb').length, gruen: liste.filter((x) => x.moral.ampel === 'gruen').length };
+  view.innerHTML = `${kopf({ zurueck: '#/kunden' })}
+    <h1 class="h1">💳 Zahlungsmoral</h1>
+    <p class="mute">Wie schnell zahlen deine Kunden? Aus allen Rechnungen und Abschlägen: Zahlungsdauer, Verspätung, Mahnungen und was gerade überfällig ist. Bei schlechter Zahlungsmoral schlägt die App beim nächsten Angebot eine Anzahlung oder Vorkasse vor.</p>
+    <div class="kacheln"><div class="kachel"><span class="kachel-titel">🔴 Schlecht</span><b class="${z.rot ? 'rot' : ''}">${z.rot}</b></div><div class="kachel"><span class="kachel-titel">🟡 Oft spät</span><b>${z.gelb}</b></div><div class="kachel"><span class="kachel-titel">🟢 Zuverlässig</span><b class="gruen">${z.gruen}</b></div></div>
+    <div class="segment" role="radiogroup" aria-label="Filter" style="margin-top:10px">${[['schlecht', 'Rot & gelb'], ['alle', 'Alle']].map(([k, t]) => `<label><input type="radio" name="zm-filter" value="${k}" ${st.filter === k ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+    ${zeigen.length ? `<div class="karte" id="zm-liste" style="margin-top:10px">${zeigen.map(({ kunde, moral }) => `<a class="zeile" href="#/k/${encodeURIComponent(kunde.id)}" data-zm="${esc(kunde.id)}"><span class="aufgabe-icon" aria-hidden="true">${MORAL_AMPEL[moral.ampel].icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(kundenName(kunde))}</span><span class="zeile-sub">${esc([`${moral.anzahl} Rechnung${moral.anzahl === 1 ? '' : 'en'}`, moral.bezahlt ? `Ø ${moral.schnittTage} Tage` : '', moral.verspaetungTage ? `Ø ${moral.verspaetungTage} Tage zu spät` : '', moral.gemahnt ? `${moral.gemahnt}× gemahnt` : ''].filter(Boolean).join(' · '))}</span></span>${moral.ueberfaelligBetrag ? `<span class="betrag rot">${esc(formatEuro(moral.ueberfaelligBetrag))}</span>` : '<span class="pfeil">›</span>'}</a>`).join('')}</div>` : `<p class="hinweis-band ok" style="margin-top:10px">✓ ${liste.length ? 'Alle Kunden zahlen zuverlässig.' : 'Noch keine Rechnungen – die Auswertung füllt sich mit der Zeit.'}</p>`}`;
+  view.querySelectorAll('[name="zm-filter"]').forEach((r) => r.addEventListener('change', () => { st.filter = r.value; route(); }));
+}
+
+/** Warnung im Projekt (Angebot) bei schlechter Zahlungsmoral + Preisanfrage-Karte. */
+async function zeichneRunde16Projekt(box, p) {
+  if (!box) return;
+  const teile = [];
+  if (!p.rechnung && p.kundeId && ['entwurf', 'versendet'].includes(p.status || 'entwurf') && !mitarbeiterModus) {
+    const projekte = await store.list('projekte').catch(() => []);
+    const m = kundenMoral(p.kundeId, projekte.filter((x) => x.id !== p.id), { heute: heuteIso() });
+    const v = anzahlungVorschlag(m);
+    if (v) teile.push(`<div class="moral moral-${esc(m.ampel)}" id="moral-warnung"><b>${MORAL_AMPEL[m.ampel].icon} ${esc(v.text)}</b>${(p.zahlungsplan || []).length ? '' : '<span class="mute klein">Im Angebot unter „Zahlungsplan“ lässt sich eine Anzahlung einstellen.</span>'}</div>`);
+  }
+  const material = anfragePositionen(p.ergebnis?.positionen || []);
+  if (!p.rechnung && material.length && !mitarbeiterModus) {
+    const anfragen = [...(p.preisanfragen || [])].reverse();
+    teile.push(`<h2 class="h2">📨 Preisanfrage <small>${anfragen.length || ''}</small></h2>
+      ${anfragen.length ? `<div class="karte" id="pa-liste">${anfragen.map((a) => { const v = preisanfrageVergleich(a); return `<button type="button" class="zeile" data-pa="${esc(a.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(a.lieferanten.map((l) => l.name).join(', '))}</span><span class="zeile-sub">${esc([formatDatum(a.datum), `${a.positionen.length} Position${a.positionen.length === 1 ? '' : 'en'}`, ANFRAGE_STATUS[a.status] || a.status, v.ersparnis > 0 ? `${formatEuro(v.ersparnis)} günstiger` : ''].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></button>`; }).join('')}</div>` : ''}
+      <button type="button" class="btn sekundaer block" id="pa-neu">📨 Preise bei mehreren Großhändlern anfragen (${material.length} Position${material.length === 1 ? '' : 'en'})</button>`);
+  }
+  box.innerHTML = teile.join('');
+  box.querySelector('#pa-neu')?.addEventListener('click', () => preisanfrageNeuSheet(p));
+  box.querySelectorAll('[data-pa]').forEach((b) => b.addEventListener('click', () => preisanfrageSheet(p, b.dataset.pa)));
+}
+
+// --- Preisanfrage an mehrere Großhändler --------------------------------------------
+async function preisanfrageNeuSheet(p) {
+  const lieferanten = (await store.list('lieferanten').catch(() => [])).filter((l) => !l._geloescht).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const material = anfragePositionen(p.ergebnis?.positionen || []);
+  const s = sheet(`<h3>📨 Preisanfrage</h3>
+    <p class="mute" style="margin-top:-8px">Das Material dieses Angebots geht als Anfrage an 2–5 Großhändler. Die Antworten trägst du danach ein, die App vergleicht und übernimmt die günstigsten Preise.</p>
+    <form id="paf">
+      <div class="label">Lieferanten</div>
+      ${lieferanten.length ? `<div class="karte">${lieferanten.map((l) => `<label class="check"><input type="checkbox" name="lief" value="${esc(l.id)}"> <span>${esc(l.name)}${l.bestellEmail ? ` <small class="mute">${esc(l.bestellEmail)}</small>` : ' <small class="mute">ohne E-Mail</small>'}</span></label>`).join('')}</div>` : ''}
+      <label class="feld"><span>Weitere Lieferanten (Name, eine Zeile je Lieferant)</span><textarea name="weitere" rows="2" placeholder="z. B. Elektro-Großhandel Nord"></textarea></label>
+      <div class="label">Positionen</div>
+      <div class="karte">${material.map((x) => `<label class="check"><input type="checkbox" name="pos" value="${esc(x.posId)}" checked> <span>${esc(formatMenge(x.menge))} ${esc(x.einheit)} ${esc(x.bezeichnung)}${x.ek ? ` <small class="mute">EK bisher ${esc(formatEuro(x.ek))}</small>` : ''}</span></label>`).join('')}</div>
+      <div class="reihe"><label class="feld"><span>Antwort bis</span><input type="date" name="frist" value="${esc(plusTageIso(heuteIso(), 3))}"></label></div>
+      <label class="feld"><span>Hinweis an die Lieferanten (optional)</span><input name="notiz" maxlength="300" placeholder="z. B. Lieferung auf die Baustelle"></label>
+      <button class="btn block" type="submit">Anfrage anlegen</button>
+    </form>`);
+  s.querySelector('#paf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      const gewaehlt = [...f.querySelectorAll('[name="lief"]:checked')].map((c) => lieferanten.find((l) => l.id === c.value)).filter(Boolean).map((l) => ({ id: l.id, name: l.name, email: l.bestellEmail || '' }));
+      const weitere = String(f.weitere.value || '').split('\n').map((x) => x.trim()).filter(Boolean).map((name) => ({ id: `frei-${uid()}`, name, email: '' }));
+      const posIds = [...f.querySelectorAll('[name="pos"]:checked')].map((c) => c.value);
+      if (!posIds.length) throw new Error('Bitte mindestens eine Position wählen.');
+      const a = preisanfrageNeu({ id: uid(), positionen: p.ergebnis?.positionen || [], lieferanten: [...gewaehlt, ...weitere], posIds, datum: heuteIso(), frist: f.frist.value, notiz: f.notiz.value });
+      const aktuell = (await store.get('projekte', p.id)) || p;
+      const neu = await speichereProjekt({ ...aktuell, preisanfragen: [...(aktuell.preisanfragen || []), a] });
+      toast('Preisanfrage angelegt – jetzt an die Lieferanten senden', 'ok');
+      preisanfrageSheet(neu, a.id);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function preisanfrageSheet(pAlt, anfrageId) {
+  const p = (await store.get('projekte', pAlt.id)) || pAlt;
+  const a = (p.preisanfragen || []).find((x) => x.id === anfrageId);
+  if (!a) return;
+  const v = preisanfrageVergleich(a);
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const projektName = p.ergebnis?.betreff || anzeigeTitel(p);
+  const kommission = kunde ? kundenName(kunde) : '';
+  const name = Object.fromEntries(a.lieferanten.map((l) => [l.id, l.name]));
+  const s = sheet(`<h3>📨 Preisanfrage vom ${esc(formatDatum(a.datum))}</h3>
+    <p class="mute" style="margin-top:-8px">${esc(ANFRAGE_STATUS[a.status] || a.status)}${a.frist ? ` · Antwort bis ${esc(formatDatum(a.frist))}` : ''}</p>
+    <div class="karte" id="pa-lief">${a.lieferanten.map((l) => { const x = v.lieferanten.find((y) => y.id === l.id); return `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(l.name)}</span><span class="zeile-sub">${esc([l.gesendetAm ? `gesendet ${formatDatum(l.gesendetAm)}` : 'noch nicht gesendet', l.antwortAm ? `Antwort: ${formatEuro(x.summe)}${x.fehlt ? ` (${x.fehlt} fehlen)` : ''}` : ''].filter(Boolean).join(' · '))}</span></span>
+      <span class="reihe" style="gap:6px"><button type="button" class="btn klein sekundaer" data-pa-senden="${esc(l.id)}">✉️</button><button type="button" class="btn klein" data-pa-antwort="${esc(l.id)}">${l.antwortAm ? 'Preise ändern' : 'Preise eintragen'}</button></span></div>`; }).join('')}</div>
+    ${v.mitPreis ? `<h2 class="h2">Vergleich</h2>
+      <div class="tabelle-scroll"><table class="tabelle pa-tabelle" id="pa-vergleich"><thead><tr><th>Position</th><th>Menge</th>${a.lieferanten.map((l) => `<th>${esc(l.name)}</th>`).join('')}<th>EK bisher</th></tr></thead>
+      <tbody>${v.zeilen.map((z) => `<tr><td>${esc(z.pos.bezeichnung)}</td><td>${esc(formatMenge(z.pos.menge))} ${esc(z.pos.einheit)}</td>${a.lieferanten.map((l) => `<td class="${z.bester?.id === l.id ? 'pa-best' : ''}">${z.preise[l.id] != null ? esc(formatEuro(z.preise[l.id])) : '–'}</td>`).join('')}<td>${z.pos.ek ? esc(formatEuro(z.pos.ek)) : '–'}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="2"><b>Summe</b></td>${v.lieferanten.map((l) => `<td><b>${l.geantwortet ? esc(formatEuro(l.summe)) : '–'}</b>${l.geantwortet && !l.vollstaendig ? '<br><small class="mute">unvollständig</small>' : ''}</td>`).join('')}<td></td></tr></tfoot></table></div>
+      <div class="kacheln" style="margin-top:10px"><div class="kachel"><span class="kachel-titel">Günstigster Mix</span><b>${esc(formatEuro(v.bestMix))}</b></div>${v.bestEinzeln ? `<div class="kachel"><span class="kachel-titel">Alles bei ${esc(name[v.bestEinzeln.id])}</span><b>${esc(formatEuro(v.bestEinzeln.summe))}</b></div>` : ''}${v.ersparnis > 0 ? `<div class="kachel"><span class="kachel-titel">Ersparnis zum bisherigen EK</span><b class="gruen">${esc(formatEuro(v.ersparnis))}</b></div>` : ''}</div>
+      <label class="feld" style="margin-top:10px"><span>Übernehmen</span><select id="pa-wahl"><option value="mix">je Position den günstigsten Preis</option>${v.lieferanten.filter((l) => l.geantwortet).map((l) => `<option value="${esc(l.id)}">alles von ${esc(l.name)}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" id="pa-aufschlag" checked> <span>Verkaufspreis mit dem bisherigen Aufschlag anpassen</span></label>
+      ${p.status === 'versendet' ? '<p class="hinweis-band klein">Das Angebot ist schon versendet – neue Verkaufspreise gelten erst mit einer neuen Angebotsversion.</p>' : ''}
+      <button type="button" class="btn block" id="pa-uebernehmen">Preise ins Angebot übernehmen</button>` : '<p class="mute">Noch keine Antworten. Sende die Anfrage und trage die Preise ein, sobald sie da sind.</p>'}
+    <button type="button" class="btn gefahr block" id="pa-weg" style="margin-top:10px">Anfrage löschen</button>`);
+  const speichere = async (neuA) => {
+    const aktuell = (await store.get('projekte', p.id)) || p;
+    return speichereProjekt({ ...aktuell, preisanfragen: (aktuell.preisanfragen || []).map((x) => (x.id === a.id ? neuA : x)) });
+  };
+  s.querySelectorAll('[data-pa-senden]').forEach((b) => b.addEventListener('click', async () => {
+    const l = a.lieferanten.find((x) => x.id === b.dataset.paSenden);
+    const m = preisanfrageMail(a, l.id, { betrieb, projektName, kommission });
+    try {
+      if (mail.verfuegbar && m.an) {
+        if (!(await bestaetigen(`Preisanfrage per E-Mail an ${m.an} senden?`, { ja: 'Senden', gefahr: false }))) return;
+        if (!mail.bereit()) { await mail.vorbereiten(); await mail.verbinden(); }
+        await sendeMail({ an: m.an, betreff: m.betreff, text: m.text, antwortAn: betrieb.email || '' });
+        toast(`An ${l.name} gesendet`, 'ok');
+      } else if (navigator.share) {
+        await navigator.share({ title: m.betreff, text: m.text });
+      } else {
+        await navigator.clipboard.writeText(`${m.betreff}\n\n${m.text}`);
+        toast('Anfragetext kopiert', 'ok');
+      }
+      await speichere(alsGesendet(a, l.id, heuteIso()));
+      preisanfrageSheet(p, a.id);
+    } catch (err) { if (err.name !== 'AbortError') toast(err.message, 'fehler'); }
+  }));
+  s.querySelectorAll('[data-pa-antwort]').forEach((b) => b.addEventListener('click', () => {
+    const l = a.lieferanten.find((x) => x.id === b.dataset.paAntwort);
+    const s2 = sheet(`<h3>Preise von ${esc(l.name)}</h3>
+      <p class="mute" style="margin-top:-8px">Nettopreis je Einheit. Leer lassen, was nicht angeboten wurde.</p>
+      <form id="paa">${a.positionen.map((x) => `<label class="feld"><span>${esc(formatMenge(x.menge))} ${esc(x.einheit)} ${esc(x.bezeichnung)}${x.ek ? ` <small class="mute">(bisher ${esc(formatEuro(x.ek))})</small>` : ''}</span><input name="p-${esc(x.posId)}" inputmode="decimal" value="${l.preise?.[x.posId] != null ? esc(String(l.preise[x.posId]).replace('.', ',')) : ''}"></label>`).join('')}
+        <label class="feld"><span>Notiz (Lieferzeit, Alternativen …)</span><input name="notiz" maxlength="300" value="${esc(l.notiz || '')}"></label>
+        <button class="btn block" type="submit">Speichern</button></form>`);
+    s2.querySelector('#paa').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const preise = Object.fromEntries(a.positionen.map((x) => [x.posId, e.target[`p-${x.posId}`].value]));
+        await speichere(antwortErfassen(a, l.id, preise, { datum: heuteIso(), notiz: e.target.notiz.value }));
+        toast('Preise gespeichert', 'ok');
+        preisanfrageSheet(p, a.id);
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+  }));
+  s.querySelector('#pa-uebernehmen')?.addEventListener('click', async () => {
+    try {
+      const aktuell = (await store.get('projekte', p.id)) || p;
+      const r = preiseUebernehmen(aktuell.ergebnis?.positionen || [], a, { wahl: s.querySelector('#pa-wahl').value, mitAufschlag: s.querySelector('#pa-aufschlag').checked });
+      if (!r.geaendert) throw new Error('Keine passenden Preise zum Übernehmen.');
+      await speichereProjekt({ ...aktuell, ergebnis: { ...aktuell.ergebnis, positionen: r.positionen }, preisanfragen: (aktuell.preisanfragen || []).map((x) => (x.id === a.id ? { ...x, status: 'uebernommen', uebernommenAm: heuteIso() } : x)) });
+      schliesseSheet();
+      toast(`${r.geaendert} Preis${r.geaendert === 1 ? '' : 'e'} übernommen`, 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#pa-weg').addEventListener('click', async () => {
+    if (!(await bestaetigen('Diese Preisanfrage löschen?', { ja: 'Löschen' }))) return;
+    const aktuell = (await store.get('projekte', p.id)) || p;
+    await speichereProjekt({ ...aktuell, preisanfragen: (aktuell.preisanfragen || []).filter((x) => x.id !== a.id) });
+    schliesseSheet();
+    route({ scroll: window.scrollY });
+  });
+}
+
+// --- Urlaubskalender & Mindestbesetzung ---------------------------------------------
+async function alleMitarbeiterR16() {
+  const [alle, akten] = await Promise.all([tafel.mitarbeiter().catch(() => []), store.list('mitarbeiter').catch(() => [])]);
+  const byId = Object.fromEntries(akten.map((a) => [a.id, a]));
+  const ids = new Set([...alle.map((m) => m.id), ...akten.filter((a) => !a._geloescht && !a.nurAkte).map((a) => a.id)]);
+  return [...ids].map((id) => {
+    const eigen = byId[id] || {};
+    const basis = alle.find((m) => m.id === id) || {};
+    return { ...eigen, ...basis, abwesenheiten: eigen.abwesenheiten || basis.abwesenheiten || [], nachweise: eigen.nachweise || basis.nachweise || [], eintrittsdatum: eigen.eintrittsdatum || basis.eintrittsdatum || '', austrittsdatum: eigen.austrittsdatum || basis.austrittsdatum || '' };
+  }).filter((m) => !m._geloescht).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+}
+
+async function renderUrlaubskalender() {
+  const heute = heuteIso();
+  const land = betrieb.bundesland || 'NW';
+  const st = renderUrlaubskalender.stand ||= { monat: heute.slice(0, 7) };
+  const [j, m] = st.monat.split('-').map(Number);
+  const von = `${st.monat}-01`;
+  const bis = `${st.monat}-${String(new Date(Date.UTC(j, m, 0)).getUTCDate()).padStart(2, '0')}`;
+  const ma = await alleMitarbeiterR16();
+  const antraege = (await store.list('urlaubsantraege').catch(() => [])).filter((a) => a.status === 'offen' && !a.krank && a.art !== 'krank' && a.bis >= von && a.von <= bis);
+  const kal = urlaubskalender(ma, { von, bis, land, betriebsurlaub: betrieb.betriebsurlaub || [] });
+  const regel = mbRegel(betrieb.mindestbesetzung || {});
+  const luecken = besetzungsLuecken(ma, regel, { von, bis, land, betriebsurlaub: betrieb.betriebsurlaub || [] });
+  const lSet = new Set(luecken.map((l) => l.tag));
+  const offenSet = new Set(antraege.flatMap((a) => kal.tage.filter((t) => t.tag >= a.von && t.tag <= a.bis).map((t) => `${a.mitarbeiterId}|${t.tag}`)));
+  const monatName = new Date(Date.UTC(j, m - 1, 1)).toLocaleDateString('de-DE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const verschieben = (n) => { const d = new Date(Date.UTC(j, m - 1 + n, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+  const wt = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  view.innerHTML = `${kopf({ zurueck: '#/team' })}
+    <h1 class="h1">👥 Urlaubskalender</h1>
+    <p class="mute">Alle Mitarbeiter auf einen Blick: Urlaub, Krankheit, Berufsschule und Betriebsurlaub. Mit der Mindestbesetzung warnt die App, wenn zu wenige Leute (oder keine Elektrofachkraft) da sind – auch schon beim Genehmigen eines Urlaubsantrags.</p>
+    <div class="uk-nav"><button type="button" class="btn sekundaer klein" id="uk-zurueck" aria-label="Vormonat">‹</button><b id="uk-monat">${esc(monatName)}</b><button type="button" class="btn sekundaer klein" id="uk-vor" aria-label="Nächster Monat">›</button></div>
+    ${regelAktiv(regel) ? (luecken.length ? `<p class="hinweis-band" id="uk-luecken">⚠️ ${esc(lueckenText(luecken, 6))}</p>` : '<p class="hinweis-band ok" id="uk-luecken">✓ Mindestbesetzung an allen Arbeitstagen erreicht.</p>') : ''}
+    <div class="tabelle-scroll"><table class="uk-tabelle" id="uk-tabelle"><thead><tr><th></th>${kal.tage.map((t) => `<th class="${t.arbeitstag ? '' : 'uk-frei'} ${lSet.has(t.tag) ? 'uk-luecke' : ''}" title="${esc(t.feiertag)}">${wt[new Date(`${t.tag}T00:00:00Z`).getUTCDay()]}<br>${Number(t.tag.slice(8))}</th>`).join('')}</tr></thead>
+    <tbody>${kal.zeilen.map((z) => `<tr><th>${esc(z.m.name || '')}</th>${kal.tage.map((t) => { const art = z.tage[t.tag]; const offen = offenSet.has(`${z.m.id}|${t.tag}`); return `<td class="${t.arbeitstag ? '' : 'uk-frei'} ${art ? `uk-${esc(art)}` : ''} ${offen && !art ? 'uk-antrag' : ''}">${art && art !== 'aus' ? esc(KAL_ARTEN[art]?.kurz || '') : offen ? '?' : ''}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${kal.tage.length + 1}" class="mute">Noch keine Mitarbeiter.</td></tr>`}</tbody></table></div>
+    <p class="mute klein">${Object.entries(KAL_ARTEN).map(([k, a]) => `<span class="uk-legende uk-${k}">${esc(a.kurz)}</span> ${esc(a.name)}`).join(' · ')} · <span class="uk-legende uk-antrag">?</span> Antrag offen</p>
+    <h2 class="h2">Mindestbesetzung</h2>
+    <form id="mb-form" class="karte" style="padding:12px">
+      <label class="feld"><span>Mindestens anwesend (Arbeitstage)</span><input name="gesamt" type="number" min="0" max="99" value="${esc(regel.gesamt || '')}" placeholder="z. B. 2"></label>
+      ${MB_QUALIS.map((q) => { const r = regel.qualis.find((x) => x.art === q); return `<label class="feld"><span>davon mit „${esc(qualiTitel(q))}“</span><input name="q-${q}" type="number" min="0" max="99" value="${esc(r?.anzahl || '')}"></label>`; }).join('')}
+      <button class="btn block" type="submit">Speichern</button>
+      <p class="mute klein">${esc(MB_HINWEIS)} Qualifikationen kommen aus den Nachweisen im Arbeitsschutz.</p>
+    </form>`;
+  view.querySelector('#uk-zurueck').addEventListener('click', () => { st.monat = verschieben(-1); route(); });
+  view.querySelector('#uk-vor').addEventListener('click', () => { st.monat = verschieben(1); route(); });
+  view.querySelector('#mb-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const neu = mbRegel({ gesamt: f.gesamt.value, qualis: MB_QUALIS.map((q) => ({ art: q, anzahl: f[`q-${q}`].value })) });
+    await speichereBetrieb({ mindestbesetzung: neu });
+    toast('Mindestbesetzung gespeichert', 'ok');
+    route({ scroll: window.scrollY });
+  });
+}
+
+/** Hinweis im Urlaubsantrag: entstehen durch den Antrag Lücken? */
+async function zeichneAntragBesetzung(box, a) {
+  if (!box) return;
+  const regel = mbRegel(betrieb.mindestbesetzung || {});
+  if (!regelAktiv(regel)) return;
+  const ma = await alleMitarbeiterR16();
+  const l = antragsLuecken(ma, regel, a, { land: betrieb.bundesland || 'NW', betriebsurlaub: betrieb.betriebsurlaub || [] });
+  box.innerHTML = l.length ? `<p class="hinweis-band warn" id="an-mb-warn">👥 Mindestbesetzung: ${esc(lueckenText(l))}</p>` : '<p class="mute klein" id="an-mb-ok">👥 Kein zusätzlicher Engpass bei der Mindestbesetzung.</p>';
+}
+
+// --- Monatsauswertung (BWA-light) ---------------------------------------------------
+async function renderBwa() {
+  const heute = heuteIso();
+  const st = renderBwa.stand ||= { jahr: Number(heute.slice(0, 4)) };
+  const [projekte, belege, kasse] = await Promise.all([store.list('projekte'), store.list('belege').catch(() => []), store.list('kasse').catch(() => [])]);
+  const fix = betrieb.bwaFix || [];
+  const b = bwa({ projekte, belege, kasse, fix, jahr: st.jahr, heute });
+  const vor = bwa({ projekte, belege, kasse, fix, jahr: st.jahr - 1, heute });
+  const bisMonat = st.jahr === Number(heute.slice(0, 4)) ? Number(heute.slice(5, 7)) : 12;
+  const vg = bwaVergleich(b, vor, { bisMonat });
+  const pz = (x) => (x == null ? '' : `<small class="${x >= 0 ? 'gruen' : 'rot'}">${x >= 0 ? '+' : ''}${esc(formatMenge(x))} % zum Vorjahr</small>`);
+  const max = Math.max(1, ...b.monate.map((x) => Math.max(x.umsatz, x.kostenSumme)));
+  const ohneArt = belege.filter((x) => !x._geloescht && String(x.datum).startsWith(`${st.jahr}-`) && !x.kostenart && !x.fahrzeugId && (x.art || 'material') === 'sonstiges').length;
+  view.innerHTML = `${kopf({ zurueck: '#/auswertung' })}
+    <h1 class="h1">📊 Einnahmen & Ausgaben</h1>
+    <p class="mute">Monatsauswertung („BWA light“): Umsatz aus deinen Rechnungen, Kosten aus Eingangsrechnungen, Kasse und festen Monatskosten – nach Kostenarten, mit Ergebnis und Vorjahresvergleich.</p>
+    <div class="segment" role="radiogroup" aria-label="Jahr">${[st.jahr - 1, st.jahr, ...(st.jahr < Number(heute.slice(0, 4)) ? [st.jahr + 1] : [])].map((y) => `<label><input type="radio" name="bwa-jahr" value="${y}" ${y === st.jahr ? 'checked' : ''}><span>${y}</span></label>`).join('')}</div>
+    <div class="kacheln" style="margin-top:10px">
+      <div class="kachel"><span class="kachel-titel">Umsatz netto</span><b id="bwa-umsatz">${esc(formatEuro(b.summe.umsatz))}</b>${pz(vg.umsatz)}</div>
+      <div class="kachel"><span class="kachel-titel">Kosten</span><b>${esc(formatEuro(b.summe.kostenSumme))}</b>${pz(vg.kosten)}</div>
+      <div class="kachel"><span class="kachel-titel">Ergebnis</span><b id="bwa-ergebnis" class="${b.summe.ergebnis < 0 ? 'rot' : 'gruen'}">${esc(formatEuro(b.summe.ergebnis))}</b><small class="mute">${esc(formatMenge(b.summe.marge))} % vom Umsatz</small></div>
+    </div>
+    <div class="bwa-balken" aria-hidden="true">${b.monate.map((x) => `<div class="bwa-monat ${x.zukunft ? 'bwa-zukunft' : ''}"><div class="bwa-saeulen"><span class="bwa-u" style="height:${Math.round((Math.max(0, x.umsatz) / max) * 100)}%"></span><span class="bwa-k" style="height:${Math.round((Math.max(0, x.kostenSumme) / max) * 100)}%"></span></div><small>${esc(x.name)}</small></div>`).join('')}</div>
+    <p class="mute klein"><span class="uk-legende bwa-u"></span> Umsatz · <span class="uk-legende bwa-k"></span> Kosten</p>
+    <div class="tabelle-scroll"><table class="tabelle bwa-tabelle" id="bwa-tabelle"><thead><tr><th></th>${b.monate.map((x) => `<th>${esc(x.name)}</th>`).join('')}<th>Summe</th></tr></thead><tbody>
+      <tr><th>Umsatz</th>${b.monate.map((x) => `<td>${x.umsatz ? esc(formatEuro(x.umsatz)) : '–'}</td>`).join('')}<td><b>${esc(formatEuro(b.summe.umsatz))}</b></td></tr>
+      ${b.kostenarten.map((k) => `<tr><th>${esc(KOSTENARTEN[k])}</th>${b.monate.map((x) => `<td>${x.kosten[k] ? esc(formatEuro(x.kosten[k])) : '–'}</td>`).join('')}<td>${esc(formatEuro(b.summe.kosten[k]))}</td></tr>`).join('')}
+      <tr><th>Kosten gesamt</th>${b.monate.map((x) => `<td>${x.kostenSumme ? esc(formatEuro(x.kostenSumme)) : '–'}</td>`).join('')}<td><b>${esc(formatEuro(b.summe.kostenSumme))}</b></td></tr>
+      <tr class="bwa-ergebnis"><th>Ergebnis</th>${b.monate.map((x) => `<td class="${x.ergebnis < 0 ? 'rot' : ''}">${x.umsatz || x.kostenSumme ? esc(formatEuro(x.ergebnis)) : '–'}</td>`).join('')}<td class="${b.summe.ergebnis < 0 ? 'rot' : ''}"><b>${esc(formatEuro(b.summe.ergebnis))}</b></td></tr>
+    </tbody></table></div>
+    ${ohneArt ? `<p class="mute klein">${ohneArt} Eingangsrechnung${ohneArt === 1 ? '' : 'en'} als „Sonstiges“ ohne Kostenart – in der Eingangsrechnung lässt sich die Kostenart (z. B. Miete, Büro, Fahrzeug) wählen.</p>` : ''}
+    <div class="reihe" style="margin-top:10px"><button type="button" class="btn sekundaer" id="bwa-csv">CSV</button><button type="button" class="btn sekundaer" id="bwa-pdf">PDF</button></div>
+    <h2 class="h2">Feste Monatskosten <small>${fix.length || ''}</small></h2>
+    <p class="mute klein">Kosten ohne Eingangsrechnung in der App, z. B. Miete per Dauerauftrag, Löhne, Versicherungen, Leasing (netto je Monat).</p>
+    ${fix.length ? `<div class="karte" id="bwa-fix">${fix.map((f) => `<button type="button" class="zeile" data-fix="${esc(f.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(f.titel)}</span><span class="zeile-sub">${esc(KOSTENARTEN[f.kostenart])} · ab ${esc(f.von)}${f.bis ? ` bis ${esc(f.bis)}` : ''}</span></span><span class="betrag">${esc(formatEuro(f.betrag))}</span></button>`).join('')}</div>` : ''}
+    <button type="button" class="btn sekundaer block" id="bwa-fix-neu" style="margin-top:8px">＋ Feste Kosten</button>
+    <p class="mute klein" style="margin-top:12px">${esc(BWA_HINWEIS)}</p>`;
+  view.querySelectorAll('[name="bwa-jahr"]').forEach((r) => r.addEventListener('change', () => { st.jahr = Number(r.value); route(); }));
+  view.querySelector('#bwa-csv').addEventListener('click', () => plattform.speichere(new Blob([bwaCsv(b)], { type: 'text/csv;charset=utf-8' }), `Einnahmen_Ausgaben_${st.jahr}.csv`));
+  view.querySelector('#bwa-pdf').addEventListener('click', () => pdfSheet({
+    titel: 'Einnahmen & Ausgaben', untertitel: String(st.jahr), kunde: null,
+    erzeuge: async () => (await import('./pdf.js')).tabellePdf({
+      betrieb, titel: `Einnahmen & Ausgaben ${st.jahr}`, untertitel: 'Netto, nach Rechnungs- bzw. Buchungsdatum',
+      kopf: ['Monat', 'Umsatz', ...b.kostenarten.map((k) => KOSTENARTEN[k].split(' ')[0]), 'Kosten', 'Ergebnis'],
+      zeilen: b.monate.filter((x) => !x.zukunft).map((x) => [x.name, formatEuro(x.umsatz), ...b.kostenarten.map((k) => formatEuro(x.kosten[k])), formatEuro(x.kostenSumme), formatEuro(x.ergebnis)]),
+      spalten: Object.fromEntries(Array.from({ length: b.kostenarten.length + 3 }, (_, i) => [i + 1, { halign: 'right' }])),
+      fuss: [['Summe', formatEuro(b.summe.umsatz), ...b.kostenarten.map((k) => formatEuro(b.summe.kosten[k])), formatEuro(b.summe.kostenSumme), formatEuro(b.summe.ergebnis)]],
+      hinweis: BWA_HINWEIS, dateiname: `Einnahmen_Ausgaben_${st.jahr}.pdf`,
+    }),
+  }));
+  const fixSheet = (f) => {
+    const s = sheet(`<h3>${f ? 'Feste Kosten ändern' : 'Feste Monatskosten'}</h3>
+      <form id="fixf">
+        <label class="feld"><span>Wofür</span><input name="titel" maxlength="80" value="${esc(f?.titel || '')}" placeholder="z. B. Miete Halle" required></label>
+        <div class="reihe"><label class="feld"><span>Betrag netto je Monat (€)</span><input name="betrag" inputmode="decimal" value="${esc(f ? String(f.betrag).replace('.', ',') : '')}" required></label>
+        <label class="feld"><span>Kostenart</span><select name="kostenart">${Object.entries(KOSTENARTEN).filter(([k]) => !['material', 'fremd'].includes(k)).map(([k, t]) => `<option value="${k}" ${(f?.kostenart || 'miete') === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>
+        <div class="reihe"><label class="feld"><span>Ab Monat</span><input name="von" type="month" value="${esc(f?.von || `${st.jahr}-01`)}" required></label><label class="feld"><span>Bis Monat (optional)</span><input name="bis" type="month" value="${esc(f?.bis || '')}"></label></div>
+        <button class="btn block" type="submit">Speichern</button>
+        ${f ? '<button type="button" class="btn gefahr block" id="fix-weg" style="margin-top:10px">Löschen</button>' : ''}
+      </form>`);
+    s.querySelector('#fixf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const neu = fixkosten({ ...formularDaten(e.target), id: f?.id }, { id: uid() });
+        await speichereBetrieb({ bwaFix: f ? fix.map((x) => (x.id === f.id ? neu : x)) : [...fix, neu] });
+        schliesseSheet();
+        route({ scroll: window.scrollY });
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#fix-weg')?.addEventListener('click', async () => { await speichereBetrieb({ bwaFix: fix.filter((x) => x.id !== f.id) }); schliesseSheet(); route({ scroll: window.scrollY }); });
+  };
+  view.querySelector('#bwa-fix-neu').addEventListener('click', () => fixSheet(null));
+  view.querySelectorAll('[data-fix]').forEach((x) => x.addEventListener('click', () => fixSheet(fix.find((f) => f.id === x.dataset.fix))));
+}
+
+// --- Fahrzeugkosten je km -----------------------------------------------------------
+async function renderFahrzeugkosten() {
+  const heute = heuteIso();
+  const st = renderFahrzeugkosten.stand ||= { jahr: Number(heute.slice(0, 4)) };
+  const [inventar, belege, kasse, fahrten] = await Promise.all([store.list('inventar').catch(() => []), store.list('belege').catch(() => []), store.list('kasse').catch(() => []), store.list('fahrten').catch(() => [])]);
+  inventarAlle = inventar.filter((x) => !x._geloescht);
+  const fahrzeuge = fahrzeugeAktiv();
+  const von = `${st.jahr}-01-01`;
+  const bis = st.jahr === Number(heute.slice(0, 4)) ? heute : `${st.jahr}-12-31`;
+  const liste = fahrzeugVergleich(fahrzeuge, { belege, kasse, fahrten, von, bis });
+  const vorschlag = kmSatzVorschlag(liste);
+  const aktuell = betrieb.bausteinrechner?.kmSatz;
+  view.innerHTML = `${kopf({ zurueck: '#/fahrtenbuch' })}
+    <h1 class="h1">🚐 Fahrzeugkosten je km</h1>
+    <p class="mute">Tank-, Werkstatt-, Versicherungs- und Steuerbelege je Fahrzeug plus feste Kosten (Leasing, Versicherung, Steuer), geteilt durch die Kilometer aus dem Fahrtenbuch. Belege ordnest du in der Eingangsrechnung einem Fahrzeug zu.</p>
+    <div class="segment" role="radiogroup" aria-label="Jahr">${[st.jahr - 1, st.jahr, ...(st.jahr < Number(heute.slice(0, 4)) ? [st.jahr + 1] : [])].map((y) => `<label><input type="radio" name="fz-jahr" value="${y}" ${y === st.jahr ? 'checked' : ''}><span>${y}</span></label>`).join('')}</div>
+    ${fahrzeuge.length ? `<div class="karte" id="fz-liste" style="margin-top:10px">${liste.map((x) => `<button type="button" class="zeile" data-fz="${esc(x.fahrzeug.id)}"><span class="aufgabe-icon" aria-hidden="true">🚐</span><span class="zeile-main"><span class="zeile-titel">${esc(x.fahrzeug.name || x.fahrzeug.kennzeichen || 'Fahrzeug')}</span><span class="zeile-sub">${esc([`${formatMenge(x.km)} km`, `${formatEuro(x.summe)} Kosten`, `${x.belege} Belege`].join(' · '))}</span></span><span class="betrag">${x.jeKm != null ? `${esc(formatEuro(x.jeKm))}/km` : '–'}</span></button>`).join('')}</div>` : '<p class="hinweis-band" style="margin-top:10px">Noch keine Fahrzeuge. Fahrzeuge legst du unter Lager & Fahrzeuge an.</p>'}
+    ${vorschlag != null ? `<div class="kacheln" style="margin-top:10px"><div class="kachel"><span class="kachel-titel">Durchschnitt aller Fahrzeuge</span><b id="fz-schnitt">${esc(formatEuro(vorschlag))}/km</b></div><div class="kachel"><span class="kachel-titel">Im Bausteinrechner</span><b>${aktuell != null ? `${esc(formatEuro(aktuell))}/km` : '–'}</b></div></div>
+      ${aktuell == null || Math.abs(aktuell - vorschlag) >= 0.01 ? `<button type="button" class="btn block" id="fz-uebernehmen">${esc(formatEuro(vorschlag))}/km in den Bausteinrechner übernehmen</button>` : '<p class="hinweis-band ok">✓ Der Bausteinrechner rechnet schon mit diesem Satz.</p>'}` : '<p class="mute klein">Für einen Durchschnitt braucht es Kosten und Kilometer im Fahrtenbuch.</p>'}`;
+  view.querySelectorAll('[name="fz-jahr"]').forEach((r) => r.addEventListener('change', () => { st.jahr = Number(r.value); route(); }));
+  view.querySelector('#fz-uebernehmen')?.addEventListener('click', async () => {
+    await speichereBetrieb({ bausteinrechner: { ...(betrieb.bausteinrechner || {}), kmSatz: vorschlag } });
+    toast(`Bausteinrechner rechnet jetzt mit ${formatEuro(vorschlag)}/km`, 'ok');
+    route({ scroll: window.scrollY });
+  });
+  view.querySelectorAll('[data-fz]').forEach((b) => b.addEventListener('click', () => {
+    const x = liste.find((y) => y.fahrzeug.id === b.dataset.fz);
+    const fix = fahrzeugFix(x.fahrzeug.kosten || {});
+    const s = sheet(`<h3>🚐 ${esc(x.fahrzeug.name || 'Fahrzeug')} · ${st.jahr}</h3>
+      <div class="karte">${Object.entries(FZ_KOSTEN).map(([k, t]) => `<div class="lohn-zeile"><span>${esc(t)}</span><b>${esc(formatEuro(x.kosten[k]))}</b></div>`).join('')}
+        <div class="lohn-zeile"><span><b>Summe</b></span><b>${esc(formatEuro(x.summe))}</b></div>
+        <div class="lohn-zeile"><span>Kilometer (Fahrtenbuch)</span><b>${esc(formatMenge(x.km))} km</b></div>
+        <div class="lohn-zeile"><span><b>Kosten je km</b></span><b>${x.jeKm != null ? esc(formatEuro(x.jeKm)) : '–'}</b></div></div>
+      <h2 class="h2">Feste Kosten</h2>
+      <form id="fzf">
+        <div class="reihe"><label class="feld"><span>Leasing / Rate je Monat (€ netto)</span><input name="leasingMonat" inputmode="decimal" value="${fix.leasingMonat ? esc(String(fix.leasingMonat).replace('.', ',')) : ''}"></label>
+        <label class="feld"><span>Versicherung je Jahr (€)</span><input name="versicherungJahr" inputmode="decimal" value="${fix.versicherungJahr ? esc(String(fix.versicherungJahr).replace('.', ',')) : ''}"></label></div>
+        <div class="reihe"><label class="feld"><span>Kfz-Steuer je Jahr (€)</span><input name="steuerJahr" inputmode="decimal" value="${fix.steuerJahr ? esc(String(fix.steuerJahr).replace('.', ',')) : ''}"></label>
+        <label class="feld"><span>Seit (Monat)</span><input name="seit" type="month" value="${esc(fix.seit || '')}"></label></div>
+        <button class="btn block" type="submit">Speichern</button>
+        <p class="mute klein">Versicherung und Steuer nur hier eintragen, wenn es dafür keine Eingangsrechnung mit diesem Fahrzeug gibt – sonst zählt es doppelt.</p>
+      </form>`);
+    s.querySelector('#fzf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const akt = (await store.get('inventar', x.fahrzeug.id)) || x.fahrzeug;
+        await store.put('inventar', { ...akt, kosten: fahrzeugFix(formularDaten(e.target)) });
+        schliesseSheet();
+        toast('Gespeichert', 'ok');
+        route({ scroll: window.scrollY });
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+  }));
+}
+
+// --- Abschlag nach Leistungsstand ---------------------------------------------------
+async function leistungsstandSheet(pAlt) {
+  const p = (await store.get('projekte', pAlt.id)) || pAlt;
+  if (!betriebVollstaendig(betrieb)) { toast('Bitte zuerst die Firmendaten vervollständigen.'); geheZu('#/firma'); return; }
+  const kb = await betriebFuerProjekt(p);
+  const steuer = steuerFuer(betrieb, p);
+  let stand = { ...(p.leistungsstand?.stand || {}) };
+  const f = letzterFortschritt(p);
+  const s = sheet(`<h3>📐 Abschlag nach Leistungsstand</h3>
+    <p class="mute" style="margin-top:-8px">Erledigten Anteil je Position eintragen. Die App rechnet den erbrachten Wert und zieht die bisherigen Abschläge ab.${p.leistungsstand?.datum ? ` Letzter Stand: ${esc(formatDatum(p.leistungsstand.datum))}.` : ''}</p>
+    ${f ? `<p class="hinweis-band klein" id="ls-fortschritt">📈 ${esc(f.von || 'Monteur')} meldet ${esc(formatMenge(f.prozent))} %${f.text ? ` – „${esc(f.text)}“` : ''} (${esc(formatDatum(String(f.am).slice(0, 10)))})</p>` : ''}
+    <div class="reihe" style="gap:6px;flex-wrap:wrap">${[25, 50, 75, 100].map((x) => `<button type="button" class="btn klein sekundaer" data-ls-alle="${x}">alle ${x} %</button>`).join('')}</div>
+    <div class="karte" id="ls-liste" style="margin-top:8px"></div>
+    <div id="ls-summe"></div>
+    <label class="feld"><span>Zahlungsziel (Tage)</span><input id="ls-ziel" type="number" min="0" step="1" value="${esc(kb.zahlungszielTage ?? 14)}"></label>
+    <div class="stack">
+      <button type="button" class="btn block" id="ls-abschlag">💶 Abschlagsrechnung erstellen</button>
+      <button type="button" class="btn sekundaer block" id="ls-speichern">Nur Stand speichern</button>
+    </div>`);
+  const zeichne = () => {
+    const ls = leistungsstand(p, steuer, stand);
+    s.querySelector('#ls-liste').innerHTML = ls.zeilen.map((z) => `<div class="ls-zeile"><span class="ls-text">${esc(z.pos.bezeichnung || '')}<small class="mute">${esc(formatEuro(z.betrag))}</small></span><input type="number" min="0" max="100" step="any" inputmode="decimal" data-ls="${esc(z.key)}" value="${z.prozent || ''}" placeholder="0" aria-label="Prozent ${esc(z.pos.bezeichnung || '')}"><span class="ls-pz">%</span></div>`).join('');
+    s.querySelector('#ls-summe').innerHTML = `<div class="kacheln" style="margin-top:10px"><div class="kachel"><span class="kachel-titel">Erbracht (${esc(formatMenge(ls.prozent))} %)</span><b id="ls-erbracht">${esc(formatEuro(ls.erbracht))}</b></div><div class="kachel"><span class="kachel-titel">Bisher abgerechnet</span><b>${esc(formatEuro(ls.bisher))}</b></div><div class="kachel"><span class="kachel-titel">Neuer Abschlag netto</span><b id="ls-betrag" class="${ls.abschlag < 0 ? 'rot' : ''}">${esc(formatEuro(ls.abschlag))}</b></div></div>`;
+    s.querySelectorAll('[data-ls]').forEach((i) => i.addEventListener('change', () => { stand[i.dataset.ls] = i.value; zeichne(); }));
+    return ls;
+  };
+  zeichne();
+  s.querySelectorAll('[data-ls-alle]').forEach((b) => b.addEventListener('click', () => { stand = alleAuf(p, b.dataset.lsAlle); zeichne(); }));
+  s.querySelector('#ls-speichern').addEventListener('click', async () => {
+    try { await speichereProjekt(standSpeichern((await store.get('projekte', p.id)) || p, stand, { datum: heuteIso(), von: meinName() })); schliesseSheet(); toast('Leistungsstand gespeichert', 'ok'); route({ scroll: window.scrollY }); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#ls-abschlag').addEventListener('click', async (e) => {
+    const ls = leistungsstand(p, steuer, stand);
+    const fehler = abschlagPruefen(ls, p);
+    if (fehler) { toast(fehler, 'fehler'); return; }
+    e.currentTarget.disabled = true;
+    try {
+      const text = abschlagText(ls, heuteIso());
+      const { projekt: gespeichert, abschlag } = await mitNummer(p, (b, aktuell) => {
+        const r = erstelleAbschlag(standSpeichern(aktuell, stand, { datum: heuteIso(), von: meinName() }), b, { betrag: ls.abschlag, text, zahlungszielTage: s.querySelector('#ls-ziel').value });
+        const letzter = r.projekt.abschlaege.at(-1);
+        letzter.leistung = { prozent: ls.prozent, erbracht: ls.erbracht, bisher: ls.bisher, zeilen: ls.zeilen.map((z) => ({ bezeichnung: z.pos.bezeichnung || '', betrag: z.betrag, prozent: z.prozent, wert: z.wert })) };
+        return r;
+      });
+      toast(`Abschlagsrechnung ${abschlag.nummer} erstellt`, 'ok');
+      const nachher = await automatikNachRechnung(gespeichert, gespeichert.abschlaege.at(-1));
+      dokumentSheet(nachher, 'abschlag', nachher.abschlaege.at(-1));
+    } catch (err) { e.currentTarget.disabled = false; toast(err.message, 'fehler'); }
+  });
+}
+
+/** Aufstellung zum Abschlag nach Leistungsstand als PDF. */
+function leistungsAufstellungPdf(p, a) {
+  if (!a?.leistung) return;
+  pdfSheet({
+    titel: `Aufstellung zu ${a.nummer}`, untertitel: anzeigeTitel(p), kunde: null,
+    erzeuge: async () => (await import('./pdf.js')).tabellePdf({
+      betrieb, titel: `Leistungsstand zur ${a.lfd}. Abschlagsrechnung ${a.nummer}`, untertitel: `${anzeigeTitel(p)} · Stand ${formatDatum(a.datum)}`,
+      kopf: ['Nr.', 'Leistung', 'Auftragswert', 'erbracht', 'Wert'],
+      zeilen: aufstellung({ zeilen: a.leistung.zeilen.map((z) => ({ pos: { bezeichnung: z.bezeichnung }, betrag: z.betrag, prozent: z.prozent, wert: z.wert })) }),
+      spalten: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+      fuss: [['', `Erbracht gesamt (${formatMenge(a.leistung.prozent)} %)`, '', '', formatEuro(a.leistung.erbracht)], ['', 'abzüglich bisherige Abschläge', '', '', `− ${formatEuro(a.leistung.bisher)}`], ['', 'Dieser Abschlag (netto)', '', '', formatEuro(belegBetraege(a).netto)]],
+      dateiname: `Leistungsstand_${a.nummer}.pdf`,
+    }),
+  });
+}
+
+// --- Firmennachweise & Ausschreibungsmappe ------------------------------------------
+async function renderFirmennachweise() {
+  const heute = heuteIso();
+  const liste = betrieb.firmennachweise || [];
+  const aktuell = aktuelleNachweise(liste);
+  const warn = fnWarnungen(liste, heute);
+  const marke = (n) => { const s = fnStatus(n, heute); return s === 'abgelaufen' ? '<span class="marke rot">abgelaufen</span>' : s === 'bald' ? '<span class="marke warn">läuft bald ab</span>' : s === 'ok' ? '<span class="marke ok">gültig</span>' : '<span class="marke grau">unbefristet</span>'; };
+  const sortiert = [...aktuell].sort((a, b) => Object.keys(FN_ARTEN).indexOf(a.art) - Object.keys(FN_ARTEN).indexOf(b.art));
+  const aeltere = liste.filter((n) => !aktuell.includes(n));
+  view.innerHTML = `${kopf({ zurueck: '#/' })}
+    <h1 class="h1">📁 Firmennachweise</h1>
+    <p class="mute">Eigene Nachweise des Betriebs mit Ablaufdatum: Gewerbeanmeldung, Handwerksrolle, Installateurverzeichnis, Freistellungsbescheinigung, Unbedenklichkeitsbescheinigungen, Betriebshaftpflicht, Zertifikate. Die App erinnert vor dem Ablauf und packt die Mappe für Ausschreibung, Generalunternehmer oder Netzbetreiber.</p>
+    ${warn.length ? `<p class="hinweis-band" id="fn-warn">⚠️ ${warn.map((w) => `${esc(fnTitel(w.n))} ${w.status === 'abgelaufen' ? 'abgelaufen' : 'läuft ab'} am ${esc(formatDatum(w.n.gueltigBis))}`).join(' · ')}</p>` : ''}
+    <button type="button" class="btn block" id="fn-neu">＋ Nachweis hinzufügen</button>
+    ${sortiert.length ? `<div class="karte" id="fn-liste" style="margin-top:10px">${sortiert.map((n) => `<button type="button" class="zeile" data-fn="${esc(n.id)}"><span class="aufgabe-icon" aria-hidden="true">${n.datei?.url ? '📄' : '📋'}</span><span class="zeile-main"><span class="zeile-titel">${esc(fnTitel(n))}</span><span class="zeile-sub">${esc([n.nummer ? `Nr. ${n.nummer}` : '', n.aussteller, n.gueltigBis ? `gültig bis ${formatDatum(n.gueltigBis)}` : '', n.datei?.url ? '' : 'ohne Datei'].filter(Boolean).join(' · '))}</span></span>${marke(n)}</button>`).join('')}</div>` : '<p class="mute" style="margin-top:10px">Noch keine Nachweise hinterlegt.</p>'}
+    ${aeltere.length ? `<details style="margin-top:10px"><summary class="mute">Ältere Fassungen (${aeltere.length})</summary><div class="karte">${aeltere.map((n) => `<button type="button" class="zeile" data-fn="${esc(n.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(fnTitel(n))}</span><span class="zeile-sub">${esc(n.gueltigBis ? `bis ${formatDatum(n.gueltigBis)}` : formatDatum(n.ausgestellt))}</span></span><span class="pfeil">›</span></button>`).join('')}</div></details>` : ''}
+    <h2 class="h2">📦 Mappe zusammenstellen</h2>
+    <div class="karte">${Object.entries(FN_MAPPEN).map(([k, m]) => { const inh = mappeInhalt(liste, k, heute); return `<button type="button" class="zeile" data-mappe="${esc(k)}"><span class="zeile-main"><span class="zeile-titel">${esc(m.titel)}</span><span class="zeile-sub">${esc([`${inh.dabei.length} Dateien`, inh.fehlend.length ? `${inh.fehlend.length} fehlen` : '', inh.abgelaufen.length ? `${inh.abgelaufen.length} abgelaufen` : ''].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></button>`; }).join('')}</div>
+    <p class="mute klein">${esc(FN_HINWEIS)}</p>`;
+  view.querySelector('#fn-neu').addEventListener('click', () => firmennachweisSheet(null));
+  view.querySelectorAll('[data-fn]').forEach((b) => b.addEventListener('click', () => firmennachweisSheet(liste.find((n) => n.id === b.dataset.fn))));
+  view.querySelectorAll('[data-mappe]').forEach((b) => b.addEventListener('click', () => mappeSheet(b.dataset.mappe)));
+}
+
+function firmennachweisSheet(n) {
+  let datei = n?.datei || null;
+  const s = sheet(`<h3>📁 ${n ? esc(fnTitel(n)) : 'Nachweis hinzufügen'}</h3>
+    <form id="fnf">
+      <label class="feld"><span>Art</span><select name="art">${Object.entries(FN_ARTEN).map(([k, a]) => `<option value="${k}" ${(n?.art || 'freistellung') === k ? 'selected' : ''}>${esc(a.titel)}</option>`).join('')}</select></label>
+      <label class="feld" id="fn-titel-feld"><span>Bezeichnung</span><input name="titel" maxlength="120" value="${esc(n?.titel || '')}" placeholder="z. B. Fachkraft für PV-Anlagen"></label>
+      <div class="reihe"><label class="feld"><span>Nummer / Aktenzeichen</span><input name="nummer" maxlength="60" value="${esc(n?.nummer || '')}"></label><label class="feld"><span>Ausgestellt von</span><input name="aussteller" maxlength="120" value="${esc(n?.aussteller || '')}" placeholder="z. B. Finanzamt Essen"></label></div>
+      <div class="reihe"><label class="feld"><span>Ausgestellt am</span><input name="ausgestellt" type="date" value="${esc(n?.ausgestellt || '')}"></label><label class="feld"><span>Gültig bis</span><input name="gueltigBis" type="date" value="${esc(n?.gueltigBis || '')}"></label></div>
+      <p class="mute klein" id="fn-vorschlag" style="margin-top:-6px"></p>
+      <label class="check"><input type="checkbox" name="unbefristet" ${n && !n.gueltigBis ? 'checked' : ''}> <span>unbefristet</span></label>
+      <div id="fn-datei">${datei ? `📄 <a href="#" id="fn-auf">${esc(datei.name)}</a>` : '<span class="mute">Noch keine Datei</span>'}</div>
+      <label class="btn sekundaer block" style="margin-top:6px">📎 PDF oder Foto wählen<input type="file" accept="application/pdf,image/*" id="fn-upload" hidden></label>
+      <button class="btn block" type="submit" style="margin-top:10px">Speichern</button>
+      ${n ? '<button type="button" class="btn gefahr block" id="fn-weg" style="margin-top:10px">Löschen</button>' : ''}
+    </form>`);
+  const f = s.querySelector('#fnf');
+  const sichtbar = () => {
+    s.querySelector('#fn-titel-feld').hidden = !['sonstiges', 'zertifikat'].includes(f.art.value);
+    const m = FN_ARTEN[f.art.value].monate;
+    s.querySelector('#fn-vorschlag').textContent = m && !f.gueltigBis.value ? `Ohne Datum gilt der Nachweis ${m} Monate ab Ausstellung.` : '';
+  };
+  f.art.addEventListener('change', sichtbar);
+  f.gueltigBis.addEventListener('input', sichtbar);
+  sichtbar();
+  const auf = () => s.querySelector('#fn-auf')?.addEventListener('click', (ev) => { ev.preventDefault(); oeffneDatei(datei.url); });
+  auf();
+  s.querySelector('#fn-upload').addEventListener('change', async (ev) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    try {
+      const d = await nachweisDatei(file, 'firma');
+      if (!d) return;
+      datei = d;
+      s.querySelector('#fn-datei').innerHTML = `📄 <a href="#" id="fn-auf">${esc(d.name)}</a>`;
+      auf();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const d = formularDaten(f);
+      const neu = firmennachweis({ ...d, unbefristet: f.unbefristet.checked, datei }, { id: uid(), alt: n || {} });
+      const liste = betrieb.firmennachweise || [];
+      await speichereBetrieb({ firmennachweise: n ? liste.map((x) => (x.id === n.id ? neu : x)) : [...liste, neu] });
+      schliesseSheet();
+      toast('Nachweis gespeichert', 'ok');
+      route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#fn-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`„${fnTitel(n)}“ löschen?`, { ja: 'Löschen' }))) return;
+    await speichereBetrieb({ firmennachweise: (betrieb.firmennachweise || []).filter((x) => x.id !== n.id) });
+    if (n.datei?.pfad) dateien.loeschen(n.datei.pfad).catch(() => {});
+    route();
+  });
+}
+
+function mappeSheet(mappe) {
+  const heute = heuteIso();
+  const inh = mappeInhalt(betrieb.firmennachweise || [], mappe, heute);
+  const s = sheet(`<h3>📦 ${esc(FN_MAPPEN[mappe].titel)}</h3>
+    ${inh.dabei.length ? `<div class="karte">${inh.dabei.map((n, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">✓ ${esc(fnTitel(n))}</span><span class="zeile-sub">${esc(mappeDateiname(n, i))}</span></span></div>`).join('')}</div>` : '<p class="mute">Noch keine passenden Nachweise mit Datei.</p>'}
+    ${inh.fehlend.length || inh.abgelaufen.length || inh.ohneDatei.length ? `<p class="hinweis-band" id="mappe-fehlt">Fehlt noch: ${[...inh.fehlend.map((a) => FN_ARTEN[a].titel), ...inh.abgelaufen.map((n) => `${fnTitel(n)} (abgelaufen)`), ...inh.ohneDatei.map((n) => `${fnTitel(n)} (ohne Datei)`)].map(esc).join(', ')}</p>` : '<p class="hinweis-band ok">✓ Vollständig.</p>'}
+    <button type="button" class="btn block" id="mappe-zip" ${inh.dabei.length ? '' : 'disabled'}>📦 Als ZIP speichern</button>`);
+  s.querySelector('#mappe-zip').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const dateienZip = [{ name: '00_Inhalt.txt', daten: mappeLiesmich(inh, { betrieb, mappe, heute }) }];
+      let fehler = 0;
+      for (const [i, n] of inh.dabei.entries()) {
+        try {
+          const res = await fetch(n.datei.url);
+          if (!res.ok) throw new Error(String(res.status));
+          dateienZip.push({ name: mappeDateiname(n, i), daten: new Uint8Array(await res.arrayBuffer()) });
+        } catch { fehler++; }
+      }
+      await plattform.speichere(new Blob([zipStore(dateienZip)], { type: 'application/zip' }), `Nachweise_${dateiName(FN_MAPPEN[mappe].titel)}_${heute}.zip`);
+      toast(fehler ? `ZIP erstellt – ${fehler} Datei${fehler === 1 ? '' : 'en'} nicht ladbar` : `ZIP mit ${dateienZip.length - 1} Nachweisen erstellt`, fehler ? 'fehler' : 'ok');
+    } catch (err) { toast(err.message, 'fehler'); }
+    btn.disabled = false;
   });
 }

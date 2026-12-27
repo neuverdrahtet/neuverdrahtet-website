@@ -6,6 +6,7 @@
 import { tagebuchEintrag, mitTagebuch, mangel, checklistePunkte, hakeCheckliste, akteEintrag, kundenName, anzeigeTitel } from './logik.js';
 import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
 import { regiebericht } from './regie.js';
+import { fortschrittUebernehmen, fortschrittMeldung } from './leistungsstand.js';
 import { materialAusNotiz, materialText, anforderung, anforderungenFuerTeam, restAusNotiz, restText, restEintrag } from './materialanforderung.js';
 import { pflichtfotosFuerBaustelle, mitPflichtfoto } from './pflichtfotos.js';
 import { messung, messText, messEintrag } from './messwerte.js';
@@ -201,6 +202,10 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
   } else if (daten.wochenzettel) {
     const w = wochenzettelPruefen(daten.wochenzettel);
     d = { text: text(daten.text) || `Wochenzettel ab ${w.montag} bestätigt`, wochenzettel: w };
+  } else if (daten.fortschritt) {
+    // Leistungsstand von der Baustelle: Prozent und Kurztext geprüft
+    const f = fortschrittMeldung(daten.fortschritt);
+    d = { text: text(daten.text) || f.text, fortschritt: f.fortschritt };
   } else if (daten.abnahme || String(daten.text || '').startsWith(ABNAHME_PRAEFIX)) {
     // Abnahme mit Unterschrift: Text für die Akte plus geprüfte Daten
     d = abnahmeMeldung(daten.abnahme || {});
@@ -260,6 +265,10 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
         akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
       } else if (m.art === 'notiz' && m.daten.uebergabeGelesen) {
         p = alsGelesen(p, m.daten.uebergabeGelesen, { mitarbeiterId: m.mitarbeiterId, name: m.name, am: m.am });
+      } else if (m.art === 'notiz' && m.daten.fortschritt) {
+        // Runde 16: Leistungsstand von der Baustelle – fürs Abschlag nach Leistungsstand
+        p = fortschrittUebernehmen(p, m) || p;
+        akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
       } else if (m.art === 'notiz' && m.daten.werkzeug) {
         werkzeug.push(m);
       } else if (m.art === 'notiz' && m.daten.sicherheit) {
