@@ -6,6 +6,7 @@
 // (tests/runde16.test.mjs).
 
 import { fahrtenSummen } from './fahrtenbuch.js';
+import { tankSumme } from './tankkarte.js';
 
 export const FZ_KOSTEN = {
   tanken: 'Tanken / Laden',
@@ -40,8 +41,12 @@ export const fzArt = (b) => (FZ_KOSTEN[b?.fahrzeugArt] ? b.fahrzeugArt : 'sonsti
 export function fahrzeugKosten(fahrzeug, { belege = [], kasse = [], fahrten = [], von, bis } = {}) {
   const kosten = leer();
   let n = 0;
+  // Importierte Tankkarten-Buchungen ersetzen Tank-Belege (Sammelrechnung der Tankkarte), damit nichts doppelt zählt
+  const tank = tankSumme(fahrzeug, { von, bis });
+  if (tank.anzahl) { kosten.tanken = tank.netto; n += tank.anzahl; }
   for (const b of belege || []) {
     if (b._geloescht || b.fahrzeugId !== fahrzeug.id || b.datum < von || b.datum > bis) continue;
+    if (tank.anzahl && fzArt(b) === 'tanken') continue;
     const f = b.art === 'gutschrift' || b.gutschrift ? -1 : 1;
     kosten[fzArt(b)] = cent(kosten[fzArt(b)] + f * (Number(b.netto) || 0));
     n++;
@@ -49,6 +54,7 @@ export function fahrzeugKosten(fahrzeug, { belege = [], kasse = [], fahrten = []
   const storniert = new Set((kasse || []).filter((e) => e.stornoVon).map((e) => e.stornoVon));
   for (const e of kasse || []) {
     if (e.art !== 'ausgabe' || e.stornoVon || storniert.has(e.id) || e.fahrzeugId !== fahrzeug.id || e.datum < von || e.datum > bis) continue;
+    if (tank.anzahl && fzArt(e) === 'tanken') continue;
     kosten[fzArt(e)] = cent(kosten[fzArt(e)] + netto(e.betrag, e.steuersatz));
     n++;
   }
@@ -62,7 +68,7 @@ export function fahrzeugKosten(fahrzeug, { belege = [], kasse = [], fahrten = []
   }
   const summe = cent(Object.values(kosten).reduce((s, v) => s + v, 0));
   const km = fahrtenSummen(fahrten, fahrzeug.id, { von, bis }).gesamt;
-  return { fahrzeug, kosten, summe, km, jeKm: km > 0 ? Math.round((summe / km) * 1000) / 1000 : null, belege: n, monate: mz };
+  return { fahrzeug, kosten, summe, km, jeKm: km > 0 ? Math.round((summe / km) * 1000) / 1000 : null, belege: n, monate: mz, tankkarte: tank.anzahl };
 }
 
 /** Alle Fahrzeuge vergleichen, teuerstes je km zuerst; Fahrzeuge ohne km am Ende. */

@@ -36,6 +36,7 @@ export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
 import { raumbuchFuerBaustelle, hakeRaumbuch, PRAEFIX as RB_PRAEFIX } from './raumbuch.js';
 import { altbauFuerBaustelle, hakeAltbau, PRAEFIX as AB_PRAEFIX } from './altbau.js';
 import { packlisteFuerBaustelle, hakePackliste, PRAEFIX as PL_PRAEFIX } from './packliste.js';
+import { nichtAngetroffenMeldung, nichtAngetroffenText, nichtAngetroffenUebernehmen } from './nichtangetroffen.js';
 export const MELDUNG_ARTEN = {
   tagebuch: 'Bautagebuch',
   mangel: 'Mangel',
@@ -192,6 +193,10 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
     const r = reservierungAusEingabe(daten.reservierung, { heute: jetzt.slice(0, 10) });
     if (!r.geraetId) throw new Error('Welches Gerät?');
     d = { text: reservierungText(text(daten.geraetName, 80) || 'Gerät', r), reservierung: r };
+  } else if (daten.nichtAngetroffen) {
+    // Kunde nicht angetroffen: Uhrzeit, Wartezeit, Fotos – das Büro entscheidet über Ausfallrechnung oder neuen Termin
+    const x = nichtAngetroffenMeldung(daten.nichtAngetroffen);
+    d = { text: nichtAngetroffenText(x), nichtAngetroffen: x };
   } else if (daten.inventur) {
     const x = inventurMeldung(daten.inventur);
     d = { text: inventurText(x), inventur: x };
@@ -283,6 +288,10 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
       } else if (m.art === 'notiz' && m.daten.entsorgung) {
         p = entsorgungUebernehmen(p, m);
         (m.daten.entsorgung.fotos || []).forEach((f, i) => akte.push(akteEintrag({ id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: `Entsorgungsnachweis ${i + 1}${von}`.slice(0, 120), mime: 'image/jpeg', pfad: f.pfad, url: f.url, jetzt: m.am })));
+      } else if (m.art === 'notiz' && m.daten.nichtAngetroffen) {
+        p = nichtAngetroffenUebernehmen(p, m);
+        akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
+        (m.daten.nichtAngetroffen.fotos || []).forEach((f, i) => akte.push(akteEintrag({ id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: `Nicht angetroffen ${i + 1}${von}`.slice(0, 120), mime: 'image/jpeg', pfad: f.pfad, url: f.url, jetzt: m.am })));
       } else if (m.art === 'notiz' && m.daten.geraete) {
         p = geraeteAusMeldung(p, m.daten.geraete, { neueId, pruefer: m.name || '' });
         akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));

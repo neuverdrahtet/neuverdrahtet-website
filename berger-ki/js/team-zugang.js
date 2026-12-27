@@ -53,6 +53,7 @@ import { SCHULUNG_STATUS } from './weiterbildung.js';
 import { wochenDaten, bestaetigbar, wochenzettelMeldung } from './wochenzettel.js';
 import { LEITFAEDEN, FEHLERSUCHE_HINWEIS, EFK_HINWEIS, leitfaden, gehe, fehlersucheText } from './fehlersuche.js';
 import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl, gebiet } from './sprache.js';
+import { nichtAngetroffenMeldung } from './nichtangetroffen.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
   wochenStart, plusTageIso, kalenderwoche, freigabeId, zeitkonto,
@@ -112,6 +113,7 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   if (eigen && teile[0] === 'schluessel') return renderSchluesselMa(ctx);
   if (eigen && teile[0] === 'psa') return renderPsaMa(ctx);
   if (eigen && teile[0] === 'schaden') return renderSchadenMa(ctx);
+  if (eigen && teile[0] === 'nichtda') return renderNichtDaMa({ ...ctx, projektId: teile[1] ? decodeURIComponent(teile[1]) : '' });
   if (eigen && teile[0] === 'einarbeitung') return renderEinarbeitungMa(ctx);
   if (eigen && teile[0] === 'idee') return renderIdeeMa(ctx);
   if (eigen && teile[0] === 'entsorgung') return renderEntsorgungMa(ctx);
@@ -791,6 +793,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
         <button type="button" class="btn sekundaer" id="material-rest">↩️ ${esc(tx('Material übrig'))}</button>
       </div>
       <button type="button" class="btn sekundaer block" id="zusatz">➕ ${esc(tx('Zusatzarbeit melden'))}</button>
+      ${eigen ? `<a class="btn sekundaer block" id="nicht-da" href="#/nichtda/${encodeURIComponent(b.id)}">🚪 ${esc(tx('Kunde nicht angetroffen'))}</a>` : ''}
       <button type="button" class="btn sekundaer block" id="fortschritt">📐 ${esc(tx('Fortschritt melden'))}</button>
       <div class="reihe">
         <button type="button" class="btn sekundaer" id="messwerte">📏 ${esc(tx('Messwerte'))}</button>
@@ -2036,6 +2039,58 @@ async function renderSchadenMa({ view, nutzer, maId, name, abmelden }) {
       await sendeNotiz({ baustellen, maId, nutzer, name, projektId: d.projektId, daten: { schaden: { ...eingabe, fotos } } });
       toast(online() ? tx('Ans Büro gemeldet') : tx('{text} – wird gesendet, sobald wieder Netz da ist', { text: tx('Gespeichert') }), 'ok');
       location.hash = '#/';
+    } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
+  });
+}
+
+/** Kunde nicht angetroffen: Uhrzeit, Wartezeit, was versucht wurde, Foto (z. B. Klingel, Zettel an der Tür). */
+async function renderNichtDaMa({ view, nutzer, maId, name, abmelden, projektId = '' }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const heute = heuteIso();
+  const baustellen = await baustellenFuer(maId);
+  const vorschlag = baustellen.some((b) => b.id === projektId) ? projektId : meldeProjektId(baustellen, heute);
+  const jetzt = new Date();
+  const uhr = `${String(jetzt.getHours()).padStart(2, '0')}:${String(jetzt.getMinutes()).padStart(2, '0')}`;
+  view.innerHTML = `${kopfzeile(name)}${reiter('')}
+    ${projektId ? `<a href="#/b/${encodeURIComponent(projektId)}" class="mute klein">‹ ${esc(tx('Zurück'))}</a>` : ''}
+    <h1 class="h1">🚪 ${esc(tx('Kunde nicht angetroffen'))}</h1>
+    ${baustellen.length ? `<form id="na-f" class="stack">
+      <label class="feld"><span>${esc(tx('Auftrag'))}</span><select name="projektId">${baustellen.map((b) => `<option value="${esc(b.id)}" ${b.id === vorschlag ? 'selected' : ''}>${esc(b.titel)}</option>`).join('')}</select></label>
+      <div class="reihe"><label class="feld"><span>${esc(tx('Datum'))}</span><input type="date" name="datum" value="${esc(heute)}" max="${esc(heute)}"></label><label class="feld"><span>${esc(tx('Uhrzeit'))}</span><input type="time" name="uhrzeit" value="${esc(uhr)}" required></label></div>
+      <label class="feld"><span>${esc(tx('Gewartet (Minuten)'))}</span><input type="number" name="wartezeit" min="0" max="240" step="5" value="15" inputmode="numeric"></label>
+      <label class="check"><input type="checkbox" name="geklingelt" checked> ${esc(tx('Geklingelt'))}</label>
+      <label class="check"><input type="checkbox" name="angerufen"> ${esc(tx('Angerufen'))}</label>
+      <label class="check"><input type="checkbox" name="zettel"> ${esc(tx('Nachricht hinterlassen'))}</label>
+      <label class="feld"><span>${esc(tx('Notiz'))}</span><input name="notiz" maxlength="400"></label>
+      <label class="feld"><span>${esc(tx('Foto (z. B. Klingel, Hausnummer)'))}</span><input type="file" name="fotos" accept="image/*" capture="environment" multiple></label>
+      <button class="btn block" type="submit">${esc(tx('Ans Büro senden'))}</button>
+    </form>` : ohneBaustelle()}
+    <p class="mute klein">${esc(tx('Das Büro entscheidet, ob eine Anfahrt berechnet oder ein neuer Termin vereinbart wird.'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const form = view.querySelector('#na-f');
+  if (!form) return;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const knopf = form.querySelector('button[type=submit]');
+    const d = formularDaten(form);
+    try {
+      const eingabe = { datum: d.datum, uhrzeit: d.uhrzeit, wartezeit: d.wartezeit, geklingelt: !!d.geklingelt, angerufen: !!d.angerufen, zettel: !!d.zettel, notiz: d.notiz };
+      nichtAngetroffenMeldung(eingabe);
+      knopf.disabled = true;
+      const fotos = [];
+      const liste = [...(form.fotos.files || [])].slice(0, 3);
+      if (liste.length) {
+        if (!online()) toast(tx('Ohne Netz gehen die Fotos nicht mit – die Meldung wird ohne Fotos gesendet.'));
+        else for (const f of liste) {
+          const blob = await bildAlsBlob(f, dateien.inline ? { maxSeite: 900, qualitaet: 0.55 } : { maxSeite: 1600, qualitaet: 0.8 });
+          const { pfad, url } = await dateien.hochladen(uid(), `Nicht angetroffen ${name} ${d.datum}.jpg`, blob, 'image/jpeg');
+          fotos.push({ url, pfad });
+        }
+      }
+      await sendeNotiz({ baustellen, maId, nutzer, name, projektId: d.projektId, daten: { nichtAngetroffen: { ...eingabe, fotos } } });
+      toast(online() ? tx('Ans Büro gemeldet') : tx('{text} – wird gesendet, sobald wieder Netz da ist', { text: tx('Gespeichert') }), 'ok');
+      location.hash = d.projektId ? `#/b/${encodeURIComponent(d.projektId)}` : '#/';
     } catch (err) { knopf.disabled = false; toast(fehlerText(err), 'fehler'); }
   });
 }

@@ -3210,7 +3210,7 @@ export async function notfallordnerPdf({ betrieb, abschnitte = [], hinweis = '',
 }
 
 /** Runde 19: allgemeiner Bericht (Bankmappe, Preisblatt, Jahresrückblick …): Titel, Tabellen, Textzeilen, Hinweis. */
-export async function berichtPdf({ betrieb, titel, untertitel = '', abschnitte = [], texte = [], hinweis = '', dateiname = 'Bericht.pdf' }) {
+export async function berichtPdf({ betrieb, titel, untertitel = '', abschnitte = [], texte = [], hinweis = '', dateiname = 'Bericht.pdf', aufzaehlung = true }) {
   const JsPDF = await jsPdf();
   const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
   await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
@@ -3233,7 +3233,7 @@ export async function berichtPdf({ betrieb, titel, untertitel = '', abschnitte =
     y = doc.lastAutoTable.finalY + 9;
   }
   for (const t of texte) {
-    const zeilen = doc.splitTextToSize(`• ${t}`, BREITE);
+    const zeilen = doc.splitTextToSize(aufzaehlung ? `• ${t}` : String(t), BREITE);
     if (y + zeilen.length * 4.4 > 270) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 24; }
     doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(...dunkel).text(zeilen, RAND, y);
     y += zeilen.length * 4.4 + 1.5;
