@@ -598,6 +598,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
       if (opts.ausfuehrung) schluss.push(`Planned execution: ${opts.ausfuehrung}.`);
       schluss.push('Invoicing is based on actual time and materials used. We look forward to working with you.');
     } else schluss.push('Quantities are estimates; invoicing is based on actual time and materials used. We will inform you of any deviations before carrying out the work.');
+    if (!istRechnung && !istNachtrag && !istAB && a.startHinweis?.zeigen && a.startHinweis.kw) schluss.push(`As things stand, work can start from calendar week ${a.startHinweis.kw}/${a.startHinweis.jahr}.`);
   } else {
   if (steuer.kleinunternehmer) schluss.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
   if (steuerHinweis(steuer.steuerart)) schluss.push(steuerHinweis(steuer.steuerart));
@@ -628,6 +629,8 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     schluss.push('Abgerechnet wird nach tatsächlichem Aufwand und Verbrauch. Wir freuen uns auf die Zusammenarbeit.');
   } else {
     schluss.push('Die Mengen beruhen auf einer Schätzung; abgerechnet wird nach tatsächlichem Aufwand und Verbrauch. Abweichungen teilen wir Ihnen vor Ausführung mit.');
+    // Frühester Start aus Plantafel und Kapazität (vom Büro im Angebot eingeschaltet)
+    if (a.startHinweis?.zeigen && a.startHinweis.kw) schluss.push(`Ausführung nach heutigem Stand ab KW ${a.startHinweis.kw}/${a.startHinweis.jahr} möglich.`);
     const eigener = opts.schlusstext ?? schlusstextFuerBeleg(betrieb, 'angebot', a);
     if (eigener) schluss.push(eigener);
     // Förderhinweis (vom Büro im Projekt eingeschaltet)
@@ -3199,4 +3202,34 @@ export async function annahmescheinPdf({ projekt: p, betrieb, kunde }) {
   fusszeile(doc, betrieb, RAND, grau);
   seitenzahlen(doc, RAND, grau);
   return { blob: await fertig(doc, betrieb), dateiname: `Annahmeschein_${dateiTeil(r.nr || 'Reparatur')}.pdf` };
+}
+
+/** Notfallordner: mehrere Tabellen-Abschnitte in einem PDF. */
+export async function notfallordnerPdf({ betrieb, abschnitte = [], hinweis = '', dateiname = 'Notfallordner.pdf' }) {
+  const JsPDF = await jsPdf();
+  const { doc, RAND, BREITE, dunkel, grau } = neuesDokument(JsPDF);
+  await zeichneKopf(doc, betrieb, { RAND, BREITE, dunkel, grau });
+  doc.setFont('helvetica', 'bold').setFontSize(15).setTextColor(...dunkel).text('Notfallordner', RAND, 58);
+  doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(...grau).text(`Stand ${new Date().toLocaleDateString('de-DE')} – vertraulich, sicher aufbewahren`, RAND, 64);
+  let y = 72;
+  for (const ab of abschnitte) {
+    if (y > 250) { doc.addPage(); y = 24; }
+    doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(...dunkel).text(String(ab.titel), RAND, y);
+    doc.autoTable({
+      startY: y + 2,
+      margin: { left: RAND, right: RAND, top: 20, bottom: 22 },
+      head: [ab.kopf],
+      body: ab.zeilen.length ? ab.zeilen : [[{ content: 'Keine Einträge.', colSpan: ab.kopf.length }]],
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 1.6, valign: 'top', overflow: 'linebreak', lineColor: [229, 231, 235] },
+      headStyles: { fillColor: dunkel, textColor: 255, fontStyle: 'bold' },
+      didDrawPage: () => fusszeile(doc, betrieb, RAND, grau),
+    });
+    y = doc.lastAutoTable.finalY + 9;
+  }
+  if (hinweis) {
+    if (y > 265) { doc.addPage(); fusszeile(doc, betrieb, RAND, grau); y = 24; }
+    doc.setFont('helvetica', 'italic').setFontSize(8).setTextColor(...grau).text(doc.splitTextToSize(String(hinweis), BREITE), RAND, y);
+  }
+  return { blob: await fertig(doc, betrieb), dateiname };
 }

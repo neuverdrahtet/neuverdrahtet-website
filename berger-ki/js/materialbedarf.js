@@ -4,6 +4,7 @@
 // Reine Logik ohne DOM (tests/materialbedarf.test.mjs).
 import { materialListe } from './logik.js';
 import { passendeArtikel } from './materialanforderung.js';
+import { reserviert } from './materialreservierung.js';
 
 export const VORLAUF_TAGE = 5;
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
@@ -51,7 +52,8 @@ export function materialAbgleich(projekt, inventar = []) {
     const a = lagerTreffer(inventar, m.bezeichnung);
     let vorhanden = 0;
     if (a) {
-      if (!rest.has(a.id)) rest.set(a.id, verfuegbar(a));
+      // Für andere Aufträge reserviertes Material steht nicht zur Verfügung
+      if (!rest.has(a.id)) rest.set(a.id, Math.max(0, rund(verfuegbar(a) - reserviert(a, { ausser: projekt.id }))));
       vorhanden = Math.min(rest.get(a.id), m.menge);
       rest.set(a.id, rund(rest.get(a.id) - vorhanden));
     }
