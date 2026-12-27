@@ -2,6 +2,7 @@
 // was, Prüfung fällig) und Fahrzeuge (HU, Inspektion, UVV, Reifen, Leasing,
 // Versicherung, Fahrer, km-Stand, Kosten).
 // Eine Sammlung „inventar“, Feld art. Reine Funktionen, ohne DOM.
+import { nachEntnahme } from './materialreservierung.js';
 
 export const INVENTAR_ARTEN = [['lager', 'Lager', '📦'], ['werkzeug', 'Werkzeug & Geräte', '🛠'], ['fahrzeug', 'Fahrzeuge', '🚐']];
 export const LAGER_EINHEITEN = ['Stk.', 'm', 'Rolle', 'Pck.', 'kg', 'l', 'Satz'];
@@ -182,7 +183,9 @@ export function lagerBuchung(artikel, { art, menge, datum, projektId = '', proje
     id: String(id || ''), datum, art, menge: rund(art === 'inventur' ? m - alt : m), bestand: rund(bestand),
     ...(projektId ? { projektId, projektName: text(projektName, 120) } : {}), notiz: text(notiz, 200), wer: text(wer, 80),
   };
-  return { artikel: mitVerlauf({ ...artikel, bestand: rund(bestand) }, buchung), buchung };
+  // Entnahme für einen Auftrag löst dessen Reservierung entsprechend auf
+  const basis = art === 'entnahme' && projektId ? nachEntnahme(artikel, { projektId, menge: m }) : artikel;
+  return { artikel: mitVerlauf({ ...basis, bestand: rund(bestand) }, buchung), buchung };
 }
 
 /** Bestand je Ort: Hauptlager, je Fahrzeug, gesamt. */

@@ -2,7 +2,7 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v104';
+const CACHE = 'kk-v105';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg',
@@ -21,6 +21,7 @@ const DATEIEN = [
   './js/rueckgewinnung.js',
   './js/zahlungsmoral.js', './js/preisanfrage.js', './js/urlaubskalender.js', './js/bwa.js', './js/fahrzeugkosten.js', './js/leistungsstand.js', './js/firmennachweise.js',
   './js/rechnungscheck.js', './js/kontoauszug.js', './js/lieferantenbewertung.js', './js/abcanalyse.js', './js/fehlzeiten.js', './js/routinen.js', './js/ablaufplaene.js',
+  './js/angebotscheck.js', './js/auftragscockpit.js', './js/anlagenqr.js', './js/materialreservierung.js', './js/praemien.js', './js/loeschfristen.js', './js/notfallordner.js',
   './js/quellen.js',
   './js/bausteine.js', './js/bausteinrechner.js',
   './js/arbeitszeit.js',
