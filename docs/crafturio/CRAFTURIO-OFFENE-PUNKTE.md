@@ -49,4 +49,4 @@
 | 45 | Simulator: Annahmen | Anwesenheit 83 % der bezahlten Stunden ist eine Faustregel; besser aus Stundensatz-Rechner übernehmen | offen |
 | 46 | Beweissicherung Fotos | SHA-256 der Originaldatei beim Hochladen speichern (heute nur Name/Liste im Export); Originale liegen im Storage | offen |
 | 47 | Kündigungsakte: Anwalts-Freigabe | Texte zu § 648/§ 648a BGB und § 8 VOB/B sollten von einem Fachanwalt gegengelesen werden | offen |
-| 48 | Beistellung in Bestellvorschlägen | Positionen mit Kundenbeistellung werden noch nicht aus Materialbedarf/Bestellvorschlag ausgenommen | offen |
+| 48 | Beistellung in Bestellvorschlägen | erledigt: Bestellvorschlag aus der Materialliste lässt Beistellungen aus, Materialliste kennzeichnet sie | erledigt |

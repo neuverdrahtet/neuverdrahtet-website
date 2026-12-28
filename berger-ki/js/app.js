@@ -14370,7 +14370,8 @@ function materialSheet(p) {
   const zeichne = () => {
     const ab = projekt.materialAbgehakt || {};
     const fertig = liste.filter((m) => ab[m.schluessel]).length;
-    const materialPos = () => (projekt.ergebnis?.positionen || []).filter((pos) => artVon(pos) === 'material');
+    // Runde 34: Material, das der Kunde stellt, wird nicht bestellt
+    const materialPos = () => (projekt.ergebnis?.positionen || []).filter((pos) => artVon(pos) === 'material' && !pos.beistellung);
     const offeneIds = () => (s?.querySelector('#nur-offen')?.checked ? new Set(liste.filter((m) => !(projekt.materialAbgehakt || {})[m.schluessel]).map((m) => m.schluessel)) : null);
     const bestellung = bestellListe(materialPos());
     let s = null;
@@ -14380,7 +14381,7 @@ function materialSheet(p) {
       <div class="karte" style="margin-bottom:12px">${liste.map((m) => `
         <label class="zeile check-zeile ${ab[m.schluessel] ? 'erledigt' : ''}">
           <input type="checkbox" data-m="${esc(m.schluessel)}" ${ab[m.schluessel] ? 'checked' : ''}>
-          <span class="zeile-main"><span class="zeile-titel">${esc(formatMenge(m.menge))} ${esc(m.einheit)} ${esc(m.bezeichnung)}</span>${m.beschreibung ? `<span class="zeile-sub">${esc(m.beschreibung)}</span>` : ''}</span>
+          <span class="zeile-main"><span class="zeile-titel">${esc(formatMenge(m.menge))} ${esc(m.einheit)} ${esc(m.bezeichnung)}${m.beistellung ? ' <span class="ph ph-bs">🤝 stellt der Kunde</span>' : ''}</span>${m.beschreibung ? `<span class="zeile-sub">${esc(m.beschreibung)}</span>` : ''}</span>
         </label>`).join('')}</div>
       <label class="check"><input type="checkbox" id="nur-offen" ${fertig ? 'checked' : ''}> <span>Nur noch nicht besorgtes Material senden</span></label>
       <div class="stack">

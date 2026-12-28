@@ -1194,7 +1194,7 @@ export function materialListe(projekt) {
   return (projekt.ergebnis?.positionen || [])
     .map((pos, index) => ({ pos, index }))
     .filter(({ pos }) => artVon(pos) === 'material' && !VARIANTEN[pos.variante])
-    .map(({ pos, index }) => ({ schluessel: pos.id || `i${index}`, menge: Number(pos.menge) || 0, einheit: pos.einheit || '', bezeichnung: pos.bezeichnung || '', beschreibung: pos.beschreibung || '' }));
+    .map(({ pos, index }) => ({ schluessel: pos.id || `i${index}`, menge: Number(pos.menge) || 0, einheit: pos.einheit || '', bezeichnung: pos.bezeichnung || '', beschreibung: pos.beschreibung || '', ...(pos.beistellung ? { beistellung: true } : {}) }));
 }
 
 export function materialText(projekt, { nurOffen = false } = {}) {
