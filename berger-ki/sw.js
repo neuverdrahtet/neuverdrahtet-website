@@ -2,7 +2,7 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v131';
+const CACHE = 'kk-v132';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg', './fonts/Manrope.woff2', './fonts/OFL.txt', './img/crafturio-hell.svg', './img/crafturio-dunkel.svg',
@@ -25,7 +25,7 @@ const DATEIEN = [
   './js/bankmappe.js', './js/preisblatt.js', './js/vertragsrendite.js', './js/fristenkalender.js', './js/packliste.js', './js/arbeitsanleitungen.js', './js/rollen.js', './js/sitzung.js', './js/festschreibung.js',
   './js/journal.js', './js/erechnung-pruefen.js',
   './js/sicherung-krypto.js', './js/betriebspruefung.js', './js/rechtsregeln.js', './js/dienstleister.js', './js/navigation.js', './js/geraeteimport.js', './js/vertragsregeln.js', './js/partnerimport.js', './js/kiassistent.js',
-  './js/chefcockpit.js', './js/kuendigung.js', './js/saas.js',
+  './js/chefcockpit.js', './js/kuendigung.js', './js/saas.js', './js/wiederholen.js',
   './js/views/ablage.js', './js/views/arbeit.js', './js/views/belege.js', './js/views/einstellungen.js', './js/views/finanzen.js', './js/views/kunden.js', './js/views/material.js', './js/views/planung.js', './js/views/team.js', './js/views/weitere.js', './js/pfand.js', './js/jahresrueckblick.js', './js/buergschaften.js', './js/aushang.js', './js/nichtangetroffen.js', './js/zeitencheck.js', './js/mietgeraete.js', './js/tankkarte.js', './js/werkzeugkosten.js', './js/verpflegung.js',
   './js/forderung.js', './js/umplanung.js', './js/fuehrerschein.js', './js/dubletten.js', './js/gewerke.js', './js/verbrauch.js', './js/kleinmaterial.js', './js/paragraf14a.js',
   './js/bauabzug.js', './js/abschottung.js', './js/ruecklastschrift.js', './js/vermietung.js', './js/zuladung.js', './js/ersthelfer.js', './js/afa.js', './js/ausweis.js',

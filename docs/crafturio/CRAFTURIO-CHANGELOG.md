@@ -1,5 +1,31 @@
 # Crafturio – Änderungen
 
+## Runde 37 – Qualitätssicherung
+
+- **Testbestand verifiziert**: 914 Unit-Tests, 220 Regeltests (App), 95
+  Browser-Tests, 663 Website-Tests, 125 Website-Regeltests, 23 Worker-Tests.
+  Die sechs bekannten fehlschlagenden Browser-Tests laufen wieder (keine
+  Prüfung abgeschwächt). Details: `CRAFTURIO-TESTBERICHT.md`.
+- **Browser-Tests im Repo**: `tests-e2e/` mit Läufer `laufen.sh`
+  (`npm run test:e2e`), Testdateien und README; vorher nur im Arbeitsverzeichnis.
+- **Neue Abläufe**: Anfrage bis Zahlungseingang mit Journal und Doppelklick-Schutz;
+  KI-Ausfall (Eingabe bleibt erhalten, Rechnung ohne KI); Internet-Ausfall (App
+  und nachgeladene Bereiche aus dem Service-Worker-Cache); Zeiterfassung ohne Netz;
+  10.000 Kunden und 3.000 Aufträge im Browser.
+- **Kalendertests mit festen Zeitpunkten**: Feiertage aller 16 Bundesländer,
+  Stichtage, Werktage, Sonntage, Monats- und Jahreswechsel, Schaltjahre,
+  Sommer-/Winterzeit, 5 Zeitzonen.
+- **Gleichzeitige Rechnungserstellung**: Zwei Geräte, die gleichzeitig eine
+  Rechnung stellen, bekommen jetzt beide eine eigene, fortlaufende Nummer
+  (vorher scheiterte die zweite mit einem Rechtefehler; doppelte Nummern gab es
+  nie). Neues Modul `wiederholen.js`, Emulator-Test mit 12 parallelen Rechnungen.
+- **Lasttest** `npm run test:last`: 10.000 Kunden, 50.000 Rechnungen, 100.000
+  Betriebsmittel, 1–100 Mitarbeiter. Lohn-Monatsauswertung für 100 Mitarbeiter
+  beschleunigt (Gruppierung statt quadratischer Suche).
+- **Neue Dokumente**: TESTBERICHT, RECHTSWERTE (aus dem Rechtsregelwerk erzeugt),
+  BACKUP, SCHNITTSTELLEN, DATENSCHUTZ.
+- Service-Worker-Cache `kk-v132`.
+
 ## Runde 36 – Codequalität und Performance (erster Schritt)
 
 - **app.js zerlegt**: 149 Seiten aus 10 Menübereichen (arbeit, kunden, belege,

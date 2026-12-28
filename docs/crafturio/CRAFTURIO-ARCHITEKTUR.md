@@ -70,3 +70,17 @@ Puffer erhoben.
 - Pagination für sehr große Listen (Kunden, Rechnungen) – siehe Lasttests Runde 37
 - Barrierefreiheits-Prüfung mit Werkzeug (axe) und Korrekturen
 - Firestore-Lesekosten: Abfragen mit `where`/`limit` statt vollständiger Listen
+
+## Transaktionen bei Konflikten (Runde 37)
+
+`store.transaktion` (Firestore `runTransaction`) wird über `mitWiederholung`
+(`js/wiederholen.js`) bis zu 4-mal mit kurzer, zufällig gestreuter Pause
+wiederholt, wenn Firestore mit `aborted`, `failed-precondition`, `unavailable`
+oder `permission-denied` antwortet. `permission-denied` gehört dazu, weil bei
+gleichzeitiger Nummernvergabe die zweite Transaktion die schon angelegte
+Festschreibung derselben Nummer überschreiben würde – das verbieten die Regeln.
+Beim neuen Versuch liest sie den aktuellen Zähler und nimmt die nächste Nummer.
+Ein echter Rechtefehler schlägt nach den Versuchen weiter fehl (rund eine
+Sekunde später als vorher). Die Demo (localStorage) arbeitet synchron und
+braucht keine Wiederholung. Test: `tests-regeln/regeln.test.mjs`
+(12 parallele Rechnungen) und `tests/wiederholen.test.mjs`.

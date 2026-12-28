@@ -92,6 +92,9 @@ export function lohnMonat({ monat, eintraege = [], mitarbeiter = [], freigaben =
   const istFeiertag = (t) => frei.has(t) || !!feiertagName[t];
   const projektName = Object.fromEntries(projekte.map((p) => [p.id, p.titel]));
   const imMonat = eintraege.filter((e) => lebt(e) && !e.laeuft && e.mitarbeiterId && e.datum >= mVon && e.datum <= mBis);
+  // Runde 37: Einträge je Mitarbeiter einmal gruppieren (Freigabe-Prüfung je Woche war quadratisch)
+  const proMitarbeiter = new Map();
+  for (const e of eintraege) if (lebt(e) && e.mitarbeiterId) (proMitarbeiter.get(e.mitarbeiterId) || proMitarbeiter.set(e.mitarbeiterId, []).get(e.mitarbeiterId)).push(e);
   const fg = Object.fromEntries(freigaben.map((f) => [f.id, f]));
   const byId = Object.fromEntries(mitarbeiter.filter(lebt).map((m) => [m.id, m]));
   const ids = new Set([
@@ -153,7 +156,8 @@ export function lohnMonat({ monat, eintraege = [], mitarbeiter = [], freigaben =
     const wochen = [...new Set(liste.map((e) => wochenStart(e.datum)))];
     const nichtFrei = wochen.filter((w) => {
       const f = fg[freigabeId(mid, w)];
-      const wl = eintraege.filter((e) => lebt(e) && e.mitarbeiterId === mid && e.datum >= w && e.datum <= plusTageIso(w, 6));
+      const bis6 = plusTageIso(w, 6);
+      const wl = (proMitarbeiter.get(mid) || []).filter((e) => e.datum >= w && e.datum <= bis6);
       return !f || f.signatur !== zeitenSignatur(wl);
     });
     return {

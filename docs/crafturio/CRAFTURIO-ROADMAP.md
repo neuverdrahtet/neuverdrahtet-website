@@ -18,7 +18,7 @@ eigener, überprüfbarer Pull Request mit Tests. Status siehe
 | 26d | E-Rechnung validieren | KoSIT-Validator in CI. Bericht in der App, nie „gültig“ ohne Validierung. | externer Download in CI |
 | 27a | Tägliche Sicherung aktivieren | GCS-Bucket, IAM, `BACKUP_EXPORT_AKTIV`. Fehlerwarnung. Wiederherstellungstest. | **Zugang Google Cloud (extern)** |
 | 27b | Betriebsexport und -wiederherstellung | Verschlüsselter Export je Betrieb, Wiederherstellung einzelner Dokumente | 25a |
-| 37a | Browser-Tests ins Repo und in CI | Playwright-Skripte nach `tests/e2e/`, feste Uhrzeit, CI-Job | – |
+| 37a | Browser-Tests ins Repo und in CI | erledigt: Playwright-Skripte in `tests-e2e/` mit Läufer, feste Testzeitpunkte in den Kalendertests. Offen: CI-Job (OFFENE-PUNKTE #57) | – |
 
 ## P1 – Recht, Bedienung, Fachlichkeit
 
@@ -41,7 +41,7 @@ eigener, überprüfbarer Pull Request mit Tests. Status siehe
 |---|---|
 | 35 | Plattformverwaltung, Tarife zentral konfiguriert, keine echten Abos ohne Freigabe |
 | 36 | `app.js` schrittweise in Ansichtsmodule zerlegen, Lazy Loading, Messwerte vorher und nachher |
-| 37b | Lasttests mit synthetischen Daten (10 000 Kunden, 50 000 Rechnungen) |
+| 37b | erledigt: Lasttests mit synthetischen Daten (10 000 Kunden, 50 000 Rechnungen, 100 000 Betriebsmittel, 1–100 Mitarbeiter), siehe TESTBERICHT |
 
 ## Zurückgestellt
 
