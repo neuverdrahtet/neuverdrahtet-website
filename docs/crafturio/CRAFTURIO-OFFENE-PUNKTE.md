@@ -38,3 +38,7 @@
 | 34 | Prüfgeräte-Exporte mit Originaldateien testen | Je eine echte CSV-Exportdatei aus der Software der eingesetzten Prüfgeräte (z. B. Metrel, Gossen Metrawatt, Fluke, Benning) einlesen und die Spaltenerkennung bestätigen oder ergänzen. Keine Herstellerdatei im Repo | offen |
 | 35 | Normbezeichnungen gegenprüfen | Bezeichnungen in der App: DIN VDE 0100-600 (Erstprüfung), DIN VDE 0105-100 (Wiederholungsprüfung Anlagen), DIN EN 50699 / VDE 0702 (Wiederholungsprüfung Geräte), DIN EN 50678 / VDE 0701 (nach Instandsetzung). Gegen die aktuell gültigen Ausgaben durch eine Elektrofachkraft prüfen lassen | offen |
 | 36 | Prüfung elektrischer Anlagen: Messwertimport | Der CSV-Import gilt für ortsveränderliche Geräte. Für Anlagenprotokolle (Stromkreise) gibt es noch keinen Import | offen |
+| 37 | Worker-Deploy für /api/auftrag | Partnerimport aus Screenshot/PDF und „Text mit KI auslesen“ brauchen den neuen Endpunkt im Cloudflare-Worker (berger-ki/worker.js, prompts.js). Ohne Deploy funktionieren Text- und CSV-Import ohne KI | offen |
+| 38 | Partner-Schnittstellen | Direkte Anbindung an Serviceplattformen/Hersteller erst, wenn eine dokumentierte und vertraglich zulässige Schnittstelle vorliegt | offen |
+| 39 | Anlagenakte erweitern | Fehlercodes, Ersatzteile, Betriebsstunden, erforderliche Qualifikationen als eigene Felder je Anlage (bisher im Freitext bzw. am Auftrag) | offen |
+| 40 | Excel (.xlsx) direkt | Partnerimport liest CSV; .xlsx bitte als CSV speichern | offen |

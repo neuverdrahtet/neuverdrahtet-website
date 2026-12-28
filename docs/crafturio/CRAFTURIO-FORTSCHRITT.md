@@ -44,4 +44,5 @@ weiterlesen.
 | 29b Navigation in 11 Bereichen | erledigt (alle 148 Einträge zugeordnet, keiner entfernt, alte Links umgeleitet) | `navigation.test.mjs`, E2E |
 | 29c Mitarbeiter-App mit 5 Bereichen | erledigt (Heute, Zeit, Auftrag, Dokumentation, Mein Bereich; 8 Sprachen) | `sprache.test.mjs`, E2E |
 | 30 Prüftechnik | erledigt für ortsveränderliche Geräte (CSV-Import Geräteliste/Messwerte, Etiketten mit QR, Kalibrierwarnung, Mängel → Reparaturangebot, Prüfkosten); herstellerspezifische Formate nicht verifiziert | `geraeteimport.test.mjs`, E2E `e2e-runde30` |
+| 31 Wartung, Partnerimport, Vertragsabrechnung | erledigt: Vertragsregeln je Auftraggeber mit Abweichungsprüfung vor der Rechnung, Partnerimport aus E-Mail-Text/CSV (ohne KI) und Screenshot/PDF (KI, neuer Worker-Endpunkt /api/auftrag, Deploy nötig), Dublettenprüfung, Tourenvorschlag, Tagesgrenzen der Tourenplanung. Anlagenakte bestand schon (Runde 14/19), Fehlercodes/Ersatzteile/Betriebsstunden dort noch nicht als eigene Felder | `vertragsregeln.test.mjs`, `partnerimport.test.mjs`, `worker.test.mjs`, Website `test_berger_ki` B12c, E2E `e2e-runde31` |
 | alle weiteren | offen | Reihenfolge laut Roadmap |

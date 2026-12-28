@@ -372,3 +372,32 @@ export function normalisierePreisliste(r) {
   if (!artikel.length) throw new Error('In der Preisliste wurden keine Artikel mit Preis erkannt – bitte eine deutlichere Datei oder ein schärferes Foto versuchen.');
   return { lieferant: kurz(r?.lieferant, 80), stand: datum(r?.stand), artikel, hinweis: kurz(r?.hinweis, 500) };
 }
+
+// ---- Partnerimport (Runde 31): Auftrag aus Screenshot, PDF oder E-Mail-Text ----
+export const AUFTRAG_FELDER = ['auftragsnummer', 'auftraggeber', 'endkundeName', 'strasse', 'plz', 'ort', 'telefon', 'email', 'anlage', 'hersteller', 'seriennr', 'fehlercode', 'beschreibung', 'leistung', 'termin', 'zeitfenster', 'prio'];
+
+export function auftragSystem() {
+  return `Du liest für einen deutschen Handwerks- oder Kundendienstbetrieb einen Auftrag aus, den ein Auftraggeber geschickt hat (Hausverwaltung, Hersteller, Serviceplattform, Versicherung): Screenshot, PDF oder E-Mail-Text.
+
+Regeln:
+- Übernimm nur, was im Dokument steht. Nichts erfinden, nichts ergänzen: Fehlendes oder Unlesbares bleibt leer ("").
+- auftraggeber = wer den Auftrag erteilt und bezahlt (Firma). endkundeName = Mieter, Eigentümer oder Ansprechpartner vor Ort. Nicht verwechseln.
+- strasse/plz/ort = Einsatzort (wo gearbeitet wird), nicht die Anschrift des Auftraggebers.
+- termin als JJJJ-MM-TT, nur wenn ein konkretes Datum genannt ist. zeitfenster als Text (z. B. "8–12 Uhr").
+- prio: "notdienst" bei Notfall/Totalausfall, "dringend" wenn ausdrücklich eilig, sonst "normal".
+- beschreibung: die Störung bzw. die beauftragte Leistung in Sätzen aus dem Dokument (höchstens 1500 Zeichen).
+- unsicher: Liste der Feldnamen, die du nur vermutest oder schlecht lesen konntest.`;
+}
+
+const kurzA = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+export function normalisiereAuftrag(r) {
+  if (!r || typeof r !== 'object') throw new Error('Die KI konnte den Auftrag nicht lesen – bitte ein schärferes Bild oder den Text der E-Mail versuchen.');
+  const aus = {};
+  for (const f of AUFTRAG_FELDER) aus[f] = kurzA(r[f], f === 'beschreibung' ? 2000 : 200);
+  aus.termin = /^\d{4}-\d{2}-\d{2}$/.test(aus.termin) ? aus.termin : '';
+  aus.prio = ['normal', 'dringend', 'notdienst'].includes(aus.prio) ? aus.prio : 'normal';
+  aus.unsicher = (Array.isArray(r.unsicher) ? r.unsicher : []).filter((f) => AUFTRAG_FELDER.includes(f));
+  if (!aus.beschreibung && !aus.auftragsnummer && !aus.endkundeName) throw new Error('Im Dokument wurde kein Auftrag erkannt.');
+  return aus;
+}

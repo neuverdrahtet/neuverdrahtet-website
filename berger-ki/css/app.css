@@ -1925,3 +1925,13 @@ html.dunkel .marke.gruen { background: #14532d; color: #bbf7d0; }
 .an-balken { margin: 4px 0 10px; }
 .an-warn > span, .an-warn .zeile-main > span:first-child { color: var(--rot); font-weight: 600; }
 .an-phase summary b { color: var(--mute); font-weight: 600; }
+
+/* Runde 31: Partnerimport und Vertragsregeln */
+.pi-zwei { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; margin-top: 8px; }
+@media (max-width: 760px) { .pi-zwei { grid-template-columns: 1fr; } }
+.pi-pre { white-space: pre-wrap; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--flaeche-2, #f3f5f8); border-radius: 8px; padding: 10px; max-height: 420px; overflow: auto; margin: 0; }
+.pi-unsicher input, .pi-unsicher textarea { border-color: #e0a100; background: #fff8e6; }
+.pi-unsicher > span { color: #8a5a00; font-weight: 600; }
+.pi-kopf { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pi-kopf .link-btn { margin-left: auto; }
+.vr-partner { border-top: 1px solid var(--linie, #e3e7ee); margin-top: 8px; padding-top: 6px; }

@@ -117,6 +117,8 @@ import { betriebspruefungDateien } from './betriebspruefung.js';
 import { RR_HINWEIS, rechtsstand } from './rechtsregeln.js';
 import { DL_HINWEIS, DL_ROLLEN, dienstleisterFuer, avOffen, avEintrag } from './dienstleister.js';
 import { ordneMenue, ALTE_GRUPPE, BEREICHE_11, MODULE, moduleVorschlag } from './navigation.js';
+import { VR_HINWEIS, MATERIAL as VR_MATERIAL, DOKU as VR_DOKU, regelnAusEingabe, regelnFuerFormular, abweichungen as vrAbweichungen, regelnKurz } from './vertragsregeln.js';
+import { PI_HINWEIS, PI_FELDER, auftragAusText, auftraegeAusCsv, auftragAusKi, dublettenPruefen, auftraggeberFinden, partnerFelder, meldungText, einsatzort, tourVorschlag } from './partnerimport.js';
 import { IMPORT_HINWEIS, importVorschau, importAnwenden, kalibrierHinweis, maengelListe, reparaturPositionen, pruefkosten } from './geraeteimport.js';
 import { MORAL_AMPEL, kundenMoral, zahlungsmoralListe, anzahlungVorschlag } from './zahlungsmoral.js';
 import { anfragePositionen, preisanfrageNeu, preisanfrageMail, alsGesendet, antwortErfassen, preisanfrageVergleich, preiseUebernehmen, ANFRAGE_STATUS } from './preisanfrage.js';
@@ -631,6 +633,7 @@ function route({ scroll = 0 } = {}) {
     bestellungen: [renderBestellungen, ''],
     materialauszug: [renderMaterialauszug, 'bestellungen'],
     kundendienst: [renderKundendienst, ''],
+    partnerimport: [renderPartnerimport, 'kunden'],
     auslagen: [renderAuslagen, 'mitarbeiter'],
     notdienst: [renderNotdienst, 'mitarbeiter'],
     retouren: [renderRetouren, 'bestellungen'],
@@ -1203,6 +1206,7 @@ function menueRoh() {
       { route: 'auftraege', icon: '📋', titel: 'Aufträge', sub: 'Alle Aufträge mit Stand: nicht eingeplant, in Arbeit, fertig, abgerechnet', zaehler: 'auftraege' },
       !mitarbeiterModus && { route: 'cockpit', icon: '🎛', titel: 'Auftrags-Cockpit', kurz: 'Cockpit', sub: 'Laufende Aufträge Soll/Ist: Stunden, Material, Fremdleistung – mit Hochrechnung aufs Ergebnis und Ampel' },
       { route: 'kundendienst', icon: '🚨', titel: 'Kundendienst & Störungen', kurz: 'Kundendienst', sub: 'Störung aufnehmen, Einsatz planen, Bericht mit Unterschrift, Rechnung vor Ort' },
+      !mitarbeiterModus && { route: 'partnerimport', icon: '📨', titel: 'Partneraufträge importieren', kurz: 'Partnerimport', sub: 'Aufträge von Hausverwaltungen, Herstellern und Plattformen aus E-Mail, CSV, Screenshot oder PDF übernehmen' },
       !mitarbeiterModus && { route: 'nichtangetroffen', icon: '🚪', titel: 'Kunde nicht angetroffen', kurz: 'Nicht angetroffen', sub: 'Meldungen der Monteure mit Uhrzeit und Foto: Ausfallrechnung aus dem Preisblatt oder Mail für einen neuen Termin' },
       !mitarbeiterModus && { route: 'anleitungen', icon: '📋', titel: 'Arbeitsanleitungen', kurz: 'Anleitungen', sub: 'Schritt für Schritt je Gewerk, als Checkliste je Auftrag' },
       !mitarbeiterModus && { route: 'gewerke', icon: '🤝', titel: 'Abstimmung mit anderen Gewerken', kurz: 'Gewerke', sub: 'Wer ist wann auf der Baustelle, Vorleistungen, Erinnerung oder Behinderungsanzeige' },
@@ -4560,6 +4564,7 @@ async function rechnungDialog(projekt) {
   const s = sheet(`
     <h3>${aktiveAbschlaege(projekt).length ? 'Schlussrechnung' : 'Rechnung'} erstellen</h3>
     ${projekt.angebot && fehlendeFotosText(pflichtfotoStand(projekt, betrieb)) ? `<p class="hinweis-band klein">📷 ${esc(fehlendeFotosText(pflichtfotoStand(projekt, betrieb)))}. Nach der Rechnung ist der Monteur meist nicht mehr vor Ort.</p>` : ''}
+    ${await vertragsregelnVorschau(projekt)}
     <p class="mute" style="margin-top:-8px">${projekt.angebot ? `Aus Angebot ${esc(projekt.angebot.nummer || '')}` : istKundendienst(projekt) ? 'Kundendienst-Einsatz' : 'Nach Aufwand'} · ${esc(formatEuro(summen(projekt.ergebnis?.positionen || [], steuerFuer(betrieb, projekt))[betrieb.kleinunternehmer ? 'netto' : 'brutto']))}</p>
     <form id="rf">
       <div class="reihe">
@@ -9170,6 +9175,269 @@ async function kdNeuSheet(kunden) {
   });
 }
 
+// ===========================================================================
+// Runde 31: Vertragsregeln je Auftraggeber, Abweichungsprüfung, Partnerimport
+// ===========================================================================
+
+/** Kundendienst-Karte: Auftraggeber, Endkunde, Anlage, Freigabe. */
+function partnerInfoHtml(p, kunde) {
+  const r = kunde?.vertragsregeln?.aktiv ? kunde.vertragsregeln : null;
+  if (!p.partner && !r) return '';
+  const ek = p.endkunde || {};
+  const an = p.anlageInfo;
+  return `<div class="vr-partner" id="vr-partner">
+    ${p.partner ? `<p class="klein">📨 Auftraggeber <b>${esc(p.partner.auftraggeber || kundenName(kunde))}</b>${p.partner.auftragsnummer ? ` · Auftrag Nr. <b>${esc(p.partner.auftragsnummer)}</b>` : ''}${p.partner.leistung ? ` · ${esc(p.partner.leistung)}` : ''}${p.partner.wunschtermin ? ` · Wunsch ${esc(formatDatum(p.partner.wunschtermin))}${p.partner.zeitfenster ? ` ${esc(p.partner.zeitfenster)}` : ''}` : ''}</p>` : ''}
+    ${ek.name || ek.telefon ? `<p class="klein">👤 Endkunde: ${ek.kundeId ? `<a href="#/k/${encodeURIComponent(ek.kundeId)}">${esc(ek.name || 'Kundenakte')}</a>` : esc(ek.name || '')}${ek.telefon ? ` · <a href="tel:${esc(ek.telefon.replace(/[^\d+]/g, ''))}">📞 ${esc(ek.telefon)}</a>` : ''}</p>` : ''}
+    ${an ? `<p class="klein">🔧 ${esc([an.hersteller, an.bezeichnung].filter(Boolean).join(' '))}${an.seriennr ? ` · S/N ${esc(an.seriennr)}` : ''}${an.fehlercode ? ` · Fehlercode <b>${esc(an.fehlercode)}</b>` : ''}</p>` : ''}
+    ${r ? `<p class="klein">📜 Vertrag: ${esc(r.name || 'Vertragsregeln')} – ${esc(regelnKurz(r))}${r.stoerung ? `<br><span class="mute">Störungseinsätze: ${esc(r.stoerung)}</span>` : ''}${r.nachweise ? `<br><span class="mute">Nachweise: ${esc(r.nachweise)}</span>` : ''}</p>
+      <p class="klein">${p.auftraggeberFreigabe ? `✅ Freigabe des Auftraggebers am ${esc(formatDatum(p.auftraggeberFreigabe.am))}${p.auftraggeberFreigabe.von ? ` von ${esc(p.auftraggeberFreigabe.von)}` : ''}${p.auftraggeberFreigabe.notiz ? ` (${esc(p.auftraggeberFreigabe.notiz)})` : ''} · ` : ''}<button type="button" class="link-btn" id="vr-freigabe">${p.auftraggeberFreigabe ? 'ändern' : 'Freigabe des Auftraggebers vermerken'}</button></p>` : ''}
+  </div>`;
+}
+
+/** Freigabe des Auftraggebers (Zusatzkosten, Material, Betragsgrenze) am Auftrag vermerken. */
+function agFreigabeSheet(p) {
+  const f = p.auftraggeberFreigabe || {};
+  const s = sheet(`<h3>Freigabe des Auftraggebers</h3>
+    <p class="mute klein" style="margin-top:-6px">Nur eintragen, was der Auftraggeber tatsächlich freigegeben hat (z. B. per E-Mail oder Portal). Die Freigabe wird bei der Vertragsprüfung vor der Rechnung berücksichtigt.</p>
+    <form id="vrf" class="stack">
+      <div class="reihe"><label class="feld"><span>Datum</span><input type="date" name="am" required value="${esc(f.am || heuteIso())}"></label><label class="feld"><span>Freigegeben von</span><input name="von" maxlength="80" value="${esc(f.von || '')}"></label></div>
+      <label class="feld"><span>Umfang / Nachweis</span><input name="notiz" maxlength="200" placeholder="z. B. bis 800 € netto, E-Mail vom …" value="${esc(f.notiz || '')}"></label>
+      <button class="btn block" type="submit">Speichern</button>
+      ${p.auftraggeberFreigabe ? '<button type="button" class="link-btn" id="vrf-weg">Freigabe entfernen</button>' : ''}
+    </form>`);
+  s.querySelector('#vrf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    await speichereProjekt({ ...(await store.get('projekte', p.id)), auftraggeberFreigabe: { am: d.am, von: String(d.von || '').trim(), notiz: String(d.notiz || '').trim(), erfasstAm: new Date().toISOString() } });
+    beiSheetZu(null); schliesseSheet(); toast('Freigabe vermerkt', 'ok'); route();
+  });
+  s.querySelector('#vrf-weg')?.addEventListener('click', async () => {
+    await speichereProjekt({ ...(await store.get('projekte', p.id)), auftraggeberFreigabe: null });
+    beiSheetZu(null); schliesseSheet(); route();
+  });
+}
+
+/** Vertragsregeln des Kunden als Auftraggeber bearbeiten. */
+function vertragsregelnSheet(kunde) {
+  const r = regelnFuerFormular(kunde.vertragsregeln || { material: 'erlaubt', zusatzkosten: 'erlaubt', stoerungZuschlag: true, doku: [] });
+  const s = sheet(`<h3>📜 Vertragsregeln – ${esc(kundenName(kunde))}</h3>
+    <p class="mute klein" style="margin-top:-6px">Für Auftraggeber wie Hausverwaltungen, Hersteller oder Serviceplattformen. Vor jeder Rechnung an diesen Kunden prüft die App die Positionen gegen diese Regeln. ${esc(VR_HINWEIS)}</p>
+    <form id="vrr" class="stack">
+      <label class="feld"><span>Name des Vertrags</span><input name="name" maxlength="120" value="${esc(r.name || '')}" placeholder="z. B. Rahmenvertrag Wartung 2027"></label>
+      <label class="feld"><span>Pauschalen – je Zeile: Bezeichnung; Preis netto; enthaltene Minuten; Anfahrt enthalten (ja/nein)</span>
+        <textarea name="pauschalen" rows="4" placeholder="Kleine Wartung; 129; 45; ja&#10;Große Wartung; 249,50; 120; ja&#10;Störungseinsatz; 89; 30; nein">${esc(r.pauschalen || '')}</textarea></label>
+      <div class="reihe">
+        <label class="feld"><span>Zusatzkosten neben der Pauschale</span><select name="zusatzkosten">${[['erlaubt', 'erlaubt'], ['freigabe', 'nur mit Freigabe'], ['nein', 'nicht erlaubt']].map(([k, t]) => `<option value="${k}" ${r.zusatzkosten === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="feld"><span>Materialabrechnung</span><select name="material">${Object.entries(VR_MATERIAL).map(([k, t]) => `<option value="${k}" ${r.material === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      </div>
+      <div class="reihe">
+        <label class="feld"><span>Max. Materialaufschlag (%)</span><input name="materialAufschlagMax" inputmode="decimal" value="${esc(r.materialAufschlagMax ?? '')}"></label>
+        <label class="feld"><span>Freigabe nötig ab (€ netto)</span><input name="freigabeAb" inputmode="decimal" value="${esc(r.freigabeAb ?? '')}"></label>
+        <label class="feld"><span>Zahlungsziel (Tage)</span><input name="zahlungszielTage" type="number" min="0" max="120" value="${esc(r.zahlungszielTage ?? '')}"></label>
+      </div>
+      <label class="feld"><span>Bedingungen für Störungseinsätze</span><input name="stoerung" maxlength="500" value="${esc(r.stoerung || '')}" placeholder="z. B. Reaktionszeit 24 h, Notdienst nur nach telefonischer Freigabe"></label>
+      <label class="check"><input type="checkbox" name="stoerungZuschlagNein" ${r.stoerungZuschlag === false ? 'checked' : ''}> Notdienst-/Wochenendzuschläge sind nicht vereinbart</label>
+      <div class="label">Dokumentationspflichten</div>
+      ${Object.entries(VR_DOKU).map(([k, t]) => `<label class="check"><input type="checkbox" name="doku_${k}" ${(kunde.vertragsregeln?.doku || []).includes(k) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}
+      <label class="feld"><span>Vorgeschriebene Nachweise (Text)</span><input name="nachweise" maxlength="500" value="${esc(r.nachweise || '')}" placeholder="z. B. Prüfprotokoll nach DIN VDE 0105-100, Wartungsprotokoll des Herstellers"></label>
+      <label class="feld"><span>Hinweis</span><textarea name="hinweis" rows="2">${esc(r.hinweis || '')}</textarea></label>
+      <button class="btn block" type="submit">Speichern</button>
+      ${kunde.vertragsregeln?.aktiv ? '<button type="button" class="link-btn" id="vrr-aus">Vertragsregeln abschalten</button>' : ''}
+    </form>`);
+  s.querySelector('#vrr').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = formularDaten(e.target);
+    let regeln;
+    try { regeln = regelnAusEingabe({ ...d, stoerungZuschlag: d.stoerungZuschlagNein ? 'nein' : 'ja' }); } catch (err) { toast(err.message, 'fehler'); return; }
+    await store.put('kunden', { ...(await store.get('kunden', kunde.id)), vertragsregeln: regeln, aktualisiertAm: new Date().toISOString() });
+    beiSheetZu(null); schliesseSheet(); toast('Vertragsregeln gespeichert', 'ok'); route();
+  });
+  s.querySelector('#vrr-aus')?.addEventListener('click', async () => {
+    const k = await store.get('kunden', kunde.id);
+    await store.put('kunden', { ...k, vertragsregeln: { ...k.vertragsregeln, aktiv: false } });
+    beiSheetZu(null); schliesseSheet(); route();
+  });
+}
+
+/** Abweichungen im Rechnungs-Sheet (nach dem Rechnungs-Check). */
+function vertragsregelnBox(dok, p, kunde) {
+  const r = kunde?.vertragsregeln;
+  if (!r?.aktiv) return '';
+  const a = vrAbweichungen(dok, { regeln: r, projekt: p });
+  return `<div class="rc ${a.length ? 'rc-gelb' : 'rc-gruen'}" id="vr-box" style="margin-top:8px;padding:10px">
+    <b>📜 Vertragsprüfung (${esc(r.name || 'Vertragsregeln')}): ${a.length ? `${a.length} mögliche Abweichung${a.length === 1 ? '' : 'en'}` : 'keine Abweichung gefunden'}</b>
+    ${a.length ? `<ul class="rc-liste">${a.map((x) => `<li class="rc-warn">⚠ ${esc(x.text)}</li>`).join('')}</ul>` : ''}
+    <p class="mute klein">${esc(VR_HINWEIS)}</p>
+  </div>`;
+}
+
+/** Vorschau im Dialog „Rechnung erstellen“ (Positionen des Auftrags). */
+async function vertragsregelnVorschau(projekt) {
+  if (!projekt?.kundeId) return '';
+  const kunde = await store.get('kunden', projekt.kundeId).catch(() => null);
+  if (!kunde?.vertragsregeln?.aktiv) return '';
+  const a = vrAbweichungen({ positionen: projekt.ergebnis?.positionen || [] }, { regeln: kunde.vertragsregeln, projekt });
+  return a.length ? `<div class="hinweis-band klein" id="vr-vorschau"><b>📜 Vor der Rechnung prüfen:</b><ul style="margin:4px 0 0 18px;padding:0">${a.map((x) => `<li>${esc(x.text)}</li>`).join('')}</ul></div>` : '';
+}
+
+/** Partneraufträge importieren: Dokument → erkannte Daten → prüfen → Auftrag → Tourenvorschlag. */
+async function renderPartnerimport() {
+  const [kunden, projekte] = await Promise.all([store.list('kunden'), store.list('projekte')]);
+  const aktiv = kunden.filter((k) => !k._geloescht);
+  const st = renderPartnerimport.stand ||= { auftraggeber: '', liste: [], angelegt: {} };
+  const firmen = aktiv.filter((k) => k.firma).map((k) => kundenName(k)).sort((a, b) => a.localeCompare(b, 'de'));
+  view.innerHTML = `<h1 class="h1">Partneraufträge importieren</h1>
+    <p class="mute">Aufträge von Hausverwaltungen, Herstellern, Serviceplattformen oder Versicherungen übernehmen – ohne Abtippen. ${esc(PI_HINWEIS)}</p>
+    <div class="karte" style="padding:12px">
+      <label class="feld"><span>Auftraggeber (zahlt die Rechnung)</span><input id="pi-ag" list="pi-firmen" autocomplete="off" value="${esc(st.auftraggeber)}" placeholder="z. B. Hausverwaltung Ruhr GmbH"><datalist id="pi-firmen">${firmen.map((n) => `<option value="${esc(n)}">`).join('')}</datalist></label>
+      <p class="mute klein" id="pi-ag-info"></p>
+      <label class="feld"><span>E-Mail oder Text des Auftrags einfügen</span><textarea id="pi-text" rows="7" placeholder="Auftragsnummer: …&#10;Mieter: …&#10;Adresse: …&#10;Störung: …"></textarea></label>
+      <div class="reihe" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn" id="pi-lesen">🔎 Text auslesen</button>
+        <button type="button" class="btn sekundaer" id="pi-ki">✨ Text mit KI auslesen</button>
+      </div>
+      <div class="label" style="margin-top:12px">oder Datei wählen</div>
+      <input type="file" id="pi-datei" accept=".csv,.txt,text/csv,image/*,application/pdf">
+      <p class="mute klein">CSV/Excel als CSV gespeichert: eine Zeile je Auftrag, ohne KI. Screenshot oder PDF: wird von der KI gelesen (nur Büro und Inhaber, kein Kontingent).</p>
+    </div>
+    <div id="pi-liste">${st.liste.map((x, i) => piKarte(x, i, { kunden: aktiv, projekte, angelegt: st.angelegt[i] })).join('')}</div>`;
+  const agFeld = view.querySelector('#pi-ag');
+  const agInfo = () => {
+    st.auftraggeber = agFeld.value.trim();
+    const k = auftraggeberFinden(st.auftraggeber, aktiv);
+    view.querySelector('#pi-ag-info').innerHTML = !st.auftraggeber ? 'Leer lassen, wenn der Auftraggeber im Dokument steht.' : k ? `✓ in der Kundenliste: <a href="#/k/${encodeURIComponent(k.id)}">${esc(kundenName(k))}</a>${k.vertragsregeln?.aktiv ? ` · 📜 ${esc(regelnKurz(k.vertragsregeln))}` : ' · keine Vertragsregeln hinterlegt'}` : 'Noch nicht in der Kundenliste – wird beim Anlegen als Firma angelegt.';
+  };
+  agFeld.addEventListener('input', agInfo);
+  agInfo();
+  const zeige = (neu) => { st.liste = neu; st.angelegt = {}; route(); };
+  view.querySelector('#pi-lesen').addEventListener('click', () => {
+    try { zeige([auftragAusText(view.querySelector('#pi-text').value, { auftraggeber: st.auftraggeber })]); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#pi-ki').addEventListener('click', async () => {
+    const text = view.querySelector('#pi-text').value;
+    if (text.trim().length < 10) { toast('Bitte zuerst den Text einfügen.', 'fehler'); return; }
+    const warte = sheet('<div class="laden" style="padding:10px 0"><div class="spinner"></div><h3>Auftrag wird gelesen …</h3></div>');
+    try { const r = await ki.auftrag({ text }); schliesseSheet(); zeige([{ ...auftragAusKi(r, { auftraggeber: st.auftraggeber }), original: text.slice(0, 20000) }]); } catch (err) { if (warte) schliesseSheet(); toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#pi-datei').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      if (/\.(csv|txt)$/i.test(f.name) || /csv|text\/plain/.test(f.type)) {
+        const roh = new Uint8Array(await f.arrayBuffer());
+        let t = new TextDecoder('utf-8').decode(roh);
+        if (t.includes('\uFFFD')) t = new TextDecoder('windows-1252').decode(roh);
+        const r = auftraegeAusCsv(t, { auftraggeber: st.auftraggeber });
+        r.fehler.forEach((x) => toast(x));
+        zeige(r.auftraege.map((x) => ({ ...x, datei: f.name, quelleArt: 'csv' })));
+        return;
+      }
+      const datei = await belegDatei(f);
+      sheet('<div class="laden" style="padding:10px 0"><div class="spinner"></div><h3>Auftrag wird gelesen …</h3><p class="mute">Die KI liest das Dokument. Das dauert meist 10–20 Sekunden.</p></div>');
+      const r = await ki.auftrag({ datei: datei.dataUrl });
+      schliesseSheet();
+      zeige([{ ...auftragAusKi(r, { auftraggeber: st.auftraggeber }), original: '', vorschau: datei.quelle === 'foto' ? datei.dataUrl : '', datei: f.name, quelleArt: datei.quelle }]);
+    } catch (err) { schliesseSheet(); toast(err.message, 'fehler'); }
+  });
+  view.querySelectorAll('[data-pi-anlegen]').forEach((b) => b.addEventListener('click', () => piAnlegen(Number(b.dataset.piAnlegen), { kunden: aktiv, projekte })));
+  view.querySelectorAll('[data-pi-weg]').forEach((b) => b.addEventListener('click', () => { st.liste.splice(Number(b.dataset.piWeg), 1); st.angelegt = {}; route(); }));
+  for (const [i, pid] of Object.entries(st.angelegt)) piTourVorschlag(Number(i), pid).catch((err) => console.warn('Tourenvorschlag:', err.message));
+}
+
+function piKarte(x, i, { kunden, projekte, angelegt }) {
+  const d = x.daten;
+  if (angelegt) return `<div class="karte pi-karte" data-pi="${i}" style="padding:12px;margin-top:12px"><b>✓ Auftrag angelegt</b> – <a href="#/p/${encodeURIComponent(angelegt)}">${esc(d.auftragsnummer ? `Nr. ${d.auftragsnummer}` : 'öffnen')}</a><div id="pi-tour-${i}" class="pi-tour"></div></div>`;
+  const ag = auftraggeberFinden(d.auftraggeber, kunden);
+  const dub = dublettenPruefen(d, { projekte, kunden, auftraggeberId: ag?.id || '' });
+  const unsicher = new Set(x.unsicher || []);
+  const pruef = ag?.vertragsregeln?.aktiv ? ag.vertragsregeln : null;
+  return `<div class="karte pi-karte" data-pi="${i}" style="padding:12px;margin-top:12px">
+    <div class="pi-kopf"><b>Auftrag ${i + 1}${x.zeile ? ` (Zeile ${x.zeile})` : ''}</b>${unsicher.size ? ` <span class="marke warn">${unsicher.size} unsicher</span>` : ''}${dub.auftrag.length ? ' <span class="marke rot">schon importiert?</span>' : ''} <button type="button" class="link-btn" data-pi-weg="${i}">verwerfen</button></div>
+    <div class="pi-zwei">
+      <div class="pi-original"><div class="label">Original${x.datei ? ` · ${esc(x.datei)}` : ''}</div>${x.vorschau ? `<img src="${esc(x.vorschau)}" alt="Original" style="max-width:100%;border-radius:8px">` : ''}${x.original ? `<pre class="pi-pre">${esc(x.original)}</pre>` : x.vorschau ? '' : '<p class="mute klein">PDF – Original in der Datei.</p>'}</div>
+      <form class="pi-form stack" data-pi-form="${i}">
+        ${PI_FELDER.map(([k, t]) => {
+          const wert = d[k] || '';
+          const mark = unsicher.has(k) ? ' pi-unsicher' : '';
+          if (k === 'beschreibung') return `<label class="feld${mark}"><span>${esc(t)}${unsicher.has(k) ? ' ⚠ prüfen' : ''}</span><textarea name="${k}" rows="3">${esc(wert)}</textarea></label>`;
+          if (k === 'prio') return `<label class="feld"><span>${esc(t)}</span><select name="prio">${Object.entries(KD_PRIO).map(([pk, pv]) => `<option value="${pk}" ${d.prio === pk ? 'selected' : ''}>${esc(pv.name)}</option>`).join('')}</select></label>`;
+          if (k === 'termin') return `<label class="feld${mark}"><span>${esc(t.replace(' (TT.MM.JJJJ)', ''))}${unsicher.has(k) ? ' ⚠ prüfen' : ''}</span><input type="date" name="termin" value="${/^\d{4}-\d{2}-\d{2}$/.test(wert) ? esc(wert) : ''}">${wert && !/^\d{4}-\d{2}-\d{2}$/.test(wert) ? `<small class="mute">im Dokument: ${esc(wert)}</small>` : ''}</label>`;
+          return `<label class="feld${mark}"><span>${esc(t)}${unsicher.has(k) ? ' ⚠ prüfen' : ''}</span><input name="${k}" value="${esc(wert)}"></label>`;
+        }).join('')}
+        ${dub.auftrag.length ? `<p class="hinweis-band klein pi-dublette">⚠ Auftragsnummer ${esc(d.auftragsnummer)} gibt es schon: ${dub.auftrag.map((p) => `<a href="#/p/${encodeURIComponent(p.id)}">${esc(anzeigeTitel(p))}</a>`).join(', ')}</p>` : ''}
+        <div class="label">Endkunde (vor Ort)</div>
+        <label class="check"><input type="radio" name="endkunde" value="" ${dub.endkunde.length ? '' : 'checked'}> nur am Auftrag vermerken</label>
+        ${dub.endkunde.map((m, j) => `<label class="check pi-treffer"><input type="radio" name="endkunde" value="${esc(m.kunde.id)}" ${j === 0 ? 'checked' : ''}> bestehender Kunde: <b>${esc(kundenName(m.kunde))}</b> <span class="mute klein">(gleich: ${esc(m.gruende.join(', '))})</span></label>`).join('')}
+        <label class="check"><input type="radio" name="endkunde" value="neu"> als neuen Kunden anlegen</label>
+        <div class="label">Auftraggeber</div>
+        <p class="klein">${ag ? `${esc(kundenName(ag))}${pruef ? ` · 📜 Vertrag: ${esc(regelnKurz(pruef))}` : ' · keine Vertragsregeln'}` : d.auftraggeber ? `${esc(d.auftraggeber)} – wird als Firma angelegt` : '<span class="rot">Kein Auftraggeber – bitte oben oder im Feld eintragen.</span>'}</p>
+        ${pruef?.stoerung ? `<p class="mute klein">Störungseinsätze laut Vertrag: ${esc(pruef.stoerung)}</p>` : ''}
+        <label class="feld"><span>Benötigte Qualifikation (für den Tourenvorschlag, optional)</span><input name="quali" placeholder="z. B. Kältetechnik, Elektrofachkraft"></label>
+        <button type="button" class="btn block" data-pi-anlegen="${i}">✓ Geprüft – Auftrag anlegen</button>
+      </form>
+    </div>
+  </div>`;
+}
+
+async function piAnlegen(i, { kunden, projekte }) {
+  const st = renderPartnerimport.stand;
+  const x = st.liste[i];
+  const form = view.querySelector(`[data-pi-form="${i}"]`);
+  const d = { ...x.daten, ...formularDaten(form) };
+  try {
+    if (!String(d.beschreibung || d.leistung || '').trim()) throw new Error('Bitte die Beschreibung bzw. Leistung prüfen – sie ist leer.');
+    let ag = auftraggeberFinden(d.auftraggeber, kunden);
+    if (!ag) {
+      const name = String(d.auftraggeber || '').trim();
+      if (name.length < 2) throw new Error('Bitte den Auftraggeber eintragen.');
+      ag = await speichereKunde({ id: uid(), firma: name, erstelltAm: new Date().toISOString() });
+    }
+    const dub = dublettenPruefen(d, { projekte, kunden, auftraggeberId: ag.id });
+    if (dub.auftrag.length && !(await bestaetigen(`Die Auftragsnummer ${d.auftragsnummer} wurde schon importiert. Trotzdem einen weiteren Auftrag anlegen?`, { ja: 'Trotzdem anlegen', gefahr: false }))) return;
+    let endkundeId = d.endkunde && d.endkunde !== 'neu' ? d.endkunde : '';
+    if (d.endkunde === 'neu') {
+      const name = String(d.endkundeName || '').trim().replace(/^(herr|frau|familie|fam\.)\s+/i, '');
+      if (name.length < 2) throw new Error('Für einen neuen Kunden bitte den Namen des Endkunden eintragen.');
+      const teile = name.split(/\s+/);
+      const k = await speichereKunde({ id: uid(), vorname: teile.length > 1 ? teile.slice(0, -1).join(' ') : '', nachname: teile.at(-1), telefon: d.telefon || '', email: d.email || '', strasse: d.strasse || '', plz: d.plz || '', ort: d.ort || '', notiz: `Endkunde von ${kundenName(ag)}`, erstelltAm: new Date().toISOString() });
+      endkundeId = k.id;
+    }
+    const jetzt = new Date().toISOString();
+    const p = kundendienstAuftrag({ id: uid(), kundeId: ag.id, meldung: meldungText(d), prio: d.prio, ort: einsatzort(d), ansprechpartner: d.endkundeName || '', telefon: d.telefon || '', termin: null, jetzt });
+    if (d.auftragsnummer) p.titel = `${String(d.auftragsnummer).slice(0, 30)}: ${p.titel}`.slice(0, 120);
+    Object.assign(p, partnerFelder(d, { quelle: x.quelleArt || (x.original ? 'text' : 'ki'), datei: x.datei || '', jetzt, endkundeId }));
+    p.partner.qualifikation = String(d.quali || '').trim().slice(0, 120);
+    await speichereProjekt(p);
+    st.angelegt[i] = p.id;
+    toast('Auftrag angelegt', 'ok');
+    route();
+  } catch (err) { toast(err.message, 'fehler'); }
+}
+
+/** Tourenvorschlag für einen frisch angelegten Partnerauftrag. */
+async function piTourVorschlag(i, pid) {
+  const box = view.querySelector(`#pi-tour-${i}`);
+  if (!box) return;
+  const p = await store.get('projekte', pid);
+  let ma = [];
+  try { ma = (await tafel.mitarbeiter()).filter((m) => !m.ausgeschieden); } catch { /* ohne Team */ }
+  const tag = p.partner?.wunschtermin || heuteIso();
+  if (!ma.length) { box.innerHTML = `<p class="mute klein">Kein Team hinterlegt – Einsatz direkt in der <a href="#/plantafel">Plantafel</a> einplanen.</p>`; return; }
+  const projekte = await store.list('projekte');
+  const ziel = p.ort ? geoGemerkt(p.ort) || null : null;
+  const kandidaten = ma.map((m) => {
+    const heute = projekte.flatMap((x) => (x.termine || []).filter((t) => t.datum === tag && ((t.mitarbeiterIds || x.mitarbeiterIds || []).includes(m.id))).map(() => x));
+    const letzter = [...heute].reverse().find((x) => x.ort && geoGemerkt(x.ort));
+    return { id: m.id, name: m.name, qualifikationen: String(m.qualifikationen || '').split(/[,;\n]/).map((q) => q.trim()).filter(Boolean), termine: heute.length, letzterOrt: letzter ? geoGemerkt(letzter.ort) : (m.adresse ? geoGemerkt(m.adresse) : null) };
+  });
+  const tv = betrieb.tourGrenzen || {};
+  const v = tourVorschlag({ ziel, kandidaten, benoetigt: p.partner?.qualifikation ? [p.partner.qualifikation] : [], maxTermine: Number(tv.maxTermine) || 8, maxKm: Number(tv.maxKm) || 250 });
+  box.innerHTML = `<div class="label" style="margin-top:10px">Tourenvorschlag für ${esc(formatDatum(tag))}</div>
+    <div class="karte">${v.slice(0, 5).map((k, j) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${j === 0 && k.passt ? '⭐ ' : ''}${esc(k.name)}${k.passt ? '' : ' <span class="marke warn">passt nicht</span>'}</span><span class="zeile-sub">${esc(k.gruende.join(' · '))}</span></span></div>`).join('')}</div>
+    <p class="mute klein">Grenzen: höchstens ${Number(tv.maxTermine) || 8} Termine und ${Number(tv.maxKm) || 250} km je Tag (Einstellung in der Tourenplanung). Entfernungen sind Schätzungen (Luftlinie × 1,3).</p>
+    <a class="btn sekundaer block" href="#/tour">🧭 Zur Tourenplanung</a>`;
+}
+
 function kdAbschnitt(p, kunde) {
   const status = kdStatus(p, heuteIso());
   const offen = (p.regieberichte || []).filter((r) => r.unterschrift && !r.abgerechnet);
@@ -9181,6 +9449,7 @@ function kdAbschnitt(p, kunde) {
       <p class="text" id="kd-meldung">${esc(p.kd.meldung)}</p>
       ${p.kd.ansprechpartner || tel ? `<p class="klein">${p.kd.ansprechpartner ? `Vor Ort: ${esc(p.kd.ansprechpartner)} ` : ''}${tel ? `<a href="tel:${esc(tel.replace(/[^\d+]/g, ''))}">📞 ${esc(tel)}</a>` : ''}</p>` : ''}
       ${p.ort ? `<p class="klein"><a href="https://maps.apple.com/?q=${encodeURIComponent(p.ort)}" target="_blank" rel="noopener">📍 ${esc(p.ort)}</a></p>` : ''}
+      ${partnerInfoHtml(p, kunde)}
     </div>
     ${(p.regieberichte || []).length ? regieAbschnitt(p, { titel: 'Einsatzberichte', knoepfe: false }) : ''}
     <div class="stack" style="margin-top:10px">
@@ -9194,6 +9463,7 @@ function kdAbschnitt(p, kunde) {
 
 function bindeKd(p, kunde) {
   view.querySelector('#kd-bericht')?.addEventListener('click', () => regieBearbeiten(p, kunde));
+  view.querySelector('#vr-freigabe')?.addEventListener('click', () => agFreigabeSheet(p));
   view.querySelector('#kd-abrechnen')?.addEventListener('click', async () => {
     const satz = Number(betrieb.stundensatz) || 0;
     if (!satz && !(await bestaetigen('In den Firmendaten ist kein Stundensatz hinterlegt – die Stunden kommen mit 0 € in die Rechnung. Trotzdem fortfahren?', { ja: 'Fortfahren' }))) return;
@@ -16407,6 +16677,7 @@ async function renderKunde(id) {
     ${kontakt.length ? `<div class="karte">${kontakt.join('')}${hausakteLink(kunde)}</div>` : '<p class="mute">Noch keine Kontaktdaten. Tippe oben auf ✎.</p>'}
     ${felderAnzeige(felderFuer(betrieb, 'kunde'), kunde) ? `<div class="karte" style="margin-top:10px">${felderAnzeige(felderFuer(betrieb, 'kunde'), kunde)}</div>` : ''}
     ${kunde.konditionen ? `<p class="kd-text">🤝 Konditionen: ${esc(konditionenText(kunde.konditionen))}</p>` : ''}
+    ${mitarbeiterModus ? '' : `<p class="kd-text" id="vr-zeile">📜 Vertragsregeln als Auftraggeber: ${kunde.vertragsregeln?.aktiv ? `<b>${esc(kunde.vertragsregeln.name || 'hinterlegt')}</b> – ${esc(regelnKurz(kunde.vertragsregeln))}` : '<span class="mute">keine</span>'} <button type="button" class="link-btn" id="vr-bearb">${kunde.vertragsregeln?.aktiv ? 'bearbeiten' : 'hinterlegen'}</button></p>`}
     ${!mitarbeiterModus && sammelKandidaten(projekte, id, betrieb).length >= 2 ? `<button type="button" class="btn sekundaer block" id="sammelrechnung" style="margin-top:10px">🧾 Sammelrechnung für ${sammelKandidaten(projekte, id, betrieb).length} offene Aufträge</button>` : ''}
 
     <div class="kennzahlen">
@@ -16470,6 +16741,7 @@ async function renderKunde(id) {
   view.querySelectorAll('[data-vertrag]').forEach((b) => b.addEventListener('click', async () => vertragSheet(vertraege.find((v) => v.id === b.dataset.vertrag), await store.list('kunden'))));
   view.querySelector('#neuer-vertrag').addEventListener('click', async () => vertragSheet(null, await store.list('kunden'), { kundeId: id }));
   view.querySelector('#neue-anlage').addEventListener('click', () => anlageSheet(kunde.id, null));
+  view.querySelector('#vr-bearb')?.addEventListener('click', () => vertragsregelnSheet(kunde));
   if (!mitarbeiterModus) { bindeKundeZugangSchluessel(kunde); bindeKundeFreigabe(kunde); }
   view.querySelector('#sepa-bearb')?.addEventListener('click', () => sepaMandatSheet(kunde));
   view.querySelector('#sepa-pdf')?.addEventListener('click', () => sepaMandatPdf(kunde));
@@ -17639,6 +17911,10 @@ async function renderTour() {
           <label class="feld"><span>Losfahren um</span><input name="beginn" type="time" value="${esc(e.beginn)}" required></label>
           <label class="check" style="align-self:end;margin-bottom:12px"><input type="checkbox" name="rueckkehr" ${e.rueckkehr ? 'checked' : ''}> Rückfahrt zum Start</label>
         </div>
+        <div class="reihe">
+          <label class="feld"><span>Max. km je Tag</span><input name="maxKm" type="number" min="10" max="2000" value="${esc(String(betrieb.tourGrenzen?.maxKm || 250))}"></label>
+          <label class="feld"><span>Max. Termine je Tag</span><input name="maxTermine" type="number" min="1" max="30" value="${esc(String(betrieb.tourGrenzen?.maxTermine || 8))}"></label>
+        </div>
         <button class="btn sekundaer block" type="submit">Übernehmen</button>
       </form>
     </details>
@@ -17649,6 +17925,8 @@ async function renderTour() {
       <div><span class="zahl">${z.unvollstaendig && !z.km ? '–' : `${String(z.km).replace('.', ',')} km`}</span><span>Fahrstrecke${z.unvollstaendig ? ' (Teil)' : ''}</span></div>
       <div><span class="zahl ${z.knapp ? 'warn' : ''}">${z.unvollstaendig && !z.fahrMinuten ? '–' : z.fahrMinuten >= 60 ? `${Math.floor(z.fahrMinuten / 60)} Std. ${z.fahrMinuten % 60} Min.` : `${z.fahrMinuten} Min.`}</span><span>Fahrzeit (geschätzt)</span></div>
     </div>
+    ${z.km > (Number(betrieb.tourGrenzen?.maxKm) || 250) ? `<p class="hinweis-band warn" id="tour-grenze-km">⚠ Die Tour ist mit ${esc(String(z.km).replace('.', ','))} km länger als die eingestellten ${esc(String(Number(betrieb.tourGrenzen?.maxKm) || 250))} km je Tag.</p>` : ''}
+    ${reihe.length > (Number(betrieb.tourGrenzen?.maxTermine) || 8) ? `<p class="hinweis-band warn" id="tour-grenze-termine">⚠ ${reihe.length} Termine – mehr als die eingestellten ${esc(String(Number(betrieb.tourGrenzen?.maxTermine) || 8))} je Tag.</p>` : ''}
     ${z.knapp ? `<p class="hinweis-band warn">⚠ ${z.knapp === 1 ? 'Ein Termin ist' : `${z.knapp} Termine sind`} mit der Fahrt dazwischen nicht zu schaffen. „Zeiten neu planen“ schlägt passende Uhrzeiten vor.</p>` : ''}
     ${tourZustand.neueZeiten ? '<p class="hinweis-band">Vorschlag – noch nicht gespeichert. Mit „Zeiten übernehmen“ werden die Termine geändert und die Mitarbeiter per Push informiert.</p>' : ''}
     <ol class="karte tour-liste">
@@ -17686,6 +17964,8 @@ async function renderTour() {
     const f = ev.target;
     if (tourMinuten(f.beginn.value) == null) { toast('Uhrzeit bitte als HH:MM.', 'fehler'); return; }
     tourEinstSetzen({ start: f.start.value.trim(), beginn: f.beginn.value, rueckkehr: f.rueckkehr.checked });
+    const g = { maxKm: Math.min(2000, Math.max(10, Number(f.maxKm.value) || 250)), maxTermine: Math.min(30, Math.max(1, Number(f.maxTermine.value) || 8)) };
+    if (g.maxKm !== betrieb.tourGrenzen?.maxKm || g.maxTermine !== betrieb.tourGrenzen?.maxTermine) speichereBetrieb({ tourGrenzen: g }).catch((err) => toast(err.message, 'fehler'));
     neu();
   });
   const tausche = (i, j) => { const r = reihe.map((s) => s.id); [r[i], r[j]] = [r[j], r[i]]; neu({ reihenfolge: r }); };
@@ -27028,7 +27308,7 @@ async function zeichneRechnungsCheck(s, p, dok, kunde) {
       <ul class="rc-liste rc-ok">${oks.map((x) => `<li>✓ ${esc(x.text)}</li>`).join('')}</ul>
       ${c.kleinbetrag ? '<p class="mute klein">Kleinbetragsrechnung (bis 250 € brutto): Anschrift des Empfängers ist hier nicht Pflicht.</p>' : ''}
       <p class="mute klein">${esc(CHECK_HINWEIS)}</p>
-    </details>`;
+    </details>${vertragsregelnBox(dok, p, kunde)}`;
   } catch (err) { box.innerHTML = `<p class="mute klein">Rechnungs-Check nicht möglich: ${esc(err.message)}</p>`; }
 }
 

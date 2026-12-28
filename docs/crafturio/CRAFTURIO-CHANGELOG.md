@@ -1,5 +1,47 @@
 # Crafturio – Änderungen
 
+## Runde 31 – Wartung, Partnerimport, vertragsbasierte Abrechnung
+
+**Vertragsregeln je Auftraggeber** (Kundenakte › „Vertragsregeln als Auftraggeber“):
+Pauschalen (Preis, enthaltene Minuten, Anfahrt enthalten), Zusatzkosten
+(erlaubt / nur mit Freigabe / nicht erlaubt), Materialabrechnung, maximaler
+Materialaufschlag, Freigabegrenze, Bedingungen und Zuschläge für
+Störungseinsätze, Dokumentationspflichten (Fotos, Unterschrift,
+Mess-/Prüfprotokoll, Arbeitsbericht, Auftragsnummer), vorgeschriebene Nachweise,
+Zahlungsziel.
+
+**Abweichungsprüfung vor der Rechnung**: Im Dialog „Rechnung erstellen“ und im
+Rechnungs-Sheet erklärt die App jede mögliche Abweichung in einem Satz, z. B.
+„Die Anfahrt ist laut hinterlegter Kleine Wartung bereits enthalten. Bitte
+prüfen Sie die zusätzliche Abrechnung.“ Die Prüfung ändert keine Rechnung und
+sperrt nichts. Freigaben des Auftraggebers werden am Auftrag vermerkt.
+
+**Partnerimport** (Service › „Partneraufträge importieren“):
+1. E-Mail-Text einfügen oder CSV wählen (ohne KI) – Screenshot/PDF über die KI.
+2. Erkannte Felder neben dem Original, unsichere Felder gelb markiert.
+3. Dublettenprüfung: gleiche Auftragsnummer, bekannter Endkunde (Name,
+   Adresse, Telefon, E-Mail).
+4. Auftraggeber (zahlt) und Endkunde (vor Ort) getrennt; Vertragsregeln des
+   Auftraggebers werden angezeigt.
+5. Angelegt wird erst nach „Geprüft – Auftrag anlegen“ (Kundendienstauftrag).
+6. Tourenvorschlag: Qualifikation, Termine am Tag, Entfernung, Tagesgrenzen.
+
+**Tourenplanung**: maximale Kilometer und Termine je Tag einstellbar, mit
+Warnung bei Überschreitung.
+
+**Worker**: neuer Endpunkt `POST /api/auftrag` (nur Admin/Büro, zählt nicht
+zum Kontingent, KI darf nichts erfinden, unsichere Felder werden gemeldet).
+→ **Worker-Deploy nötig**, sonst funktioniert nur der Import ohne KI.
+
+Nicht umgesetzt: direkte Partner-Schnittstellen (keine dokumentierte,
+zulässige API vorhanden – keine erfundene Anbindung), Excel-Dateien direkt
+(.xlsx; bitte als CSV speichern), Fehlercodes/Ersatzteile/Betriebsstunden als
+eigene Felder der Anlagenakte.
+
+- Tests: `vertragsregeln.test.mjs` (4), `partnerimport.test.mjs` (6),
+  `worker.test.mjs` (+1), Website `test_berger_ki` B12c, E2E `e2e-runde31` (23).
+- SW-Cache kk-v126.
+
 ## Runde 30 – Prüftechnik (Geräteprüfung)
 
 Aufbauend auf der vorhandenen Geräteprüfung (DGUV V3, DIN EN 50699 / VDE 0702,

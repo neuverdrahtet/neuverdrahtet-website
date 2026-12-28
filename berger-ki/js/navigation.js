@@ -36,7 +36,7 @@ export const ROUTE_BEREICH = {
   // Planung
   plantafel: 'planung', tour: 'planung', umplanung: 'planung', fristen: 'planung', kapazitaet: 'planung', reservierung: 'planung',
   // Service
-  kundendienst: 'service', vertraege: 'service', rahmenvertraege: 'service', reparaturen: 'service', dguv: 'service', notlicht: 'service',
+  kundendienst: 'service', partnerimport: 'service', vertraege: 'service', rahmenvertraege: 'service', reparaturen: 'service', dguv: 'service', notlicht: 'service',
   anlagen: 'service', leihgeraete: 'service', vermietung: 'service', gewaehrleistung: 'service', netzanmeldungen: 'service',
   // Material
   bausteinrechner: 'material',
