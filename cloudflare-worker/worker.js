@@ -6990,6 +6990,9 @@ function bergerKiEnv(env, serviceAccount) {
     // Online bezahlen: Stripe-Schlüssel des Betriebs liegt in PUSH_SAMMLUNG (gesperrt)
     RECHNUNG_SAMMLUNG: 'bergerKiRechnungen',
     PORTAL_SAMMLUNG: 'bergerKiPortale',
+    // KI-Grenzen (Runde 25e, berger-ki/grenzen.js): optional als Variablen im Dashboard
+    KI_ANFRAGEN_PRO_STUNDE: env.KI_ANFRAGEN_PRO_STUNDE,
+    KI_TOKEN_GRENZE_BETRIEB: env.KI_TOKEN_GRENZE_BETRIEB,
   };
 }
 

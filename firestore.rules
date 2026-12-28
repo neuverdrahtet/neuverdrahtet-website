@@ -769,7 +769,11 @@ service cloud.firestore {
       function bergerKiZugriff() {
         return isSignedIn() && bkBuero() && (request.auth.uid == uid || uid == bkBetrieb());
       }
-      allow read, write: if bergerKiZugriff();
+      // KI-Budget des Betriebs (Runde 25e): kiGrenze ändert nur ein Admin;
+      // der Worker liest es und sperrt die KI, wenn das Budget verbraucht ist.
+      allow read, delete: if bergerKiZugriff();
+      allow create: if bergerKiZugriff() && (!request.resource.data.keys().hasAny(['kiGrenze']) || bkAdmin());
+      allow update: if bergerKiZugriff() && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['kiGrenze']) || bkAdmin());
 
       match /{sammlung}/{id} {
         allow read, delete: if bergerKiZugriff()

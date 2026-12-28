@@ -1,5 +1,30 @@
 # Crafturio – Änderungen
 
+## Runde 25e – KI-Grenzen und Exportschutz
+
+- KI-Server (Worker) prüft vor jedem KI-Aufruf:
+  - Recht „KI-Funktionen“;
+  - 2FA-Pflicht;
+  - höchstens 60 KI-Anfragen je Konto und Stunde (`KI_ANFRAGEN_PRO_STUNDE`);
+  - Token-Budget des Betriebs für den Monat.
+- Verbrauch je Betrieb und Monat (auch je Funktion) aus den Antworten der
+  KI. Neuer Endpunkt `GET /api/ki/stand`.
+- Budget setzt ein Admin unter Sicherheit → „KI-Verbrauch und Budget“
+  (Regel: nur Admins ändern `kiGrenze`). Eine Plattformgrenze ist möglich
+  über `KI_TOKEN_GRENZE_BETRIEB`.
+- Exportschutz: Dateien mit Massendaten nur mit Recht „Export“, jeder
+  solche Export steht im Zugriffsprotokoll. Betroffen sind Kunden,
+  Rechnungen, Kasse, Lohn, Jahresunterlagen und die Gesamtsicherung. Gilt
+  für alle Seiten, weil es zentral beim Speichern greift.
+- Sicherheitsseite im Demo-Modus zeigt jetzt auch die Karten
+  „Automatisch abmelden“ und „KI-Verbrauch“.
+- Tests:
+  - `test_grenzen.mjs` (G1–G7);
+  - B14 im Worker-Test;
+  - R117 (Emulator);
+  - `sitzung.test.mjs` (+2);
+  - Browser-Test Runde 25 (+8 Prüfungen).
+
 ## Runde 25d – Zwei-Faktor-Pflicht, Sitzungen, automatische Abmeldung, Zugriffsprotokoll
 
 - 2FA-Pflicht je Konto (`mfaPflicht`), serverseitig erzwungen: ohne

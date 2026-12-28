@@ -33,6 +33,7 @@
 //   PUSH_SAMMLUNG, PUSH_KONTAKT, KONTEN_SAMMLUNG, LINK_SAMMLUNG, TERMIN_SAMMLUNG, RECHNUNG_SAMMLUNG (optional, siehe README)
 
 import { betriebAbgleichen } from './mandant.js';
+import { grenzenDienst, zaehlenderFetch } from './grenzen.js';
 import {
   auftragstext, fragenSystem, normalisiereFragen, katalogText, kalkulationsSystem, normalisierePositionen,
   berichtSystem, berichtText, normalisiereBericht,
@@ -46,7 +47,7 @@ import {
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
-import { pushDienst } from './push.js';
+import { pushDienst, firestoreRest } from './push.js';
 import { zahlungDienst, stripeFormular } from './zahlung.js';
 
 export { stripeFormular };
@@ -105,7 +106,8 @@ export async function pruefeIdToken(idToken, projectId, { fetchFn = fetch, jetzt
   if (!payload.sub) throw fehler('Token ohne Benutzer.');
   if (typeof payload.exp !== 'number' || payload.exp + 60 < now) throw fehler('Sitzung abgelaufen - bitte neu laden.');
   if (typeof payload.iat !== 'number' || payload.iat - 60 > now) throw fehler('Token noch nicht gültig.');
-  return { uid: payload.sub, email: payload.email || '', betrieb: typeof payload.betrieb === 'string' ? payload.betrieb : null };
+  return { uid: payload.sub, email: payload.email || '', betrieb: typeof payload.betrieb === 'string' ? payload.betrieb : null,
+    zweiterFaktor: !!payload.firebase?.sign_in_second_factor };
 }
 
 // ---------------------------------------------------------------------------
@@ -852,6 +854,10 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
     // Optional: zusätzliche Zugangsprüfung des einbettenden Workers (z. B. Rolle)
     if (pruefeZugang) await pruefeZugang(nutzer);
 
+    const grenzen = grenzenDienst(env, firestoreRest(env, { fetchFn }));
+    if (pfad === '/api/ki/stand' && request.method === 'GET') {
+      return json(200, await grenzen.stand(await grenzen.konto(nutzer.uid)), headers);
+    }
     if (pfad === '/api/kontingent' && request.method === 'GET') {
       const k = await leseKontingent(env, nutzer.uid);
       const abo = aboVerfuegbar(env) ? { verfuegbar: true, kunde: !!(await env.NUTZUNG.get(`kunde:${nutzer.uid}`)) } : { verfuegbar: false };
@@ -865,6 +871,15 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
     if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg', '/api/aufmass', '/api/preisliste', '/api/uebersetzen', '/api/gliederung', '/api/spalten'].includes(pfad)) {
       return json(404, { error: 'Nicht gefunden.' }, headers);
     }
+    // KI-Grenzen (Runde 25e): Recht "ki", 2FA-Pflicht, Anfragen je Stunde, Budget des Betriebs
+    const { betrieb: kiBetrieb } = await grenzen.vorher(nutzer, await grenzen.konto(nutzer.uid)).catch((err) => {
+      if (err.status) throw err;
+      console.error('KI-Grenzen:', err?.message || err);
+      throw Object.assign(new Error('KI-Grenzen gerade nicht prüfbar - bitte gleich erneut versuchen.'), { status: 503 });
+    });
+    const kiZaehler = { tokens: 0, aufrufe: 0 };
+    fetchFn = zaehlenderFetch(fetchFn, kiZaehler);
+    const kiAntwort = async () => {
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BODY_BYTES) return json(413, { error: 'Anfrage zu groß (Fotos verkleinern).' }, headers);
     const text = await request.text();
     if (text.length > MAX_BODY_BYTES) return json(413, { error: 'Anfrage zu groß (Fotos verkleinern).' }, headers);
@@ -971,6 +986,10 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
     });
     await zaehleKalkulation(env, nutzer.uid);
     return json(200, { ...ergebnis, kontingent: { ...kontingent, genutzt: kontingent.genutzt + 1 } }, headers);
+    };
+    const antwort = await kiAntwort();
+    await grenzen.nachher(kiBetrieb, kiZaehler, pfad.slice(5)).catch((err) => console.warn('KI-Nutzung buchen:', err?.message || err));
+    return antwort;
   } catch (err) {
     const status = err.status || 500;
     if (status >= 500) console.error(err);

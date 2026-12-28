@@ -210,6 +210,21 @@ export function firestoreRest(env, { fetchFn = fetch } = {}) {
       if (!r.ok) throw new Error(`Firestore ${r.status}`);
       return true;
     },
+    /**
+     * Zähler atomar erhöhen (legt das Dokument an, wenn es fehlt).
+     * felder: { name: zahl }. Gibt die neuen Werte zurück: { name: neu }.
+     */
+    async erhoehe(p, felder, setzen = {}) {
+      const name = `projects/${projekt}/databases/(default)/documents/${p}`;
+      const writes = [];
+      if (Object.keys(setzen).length) writes.push({ update: { name, fields: zuFs(setzen).mapValue.fields }, updateMask: { fieldPaths: Object.keys(setzen) } });
+      writes.push({ transform: { document: name, fieldTransforms: Object.entries(felder).map(([fieldPath, n]) => ({ fieldPath, increment: { integerValue: String(Math.round(n)) } })) } });
+      const r = await fetchFn(`${basis}:commit`, { method: 'POST', headers: await kopf(), body: JSON.stringify({ writes }) });
+      if (!r.ok) throw new Error(`Firestore ${r.status}`);
+      const d = await r.json();
+      const ergebnis = d.writeResults?.[writes.length - 1]?.transformResults || [];
+      return Object.fromEntries(Object.keys(felder).map((k, i) => [k, Number(ergebnis[i]?.integerValue ?? ergebnis[i]?.doubleValue ?? 0)]));
+    },
     async loesche(p) {
       const r = await fetchFn(`${basis}/${pfad(p)}`, { method: 'DELETE', headers: await kopf() });
       if (!r.ok && r.status !== 404) throw new Error(`Firestore ${r.status}`);
