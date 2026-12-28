@@ -1,5 +1,41 @@
 # Crafturio – Änderungen
 
+## Runde 30 – Prüftechnik (Geräteprüfung)
+
+Aufbauend auf der vorhandenen Geräteprüfung (DGUV V3, DIN EN 50699 / VDE 0702,
+DIN EN 50678 / VDE 0701) mit Grenzwerten, Prüfplaketten, Protokoll-PDF,
+Unterschrift und Abrechnung nach Stückzahl.
+
+Ablauf für z. B. 264 Betriebsmittel:
+
+1. **Prüfkosten kalkulieren** (Geräteprüfung › „Prüfkosten kalkulieren“):
+   Minuten je Gerät × Stundensatz, Plaketten, Einrichten, Anfahrt → Angebot.
+2. **Geräteliste importieren** (CSV): Inventar-Nr., Bezeichnung, Hersteller,
+   Typ, Serien-Nr., Standort, Schutzklasse. Vorhandene Geräte werden nur
+   ergänzt.
+3. **Geräte-Etiketten mit QR** vor der Prüfung (Inventar-Nr. als QR, lesbar
+   für Scanner am Prüfgerät).
+4. **Messwerte importieren** (CSV aus der Prüfgeräte-Software): Zuordnung
+   über Inventar- oder Serien-Nr., Einheiten werden umgerechnet (mΩ, kΩ, µA …).
+   Unbekannte Geräte und unlesbare Werte werden gemeldet, **nichts wird
+   geschätzt**. Der Import setzt **kein Urteil** und schließt nicht ab.
+5. **Fachliche Prüfung und Abschluss** durch die Elektrofachkraft wie bisher
+   (Unterschrift). Neu: Rückfrage, wenn die Kalibrierung des Messgeräts
+   fehlt oder am Prüfdatum abgelaufen ist.
+6. **Mängelliste → Reparaturangebot**: je Gerät mit Mangel eine Position mit
+   Befund; Reparaturpreise bleiben offen, dazu die Prüfung nach
+   Instandsetzung.
+7. Rechnung nach Stückzahl und Wiederholungsprüfung (Fälligkeiten) wie bisher.
+
+Herstellerimporte (Metrel, Gossen Metrawatt, Fluke, Benning, HT Instruments,
+Beha-Amprobe): Es gibt **keine** direkte Anbindung und keine erfundene
+Schnittstelle. Der Import ist ein generischer CSV-Import über Spaltennamen;
+die Exportformate der Hersteller-Software sind nicht hinterlegt und nicht mit
+Originaldateien getestet (siehe Offene Punkte).
+
+- Tests: `geraeteimport.test.mjs` (6), E2E `e2e-runde30` (15 Prüfungen).
+- SW-Cache kk-v125.
+
 ## Runde 29 – Onboarding, Navigation, Mitarbeiter-App
 
 - **29a** Die Ersteinrichtung fragt zusätzlich nach Unternehmensform,

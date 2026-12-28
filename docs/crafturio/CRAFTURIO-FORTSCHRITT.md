@@ -43,4 +43,5 @@ weiterlesen.
 | 29a Onboarding mit Modulauswahl | erledigt (Unternehmensform, Mitarbeiterzahl, Einsatzgebiet, Module mit Vorschlag; Einstellungen › Module) | `navigation.test.mjs`, E2E `e2e-runde29` |
 | 29b Navigation in 11 Bereichen | erledigt (alle 148 Einträge zugeordnet, keiner entfernt, alte Links umgeleitet) | `navigation.test.mjs`, E2E |
 | 29c Mitarbeiter-App mit 5 Bereichen | erledigt (Heute, Zeit, Auftrag, Dokumentation, Mein Bereich; 8 Sprachen) | `sprache.test.mjs`, E2E |
+| 30 Prüftechnik | erledigt für ortsveränderliche Geräte (CSV-Import Geräteliste/Messwerte, Etiketten mit QR, Kalibrierwarnung, Mängel → Reparaturangebot, Prüfkosten); herstellerspezifische Formate nicht verifiziert | `geraeteimport.test.mjs`, E2E `e2e-runde30` |
 | alle weiteren | offen | Reihenfolge laut Roadmap |

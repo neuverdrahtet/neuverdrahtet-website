@@ -117,6 +117,7 @@ import { betriebspruefungDateien } from './betriebspruefung.js';
 import { RR_HINWEIS, rechtsstand } from './rechtsregeln.js';
 import { DL_HINWEIS, DL_ROLLEN, dienstleisterFuer, avOffen, avEintrag } from './dienstleister.js';
 import { ordneMenue, ALTE_GRUPPE, BEREICHE_11, MODULE, moduleVorschlag } from './navigation.js';
+import { IMPORT_HINWEIS, importVorschau, importAnwenden, kalibrierHinweis, maengelListe, reparaturPositionen, pruefkosten } from './geraeteimport.js';
 import { MORAL_AMPEL, kundenMoral, zahlungsmoralListe, anzahlungVorschlag } from './zahlungsmoral.js';
 import { anfragePositionen, preisanfrageNeu, preisanfrageMail, alsGesendet, antwortErfassen, preisanfrageVergleich, preiseUebernehmen, ANFRAGE_STATUS } from './preisanfrage.js';
 import { KAL_ARTEN, MB_QUALIS, MB_HINWEIS, urlaubskalender, mbRegel, regelAktiv, besetzungsLuecken, antragsLuecken, lueckenText } from './urlaubskalender.js';
@@ -12610,7 +12611,7 @@ async function renderGeraetepruefung(id, gpId) {
       <h1 class="h1">Geräteprüfung</h1>
       <p class="mute" style="margin-top:-12px">${esc(anzeigeTitel(p))}${kunde ? ` · ${esc(kundenName(kunde))}` : ''}</p>
       ${zu ? `<div class="karte pr-zu"><p>✍ Abgeschlossen am ${esc(formatDatum(x.unterschrift?.datum || x.datum))} von ${esc(x.unterschrift?.name || x.pruefer)}. Zum Ändern wieder öffnen.</p>
-        <div class="stack"><button type="button" class="btn block" id="g-pdf">📄 Protokoll als PDF</button><button type="button" class="btn sekundaer block" id="g-plaketten">🏷 Prüfplaketten drucken</button><button type="button" class="btn sekundaer block" id="g-csv">⤓ Geräteliste (CSV)</button>${p.rechnung ? '' : '<button type="button" class="btn sekundaer block" id="g-abrechnen">🧾 Nach Stückzahl abrechnen</button>'}<button type="button" class="btn sekundaer block" id="g-oeffnen">Wieder öffnen</button></div></div>` : ''}
+        <div class="stack"><button type="button" class="btn block" id="g-pdf">📄 Protokoll als PDF</button><button type="button" class="btn sekundaer block" id="g-plaketten">🏷 Prüfplaketten drucken</button><button type="button" class="btn sekundaer block" id="g-csv">⤓ Geräteliste (CSV)</button>${maengelListe(x).length ? `<button type="button" class="btn sekundaer block" id="g-reparatur">🛠 Reparaturangebot aus ${maengelListe(x).length} Mängeln</button>` : ''}${p.rechnung ? '' : '<button type="button" class="btn sekundaer block" id="g-abrechnen">🧾 Nach Stückzahl abrechnen</button>'}<button type="button" class="btn sekundaer block" id="g-oeffnen">Wieder öffnen</button></div></div>` : ''}
       <form id="gf"><fieldset ${zu ? 'disabled' : ''} class="pr-fs">
         <div class="karte pr-karte">
           <label class="feld"><span>Art der Prüfung</span>${auswahl('art', x.art, Object.entries(G_ARTEN))}</label>
@@ -12625,11 +12626,13 @@ async function renderGeraetepruefung(id, gpId) {
           </div>
         </div>
       </fieldset></form>
+      ${kalibrierHinweis(x).ok ? '' : `<p class="hinweis-band" id="g-kalib">⚠️ ${esc(kalibrierHinweis(x).text)}</p>`}
       <h2 class="h2">Geräte <small>${(x.geraete || []).length}</small></h2>
       <div id="g-zahlen" class="g-zahlen"></div>
       ${(x.geraete || []).length > 6 ? '<input class="eingabe" id="g-suche" type="search" placeholder="Suchen: Nr., Bezeichnung, Standort …" style="margin-bottom:10px">' : ''}
       <div class="karte" id="g-liste"></div>
-      ${zu ? '' : '<button type="button" class="btn sekundaer block" id="g-neu" style="margin-top:10px">＋ Gerät</button>'}
+      ${zu ? '' : `<button type="button" class="btn sekundaer block" id="g-neu" style="margin-top:10px">＋ Gerät</button>
+        <div class="reihe" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button type="button" class="btn sekundaer" id="g-import-liste">📥 Geräteliste (CSV)</button><button type="button" class="btn sekundaer" id="g-import-mess">📥 Messwerte (CSV)</button><button type="button" class="btn sekundaer" id="g-etiketten" ${(x.geraete || []).length ? '' : 'disabled'}>🏷 Geräte-Etiketten mit QR</button></div>`}
       <form id="gf2"><fieldset ${zu ? 'disabled' : ''} class="pr-fs">
         <label class="feld" style="margin-top:14px"><span>Bemerkungen fürs Protokoll (optional)</span><textarea name="bemerkung" rows="3">${esc(x.bemerkung)}</textarea></label>
       </fieldset></form>
@@ -12642,6 +12645,14 @@ async function renderGeraetepruefung(id, gpId) {
     if (!zu) {
       view.querySelectorAll('#gf, #gf2').forEach((f) => f.addEventListener('change', () => aendere((alt) => ({ ...alt, ...kopfWerte() }))));
       view.querySelector('#g-neu').addEventListener('click', () => geraetSheet(-1));
+      view.querySelector('#g-import-liste').addEventListener('click', () => importSheet('liste'));
+      view.querySelector('#g-import-mess').addEventListener('click', () => importSheet('messwerte'));
+      view.querySelector('#g-etiketten').addEventListener('click', async () => {
+        try {
+          const { blob, dateiname } = await (await import('./pdf.js')).geraeteEtikettenPdf({ gp: gp(), betrieb, kunde });
+          await plattform.speichere(blob, dateiname);
+        } catch (err) { toast(err.message, 'fehler'); }
+      });
       view.querySelector('#g-weg').addEventListener('click', async () => {
         if (!(await bestaetigen('Geräteprüfung mit allen Messwerten löschen?', { ja: 'Löschen' }))) return;
         await kette;
@@ -12653,6 +12664,8 @@ async function renderGeraetepruefung(id, gpId) {
         const z = bewerteGeraetepruefung(gp());
         if (!(gp().geraete || []).length) { toast('Noch keine Geräte erfasst.'); return; }
         if (z.offen && !(await bestaetigen(`${z.offen} Gerät${z.offen === 1 ? ' ist' : 'e sind'} noch nicht geprüft. Trotzdem abschließen?`, { ja: 'Abschließen', gefahr: false }))) return;
+        const kal = kalibrierHinweis(gp());
+        if (!kal.ok && !(await bestaetigen(`${kal.text} Trotzdem abschließen?`, { ja: 'Abschließen', gefahr: false }))) return;
         const u = await unterschreibenLassen({
           titel: 'Geräteprüfung abschließen',
           text: `Ich habe am ${formatDatum(gp().datum)} ${z.ok + z.mangel} Geräte geprüft: ${z.ok} bestanden, ${z.mangel} nicht bestanden.`,
@@ -12667,6 +12680,19 @@ async function renderGeraetepruefung(id, gpId) {
       view.querySelector('#g-pdf').addEventListener('click', pdfAnzeigen);
       view.querySelector('#g-plaketten').addEventListener('click', plakettenSheet);
       view.querySelector('#g-abrechnen')?.addEventListener('click', () => geraeteAbrechnenSheet(p, gp()));
+      view.querySelector('#g-reparatur')?.addEventListener('click', async () => {
+        const liste = maengelListe(gp());
+        if (!(await bestaetigen(`Neues Angebot mit ${liste.length} Instandsetzungen und der Prüfung nach Instandsetzung anlegen? Die Reparaturpreise trägst du danach im Angebot ein.`, { ja: 'Angebot anlegen', gefahr: false }))) return;
+        const titel = `Instandsetzung geprüfter Geräte${gp().bereich ? ` – ${gp().bereich}` : ''}`;
+        const neu = {
+          ...neuesProjekt({ id: uid(), beschreibung: titel, ort: p.ort }), titel, kundeId: p.kundeId || '', status: 'kalkuliert', selbstErstellt: true,
+          ausGeraetepruefung: { projektId: p.id, gpId },
+          ergebnis: { betreff: titel, einleitung: `Bei der Geräteprüfung vom ${formatDatum(gp().datum)} haben ${liste.length} Geräte die Prüfung nicht bestanden. Für die Instandsetzung bieten wir an:`, positionen: reparaturPositionen(gp(), { preisPruefung: betrieb.geraetePreise?.jeGeraet, neueId: uid }) },
+        };
+        await speichereProjekt(neu);
+        toast('Reparaturangebot angelegt – bitte Preise eintragen', 'ok');
+        geheZu(`#/p/${encodeURIComponent(neu.id)}`);
+      });
       view.querySelector('#g-csv').addEventListener('click', async () => {
         const name = dateiName(`Geraeteliste_${gp().bereich || anzeigeTitel(p)}_${gp().datum}`);
         await plattform.speichere(new Blob([`﻿${geraeteCsv(gp())}`], { type: 'text/csv;charset=utf-8' }), `${name}.csv`);
@@ -12687,6 +12713,44 @@ async function renderGeraetepruefung(id, gpId) {
       kunde,
       erzeuge: async () => (await import('./pdf.js')).geraetepruefungPdf({ projekt: p, gp: x, betrieb, kunde }),
       mail: { betreff: `Prüfprotokoll ortsveränderliche Geräte ${x.bereich || anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei erhalten Sie das Protokoll der Geräteprüfung vom ${formatDatum(x.datum)}.${z.mangel ? ` ${z.mangel} Gerät${z.mangel === 1 ? ' hat' : 'e haben'} die Prüfung nicht bestanden und ${z.mangel === 1 ? 'darf' : 'dürfen'} bis zur Instandsetzung nicht benutzt werden.` : ''}${z.naechste ? ` Die nächste Prüfung ist ab ${formatDatum(z.naechste)} fällig.` : ''}\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname}` },
+    });
+  }
+
+  function importSheet(art) {
+    const s = sheet(`<h3>📥 ${art === 'liste' ? 'Geräteliste importieren' : 'Messwerte importieren'}</h3>
+      <p class="mute klein" style="margin-top:-6px">${art === 'liste'
+        ? 'CSV mit einer Zeile je Gerät, z. B. Inventar-Nr., Bezeichnung, Hersteller, Typ, Serien-Nr., Standort, Schutzklasse. Vorhandene Geräte (gleiche Inventar- oder Serien-Nr.) werden nur ergänzt.'
+        : 'CSV aus der Software des Prüfgeräts mit Inventar- oder Serien-Nr. und Messwerten (RPE, Riso, IPE, IB). Zugeordnet wird über die Nummer; unbekannte Geräte werden nur gemeldet.'}</p>
+      <p class="mute klein">${esc(IMPORT_HINWEIS)}</p>
+      <input type="file" id="gi-datei" accept=".csv,.txt,text/csv">
+      <div id="gi-vorschau" style="margin-top:10px"></div>`);
+    let vorschau = null; let datei = '';
+    s.querySelector('#gi-datei').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const box = s.querySelector('#gi-vorschau');
+      try {
+        datei = f.name;
+        const roh = new Uint8Array(await f.arrayBuffer());
+        let textInhalt = new TextDecoder('utf-8').decode(roh);
+        if (textInhalt.includes('\uFFFD')) textInhalt = new TextDecoder('windows-1252').decode(roh);
+        vorschau = importVorschau(textInhalt, gp(), { art });
+        const felder = Object.keys(vorschau.zuordnung).join(', ');
+        box.innerHTML = `<div class="karte" style="padding:10px">
+            <p style="margin:0 0 6px"><b id="gi-zahlen">${vorschau.neu.length} neu · ${vorschau.aktualisiert.length} zugeordnet${vorschau.unbekannt.length ? ` · ${vorschau.unbekannt.length} unbekannt` : ''}${vorschau.fehler.length ? ` · ${vorschau.fehler.length} Hinweise` : ''}</b></p>
+            <p class="mute klein" style="margin:0">Erkannte Spalten: ${esc(felder)}</p>
+            ${vorschau.unbekannt.length ? `<p class="klein" id="gi-unbekannt">Nicht in der Liste (nicht übernommen): ${esc(vorschau.unbekannt.slice(0, 20).map((u) => u.nr || u.seriennr).join(', '))}${vorschau.unbekannt.length > 20 ? ' …' : ''}</p>` : ''}
+            ${vorschau.fehler.length ? `<ul class="klein" id="gi-fehler">${vorschau.fehler.slice(0, 15).map((x) => `<li>Zeile ${x.zeile}: ${esc(x.text)}</li>`).join('')}</ul>` : ''}
+            ${vorschau.ohneSchluessel ? `<p class="klein">${vorschau.ohneSchluessel} Geräte ohne Inventar- und Serien-Nr. – spätere Messwerte lassen sich ihnen nicht zuordnen.</p>` : ''}
+          </div>
+          <button type="button" class="btn block" id="gi-los" style="margin-top:10px" ${vorschau.neu.length || vorschau.aktualisiert.length ? '' : 'disabled'}>Übernehmen</button>`;
+        box.querySelector('#gi-los').addEventListener('click', async () => {
+          await aendere((alt) => importAnwenden(alt, vorschau, { idFn: uid, quelle: datei }), { neuZeichnen: true });
+          beiSheetZu(null);
+          schliesseSheet();
+          toast(`${vorschau.neu.length + vorschau.aktualisiert.length} Geräte übernommen`, 'ok');
+        });
+      } catch (err) { box.innerHTML = `<p class="fehler-text">${esc(err.message)}</p>`; }
     });
   }
 
@@ -25677,11 +25741,13 @@ async function renderDguv() {
     <h1 class="h1">🔌 Geräteprüfung beim Kunden</h1>
     <p class="mute">Ortsveränderliche Geräte prüfen (DGUV Vorschrift 3, DIN EN 50699 / VDE 0702): Geräteliste je Kunde, Messwerte vor Ort – auch durch die Monteure in der App –, Prüfplaketten, Protokoll und Abrechnung nach Stückzahl.</p>
     <button type="button" class="btn block" id="dg-neu">＋ Neue Geräteprüfung beim Kunden</button>
+    <button type="button" class="btn sekundaer block" id="dg-kosten" style="margin-top:8px">🧮 Prüfkosten kalkulieren (Sammelprüfung)</button>
     ${offen.length ? `<h2 class="h2">In Arbeit <small>${offen.length}</small></h2><div class="karte" id="dg-offen">${offen.map(({ p, gp }) => { const z = bewerteGeraetepruefung(gp); return `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}/geraete/${encodeURIComponent(gp.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(kName(p.kundeId))}${gp.bereich ? ` · ${esc(gp.bereich)}` : ''}</span><span class="zeile-sub">${esc(formatDatum(gp.datum))} · ${(gp.geraete || []).length} Geräte · ${z.ok} bestanden · ${z.mangel} Mangel · ${z.offen} offen${(p.mitarbeiterIds || []).length ? ' · Monteur zugewiesen' : ''}</span></span><span class="pfeil">›</span></a>`; }).join('')}</div>` : ''}
     ${faellig.length ? `<h2 class="h2">Fällig in 60 Tagen <small>${faellig.length}</small></h2><div class="karte">${faellig.map((f) => `<button type="button" class="zeile" data-wieder="${esc(f.projekt.id)}" data-gp="${esc(f.gp.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(kName(f.projekt.kundeId))}${f.gp.bereich ? ` · ${esc(f.gp.bereich)}` : ''}</span><span class="zeile-sub">nächste Prüfung ${esc(formatDatum(f.naechste))} · ${(f.gp.geraete || []).length} Geräte</span></span>${f.ueberfaellig ? '<span class="marke rot">überfällig</span>' : ''}<span class="btn klein">Neu prüfen</span></button>`).join('')}</div>` : ''}
     <h2 class="h2">Kunden mit Geräten <small>${mitGeraeten.length || ''}</small></h2>
     ${mitGeraeten.length ? `<div class="karte">${mitGeraeten.map((k) => { const mangel = k.geraete.filter((g) => g.status === 'mangel').length; return `<button type="button" class="zeile" data-kunde="${esc(k.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(k.name)}</span><span class="zeile-sub">${k.geraete.length} Geräte${mangel ? ` · ${mangel} nicht bestanden` : ''}</span></span><span class="pfeil">›</span></button>`; }).join('')}</div>` : '<p class="mute">Noch keine Geräteprüfungen.</p>'}`;
   view.querySelector('#dg-neu').addEventListener('click', () => dguvNeuSheet(kunden, aktiv, null));
+  view.querySelector('#dg-kosten').addEventListener('click', () => pruefkostenSheet(kunden));
   view.querySelectorAll('[data-wieder]').forEach((b) => b.addEventListener('click', () => {
     const p = aktiv.find((x) => x.id === b.dataset.wieder);
     dguvNeuSheet(kunden, aktiv, { kundeId: p.kundeId, gp: p.geraetepruefungen.find((g) => g.id === b.dataset.gp) });
@@ -25691,6 +25757,52 @@ async function renderDguv() {
     sheet(`<h3>🔌 ${esc(k.name)}</h3><p class="mute" style="margin-top:-8px">${k.geraete.length} Geräte, jeweils letzter Prüfstand</p>
       <div class="karte">${k.geraete.map((x) => `<a class="zeile" href="#/p/${encodeURIComponent(x.projektId)}/geraete/${encodeURIComponent(x.gpId)}"><span class="zeile-main"><span class="zeile-titel">${esc(x.geraet.nr ? `${x.geraet.nr} · ` : '')}${esc(x.geraet.bezeichnung || 'Gerät')}</span><span class="zeile-sub">${esc([x.bereich, x.geraet.standort, formatDatum(x.datum), x.geraet.plakette ? `Plakette ${x.geraet.plakette}` : ''].filter(Boolean).join(' · '))}</span></span><span class="marke ${x.status === 'ok' ? 'ok' : x.status === 'mangel' ? 'rot' : 'grau'}">${esc({ ok: 'bestanden', mangel: 'Mangel', offen: 'offen', fehlt: 'fehlt' }[x.status])}</span></a>`).join('')}</div>`);
   }));
+}
+
+/** Prüfkosten einer Sammelprüfung kalkulieren und als Angebot anlegen (Runde 30). */
+function pruefkostenSheet(kunden) {
+  const pr = betrieb.geraetePreise || {};
+  const namen = kunden.filter((k) => !k._geloescht).map((k) => ({ k, n: `${kundenName(k)}${k.ort ? ` (${k.ort})` : ''}` })).sort((a, b) => a.n.localeCompare(b.n, 'de'));
+  const s = sheet(`<h3>🧮 Prüfkosten kalkulieren</h3>
+    <p class="mute klein" style="margin-top:-6px">Für Angebote über viele Betriebsmittel: Zeit je Gerät × Stundensatz, dazu Plaketten, Einrichten und Anfahrt.</p>
+    <form id="pk-f" class="stack">
+      <div class="reihe"><label class="feld"><span>Anzahl Geräte</span><input name="anzahl" type="number" min="1" max="100000" required value="264"></label>
+        <label class="feld"><span>Minuten je Gerät</span><input name="minutenJeGeraet" inputmode="decimal" required value="${esc(String(pr.minuten || 5))}"></label></div>
+      <div class="reihe"><label class="feld"><span>Stundensatz (€ netto)</span><input name="stundensatz" inputmode="decimal" required value="${esc(String(betrieb.stundensatz || ''))}"></label>
+        <label class="feld"><span>Plakette je Gerät (€)</span><input name="plakettePreis" inputmode="decimal" value="${esc(String(pr.plakette || ''))}"></label></div>
+      <div class="reihe"><label class="feld"><span>Einrichten / Protokoll (€)</span><input name="pauschale" inputmode="decimal" value="${esc(String(pr.pauschale || ''))}"></label>
+        <label class="feld"><span>Anfahrt (€)</span><input name="anfahrt" inputmode="decimal" value=""></label></div>
+      <div id="pk-ergebnis" class="karte" style="padding:10px"></div>
+      <label class="feld"><span>Kunde fürs Angebot</span><input name="kunde" list="pk-kunden" autocomplete="off"><datalist id="pk-kunden">${namen.map((x) => `<option value="${esc(x.n)}">`).join('')}</datalist></label>
+      <button class="btn block" type="submit">Als Angebot anlegen</button>
+    </form>`);
+  const form = s.querySelector('#pk-f');
+  const rechne = () => {
+    const box = s.querySelector('#pk-ergebnis');
+    try {
+      const k = pruefkosten(formularDaten(form));
+      box.innerHTML = `<b id="pk-gesamt">${esc(formatEuro(k.gesamt))} netto</b><br><span class="mute klein">${esc(formatEuro(k.jeGeraet))} je Gerät · ${esc(formatMenge(k.stunden))} Std. Prüfzeit${k.plaketten ? ` · Plaketten ${esc(formatEuro(k.plaketten))}` : ''}</span>`;
+      return k;
+    } catch (err) { box.innerHTML = `<span class="mute">${esc(err.message)}</span>`; return null; }
+  };
+  form.addEventListener('input', rechne);
+  rechne();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const k = rechne();
+    if (!k) return;
+    const d = formularDaten(form);
+    const kunde = namen.find((x) => x.n === String(d.kunde || '').trim())?.k || null;
+    const titel = `Prüfung ortsveränderlicher Geräte (${d.anzahl} Stück)`;
+    const ort = kunde ? [kunde.strasse, [kunde.plz, kunde.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
+    const kosten = pruefkosten(d, { neueId: uid });
+    const neu = { ...neuesProjekt({ id: uid(), beschreibung: titel, ort }), titel, kundeId: kunde?.id || '', status: 'kalkuliert', selbstErstellt: true, ergebnis: { betreff: titel, einleitung: '', positionen: kosten.positionen } };
+    await speichereProjekt(neu);
+    beiSheetZu(null);
+    schliesseSheet();
+    toast('Angebot angelegt', 'ok');
+    geheZu(`#/p/${encodeURIComponent(neu.id)}`);
+  });
 }
 
 async function dguvNeuSheet(kunden, projekte, vorgabe) {
