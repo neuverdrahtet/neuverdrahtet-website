@@ -3,6 +3,7 @@
 // zugeteilt sind – ohne Preise, Angebote und Rechnungen. Sie melden
 // Tagebuch, Mängel, Checkliste, Fotos und Notizen; das Büro übernimmt die
 // Meldungen ins Projekt. Reine Logik ohne DOM, in Node testbar.
+import { gefahrstoffeFuerBaustelle } from './gefahrstoffe.js';
 import { fsMeldung, fsText } from './fuehrerschein.js';
 import { abschottungMeldung, abschottungText, abschottungUebernehmen } from './abschottung.js';
 import { notlichtMeldung, NL_PRUEF } from './notlicht.js';
@@ -112,6 +113,8 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     schluessel: schluesselFuerBaustelle(kunde),
     // Offene Geräteprüfungen (ortsveränderliche Geräte) zum Erfassen vor Ort
     geraete: geraeteFuerBaustelle(p),
+    // Gefahrstoffe laut Leistungen/Material mit Betriebsanweisung (Gefahrstoffverzeichnis im Büro)
+    gefahrstoffe: gefahrstoffeFuerBaustelle(p, betrieb),
     geo: Number.isFinite(p.geo?.lat) && Number.isFinite(p.geo?.lng) ? { lat: p.geo.lat, lng: p.geo.lng } : null,
     aktualisiertAm: jetzt,
   };

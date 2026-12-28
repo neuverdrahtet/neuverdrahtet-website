@@ -1,13 +1,13 @@
 {
-  "name": "Berger KI Software",
-  "short_name": "Berger KI",
+  "name": "Crafturio",
+  "short_name": "Crafturio",
   "description": "KI-Kalkulation und Angebote für Bau, Handwerk und Dienstleistung",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f4f1ea",
-  "theme_color": "#f4f1ea",
+  "background_color": "#091B40",
+  "theme_color": "#091B40",
   "icons": [
     {
       "src": "icons/icon-192.png",

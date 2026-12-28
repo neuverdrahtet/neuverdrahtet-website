@@ -543,7 +543,17 @@ export function urlaubskonto(m, jahr, { heute = isoTag(), land = '' } = {}) {
   const gesamt = urlaub.reduce((s, a) => s + tageIn(a, start, ende, tpw, frei), 0);
   // Resturlaub aus dem Vorjahr (vom Büro übertragen, siehe urlaub.js)
   const uebertrag = Number(m.urlaubUebertrag?.[String(jahr)]) || 0;
-  return { anspruch, uebertrag, genommen, geplant: gesamt - genommen, rest: anspruch + uebertrag - gesamt };
+  // Korrekturen: Zusatzurlaub Schwerbehinderung (+), Kürzung Elternzeit (−) – siehe Runde 24
+  const korrektur = urlaubKorrektur(m, jahr);
+  return { anspruch: anspruch + korrektur, uebertrag, ...(korrektur ? { korrektur } : {}), genommen, geplant: gesamt - genommen, rest: anspruch + korrektur + uebertrag - gesamt };
+}
+
+/** Summe der Urlaubskorrekturen eines Jahres (m.urlaubKorrektur[jahr] = { sb: 5, ez: -7.5 } oder Zahl). */
+export function urlaubKorrektur(m, jahr) {
+  const k = m?.urlaubKorrektur?.[String(jahr)];
+  if (k == null) return 0;
+  const werte = typeof k === 'object' ? Object.values(k) : [k];
+  return Math.round(werte.reduce((n, v) => n + (Number(v) || 0), 0) * 2) / 2;
 }
 
 /**

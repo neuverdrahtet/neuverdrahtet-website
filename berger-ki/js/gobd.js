@@ -39,7 +39,7 @@ const datumDe = (iso) => String(iso || '').slice(0, 10).split('-').reverse().joi
 /**
  * Abschnitte der Verfahrensdokumentation: [{ titel, absaetze: [text], tabelle?: [[links, rechts]] }].
  */
-export function gobdAbschnitte(betrieb = {}, { appName = 'Berger KI Software', heute = new Date().toISOString().slice(0, 10), mitWerkora = false, mitLexware = false } = {}) {
+export function gobdAbschnitte(betrieb = {}, { appName = 'Crafturio', heute = new Date().toISOString().slice(0, 10), mitWerkora = false, mitLexware = false } = {}) {
   const a = { ...GOBD_STANDARD, ...(betrieb.gobd || {}) };
   const firma = betrieb.firmenname || 'Der Betrieb';
   const adresse = [betrieb.strasse, [betrieb.plz, betrieb.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
@@ -74,7 +74,7 @@ export function gobdAbschnitte(betrieb = {}, { appName = 'Berger KI Software', h
         `E-Rechnung: Rechnungen können zusätzlich als XRechnung (XML, CII) und als ZUGFeRD-PDF (PDF/A-3 mit eingebettetem XML, Profil EN 16931) erzeugt werden. Maßgeblich ist bei der E-Rechnung der strukturierte XML-Teil.`,
         `Zahlungseingang: Zahlungen werden mit Datum am Beleg vermerkt; Einbehalte (Sicherheits- und Gewährleistungseinbehalt) werden mit Fälligkeit gesondert ausgewiesen.`,
         mitLexware ? `Übergabe an die Buchhaltung: Rechnungen werden mit PDF als Buchungsbeleg an ${a.buchhaltung || 'Lexware Office'} übergeben. Die Buchung selbst erfolgt dort.` : `Übergabe an die Buchhaltung: Die Rechnungs-PDFs (und ggf. E-Rechnungen) werden an die Buchhaltung bzw. das Steuerbüro weitergegeben.`,
-        mitWerkora ? 'Zeiterfassung: Arbeitszeiten werden in Werkora erfasst. Berger KI liest sie zur Wochenfreigabe und Abrechnung, verändert sie aber nicht; Freigaben werden mit Zeitpunkt, freigebender Person und einer Prüfsumme der Einträge gespeichert. Ändert sich ein Eintrag nach der Freigabe, wird die Woche als „geändert“ markiert.' : '',
+        mitWerkora ? 'Zeiterfassung: Arbeitszeiten werden in Werkora erfasst. Crafturio liest sie zur Wochenfreigabe und Abrechnung, verändert sie aber nicht; Freigaben werden mit Zeitpunkt, freigebender Person und einer Prüfsumme der Einträge gespeichert. Ändert sich ein Eintrag nach der Freigabe, wird die Woche als „geändert“ markiert.' : '',
       ].filter(Boolean),
     },
     {

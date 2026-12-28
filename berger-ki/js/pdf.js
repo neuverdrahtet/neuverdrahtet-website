@@ -21,6 +21,7 @@ import { zeitachse, kw } from './bauzeitenplan.js';
 import { zeitpunkt } from './fahrtenbuch.js';
 import { briefpapierEinstellung, mitBriefpapier } from './briefpapier.js';
 import { gueltigePakete, paketeMitSummen, paketAusWahl } from './pakete.js';
+import { zeige35a, hinweisText } from './paragraph35a.js';
 
 function ladeSkript(src) {
   return new Promise((resolve, reject) => {
@@ -125,7 +126,7 @@ export async function zugferdPdf({ projekt, betrieb, kunde, detailgrad = 'einzel
   ]);
   const name = beleg.gutschrift ? 'Gutschrift' : typ === 'storno' ? 'Stornorechnung' : typ === 'abschlag' ? 'Abschlagsrechnung' : (beleg.abschlaege || []).length ? 'Schlussrechnung' : 'Rechnung';
   const bytes = await pdfA3MitXml(PDFLib, new Uint8Array(await blob.arrayBuffer()), {
-    xml, icc, titel: `${name} ${beleg.nummer}`, autor: betrieb.firmenname || 'Berger KI Software',
+    xml, icc, titel: `${name} ${beleg.nummer}`, autor: betrieb.firmenname || 'Crafturio',
   });
   return { blob: new Blob([bytes], { type: 'application/pdf' }), dateiname: dateiname.replace(/\.pdf$/, '_ZUGFeRD.pdf') };
 }
@@ -602,6 +603,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   } else {
   if (steuer.kleinunternehmer) schluss.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
   if (steuerHinweis(steuer.steuerart)) schluss.push(steuerHinweis(steuer.steuerart));
+  if (istRechnung && !istStorno && !istGutschrift && zeige35a(kunde, betrieb, re) && hinweisText(re)) schluss.push(hinweisText(re));
   if (mitVarianten) schluss.push('Preise in Klammern gehören zu Bedarfs- bzw. Alternativpositionen: Sie sind in der Summe nicht enthalten und werden nur ausgeführt und berechnet, wenn Sie sie beauftragen.');
   if (steuer.steuerart === '13b' && kunde?.ustId) schluss.push(`USt-IdNr. des Leistungsempfängers: ${kunde.ustId}`);
   if (istGutschrift) {
@@ -1513,7 +1515,7 @@ export async function gobdPdf({ abschnitte, betrieb, stand }) {
   let y = 50;
   doc.setFontSize(16).setFont('helvetica', 'bold').setTextColor(...dunkel).text('Verfahrensdokumentation nach GoBD', RAND, y);
   y += 6;
-  doc.setFontSize(9.5).setFont('helvetica', 'normal').setTextColor(...grau).text(`Belegerstellung mit der Berger KI Software · Stand ${formatDatum(stand)}`, RAND, y);
+  doc.setFontSize(9.5).setFont('helvetica', 'normal').setTextColor(...grau).text(`Belegerstellung mit Crafturio · Stand ${formatDatum(stand)}`, RAND, y);
   y += 10;
   const neueSeite = (bedarf) => {
     if (y + bedarf <= 268) return;

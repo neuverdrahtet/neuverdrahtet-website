@@ -16,7 +16,7 @@ export function themaAnwenden(wahl = themaLesen()) {
   const dunkel = istDunkel(wahl, systemDunkel());
   html.classList.toggle('dunkel', dunkel);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', dunkel ? '#121615' : '#f4f1ea');
+  if (meta) meta.setAttribute('content', dunkel ? '#061230' : '#f3f6fa');
   return dunkel;
 }
 

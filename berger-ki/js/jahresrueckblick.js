@@ -9,7 +9,7 @@ import { quellenAuswertung } from './quellen.js';
 import { gewinnAuswertung } from './verluste.js';
 import { produktivAuswertung } from './produktiv.js';
 
-export const JR_HINWEIS = 'Rückblick aus den Daten der Berger KI Software (netto, nach Rechnungsdatum). Ohne Abschreibungen, Rückstellungen und Privatentnahmen – maßgeblich ist der Jahresabschluss des Steuerbüros. Keine Steuerberatung.';
+export const JR_HINWEIS = 'Rückblick aus den Daten von Crafturio (netto, nach Rechnungsdatum). Ohne Abschreibungen, Rückstellungen und Privatentnahmen – maßgeblich ist der Jahresabschluss des Steuerbüros. Keine Steuerberatung.';
 
 const eur = (n) => `${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const veraendert = (a, b) => (b > 0 ? Math.round(((a - b) / b) * 1000) / 10 : null);

@@ -3,7 +3,7 @@
 // Zentrale Konfiguration. Ohne firebase.projectId läuft die App im
 // Demo-Modus: Daten nur in diesem Browser, kein Login (zum Ausprobieren/Testen).
 export const CONFIG = {
-  appName: 'Berger KI Software',
+  appName: 'Crafturio',
   firebase: {
     apiKey: 'AIzaSyDY9NDdfqbnaxIoNi1SxrCbsppbidd0Sto',
     authDomain: 'neuverdrahtet-verwaltung.firebaseapp.com',

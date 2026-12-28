@@ -100,6 +100,6 @@ export function fristenIcs(liste = [], { firma = '', erinnerung = FRIST_STANDARD
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(f.titel)}`, `TRIGGER:${alarm}`, 'END:VALARM',
     'END:VEVENT',
   ]);
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${icsText(firma || 'Berger KI')}//Fristen//DE`, 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${icsText(`Fristen ${firma}`.trim())}`, ...ev, 'END:VCALENDAR']
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${icsText(firma || 'Crafturio')}//Fristen//DE`, 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${icsText(`Fristen ${firma}`.trim())}`, ...ev, 'END:VCALENDAR']
     .map(falten).join('\r\n') + '\r\n';
 }

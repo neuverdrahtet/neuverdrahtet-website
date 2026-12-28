@@ -831,7 +831,8 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
       ${gbOk ? `<p class="hinweis-band ok">✓ ${esc(tx('Bestätigt am {datum}', { datum: formatDatum(gbOk.am.slice(0, 10)) }))}</p>` : `<button type="button" class="btn block" id="gb-ok">✓ ${esc(tx('Gelesen – bestätigen'))}</button>`}
     </div>` : ''}
     ${(b.dokumente || []).length ? `<h2 class="h2">${esc(tx('Unterlagen'))} <small>${b.dokumente.length}</small></h2><div class="karte">${b.dokumente.map((d, i) => `<button type="button" class="zeile" data-unterlage="${i}"><span class="zeile-main"><span class="zeile-titel">${dokSymbol(d.mime)} ${esc(d.name)}</span><span class="zeile-sub">${esc(tx(DOK_ORDNER[d.ordner] || DOK_ORDNER.sonstiges))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
-    ${(b.leistungen || []).length ? `<h2 class="h2">${esc(tx('Leistungen'))}</h2><div class="karte">${b.leistungen.map((l) => `<div class="pos"><span class="pos-kopf"><span>${esc(l.bezeichnung)}</span><span>${esc(formatMenge(l.menge))} ${esc(l.einheit)}</span></span>${l.beschreibung ? `<span class="pos-sub">${esc(l.beschreibung)}</span>` : ''}</div>`).join('')}</div>` : ''}
+    ${(b.gefahrstoffe || []).length ? `<h2 class="h2">⚠️ ${esc(tx('Gefahrstoffe'))} <small>${b.gefahrstoffe.length}</small></h2><div class="karte" id="gs-liste">${b.gefahrstoffe.map((g, i) => `<button type="button" class="zeile" data-gs="${i}"><span class="zeile-main"><span class="zeile-titel">${esc(g.name)}${g.signal === 'gefahr' ? ` <span class="marke rot klein">${esc(tx('Gefahr'))}</span>` : g.signal === 'achtung' ? ` <span class="marke warn klein">${esc(tx('Achtung'))}</span>` : ''}</span><span class="zeile-sub">${esc(tx('Betriebsanweisung lesen'))} · ${esc(g.bei)}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
+    ${(b.leistungen || []).length ? `<h2 class="h2">${esc(tx('Leistungen'))}</h2><div class="karte">${b.leistungen.map((l) => `<div class="pos"${gsZuLeistung(b, l) >= 0 ? ` data-gs="${gsZuLeistung(b, l)}" role="button" tabindex="0"` : ''}><span class="pos-kopf"><span>${gsZuLeistung(b, l) >= 0 ? '⚠️ ' : ''}${esc(l.bezeichnung)}</span><span>${esc(formatMenge(l.menge))} ${esc(l.einheit)}</span></span>${l.beschreibung ? `<span class="pos-sub">${esc(l.beschreibung)}</span>` : ''}</div>`).join('')}</div>` : ''}
 
     ${(b.packliste || []).length ? (() => {
       const istAn = (pt) => (pt.id in checkOffen ? checkOffen[pt.id] : pt.erledigt);
@@ -888,6 +889,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   const neu = () => { schliesseSheet(); return renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, fotoQueue }); };
   view.querySelector('#abmelden').addEventListener('click', abmelden);
   view.querySelector('#unterwegs')?.addEventListener('click', () => unterwegsSheet(b, name));
+  view.querySelectorAll('[data-gs]').forEach((el) => el.addEventListener('click', () => gefahrstoffSheet(b.gefahrstoffe[Number(el.dataset.gs)])));
   // Chat mit dem Büro: Team kommt aus dem Baustellenblatt (so prüfen es auch die Regeln)
   const chatKnopf = view.querySelector('#chat');
   const chatOeffnen = () => oeffneChat({
@@ -2557,4 +2559,20 @@ async function renderSchulungenMa({ view, nutzer, maId, name, abmelden }) {
       location.hash = '#/';
     } catch (err) { toast(fehlerText(err), 'fehler'); }
   });
+}
+
+/** Gefahrstoff zu einer Leistung (Index in b.gefahrstoffe oder -1). */
+function gsZuLeistung(b, l) {
+  const t = `${l.bezeichnung || ''} ${l.beschreibung || ''}`.trim().slice(0, 80);
+  return (b.gefahrstoffe || []).findIndex((g) => g.bei && (t.startsWith(g.bei) || g.bei.startsWith(String(l.bezeichnung || '').slice(0, 80))));
+}
+
+/** Betriebsanweisung eines Gefahrstoffs in der Mitarbeiter-App (Texte vom Büro, nicht übersetzt). */
+function gefahrstoffSheet(g) {
+  if (!g) return;
+  sheet(`<h3>⚠️ ${esc(g.name)}</h3>
+    <p class="mute" style="margin-top:-8px">${esc(tx('Betriebsanweisung'))}${g.signal ? ` · ${esc(tx(g.signal === 'gefahr' ? 'Gefahr' : 'Achtung'))}` : ''}</p>
+    ${(g.anweisung || []).map((a) => `<h4 style="margin:12px 0 4px">${esc(tx(a.titel))}</h4><p class="text" style="margin:0;white-space:pre-wrap">${esc(a.text)}</p>`).join('')}
+    <p class="mute klein" style="margin-top:14px">${esc(tx('Fragen? Bitte vor der Arbeit im Büro oder beim Vorarbeiter klären.'))}</p>
+    <button type="button" class="btn block" id="gs-zu">${esc(tx('Verstanden'))}</button>`).querySelector('#gs-zu').addEventListener('click', schliesseSheet);
 }

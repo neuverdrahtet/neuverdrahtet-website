@@ -2,10 +2,10 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v110';
+const CACHE = 'kk-v112';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg', './fonts/Manrope.woff2', './fonts/OFL.txt', './img/crafturio-hell.svg', './img/crafturio-dunkel.svg',
   './js/anbindung.js', './js/anfragen.js', './js/app.js', './js/auth.js', './js/bank.js', './js/chat.js', './js/chat-ansicht.js', './js/bauzeitenplan.js', './js/baustelle.js', './js/fahrtenbuch.js', './js/sprache.js', './js/sprachen.js', './js/urlaub.js',
   './js/aufmass-sprache.js', './js/preisliste.js', './js/zweifaktor.js',
   './js/tour.js',
@@ -26,6 +26,8 @@ const DATEIEN = [
   './js/forderung.js', './js/umplanung.js', './js/fuehrerschein.js', './js/dubletten.js', './js/gewerke.js', './js/verbrauch.js', './js/kleinmaterial.js', './js/paragraf14a.js',
   './js/bauabzug.js', './js/abschottung.js', './js/ruecklastschrift.js', './js/vermietung.js', './js/zuladung.js', './js/ersthelfer.js', './js/afa.js', './js/ausweis.js',
   './js/jugendschutz.js', './js/mutterschutz.js', './js/notlicht.js', './js/dsgvo.js', './js/efkbestellung.js', './js/rahmenvertrag.js', './js/efz.js', './js/dienstwagen.js',
+  './js/elternzeit.js', './js/schwerbehinderung.js', './js/zeugnis.js', './js/bewerbungen.js', './js/bglohnnachweis.js', './js/paragraph35a.js', './js/kreditlimit.js', './js/gefahrstoffe.js',
+  './js/einrichtung.js', './js/wasneu.js', './js/kundenliste.js',
   './js/quellen.js',
   './js/bausteine.js', './js/bausteinrechner.js',
   './js/arbeitszeit.js',
