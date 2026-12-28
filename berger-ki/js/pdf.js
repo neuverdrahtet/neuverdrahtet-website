@@ -21,6 +21,7 @@ import { zeitachse, kw } from './bauzeitenplan.js';
 import { zeitpunkt } from './fahrtenbuch.js';
 import { briefpapierEinstellung, mitBriefpapier } from './briefpapier.js';
 import { gueltigePakete, paketeMitSummen, paketAusWahl } from './pakete.js';
+import { zeige35a, hinweisText } from './paragraph35a.js';
 
 function ladeSkript(src) {
   return new Promise((resolve, reject) => {
@@ -602,6 +603,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
   } else {
   if (steuer.kleinunternehmer) schluss.push('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
   if (steuerHinweis(steuer.steuerart)) schluss.push(steuerHinweis(steuer.steuerart));
+  if (istRechnung && !istStorno && !istGutschrift && zeige35a(kunde, betrieb, re) && hinweisText(re)) schluss.push(hinweisText(re));
   if (mitVarianten) schluss.push('Preise in Klammern gehören zu Bedarfs- bzw. Alternativpositionen: Sie sind in der Summe nicht enthalten und werden nur ausgeführt und berechnet, wenn Sie sie beauftragen.');
   if (steuer.steuerart === '13b' && kunde?.ustId) schluss.push(`USt-IdNr. des Leistungsempfängers: ${kunde.ustId}`);
   if (istGutschrift) {

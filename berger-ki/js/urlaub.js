@@ -3,7 +3,7 @@
 // darf (die Mitarbeiterakte mit Lohn- und Personaldaten bleibt gesperrt).
 // Genehmigter Urlaub landet als Abwesenheit in der Akte (gleiche ID wie der
 // Antrag). Resturlaub überträgt das Büro einmal im Jahr ins neue Jahr.
-import { urlaubskonto, werktage, feiertagsSet, tageIn, isoTag } from './team.js';
+import { urlaubskonto, urlaubKorrektur, werktage, feiertagsSet, tageIn, isoTag } from './team.js';
 
 export const ANTRAG_STATUS = { offen: 'Offen', genehmigt: 'Genehmigt', abgelehnt: 'Abgelehnt', zurueckgezogen: 'Zurückgezogen' };
 const iso = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : '');
@@ -75,10 +75,22 @@ export function urlaubSpiegel(m, { land = '', heute = isoTag(), jetzt = new Date
     urlaubstage: Number(m.urlaubstage) || 0, arbeitstage: Number(m.arbeitstage) || 5,
     eintrittsdatum: m.eintrittsdatum || '', austrittsdatum: m.austrittsdatum || '', land: land || '',
     uebertrag, urlaub,
+    ...(urlaubKorrekturen(m) ? { korrektur: urlaubKorrekturen(m) } : {}),
     // Zeitkonto-Buchungen (ohne Notiz), damit die Mitarbeiter-App den vollen Saldo zeigt
     zeitBuchungen: (m.zeitBuchungen || []).slice(-200).map((b) => ({ datum: b.datum, art: b.art, minuten: Number(b.minuten) || 0 })),
     aktualisiertAm: jetzt,
   };
+}
+
+/** Korrekturen je Jahr als Zahl (nur Summe – keine Gründe in der Mitarbeiter-App). */
+function urlaubKorrekturen(m) {
+  const out = {};
+  for (const j of Object.keys(m.urlaubKorrektur || {})) {
+    if (!/^\d{4}$/.test(j)) continue;
+    const n = urlaubKorrektur(m, Number(j));
+    if (n) out[j] = n;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /** Gleicher Inhalt? (aktualisiertAm zählt nicht) – damit das Büro nur Änderungen schreibt. */
@@ -93,7 +105,7 @@ export function spiegelGleich(a, b) {
 export function kontoAusSpiegel(sp, jahr, { heute = isoTag(), antraege = [] } = {}) {
   const m = {
     urlaubstage: sp.urlaubstage, arbeitstage: sp.arbeitstage, eintrittsdatum: sp.eintrittsdatum, austrittsdatum: sp.austrittsdatum,
-    urlaubUebertrag: sp.uebertrag, abwesenheiten: (sp.urlaub || []).map((a) => ({ ...a, art: 'urlaub' })),
+    urlaubUebertrag: sp.uebertrag, urlaubKorrektur: sp.korrektur || {}, abwesenheiten: (sp.urlaub || []).map((a) => ({ ...a, art: 'urlaub' })),
   };
   const k = urlaubskonto(m, jahr, { heute, land: sp.land });
   const start = `${jahr}-01-01`;

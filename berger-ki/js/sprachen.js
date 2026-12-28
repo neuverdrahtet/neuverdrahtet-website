@@ -1102,6 +1102,20 @@ const ZEILEN = [
   ['Wie weit ist die Baustelle? (%)', 'How far along is the site? (%)', 'Na jakim etapie jest budowa? (%)', 'Cât de avansat e șantierul? (%)', 'Şantiye ne kadar ilerledi? (%)', 'Насколько готов объект? (%)', 'Наскільки готовий об\'єкт? (%)', 'Koliko je gradilište gotovo? (%)'],
   ['Was ist fertig? (optional)', 'What is finished? (optional)', 'Co jest gotowe? (opcjonalnie)', 'Ce e gata? (opțional)', 'Ne bitti? (isteğe bağlı)', 'Что готово? (необязательно)', 'Що готово? (необов\'язково)', 'Što je gotovo? (neobavezno)'],
   ['Bitte den Fortschritt in Prozent angeben.', 'Please enter the progress in percent.', 'Podaj postęp w procentach.', 'Te rog indică progresul în procente.', 'Lütfen ilerlemeyi yüzde olarak gir.', 'Укажи ход работ в процентах.', 'Вкажи хід робіт у відсотках.', 'Molim unesi napredak u postocima.'],
+  // Runde 24: Gefahrstoffe auf der Baustelle
+  ['Gefahrstoffe', 'Hazardous substances', 'Substancje niebezpieczne', 'Substanțe periculoase', 'Tehlikeli maddeler', 'Опасные вещества', 'Небезпечні речовини', 'Opasne tvari'],
+  ['Gefahr', 'Danger', 'Niebezpieczeństwo', 'Pericol', 'Tehlike', 'Опасно', 'Небезпечно', 'Opasnost'],
+  ['Achtung', 'Warning', 'Uwaga', 'Atenție', 'Dikkat', 'Внимание', 'Увага', 'Pozor'],
+  ['Betriebsanweisung', 'Operating instructions', 'Instrukcja stanowiskowa', 'Instrucțiuni de lucru', 'İşletme talimatı', 'Рабочая инструкция', 'Робоча інструкція', 'Radna uputa'],
+  ['Betriebsanweisung lesen', 'Read operating instructions', 'Przeczytaj instrukcję', 'Citește instrucțiunile', 'Talimatı oku', 'Прочитать инструкцию', 'Прочитати інструкцію', 'Pročitaj uputu'],
+  ['Anwendungsbereich', 'Scope', 'Zakres stosowania', 'Domeniu de aplicare', 'Kullanım alanı', 'Область применения', 'Сфера застосування', 'Područje primjene'],
+  ['Gefahren für Mensch und Umwelt', 'Hazards to people and the environment', 'Zagrożenia dla ludzi i środowiska', 'Pericole pentru oameni și mediu', 'İnsan ve çevre için tehlikeler', 'Опасности для людей и окружающей среды', 'Небезпеки для людей і довкілля', 'Opasnosti za ljude i okoliš'],
+  ['Schutzmaßnahmen und Verhaltensregeln', 'Protective measures and rules of conduct', 'Środki ochrony i zasady postępowania', 'Măsuri de protecție și reguli de comportament', 'Koruyucu önlemler ve davranış kuralları', 'Меры защиты и правила поведения', 'Заходи захисту і правила поведінки', 'Zaštitne mjere i pravila ponašanja'],
+  ['Verhalten im Gefahrfall', 'What to do in an emergency', 'Postępowanie w razie zagrożenia', 'Comportament în caz de pericol', 'Tehlike anında davranış', 'Действия при опасности', 'Дії в разі небезпеки', 'Postupanje u slučaju opasnosti'],
+  ['Erste Hilfe', 'First aid', 'Pierwsza pomoc', 'Prim ajutor', 'İlk yardım', 'Первая помощь', 'Перша допомога', 'Prva pomoć'],
+  ['Sachgerechte Entsorgung', 'Proper disposal', 'Prawidłowa utylizacja', 'Eliminare corectă', 'Uygun bertaraf', 'Правильная утилизация', 'Правильна утилізація', 'Pravilno zbrinjavanje'],
+  ['Fragen? Bitte vor der Arbeit im Büro oder beim Vorarbeiter klären.', 'Questions? Please ask the office or your foreman before starting work.', 'Pytania? Wyjaśnij je przed pracą w biurze lub u brygadzisty.', 'Întrebări? Clarifică-le înainte de lucru cu biroul sau cu șeful de echipă.', 'Sorular? Lütfen işe başlamadan önce ofise veya ustabaşına sor.', 'Вопросы? Уточни перед работой в офисе или у бригадира.', 'Питання? З’ясуй перед роботою в офісі або в бригадира.', 'Pitanja? Razjasni ih prije rada u uredu ili s predradnikom.'],
+  ['Verstanden', 'Understood', 'Rozumiem', 'Am înțeles', 'Anladım', 'Понятно', 'Зрозуміло', 'Razumijem'],
 ];
 
 export const SPRACH_CODES = ['en', 'pl', 'ro', 'tr', 'ru', 'uk', 'hr'];
