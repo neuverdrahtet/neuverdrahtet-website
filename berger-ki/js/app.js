@@ -1,6 +1,6 @@
 // Berger KI Software - App-Start, Routing und alle Ansichten.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN } from './store.js';
+import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN, eigenerBetrieb, aktuellerBetrieb } from './store.js';
 import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
 import { sprache, setzeSprache } from './sprache.js';
@@ -44,7 +44,7 @@ import { sammelKandidaten, sammelProjekt, sammelZeitraum, alsSammelBerechnet, sa
 import { QUERSCHNITTE, LEITER, NETZE, SPANNUNGSFALL_GRENZE, sfRechnung, kabelPositionen, mitMetallzuschlag, zuschlagJeMeter, KUPFER_BASIS } from './elektro.js';
 import { vorlagePosition, vorlageKopf, vorlageMitPosition, vorlageOhnePosition, vorlageVerschieben, vorlagePreisVorschlaege, vorlagePreiseAnwenden } from './vorlagen.js';
 import { MAHNLAUF_MODI, mahnlaufEinstellungen, mahnsperre, mahnlaufFaellig, mahnlaufListe, mahnlaufGesperrt, mahnlaufMail, mahnlaufStand } from './mahnlauf.js';
-import { links, terminLinks, rechnungLinks, portale, umfrageLinks } from './links.js';
+import { links, terminLinks, rechnungLinks, portale, umfrageLinks, setzeLinkBetrieb } from './links.js';
 import { TERMIN_ERINNERUNG_MODI, terminErinnerungModus, terminErinnerungenFaellig, terminErinnerungText, terminZeitText, telefonRoh } from './kundeninfo.js';
 import { UMFRAGE_KRITERIEN, umfrageFaellig, umfrageAbTagen, umfrageNachricht, umfrageLinkInhalt, umfrageAntwortUebernehmen, umfrageAuswertung, umfrageSchnitt } from './zufriedenheit.js';
 import { markiereFoto } from './markieren.js';
@@ -431,7 +431,10 @@ async function ladeBetrieb() {
   rolle = eigeneKonten() ? await bergerKiKonto() : werkora.verfuegbar ? await werkora.meineRolle(nutzer.uid) : await eigenesTeamKonto();
   if (rolle?.role === 'keiner') { betrieb = null; mitarbeiterModus = false; return; }
   mitarbeiterModus = istMitarbeiterRolle(rolle);
-  await initStore(nutzer.uid, { bestand: rolle?.eigen ? rolle.betrieb : null });
+  // Mandant: Büro-Konten eines neu angelegten Betriebs (ID "b-…") arbeiten in
+  // dessen Bestand; alle anderen wie bisher im gemeinsamen bzw. eigenen.
+  await initStore(nutzer.uid, { bestand: rolle?.eigen ? rolle.betrieb : (eigeneKonten() ? eigenerBetrieb(rolle?.betrieb) : null) });
+  setzeLinkBetrieb(aktuellerBetrieb());
   starteOffline();
   pushEmpfang();
   if (mitarbeiterModus) { betrieb = null; return; }

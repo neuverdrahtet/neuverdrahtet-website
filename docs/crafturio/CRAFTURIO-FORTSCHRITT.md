@@ -1,0 +1,31 @@
+# Crafturio – Arbeitsstand (zum Wiedereinstieg)
+
+Diese Datei hält fest, wo die Arbeit steht. Nach einer Unterbrechung hier
+weiterlesen.
+
+## Repos und Zweige
+
+- Generische App: `neuverdrahtet/ki-kalkulator` (`app/`, `tests/`)
+- Website mit eingebetteter App, Regeln und Workern: `neuverdrahtet/neuverdrahtet-website` (`berger-ki/`)
+- Arbeitszweig in beiden Repos: `claude/gracious-clarke-626y7k`
+- Abgleich von `ki-kalkulator/app` nach `berger-ki/`: alle Dateien außer
+  `index.html` und `js/config.js`.
+
+## Prüfbefehle
+
+| Was | Wo | Befehl |
+|---|---|---|
+| Unit-Tests App | ki-kalkulator | `npm test` |
+| Unit-Tests Website und Worker | Website | `npm run test:unit` |
+| Firestore-Regeln | Website | `npm run test:rules` (Emulator, Java vorhanden) |
+| Storage-Regeln | Website | `npm run test:storage-rules` |
+
+## Stand
+
+| Schritt | Status | Notiz |
+|---|---|---|
+| Bestandsaufnahme | erledigt | `CRAFTURIO-AUDIT.md` |
+| Roadmap | erledigt | `CRAFTURIO-ROADMAP.md` |
+| 25a Mandantentrennung serverseitig | erledigt, Emulator-Tests grün | `CRAFTURIO-SICHERHEIT.md`, R104–R108 |
+| 25b Storage je Betrieb | nächster Schritt | |
+| alle weiteren | offen | Reihenfolge laut Roadmap |

@@ -224,6 +224,17 @@ export async function initStore(uid, { bestand = null } = {}) {
   persoenlich = bestandId && bestandId !== uid ? await mache(uid) : null;
 }
 
+/**
+ * Mandanten (Runde 25a): Betriebe, die der Plattformbetreiber neu anlegt,
+ * haben IDs der Form "b-…". Jede andere Betriebsangabe eines Kontos gehört
+ * zum Ursprungsbestand (CONFIG.gemeinsamerBestand) – wie in firestore.rules.
+ */
+export const BETRIEB_MUSTER = /^b-[A-Za-z0-9_-]{8,40}$/;
+export const eigenerBetrieb = (b) => (typeof b === 'string' && BETRIEB_MUSTER.test(b) ? b : null);
+
+/** Bestand, in dem dieses Konto gerade arbeitet (für Link-Dokumente). */
+export function aktuellerBetrieb() { return bestandId || eigeneUid || ''; }
+
 /** Ob mehrere Konten denselben Bestand nutzen. */
 export function gemeinsam() { return !!bestandId; }
 
