@@ -46,9 +46,11 @@ jobs:
           (cd kosit/validator && for z in *.zip; do unzip -q -o "$z"; done)
           (cd kosit/konfig && for z in *.zip; do unzip -q -o "$z"; done)
           ls kosit/validator kosit/konfig
-          JAR=$(find kosit/validator -name '*standalone*.jar' | head -1)
+          # bis 1.5: validationtool-…-standalone.jar, ab 1.6: validator-….jar (mit libs/)
+          JAR=$(find kosit/validator -maxdepth 2 -name '*.jar' \( -name '*standalone*' -o -name 'validator-*.jar' \) ! -name '*sources*' ! -name '*javadoc*' | head -1)
           SZ=$(find kosit/konfig -name 'scenarios.xml' | head -1)
-          test -n "$JAR" && test -n "$SZ"
+          if [ -z "$JAR" ] || [ -z "$SZ" ]; then echo "Validator oder Szenarien nicht gefunden"; exit 1; fi
+          echo "Validator: $JAR  Szenarien: $SZ"
           echo "JAR=$JAR" >> "$GITHUB_ENV"
           echo "SZENARIEN=$SZ" >> "$GITHUB_ENV"
           echo "REPO=$(dirname "$SZ")" >> "$GITHUB_ENV"
