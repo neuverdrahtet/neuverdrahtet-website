@@ -5,6 +5,7 @@
 // Meldungen ins Projekt. Reine Logik ohne DOM, in Node testbar.
 import { fsMeldung, fsText } from './fuehrerschein.js';
 import { abschottungMeldung, abschottungText, abschottungUebernehmen } from './abschottung.js';
+import { notlichtMeldung, NL_PRUEF } from './notlicht.js';
 import { tagebuchEintrag, mitTagebuch, mangel, checklistePunkte, hakeCheckliste, akteEintrag, kundenName, anzeigeTitel } from './logik.js';
 import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
 import { regiebericht } from './regie.js';
@@ -202,6 +203,10 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
     // Brandschutz-Abschottung: Ort, System, Zulassung, Schild-Nr., Fotos – landet am Projekt
     const x = abschottungMeldung(daten.abschottung);
     d = { text: abschottungText(x), abschottung: x };
+  } else if (daten.notlicht) {
+    // Prüfung der Sicherheitsbeleuchtung beim Kunden – landet im Prüfbuch der Anlage
+    const x = notlichtMeldung(daten.notlicht);
+    d = { text: `🔦 Notlicht: ${NL_PRUEF[x.art].titel} – ${x.defekte.length ? `defekt: ${x.defekte.join(', ')}` : 'alle Leuchten in Ordnung'}${x.dauerMin !== null ? ` · Betriebsdauer ${x.dauerMin} Min.` : ''}`, notlicht: x };
   } else if (daten.nichtAngetroffen) {
     // Kunde nicht angetroffen: Uhrzeit, Wartezeit, Fotos – das Büro entscheidet über Ausfallrechnung oder neuen Termin
     const x = nichtAngetroffenMeldung(daten.nichtAngetroffen);
@@ -308,7 +313,7 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
       } else if (m.art === 'notiz' && m.daten.geraete) {
         p = geraeteAusMeldung(p, m.daten.geraete, { neueId, pruefer: m.name || '' });
         akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
-      } else if (m.art === 'notiz' && (m.daten.abfahrt || m.daten.berichtsheft || m.daten.fuehrerschein || m.daten.auslage || m.daten.notdienstTausch || m.daten.schluesselRueckgabe || m.daten.psaWunsch || m.daten.einarbeitung || m.daten.idee || m.daten.gespraech || m.daten.reservierung || m.daten.inventur || m.daten.schulungWunsch || m.daten.wochenzettel)) {
+      } else if (m.art === 'notiz' && (m.daten.notlicht || m.daten.abfahrt || m.daten.berichtsheft || m.daten.fuehrerschein || m.daten.auslage || m.daten.notdienstTausch || m.daten.schluesselRueckgabe || m.daten.psaWunsch || m.daten.einarbeitung || m.daten.idee || m.daten.gespraech || m.daten.reservierung || m.daten.inventur || m.daten.schulungWunsch || m.daten.wochenzettel)) {
         // Abfahrtskontrolle (Fahrzeug) und Berichtsheft (Mitarbeiterakte) bucht das Büro außerhalb des Projekts
         extern.push(m);
       } else if (m.art === 'notiz' && materialAusNotiz(m.daten.text)) {
