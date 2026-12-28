@@ -179,6 +179,7 @@ import { preisblattEinstellungen, preisblattAusEingabe, preisblattAbschnitte } f
 import { renditeUebersicht, aufwandAusEingabe, RENDITE_ZIEL } from './vertragsrendite.js';
 import { FRIST_ARTEN, FRIST_STANDARD, weitereFristen, fristenListe, fristenIcs } from './fristenkalender.js';
 import { packliste, hakePackliste, packlisteExtra, packlisteUmschalten, packlisteNeu } from './packliste.js';
+import { ANLEITUNGEN, anleitung, anleitungVorlagen, anleitungVorschlag, anleitungSchluessel, anleitungSetzen, hakeAnleitung, anleitungExtra, anleitungExtraWeg, anleitungNeu, anleitungAlsText, anleitungVorlageSpeichern, anleitungVorlageZuruecksetzen, MAX_VORLAGEN as AN_MAX } from './arbeitsanleitungen.js';
 import { PFAND_ARTEN, PFAND_ORTE, pfandAusEingabe, pfandUebersicht, pfandSpeichern, pfandLoeschen, pfandZurueck } from './pfand.js';
 import { jahresrueckblick, JR_HINWEIS } from './jahresrueckblick.js';
 import { SICH_ARTEN, SICH_HINWEIS, sicherheitAusEingabe, sicherheitenUebersicht, sicherheitSpeichern, sicherheitLoeschen, rueckforderungText, rueckgabeAb } from './buergschaften.js';
@@ -644,6 +645,7 @@ function route({ scroll = 0 } = {}) {
     fuehrerschein: [renderFuehrerschein, ''],
     dubletten: [renderDubletten, ''],
     gewerke: [renderGewerke, ''],
+    anleitungen: [renderAnleitungen, ''],
     verbrauch: [renderVerbrauch, ''],
     kleinmaterial: [renderKleinmaterial, ''],
     paragraf14a: [renderParagraf14a, ''],
@@ -1140,6 +1142,7 @@ function menue() {
       !mitarbeiterModus && { route: 'cockpit', icon: '🎛', titel: 'Auftrags-Cockpit', kurz: 'Cockpit', sub: 'Laufende Aufträge Soll/Ist: Stunden, Material, Fremdleistung – mit Hochrechnung aufs Ergebnis und Ampel' },
       { route: 'kundendienst', icon: '🚨', titel: 'Kundendienst & Störungen', kurz: 'Kundendienst', sub: 'Störung aufnehmen, Einsatz planen, Bericht mit Unterschrift, Rechnung vor Ort' },
       !mitarbeiterModus && { route: 'nichtangetroffen', icon: '🚪', titel: 'Kunde nicht angetroffen', kurz: 'Nicht angetroffen', sub: 'Meldungen der Monteure mit Uhrzeit und Foto: Ausfallrechnung aus dem Preisblatt oder Mail für einen neuen Termin' },
+      !mitarbeiterModus && { route: 'anleitungen', icon: '📋', titel: 'Arbeitsanleitungen', kurz: 'Anleitungen', sub: 'Schritt für Schritt je Gewerk, als Checkliste je Auftrag' },
       !mitarbeiterModus && { route: 'gewerke', icon: '🤝', titel: 'Abstimmung mit anderen Gewerken', kurz: 'Gewerke', sub: 'Wer ist wann auf der Baustelle, Vorleistungen, Erinnerung oder Behinderungsanzeige' },
       !mitarbeiterModus && { route: 'umplanung', icon: '🔄', titel: 'Umplanen bei Ausfall', kurz: 'Umplanen', sub: 'Krank oder kurzfristig weg: Vertretung nach freier Zeit und Qualifikation, Kunde informieren' },
       !mitarbeiterModus && { route: 'aushang', icon: '⚡', titel: 'Aushang „Strom wird abgeschaltet“', kurz: 'Abschalt-Aushang', sub: 'Aushang fürs Treppenhaus mit Datum, Uhrzeit, Bereichen und Hinweisen – mehrsprachig, mit Mail an die Hausverwaltung' },
@@ -26925,9 +26928,11 @@ async function zeichneProjektR18(box, p) {
       ${c.hinweise.length ? `<ul class="rc-liste">${c.hinweise.map((h) => `<li class="rc-warn">⚠ ${esc(h)}</li>`).join('')}</ul>` : ''}
     </div>
     <div class="reihe" style="margin-bottom:12px"><button type="button" class="btn sekundaer" id="res-oeffnen" style="flex:1">📦 Material reservieren${res.length ? ` · ${res.length} Artikel reserviert` : ''}</button>
-    <button type="button" class="btn sekundaer" id="pl-oeffnen" style="flex:1">🧰 Packliste${(() => { const pl = packliste(p, betrieb); return pl.gesamt ? ` · ${pl.erledigt}/${pl.gesamt} gepackt` : ''; })()}</button></div>`;
+    <button type="button" class="btn sekundaer" id="pl-oeffnen" style="flex:1">🧰 Packliste${(() => { const pl = packliste(p, betrieb); return pl.gesamt ? ` · ${pl.erledigt}/${pl.gesamt} gepackt` : ''; })()}</button></div>
+    <button type="button" class="btn sekundaer block" id="an-oeffnen" style="margin-bottom:12px">📋 Arbeitsanleitung${(() => { const a = anleitung(p, betrieb); return a.gesamt ? ` · ${a.erledigt}/${a.gesamt} erledigt (${a.prozent} %)` : ''; })()}</button>`;
   box.querySelector('#res-oeffnen').addEventListener('click', () => materialReservierungSheet(p.id));
   box.querySelector('#pl-oeffnen').addEventListener('click', () => packlisteSheet(p.id));
+  box.querySelector('#an-oeffnen').addEventListener('click', () => anleitungSheet(p.id));
 }
 
 /** Lagerware für einen Auftrag reservieren (Vorschlag aus dem Angebotsmaterial). */
@@ -30158,4 +30163,89 @@ function leisteAnpassenSheet() {
   });
   s.querySelector('#leiste-alle').addEventListener('click', () => setze({ alle: true, an: [], aus: [] }));
   s.querySelector('#leiste-std').addEventListener('click', () => setze(null));
+}
+
+// ---------------------------------------------------------------------------
+// Arbeitsanleitungen je Gewerk: Vorlagen bearbeiten, je Auftrag abhaken
+// ---------------------------------------------------------------------------
+
+/** Arbeitsanleitung eines Auftrags (Büro): Vorlagen wählen, Stand der Monteure, eigene Schritte. */
+async function anleitungSheet(projektId) {
+  const p = await store.get('projekte', projektId);
+  if (!p) return;
+  const a = anleitung(p, betrieb);
+  const vorlagen = anleitungVorlagen(betrieb);
+  const gewaehlt = anleitungSchluessel(p, betrieb);
+  const vorschlag = anleitungVorschlag(p, betrieb);
+  const punkt = (x) => `<label class="zeile check-zeile ${x.erledigt ? 'erledigt' : ''}${x.warn ? ' an-warn' : ''}"><input type="checkbox" data-an="${esc(x.id)}" ${x.erledigt ? 'checked' : ''}> <span class="zeile-main"><span>${x.warn ? '⚠️ ' : x.foto ? '📷 ' : ''}${esc(x.text)}</span>${x.erledigt && (x.von || x.am) ? `<small class="mute">${esc([x.von, x.am ? formatDatum(x.am.slice(0, 10)) : ''].filter(Boolean).join(' · '))}</small>` : ''}</span>${x.id.includes('-x-') ? `<button type="button" class="link" data-an-weg="${esc(x.id)}" aria-label="Löschen">✕</button>` : ''}</label>`;
+  const s = sheet(`<h3>📋 Arbeitsanleitung · ${esc(anzeigeTitel(p))}</h3>
+    <p class="mute klein" style="margin-top:-6px">${a.erledigt}/${a.gesamt} Schritte erledigt (${a.prozent} %). Die Monteure haken in der Mitarbeiter-App ab.${a.eingetragen ? '' : ' Vorschlag aus Auftragsart und Leistungen – unten anpassen.'}</p>
+    <div class="balken an-balken"><div style="width:${a.prozent}%"></div></div>
+    <div class="label" style="margin-top:12px">Anleitungen für diesen Auftrag (höchstens ${AN_MAX})</div>
+    <div class="chips-wrap" id="an-wahl">${Object.values(vorlagen).map((v) => `<button type="button" class="chip ${gewaehlt.includes(v.schluessel) ? '' : 'grau'}" data-an-wahl="${esc(v.schluessel)}" aria-pressed="${gewaehlt.includes(v.schluessel)}">${gewaehlt.includes(v.schluessel) ? '✓ ' : ''}${esc(v.icon)} ${esc(v.name)}${vorschlag.includes(v.schluessel) && !gewaehlt.includes(v.schluessel) ? ' ✦' : ''}</button>`).join('')}</div>
+    <div id="an-liste">${a.teile.map((t) => `<div class="label" style="margin-top:14px">${esc(t.icon)} ${esc(t.name)}</div>${t.phasen.map((ph) => `<details class="karte an-phase"${ph.punkte.some((x) => !x.erledigt) ? ' open' : ''}><summary class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(ph.titel)}</span></span><b>${ph.punkte.filter((x) => x.erledigt).length}/${ph.punkte.length}</b></summary>${ph.punkte.map(punkt).join('')}</details>`).join('')}`).join('')}</div>
+    <form id="an-neu" class="reihe" style="margin-top:10px"><input class="eingabe" name="text" placeholder="Eigener Schritt nur für diesen Auftrag" maxlength="240" style="flex:1"><button class="btn" type="submit">＋</button></form>
+    <div class="reihe" style="margin-top:10px"><button type="button" class="btn sekundaer" id="an-reset" style="flex:1">Haken zurücksetzen</button><a class="btn sekundaer" href="#/anleitungen" style="flex:1">Vorlagen bearbeiten</a></div>`);
+  const speichern = async (fn) => { const frisch = await store.get('projekte', projektId); await speichereProjekt(fn(frisch)); anleitungSheet(projektId); };
+  const fehler = (err) => toast(err.message, 'fehler');
+  s.querySelectorAll('[data-an]').forEach((c) => c.addEventListener('change', () => speichern((x) => hakeAnleitung(x, c.dataset.an, c.checked, { von: meinName() })).catch(fehler)));
+  s.querySelectorAll('[data-an-weg]').forEach((b) => b.addEventListener('click', (ev) => { ev.preventDefault(); speichern((x) => anleitungExtraWeg(x, b.dataset.anWeg)).catch(fehler); }));
+  s.querySelectorAll('[data-an-wahl]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.anWahl;
+    const neu = gewaehlt.includes(k) ? gewaehlt.filter((x) => x !== k) : [...gewaehlt, k];
+    speichern((x) => anleitungSetzen(x, neu, betrieb)).catch(fehler);
+  }));
+  s.querySelector('#an-neu').addEventListener('submit', (ev) => { ev.preventDefault(); const t = ev.target.text.value; speichern((x) => anleitungExtra(x, t, { id: uid() })).catch(fehler); });
+  s.querySelector('#an-reset').addEventListener('click', async () => { if (await bestaetigen('Alle Haken dieser Anleitung zurücksetzen?')) speichern(anleitungNeu).catch(fehler); });
+}
+
+/** Vorlagen der Arbeitsanleitungen: ansehen, anpassen, eigene anlegen. */
+async function renderAnleitungen() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const vorlagen = anleitungVorlagen(betrieb);
+  const projekte = (await store.list('projekte').catch(() => [])).filter((p) => !p._geloescht && !p.archiviert && !p.rechnung && (p.status === 'angenommen' || p.art === 'kundendienst' || p.art === 'wartung'));
+  const ausgeblendet = (betrieb.anleitungenAus || []).filter((k) => ANLEITUNGEN[k]);
+  const laufend = projekte.map((p) => ({ p, a: anleitung(p, betrieb) })).filter((x) => x.a.gesamt).sort((x, y) => x.a.prozent - y.a.prozent);
+  view.innerHTML = `${kopf({ zurueck: '#/auftraege' })}
+    <h1 class="h1">📋 Arbeitsanleitungen</h1>
+    <p class="mute">Schritt für Schritt je Gewerk – vom Einrichten der Baustelle bis zur Übergabe. Jeder Auftrag bekommt automatisch passende Anleitungen (aus Auftragsart, Titel und Leistungen), die Monteure haken sie in der Mitarbeiter-App ab. Vorlagen kannst du an deinen Betrieb anpassen. Hinweise ohne Gewähr – Normen und Herstellervorgaben gehen vor.</p>
+    ${laufend.length ? `<h2 class="h2">Laufende Aufträge <small>${laufend.length}</small></h2>
+    <div class="karte" id="an-auftraege">${laufend.slice(0, 30).map(({ p, a }) => `<button type="button" class="zeile" data-an-p="${esc(p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc(a.teile.map((t) => t.name).join(' · '))}${a.naechster ? ` · als Nächstes: ${esc(a.naechster.text)}` : ''}</span></span><b>${a.prozent} %</b></button>`).join('')}</div>` : ''}
+    <h2 class="h2">Vorlagen <small>${Object.keys(vorlagen).length}</small></h2>
+    <div class="karte" id="an-vorlagen">${Object.values(vorlagen).map((v) => `<button type="button" class="zeile" data-an-v="${esc(v.schluessel)}"><span class="aufgabe-icon" aria-hidden="true">${esc(v.icon)}</span><span class="zeile-main"><span class="zeile-titel">${esc(v.name)}</span><span class="zeile-sub">${v.phasen.length} Abschnitte · ${v.phasen.reduce((n, [, x]) => n + x.length, 0)} Schritte${v.angepasst ? (v.standard ? ' · angepasst' : ' · eigene') : ''}</span></span><span class="pfeil">›</span></button>`).join('')}</div>
+    <button type="button" class="btn block" id="an-eigene" style="margin-top:12px">＋ Eigene Anleitung</button>
+    ${ausgeblendet.length ? `<p class="mute klein" style="margin-top:12px">Ausgeblendet: ${ausgeblendet.map((k) => `<button type="button" class="link" data-an-ein="${esc(k)}">${esc(ANLEITUNGEN[k].name)}</button>`).join(', ')}</p>` : ''}`;
+  view.querySelectorAll('[data-an-p]').forEach((b) => b.addEventListener('click', () => anleitungSheet(b.dataset.anP)));
+  view.querySelectorAll('[data-an-v]').forEach((b) => b.addEventListener('click', () => anleitungVorlageSheet(b.dataset.anV)));
+  view.querySelector('#an-eigene').addEventListener('click', () => anleitungVorlageSheet(''));
+  view.querySelectorAll('[data-an-ein]').forEach((b) => b.addEventListener('click', async () => { await speichereBetrieb(anleitungVorlageZuruecksetzen(betrieb, b.dataset.anEin)); renderAnleitungen(); }));
+}
+
+function anleitungVorlageSheet(schluessel) {
+  const v = schluessel ? anleitungVorlagen(betrieb)[schluessel] : null;
+  const standard = schluessel && ANLEITUNGEN[schluessel];
+  const s = sheet(`<h3>${v ? `${esc(v.icon)} ${esc(v.name)}` : '＋ Eigene Anleitung'}</h3>
+    <form id="an-form">
+      <div class="reihe"><label class="feld" style="flex:0 0 80px"><span>Symbol</span><input class="eingabe" name="icon" maxlength="4" value="${esc(v?.icon || '📋')}"></label>
+      <label class="feld" style="flex:1"><span>Name</span><input class="eingabe" name="name" maxlength="80" value="${esc(v?.name || '')}" ${standard ? '' : 'required'}></label></div>
+      <label class="feld"><span>Schritte – „# Abschnitt“ als Überschrift, darunter ein Schritt je Zeile. „⚠ “ vorn = Sicherheitspunkt, „📷 “ = Foto machen.</span>
+      <textarea class="eingabe" name="text" rows="16" style="font-family:inherit">${esc(v ? anleitungAlsText(v) : '# Vorbereitung\n📷 Vorher-Fotos\n\n# Arbeiten\n\n# Abschluss\nAbnahme mit Unterschrift in der App')}</textarea></label>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>
+    ${v?.angepasst && standard ? '<button type="button" class="btn sekundaer block" id="an-standard" style="margin-top:8px">Auf Standard zurücksetzen</button>' : ''}
+    ${v ? `<button type="button" class="btn gefahr block" id="an-weg" style="margin-top:8px">${standard ? 'Ausblenden' : 'Löschen'}</button>` : ''}`);
+  const fertig = async (neu, text) => { await speichereBetrieb({ anleitungen: neu.anleitungen || [], anleitungenAus: neu.anleitungenAus || [] }); schliesseSheet(); toast(text, 'ok'); if (location.hash.startsWith('#/anleitungen')) renderAnleitungen(); };
+  s.querySelector('#an-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      const k = schluessel || `eigen-${uid().slice(0, 12).replace(/[^\w-]/g, '')}`;
+      await fertig(anleitungVorlageSpeichern(betrieb, k, { name: f.name.value, icon: f.icon.value, text: f.text.value }), 'Anleitung gespeichert');
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#an-standard')?.addEventListener('click', () => fertig(anleitungVorlageZuruecksetzen(betrieb, schluessel), 'Standard wiederhergestellt'));
+  s.querySelector('#an-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(standard ? 'Diese Anleitung ausblenden? Du kannst sie später wieder einblenden.' : 'Diese eigene Anleitung löschen?'))) return;
+    fertig(anleitungVorlageZuruecksetzen(betrieb, schluessel, { ausblenden: !!standard }), standard ? 'Ausgeblendet' : 'Gelöscht');
+  });
 }
