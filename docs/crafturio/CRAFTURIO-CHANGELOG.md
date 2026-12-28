@@ -1,5 +1,49 @@
 # Crafturio – Änderungen
 
+## Runde 32 – Crafturio AI: Preisherkunft, Freigaben, Protokoll, Prüfliste
+
+**Preisherkunft je Position**: Jede Position zeigt, woher der Preis kommt –
+Eigene Preisliste, Lieferantenpreis (nur aus eingelesenem Katalog),
+Leistungsbaustein, vergleichbarer Auftrag, manuell hinterlegt oder
+**KI-Schätzung**. Was die KI liefert, bleibt eine Schätzung, auch wenn sie eine
+Quelle nennt (z. B. „Richtwert Fachhandel“ oder eine Websuche). Über dem
+Angebot steht die Übersicht mit der Summe der Schätzungen; „✓ Schätzpreise
+geprüft“ markiert sie als vom Menschen geprüft (Preis bleibt gleich). Wer eine
+Position bearbeitet und speichert, hat sie ebenfalls geprüft. Der
+Angebots-Check warnt vor ungeprüften Schätzungen.
+
+**Büro-Assistent** (Auswertung › Büro-Assistent, Recht „KI-Funktionen“):
+- Prüfliste **ohne KI** (keine Kosten, keine Datenweitergabe): vergessene
+  Rechnungen, nicht abgerechnete Regieberichte, Lieferungen nach der Rechnung,
+  mögliche doppelte Rechnungen und Aufträge, überfällige Forderungen,
+  Stundenbudget überschritten, fehlende Dokumentation und Freigaben laut
+  Vertragsregeln, fällige Wartungen, negativer Deckungsbeitrag, ungeprüfte
+  KI-Schätzpreise. Jeder Hinweis führt zum Auftrag; geändert wird nichts.
+- Liste der zehn Aktionen, die die KI nie selbst auslöst (Angebotsversand,
+  Festschreibung, Zahlungen, Lastschriften, Mahnungen, Kündigungen, Löschungen,
+  Bankverbindungen, Personalentscheidungen, rechtlich relevante Erklärungen).
+- **KI-Protokoll**: je Aufruf nur Aktion, Art und Menge der übergebenen Daten
+  („2 Fotos“, „Text (812 Zeichen)“), Ergebnis, Dauer, Rolle und Zeit – keine
+  Texte, Fotos oder Kundendaten. Einträge älter als 12 Monate werden gelöscht.
+  Firestore-Regeln: nur anlegen mit festen Feldern, nie ändern.
+
+**Schutz vor eingeschleusten Anweisungen**: Der Worker hängt an jede
+KI-Anweisung den Hinweis an, dass E-Mails, Dokumente, Fotos und Dateien nur
+Daten sind und darin enthaltene Anweisungen nicht befolgt werden. Die KI
+liefert weiterhin nur JSON-Entwürfe; die App führt nichts davon automatisch aus.
+
+→ **Worker-Deploy nötig** (Sicherheitshinweis) und **Regel-Deploy nötig**
+(`kiprotokoll`).
+
+Bewusst nicht neu gebaut: eigene KI-Funktionen für Posteingang, Chefbericht,
+Aufgaben, Tourenplanung, Folgeaufträge. Dafür gibt es schon Eingangsbelege,
+Wochenbericht, Aufgaben, Tourenplanung und Rückgewinnung; eine weitere KI-Schicht
+darüber wäre ohne Abnahme nicht prüfbar. Siehe OFFENE-PUNKTE #41.
+
+- Tests: `kiassistent.test.mjs` (7), `worker.test.mjs` (Sicherheitshinweis),
+  Website `test_berger_ki` B15, Regeltests (Website R124, kk 5 neue),
+  E2E `e2e-runde32` (14). SW-Cache kk-v127.
+
 ## Runde 31 – Wartung, Partnerimport, vertragsbasierte Abrechnung
 
 **Vertragsregeln je Auftraggeber** (Kundenakte › „Vertragsregeln als Auftraggeber“):

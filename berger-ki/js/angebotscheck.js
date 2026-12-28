@@ -3,6 +3,7 @@
 // gegen den Leitungsbedarf nach Aufmaß. Reine Logik (tests/runde18.test.mjs).
 import { artVon, positionsBetrag, summen, nachkalkulation, steuerFuer } from './logik.js';
 import { leitungsbedarf } from './leitungsbedarf.js';
+import { herkunftUebersicht } from './kiassistent.js';
 
 export const ANGEBOT_STANDARD = { zielMarge: 25, mindestMarge: 10, anzahlungAb: 5000 };
 export const ANGEBOT_CHECK_TEXT = { rot: 'Bitte vor dem Versand prüfen', gelb: 'Hinweise vor dem Versand', gruen: 'Angebot sieht vollständig aus' };
@@ -73,6 +74,10 @@ export function angebotsCheck(projekt = {}, { betrieb = {}, kunde = null, heute 
   if (unterKosten.length) add('fehler', `${unterKosten.length} Arbeitsposition${unterKosten.length === 1 ? '' : 'en'} unter deinen internen Kosten je Stunde (${euro(kosten)}).`);
   const unterSatz = satz > 0 ? arbeit.filter((p) => !unterKosten.includes(p) && zahl(p.einzelpreis) > 0 && zahl(p.einzelpreis) < satz * 0.9) : [];
   if (unterSatz.length) add('warn', `${unterSatz.length} Arbeitsposition${unterSatz.length === 1 ? '' : 'en'} mehr als 10 % unter deinem Stundensatz (${euro(satz)}).`);
+
+  // Preisherkunft (Runde 32): ungeprüfte KI-Schätzungen vor dem Versand prüfen
+  const herkunft = herkunftUebersicht(positionen);
+  if (herkunft.schaetzungen.length) add('warn', `${herkunft.schaetzungen.length} Preis${herkunft.schaetzungen.length === 1 ? ' ist eine' : 'e sind'} KI-Schätzung${herkunft.schaetzungen.length === 1 ? '' : 'en'} (${euro(herkunft.schaetzSumme)} netto) – bitte prüfen oder durch Preise aus Preisliste/Großhandel ersetzen.`);
 
   // Einkaufspreise
   const material = aktiv.filter((p) => artVon(p) === 'material' && zahl(p.einzelpreis) > 0);

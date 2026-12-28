@@ -787,6 +787,19 @@ service cloud.firestore {
           && request.resource.data.id == id;
       }
 
+      // KI-Protokoll (Crafturio Runde 32): nur Metadaten eines KI-Aufrufs (Aktion,
+      // Art und Menge der Daten, Ergebnis, Dauer) – keine Inhalte. Anlegen nur
+      // Büro/Admin mit eigener ID, nie ändern; löschen nur Admin (Aufbewahrung).
+      match /kiprotokoll/{id} {
+        allow read: if bergerKiZugriff();
+        allow create: if bergerKiZugriff()
+          && request.resource.data.id == id
+          && request.resource.data.keys().hasOnly(['id', 'am', 'aktion', 'pfad', 'quellen', 'erfolg', 'fehler', 'ergebnis', 'kontingent', 'dauerMs', 'rolle', 'von', 'entwurf'])
+          && request.resource.data.aktion is string && request.resource.data.aktion.size() <= 80
+          && request.resource.data.quellen is list && request.resource.data.quellen.size() <= 20;
+        allow delete: if bergerKiZugriff() && bkAdmin();
+      }
+
       // Festschreibung (Runde 26a, GoBD): Journal aller Rechnungsbelege.
       // Ein Eintrag je Belegnummer (ID = Nummer, "/" als "_"), mit Inhalt und
       // SHA-256-Prüfsumme. Nur anlegen – ändern und löschen kann niemand.

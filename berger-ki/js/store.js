@@ -83,7 +83,7 @@ function demoStore(uid) {
       for (const [samm, obj] of schreiben) { const alle = lies(samm) || {}; alle[obj.id] = MIT_SERVERZEIT.has(samm) ? { ...obj, uid: eigeneUid || 'demo', am: new Date().toISOString() } : obj; schreib(samm, alle); }
       return wert;
     },
-    async loescheAlles() { ['betrieb', ...SAMMLUNGEN, ...TEAM_SAMMLUNGEN].forEach((n) => localStorage.removeItem(key(n))); },
+    async loescheAlles() { ['betrieb', ...SAMMLUNGEN, ...TEAM_SAMMLUNGEN, 'kiprotokoll'].forEach((n) => localStorage.removeItem(key(n))); },
     // Dateien liegen im Demo-Modus direkt im Eintrag (Data-URL).
     dateien: inlineDateien(400 * 1024),
   };

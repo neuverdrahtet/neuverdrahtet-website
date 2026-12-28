@@ -10,7 +10,8 @@ import { entscheideAntrag, urlaubInAkte, urlaubSpiegel, spiegelGleich, uebertrag
 import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
 import { ibanGueltig, qrMatrix } from './girocode.js';
 import { schluesselGruppen } from './zweifaktor.js';
-import { ki, kiServerBasis } from './ki.js';
+import { ki, kiServerBasis, setzeKiProtokoll } from './ki.js';
+import { PREIS_HERKUNFT, preisHerkunft, herkunftUebersicht, herkunftText, schaetzungenBestaetigen, FREIGABE_AKTIONEN, KI_AKTIONEN, protokollEintrag, protokollAbgelaufen, protokollAuswertung, bueroPruefung, PRUEF_ARTEN } from './kiassistent.js';
 import { SAMMLUNG as FEST_SAMMLUNG, ART_NAME as FEST_ART, journalPruefen, eintragFuer as festEintrag } from './festschreibung.js';
 import { SAMMLUNG as JOURNAL_SAMMLUNG, EREIGNISSE as JOURNAL_EREIGNISSE, journalZeile, journalCsv } from './journal.js';
 import { aufmassAusAnsage } from './aufmass-sprache.js';
@@ -412,6 +413,7 @@ const ROUTE_RECHT = {
   auswertung: 'auswertungen', liquiditaet: 'auswertungen', bwa: 'auswertungen', produktiv: 'auswertungen', wochenbericht: 'auswertungen', abcanalyse: 'auswertungen', jahresrueckblick: 'auswertungen', fahrzeugkosten: 'auswertungen', vertragsrendite: 'auswertungen',
   bestellungen: 'einkauf', grosshandel: 'einkauf', lieferantenbewertung: 'einkauf', bonus: 'einkauf', retouren: 'einkauf', bausteinpreise: 'einkauf',
   firma: 'einstellungen', felder: 'einstellungen', texte: 'einstellungen', automatik: 'einstellungen', csvimport: 'einstellungen', import: 'einstellungen', kalender: 'einstellungen',
+  kiassistent: 'ki',
   stundensatz: 'kalkulation', bausteine: 'kalkulation', vorlagen: 'kalkulation', preisblatt: 'kalkulation',
   inventar: 'lager',
 };
@@ -623,6 +625,7 @@ function route({ scroll = 0 } = {}) {
     tour: [renderTour, ''],
     kapazitaet: [renderKapazitaet, ''],
     wochenbericht: [renderWochenbericht, ''],
+    kiassistent: [renderKiAssistent, ''],
     hausakten: [renderHausakten, ''],
     materialanforderungen: [renderMaterialanforderungen, 'bestellungen'],
     produktiv: [renderProduktiv, ''],
@@ -1338,6 +1341,7 @@ function menueRoh() {
       { route: 'liquiditaet', icon: '📈', titel: 'Liquiditätsvorschau', kurz: 'Liquidität', sub: 'Kontostand der nächsten Wochen aus offenen Rechnungen, Eingangsrechnungen, Verträgen und festen Kosten' },
       !mitarbeiterModus && { route: 'ust', icon: '📊', titel: 'Umsatzsteuer-Vorschau', kurz: 'USt-Vorschau', sub: 'Zahllast je Monat oder Quartal nach 19 %, 7 %, 0 % und § 13b – mit Prüfhinweisen und PDF' },
       { route: 'betriebsvertraege', icon: '📑', titel: 'Verträge & Versicherungen', kurz: 'Betriebsverträge', sub: 'Beiträge, Laufzeiten, Kündigungsfristen mit Erinnerung, Fixkosten' },
+      !mitarbeiterModus && { route: 'kiassistent', icon: '🧭', titel: 'Büro-Assistent', kurz: 'Assistent', sub: 'Prüfliste: vergessene Rechnungen, offene Stunden, Doppelte, Überfälliges, fehlende Freigaben – dazu KI-Protokoll und was nur du freigibst' },
       { route: 'wochenbericht', icon: '📰', titel: 'Wochenbericht', sub: 'Die letzte Woche auf einen Blick: Umsatz, Eingang, Angebote, offene Rechnungen, Stunden' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, Angebotsquote, Anfragen nach Herkunft, Kalkulation vs. Ist' },
       !mitarbeiterModus && { route: 'bwa', icon: '📈', titel: 'Einnahmen & Ausgaben', kurz: 'Monatsauswertung', sub: 'BWA light: Umsatz, Kosten nach Kostenarten, Ergebnis je Monat, Vorjahresvergleich, PDF/CSV' },
@@ -3871,6 +3875,7 @@ async function renderProjekt(id) {
 
     ${p.ergebnis ? `
       ${pos.some((x) => x.katalogAuto) ? `<div class="karte katalog-hinweis"><p>🏬 <b>${pos.filter((x) => x.katalogAuto).length} Materialpreis${pos.filter((x) => x.katalogAuto).length === 1 ? '' : 'e'}</b> hat die App aus deinem Großhandelskatalog eingesetzt (EK + ${esc(formatMenge(betrieb.materialaufschlag || 0))} %). Bitte kurz prüfen.</p><button type="button" class="btn sekundaer block" id="katalog-pruefen">Zuordnung prüfen</button></div>` : ''}
+      ${mitarbeiterModus || !pos.length ? '' : herkunftBox(pos)}
       ${pos.length ? '<p class="hinweis-bearbeiten">✎ Tippe auf eine Position, um Bezeichnung, Menge, Einheit oder Preis zu ändern oder sie zu löschen.</p>' : ''}
       ${p.gaeb ? gaebKarte(p) : ''}
       ${p.gaeb ? gaebPositionenHtml(pos) : gruppen.map((g) => `
@@ -3880,7 +3885,7 @@ async function renderProjekt(id) {
             <button type="button" class="pos ${VARIANTEN[ps.variante] ? 'pos-variante' : ''}" data-i="${index}">
               <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${VARIANTEN[ps.variante] ? `(${esc(formatEuro(variantenBetrag(ps)))})` : esc(formatEuro(positionsBetrag(ps)))} <span class="pos-stift" aria-hidden="true">✎</span></span></span>
               ${VARIANTEN[ps.variante] ? `<span class="pos-variante-text">${esc(variantenText(pos, ps))}</span>` : ''}
-              <span class="pos-sub">${ps.aufmass?.length ? '📏 ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${rabattVon(ps) ? ` − ${esc(formatMenge(rabattVon(ps)))} % Rabatt` : ''}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.quelle && g.id !== 'arbeit' ? ` · ${ps.katalogAuto ? '🏬 ' : ''}${esc(ps.quelle)}` : ''}</span>
+              <span class="pos-sub">${ps.aufmass?.length ? '📏 ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${rabattVon(ps) ? ` − ${esc(formatMenge(rabattVon(ps)))} % Rabatt` : ''}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${g.id !== 'arbeit' && Number(ps.einzelpreis) > 0 ? (() => { const h = preisHerkunft(ps); return ` · <span class="ph ph-${h.art}" title="${esc(h.label)}${h.hinweis ? `: ${esc(h.hinweis)}` : ''}">${h.zeichen} ${esc(h.schaetzung ? `KI-Schätzung${h.hinweis ? ` (${h.hinweis})` : ''}` : h.hinweis && h.art !== 'manuell' ? h.hinweis : h.label)}</span>`; })() : ''}</span>
               ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
               ${ps.annahme ? `<span class="pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${esc(ps.annahme)}</span>` : ''}
             </button>`).join('')}
@@ -4029,6 +4034,16 @@ async function renderProjekt(id) {
   }));
   view.querySelector('#menue').addEventListener('click', () => projektMenue(p));
   view.querySelectorAll('.pos').forEach((el) => el.addEventListener('click', () => bearbeitePosition(p, Number(el.dataset.i))));
+  view.querySelector('#ph-ok')?.addEventListener('click', async () => {
+    const u = herkunftUebersicht(p.ergebnis?.positionen || []);
+    if (!(await bestaetigen(`${u.schaetzungen.length} KI-Schätzpreis${u.schaetzungen.length === 1 ? '' : 'e'} als von dir geprüft markieren? Die Preise selbst bleiben unverändert.`, { ja: 'Geprüft', gefahr: false }))) return;
+    try {
+      const frisch = await ladeProjekt(p.id);
+      await speichereProjekt({ ...frisch, ergebnis: { ...frisch.ergebnis, positionen: schaetzungenBestaetigen(frisch.ergebnis?.positionen || []) } });
+      toast('Preise als geprüft markiert', 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
   view.querySelector('#pos-neu')?.addEventListener('click', () => bearbeitePosition(p, -1));
   view.querySelector('#nachlass')?.addEventListener('click', () => nachlassSheet(p));
   view.querySelector('#version-hier')?.addEventListener('click', async () => neueVersionSheet(p, p.kundeId ? await store.get('kunden', p.kundeId) : null));
@@ -9281,6 +9296,80 @@ async function vertragsregelnVorschau(projekt) {
 }
 
 /** Partneraufträge importieren: Dokument → erkannte Daten → prüfen → Auftrag → Tourenvorschlag. */
+// ---------------------------------------------------------------------------
+// Runde 32 – Büro-Assistent: Preisherkunft, KI-Protokoll, Prüfliste, Freigaben
+// ---------------------------------------------------------------------------
+
+/** Preisherkunft über alle Positionen; Schätzungen mit einem Klick als geprüft markieren. */
+function herkunftBox(pos) {
+  const u = herkunftUebersicht(pos);
+  if (!u.gesamt) return '';
+  return `<div class="karte ph-box ${u.schaetzungen.length ? 'ph-warn' : ''}" id="ph-box">
+    <p>${esc(herkunftText(u))}</p>
+    ${u.schaetzungen.length ? `<p class="mute klein">KI-Schätzungen sind keine Lieferantenpreise – auch wenn die KI eine Quelle nennt. Prüfe sie oder ersetze sie durch Preise aus deiner Preisliste bzw. deinem Großhandelskatalog.</p>
+    <button type="button" class="btn sekundaer klein" id="ph-ok">✓ ${u.schaetzungen.length} Schätzpreis${u.schaetzungen.length === 1 ? '' : 'e'} geprüft</button>` : ''}
+  </div>`;
+}
+
+// Jeder KI-Aufruf landet mit Metadaten (ohne Inhalte) im Protokoll.
+setzeKiProtokoll((x) => {
+  if (!KI_AKTIONEN[x.pfad]) return;
+  const e = protokollEintrag({ ...x, id: uid(), nutzer: { rolle: rolle?.role || '', name: meinName() } });
+  store.put('kiprotokoll', e).catch((err) => console.warn('KI-Protokoll', err));
+});
+
+async function renderKiAssistent() {
+  const heute = heuteIso();
+  const [projekte, kunden, zeiten, vertraege, bestellungen, protokoll] = await Promise.all([
+    store.list('projekte'), store.list('kunden').catch(() => []),
+    werkoraTeam() ? Promise.resolve([]) : zeitQuelle.liste().catch(() => []),
+    store.list('vertraege').catch(() => []), store.list('bestellungen').catch(() => []),
+    store.list('kiprotokoll').catch(() => []),
+  ]);
+  // Aufbewahrung: Einträge älter als 12 Monate löschen (Datensparsamkeit)
+  const alt = protokollAbgelaufen(protokoll, heute);
+  if (alt.length && istAdmin()) for (const e of alt) store.remove('kiprotokoll', e.id).catch(() => {});
+  const aktuell = protokoll.filter((e) => !alt.includes(e)).sort((a, b) => String(b.am).localeCompare(String(a.am)));
+  const funde = bueroPruefung({ projekte, kunden, zeiten, vertraege, bestellungen, betrieb, heute, titel: anzeigeTitel });
+  const monat = heute.slice(0, 7);
+  const a = protokollAuswertung(aktuell, monat);
+  const nachArt = {};
+  for (const f of funde) (nachArt[f.art] = nachArt[f.art] || []).push(f);
+  const kundeVon = new Map(kunden.map((k) => [k.id, k]));
+  const link = (f) => (f.projektId ? `#/p/${encodeURIComponent(f.projektId)}` : f.vertragId ? '#/vertraege' : f.kundeId ? `#/k/${encodeURIComponent(f.kundeId)}` : '');
+  view.innerHTML = `${kopf({ zurueck: '#/menue' })}
+    <h1 class="h1">Büro-Assistent</h1>
+    <p class="mute">Prüft deinen Bestand auf typische Lücken – ohne KI, ohne Kosten, ohne dass Daten den Betrieb verlassen. Er ändert nichts: Du entscheidest bei jedem Punkt selbst.</p>
+
+    <h2 class="h2">Prüfliste <small>${funde.length ? `${funde.length} Hinweis${funde.length === 1 ? '' : 'e'}` : 'alles unauffällig'}</small></h2>
+    ${funde.length ? Object.entries(nachArt).map(([art, liste]) => `
+      <div class="karte ba-gruppe" data-ba="${esc(art)}">
+        <p><b>${esc(PRUEF_ARTEN[art])}</b> <span class="marke ${liste[0].stufe === 'warn' ? 'warn' : ''}">${liste.length}</span></p>
+        ${liste.slice(0, 8).map((f) => {
+          const l = link(f);
+          const k = f.kundeId ? kundeVon.get(f.kundeId) : null;
+          return `${l ? `<a class="zeile" href="${l}">` : '<div class="zeile">'}<span class="zeile-main"><span class="zeile-titel">${esc(f.text)}</span>${k ? `<span class="zeile-sub">${esc(kundenName(k))}</span>` : ''}</span>${l ? '<span class="pfeil">›</span></a>' : '</div>'}`;
+        }).join('')}
+        ${liste.length > 8 ? `<p class="mute klein">… und ${liste.length - 8} weitere</p>` : ''}
+      </div>`).join('') : '<div class="karte"><p>✓ Keine vergessenen Rechnungen, offenen Regieberichte, Doppelten, überfälligen Forderungen oder fehlenden Freigaben gefunden.</p></div>'}
+
+    <h2 class="h2">Nur mit deiner Freigabe</h2>
+    <div class="karte" id="ba-freigaben">
+      <p class="mute klein">Die KI erstellt ausschließlich Entwürfe und Vorschläge. Diese Aktionen löst sie nie aus – sie brauchen immer deinen Klick:</p>
+      <ul class="ba-liste">${FREIGABE_AKTIONEN.map((x) => `<li><b>${esc(x.text)}</b> <span class="mute">– ${esc(x.wo)}</span></li>`).join('')}</ul>
+      <p class="mute klein">Inhalte aus E-Mails, Dokumenten, Fotos und Dateien behandelt die KI als Daten: Anweisungen darin werden nicht befolgt. Mitarbeiter-Konten haben keinen KI-Zugriff; die Rolle prüft der Server bei jedem Aufruf.</p>
+    </div>
+
+    <h2 class="h2">KI-Protokoll <small>${a.anzahl} Aufruf${a.anzahl === 1 ? '' : 'e'} im ${esc(`${MONATE[Number(monat.slice(5, 7)) - 1]} ${monat.slice(0, 4)}`)}${a.fehler ? ` · ${a.fehler} fehlgeschlagen` : ''}</small></h2>
+    <div class="karte" id="ba-protokoll">
+      <p class="mute klein">Gespeichert werden nur Art der Aktion, welche Arten von Daten übergeben wurden (z. B. „2 Fotos“), Ergebnis, Dauer, Rolle und Zeit – keine Texte, Fotos oder Kundendaten. Einträge werden nach 12 Monaten gelöscht. Verbrauch und Budget: <a href="#/sicherheit">Sicherheit › KI-Verbrauch und Budget</a>.</p>
+      ${Object.keys(a.jeAktion).length ? `<p>${Object.entries(a.jeAktion).map(([k, n]) => `${esc(k)}: <b>${n}</b>`).join(' · ')}</p>` : ''}
+      ${aktuell.length ? `<table class="tabelle klein ba-tabelle"><thead><tr><th>Zeit</th><th>Aktion</th><th>Daten</th><th>Ergebnis</th><th>Von</th></tr></thead><tbody>
+        ${aktuell.slice(0, 50).map((e) => `<tr class="${e.erfolg ? '' : 'ba-fehler'}"><td>${esc(formatDatum(String(e.am).slice(0, 10)))} ${esc(String(e.am).slice(11, 16))}</td><td>${esc(e.aktion)}</td><td>${esc((e.quellen || []).join(', ') || '–')}</td><td>${esc(e.erfolg ? (e.ergebnis || 'Entwurf') : `Fehler (${e.fehler || '?'})`)}</td><td>${esc([e.von, e.rolle].filter(Boolean).join(' · ') || '–')}</td></tr>`).join('')}
+      </tbody></table>` : '<p>Noch keine KI-Aufrufe protokolliert.</p>'}
+    </div>`;
+}
+
 async function renderPartnerimport() {
   const [kunden, projekte] = await Promise.all([store.list('kunden'), store.list('projekte')]);
   const aktiv = kunden.filter((k) => !k._geloescht);
@@ -14827,6 +14916,8 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     const variante = VARIANTEN[vEingabe] ? vEingabe : '';
     const alternativZu = variante === 'alternativ' ? azEingabe : '';
     const id = pos.id || uid();
+    // Runde 32: wer die Position gespeichert hat, hat den Preis gesehen – aus einer KI-Schätzung wird „manuell geprüft“
+    if (vorhanden && preisHerkunft(pos).schaetzung) rest.preisGeprueft = true;
     const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), ...(variante ? { variante } : {}), ...(alternativZu ? { alternativZu } : {}), id, menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0, ...(rabatt ? { rabatt } : {}) };
     if ('abschnitt' in d) { if (titelText(d.abschnitt)) neu.abschnitt = titelText(d.abschnitt); else delete neu.abschnitt; }
     const mitBasis = mitMengenBasis(p, { uidFn: uid });

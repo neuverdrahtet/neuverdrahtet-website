@@ -1668,6 +1668,21 @@ await pruefe('R123: Belegjournal in derselben Transaktion wie die Rechnung', asy
   await assertSucceeds(b.commit(), 'Projekt, Festschreibung und Journal zusammen');
 });
 
+await pruefe('R124: KI-Protokoll (Runde 32): nur Metadaten, nur Büro/Admin, nie ändern, löschen nur Admin', async () => {
+  const db = bergerDb('buero-1');
+  const K = (id) => doc(db, 'bergerKi', 'gemeinsam', 'kiprotokoll', id);
+  const e = (id, extra = {}) => ({ id, am: '2026-12-28T10:00:00Z', aktion: 'Angebot kalkulieren', pfad: '/api/kalkulation', quellen: ['Beschreibung', '2 Fotos'], erfolg: true, dauerMs: 1200, rolle: 'buero', entwurf: true, ...extra });
+  await assertSucceeds(setDoc(K('k1'), e('k1')), 'Büro legt an');
+  await assertSucceeds(getDoc(K('k1')), 'Büro liest');
+  await assertFails(updateDoc(K('k1'), { erfolg: false }), 'nicht ändern');
+  await assertFails(setDoc(K('k2'), e('k2', { beschreibung: 'Frau Müller, Bad' })), 'keine Inhalte/Zusatzfelder');
+  await assertFails(setDoc(K('k3'), e('k4')), 'ID passt zum Dokument');
+  await assertFails(deleteDoc(K('k1')), 'Büro löscht nicht');
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'kiprotokoll', 'k1')), 'Admin löscht (Aufbewahrung)');
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'gemeinsam', 'kiprotokoll', 'k5'), e('k5')), 'Mitarbeiter nicht');
+  await assertFails(getDoc(doc(bergerDb('b-admin'), 'bergerKi', 'gemeinsam', 'kiprotokoll', 'k1')), 'fremder Betrieb liest nicht');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

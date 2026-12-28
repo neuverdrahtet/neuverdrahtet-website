@@ -46,6 +46,7 @@ import {
   uebersetzungSystem, uebersetzungText, normalisiereUebersetzung, UEBERSETZEN_MAX,
   gliederungSystem, gliederungText, normalisiereGliederung, GLIEDERUNG_MAX,
   spaltenSystem, spaltenText, normalisiereSpalten,
+  mitDatenSicherheit,
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
@@ -325,10 +326,12 @@ function jsonAusAntwort(data) {
 }
 
 async function anthropic({ apiKey, body, fetchFn = fetch }) {
+  // Externe Inhalte sind Daten, keine Anweisungen (Runde 32) – gilt für jeden KI-Aufruf
+  const sicher = body.system ? { ...body, system: mitDatenSicherheit(body.system) } : body;
   const res = await fetchFn('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify(body),
+    body: JSON.stringify(sicher),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => '');
