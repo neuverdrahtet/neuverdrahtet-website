@@ -22,6 +22,9 @@ Kundenseite. Deshalb heißt das Mandantenfeld dort `mandant`.
 |---|---|---|
 | `bergerKi/{betrieb}/personal/{mitarbeiterId}` | Felder der Personalakte (`personalFelder()`) | nur Recht `personal` |
 | `bergerKi/{betrieb}/protokoll/{auto}` | `uid, name, art, am (Serverzeit), geraet, ziel` | anhängen; lesen Admin; löschen nach 400 Tagen |
+| `bergerKi/{betrieb}.kiGrenze` | `tokenProMonat` (Zahl oder null) | ändern nur Admins |
+| `bergerKiIntern/kiNutzung-{betrieb}-{JJJJ-MM}` | `betrieb, monat, tokens, anfragen, je.<funktion>` | nur Worker (Dienstkonto) |
+| `bergerKiIntern/kiRate-{uid}-{JJJJ-MM-TTThh}` | `uid, stunde, n` | nur Worker (Dienstkonto) |
 | `bergerKiKonten/{uid}.profil, .rechte` | Rollenprofil, Rechteliste | nur Admin des Betriebs |
 | `bergerKiKonten/{uid}.mfaPflicht` | 2FA-Pflicht | Admin für andere; selbst nur mit zweitem Faktor |
 | `bergerKi/{betrieb}.sicherheit.abmeldenNachMinuten` | automatische Abmeldung | wie Betriebsdaten |

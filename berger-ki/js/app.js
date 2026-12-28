@@ -2,7 +2,7 @@
 import { CONFIG, DEMO_MODUS } from './config.js';
 import { RECHTE, profil as rollenProfil, profileFuerStufe, profilName, hatRecht, profilAnwenden, rechteSauber } from './rollen.js';
 import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN, eigenerBetrieb, aktuellerBetrieb, protokoll } from './store.js';
-import { PROTOKOLL_ARTEN, ABMELDEN_STUFEN, abmeldenText, abmeldenMinuten, abmeldenFaellig, letzteSitzungen, protokollFilter } from './sitzung.js';
+import { PROTOKOLL_ARTEN, ABMELDEN_STUFEN, abmeldenText, abmeldenMinuten, abmeldenFaellig, letzteSitzungen, protokollFilter, exportArt, kiStandText } from './sitzung.js';
 import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
 import { sprache, setzeSprache } from './sprache.js';
@@ -364,6 +364,7 @@ async function start() {
   }
   if (nutzer) await ladeBetrieb();
   window.addEventListener('message', idsNachricht);
+  exportschutzEinrichten();
   plattform.beiWechsel(route);
   route();
   plattform.start();
@@ -16799,7 +16800,8 @@ async function renderSicherheit({ pflicht = false } = {}) {
   let st;
   try { st = await auth.zweiFaktor.status(); } catch (err) { view.querySelector('.mute').textContent = err.message; return; }
   if (st.demo) {
-    view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Sicherheit</h1><p class="hinweis-band">Im Demo-Modus gibt es keine Anmeldung und damit keine Zwei-Faktor-Anmeldung.</p>`;
+    view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Sicherheit</h1><p class="hinweis-band">Im Demo-Modus gibt es keine Anmeldung und damit keine Zwei-Faktor-Anmeldung.</p>${await sicherheitZusatz(null)}`;
+    sicherheitZusatzBinden(null);
     return;
   }
   const f = st.faktor;
@@ -25327,7 +25329,6 @@ async function renderJahresuebergabe() {
     erzeuge: async () => (await import('./pdf.js')).tabellePdf({ betrieb, titel: `Jahresunterlagen ${st.jahr}`, untertitel: `Stand ${formatDatum(heute)}`, kopf: ['', 'Bereich', 'Stand', 'Hinweise'], zeilen: check.punkte.map((pt) => [{ ok: 'OK', warn: 'prüfen', fehlt: 'fehlt', entfaellt: '–' }[pt.status], pt.titel, pt.text, pt.details.join('\n')]), spalten: { 0: { cellWidth: 14 } }, hinweis: UEBERGABE_HINWEIS, dateiname: `Jahresunterlagen_${st.jahr}.pdf` }),
   }));
   view.querySelector('#ju-zip').addEventListener('click', async (ev) => {
-    protokoll.schreibe('export', { ziel: 'Jahresübergabe Steuerberater', name: meinName() });
     const btn = ev.currentTarget;
     btn.disabled = true;
     const altText = btn.textContent;
@@ -30350,6 +30351,25 @@ const personalGesehen = new Set();
 const AKTIV_KEY = 'kk-zuletzt-aktiv';
 
 /** Anmeldung einmal je Browser-Sitzung protokollieren. */
+/**
+ * Exportschutz (Runde 25e): Jede Datei läuft über plattform.speichere. Dateien
+ * mit Massendaten (siehe exportArt) brauchen das Recht "export" und kommen
+ * ins Zugriffsprotokoll – gleich, von welcher Seite sie stammen.
+ */
+function exportschutzEinrichten() {
+  if (plattform.speichereOhneSchutz) return;
+  plattform.speichereOhneSchutz = plattform.speichere.bind(plattform);
+  plattform.speichere = async (blob, dateiname) => {
+    const art = exportArt(dateiname);
+    if (art?.rechtNoetig && !darf('export')) {
+      toast(`Kein Export: Deinem Konto fehlt das Recht „Export“ (${art.name}).`, 'fehler');
+      return false;
+    }
+    if (art) protokoll.schreibe('export', { ziel: `${art.name}: ${String(dateiname).slice(0, 120)}`, name: meinName() });
+    return plattform.speichereOhneSchutz(blob, dateiname);
+  };
+}
+
 function anmeldungProtokollieren() {
   sessionStorage.removeItem('kk-auto-abgemeldet');
   if (!eigeneKonten() || !nutzer?.uid) return;
@@ -30427,6 +30447,13 @@ async function sicherheitZusatz(faktor) {
       <p class="mute">Für alle Büro- und Admin-Konten des Betriebs: Nach dieser Zeit ohne Bedienung meldet ${esc(CONFIG.appName)} ab und leert den Gerätespeicher. Nicht übertragene Änderungen gehen dabei nie verloren – dann wartet die Abmeldung.</p>
       <label class="feld"><span>Abmelden</span><select id="auto-ab">${ABMELDEN_STUFEN.map((m) => `<option value="${m}" ${m === min ? 'selected' : ''}>${esc(abmeldenText(m))}</option>`).join('')}</select></label>
       <a class="btn sekundaer block" href="#/zugriffsprotokoll">Zugriffsprotokoll ansehen</a>
+    </div>
+    <div class="karte" style="padding:16px;margin-top:16px" id="ki-budget">
+      <h2 class="h2" style="margin-top:0">KI-Verbrauch und Budget</h2>
+      <p class="mute">Der KI-Server zählt den Verbrauch je Betrieb und Monat. Ist das Budget erreicht, sperrt er weitere KI-Anfragen bis zum Monatsende. Zusätzlich gilt eine Grenze je Konto und Stunde.</p>
+      <p id="ki-stand" class="mute">Lade …</p>
+      <label class="feld"><span>Budget je Monat (Tokens, leer = ohne Grenze)</span><input id="ki-grenze" type="number" min="0" step="10000" inputmode="numeric" value="${Number(betrieb?.kiGrenze?.tokenProMonat) > 0 ? Number(betrieb.kiGrenze.tokenProMonat) : ''}"></label>
+      <button class="btn sekundaer block" id="ki-grenze-sichern">Budget speichern</button>
     </div>` : ''}`;
 }
 
@@ -30439,6 +30466,28 @@ function sicherheitZusatzBinden() {
       toast(e.target.checked ? '2FA ist für dein Konto jetzt Pflicht' : '2FA-Pflicht aufgehoben', 'ok');
     } catch (err) { e.target.checked = !e.target.checked; toast(err.message || String(err), 'fehler'); }
   });
+  if (view.querySelector('#ki-budget')) {
+    const standZeigen = async () => {
+      const el = view.querySelector('#ki-stand');
+      if (!el) return;
+      try {
+        const t = kiStandText(await ki.stand());
+        el.innerHTML = `${t.gesperrt ? '<span class="marke rot">Gesperrt</span> ' : t.warnung ? '<span class="marke warn">Bald erreicht</span> ' : ''}${esc(t.text)}`;
+      } catch (err) { el.textContent = err.status === 404 ? 'Der KI-Server zählt den Verbrauch noch nicht (älterer Stand).' : (err.message || String(err)); }
+    };
+    standZeigen();
+    view.querySelector('#ki-grenze-sichern').addEventListener('click', async () => {
+      const roh = view.querySelector('#ki-grenze').value.trim();
+      const n = roh === '' ? 0 : Math.round(Number(roh));
+      if (!Number.isFinite(n) || n < 0) { toast('Bitte eine Zahl ab 0 eingeben', 'fehler'); return; }
+      try {
+        await speichereBetrieb({ kiGrenze: { tokenProMonat: n > 0 ? n : null } });
+        protokoll.schreibe('rechte', { ziel: `KI-Budget: ${n > 0 ? `${n.toLocaleString('de-DE')} Tokens/Monat` : 'ohne Grenze'}`, name: meinName() });
+        toast(n > 0 ? 'KI-Budget gespeichert' : 'KI-Budget aufgehoben', 'ok');
+        standZeigen();
+      } catch (err) { toast(err.message || String(err), 'fehler'); }
+    });
+  }
   view.querySelector('#auto-ab')?.addEventListener('change', async (e) => {
     const m = abmeldenMinuten(e.target.value);
     try { await speichereBetrieb({ sicherheit: { ...(betrieb.sicherheit || {}), abmeldenNachMinuten: m } }); await autoAbmeldungStarten(m); toast(`Automatisch abmelden: ${abmeldenText(m)}`, 'ok'); } catch (err) { toast(err.message || String(err), 'fehler'); }

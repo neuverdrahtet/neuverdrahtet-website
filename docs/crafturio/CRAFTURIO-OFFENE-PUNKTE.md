@@ -19,4 +19,7 @@
 | 15 | 2FA-Pflicht auch für Dateien (Storage) | Storage-Regeln lesen kein Firestore; Lösung über Custom Claim `mfa` aus dem Worker | offen |
 | 16 | Protokoll ist clientseitig geschrieben | Einträge sind unveränderlich, aber ein manipulierter Client kann Einträge weglassen; serverseitiges Protokoll braucht Worker/Cloud Functions | offen, bekannt |
 | 17 | Automatische Abmeldung ist eine App-Funktion | Ein Firebase-Token bleibt bis zu 1 Std. gültig; serverseitig nicht erzwungen | bekannt |
+| 18 | KI-Budget in Euro statt Tokens | Preise je Modell ändern sich; ohne gepflegte Preisliste wäre ein Euro-Betrag geraten. Budget daher in Tokens | bekannt |
+| 19 | Rate-Limit je IP für Seiten ohne Login (Kundenseite, Anfrage, Zahlung) | Cloudflare-Rate-Limiter-Binding ist nur im Hauptworker (10/Min. für Upload/Siri); für die Berger-KI-Routen nicht eingerichtet | offen |
+| 20 | Zähler-Dokumente aufräumen | `bergerKiIntern/kiRate-…` entsteht je Konto und Stunde; braucht eine TTL-Regel in der Firestore-Konsole oder einen Aufräumlauf | offen, extern |
 

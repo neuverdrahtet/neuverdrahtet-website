@@ -39,6 +39,25 @@ Die Regel `betriebVon()` in `firestore.rules` und `eigenerBetrieb()` in
 
 Grenzen: Siehe Offene Punkte 14–17.
 
+## KI-Grenzen und Exportschutz (Runde 25e)
+
+| Maßnahme | Erzwungen | Nachweis |
+|---|---|---|
+| KI nur mit Recht „KI-Funktionen“ (Admins immer, Konten ohne Rechteliste wie bisher) | Worker: `kiZugangPruefen` vor jedem KI-Aufruf | G1, B14 |
+| KI bei 2FA-Pflicht nur mit zweitem Faktor | Worker (Claim `firebase.sign_in_second_factor` im ID-Token) | G2, B14 |
+| Höchstens `KI_ANFRAGEN_PRO_STUNDE` KI-Anfragen je Konto und Stunde (Standard 60), atomarer Zähler | Worker, Firestore `bergerKiIntern/kiRate-…` | G5 |
+| Token-Budget je Betrieb und Monat: kleinster Wert aus `bergerKi/{betrieb}.kiGrenze.tokenProMonat` und `KI_TOKEN_GRENZE_BETRIEB`; danach 402 | Worker; Budget ändern nur Admins (Regel) | G3, G6, R117 |
+| Verbrauch je Betrieb, Monat und Funktion aus `usage` der Anthropic-Antwort | Worker, `bergerKiIntern/kiNutzung-{betrieb}-{JJJJ-MM}` | G4, G6, B14 |
+| Grenzen nicht prüfbar (Firestore weg) → 503, KI wird nicht aufgerufen | Worker (fail-closed) | – |
+| Massendaten-Export (Kunden, Rechnungen, Kasse, Lohn, Jahresunterlagen, Gesamtsicherung) nur mit Recht „Export“, jeder Export im Zugriffsprotokoll | App: zentral in `plattform.speichere` | `sitzung.test.mjs`, Browser-Test Runde 25 |
+
+Unverändert bleiben das monatliche Kalkulations-Kontingent je Konto
+(`/api/kontingent`) und die Fragen-Grenze je Konto (40 je Stunde). Beide
+brauchen den KV-Speicher `NUTZUNG`. Den gibt der eingebettete Worker
+(`bergerKiEnv`) nicht weiter, live greifen sie deshalb nicht. Die neuen
+Grenzen laufen über Firestore und gelten auch dort.
+Grenzen: Offene Punkte 11 (Export liest der Browser selbst), 18, 19.
+
 ## Rollen und Personalakte (Runde 25c)
 
 Details in `CRAFTURIO-ROLLEN.md`. Serverseitig: `bkRecht('personal')` für
@@ -81,7 +100,7 @@ Darum steht der Betrieb als **Custom Claim `betrieb`** im Anmelde-Token:
   Push an Konten neuer Betriebe kommt erst mit einer Betriebsliste.
   (Behoben in 25b: Push- und Zahlungsaufrufe eines Kontos nutzen jetzt den
   Bestand seines Betriebs statt immer `gemeinsam`.)
-- **KI-Kontingent** zählt je Konto, nicht je Betrieb (Runde 25c/32).
+- **KI-Kontingent** (Kalkulationen) zählt je Konto. Seit 25e gibt es zusätzlich das Token-Budget je Betrieb.
 - **Anlegen neuer Betriebe** geht nur mit Admin-Rechten über die Konsole
   (Runde 35). Bis dahin gibt es praktisch nur den Ursprungsbetrieb.
 - 2FA-Pflicht, Sitzungen, Geräte, automatische Abmeldung, Zugriffsprotokoll:

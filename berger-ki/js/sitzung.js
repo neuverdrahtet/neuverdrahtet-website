@@ -57,3 +57,37 @@ export function letzteSitzungen(eintraege) {
 export function protokollFilter(eintraege, { art = '', uid = '' } = {}) {
   return (eintraege || []).filter((e) => (!art || e.art === art) && (!uid || e.uid === uid));
 }
+
+/**
+ * Exportschutz (Runde 25e): Dateien mit Massendaten (Kunden, Rechnungen,
+ * Lohn, Buchhaltung, Gesamtsicherung) brauchen das Recht "export" und werden
+ * im Zugriffsprotokoll vermerkt. Einzelbelege (PDF eines Angebots, eine
+ * Bestellung an den Lieferanten, Vorlagen) sind keine Datenexporte.
+ * Ergebnis: null (kein Datenexport) oder { name, rechtNoetig }.
+ */
+const EXPORT_MUSTER = [
+  [/^berger-ki-export-/i, 'Gesamtsicherung'],
+  [/^Kunden_/, 'Kundenliste'],
+  [/^(Ausgangsrechnungen|Eingangsrechnungen|Einnahmen_Ausgaben|USt-Vorschau)_/, 'Rechnungsdaten'],
+  [/^(Kassenbuch|Ueberweisungen)_/, 'Zahlungsdaten'],
+  [/^(Lohn_|LODAS_|Stundenzettel_|Fehlzeiten_|Praemien_|Verpflegung_|Dienstwagen-)/, 'Lohn- und Personaldaten'],
+  [/^(Jahresunterlagen_|Anlagenverzeichnis-)/, 'Jahresunterlagen'],
+  [/^(Deckungsbeitraege|Projektergebnisse)_/, 'Auswertung'],
+];
+export function exportArt(dateiname = '') {
+  const n = String(dateiname || '');
+  // DSGVO-Auskunft an einen Kunden: Pflicht des Betriebs, nur protokollieren
+  if (/^Datenauskunft-/.test(n)) return { name: 'Datenauskunft (DSGVO)', rechtNoetig: false };
+  const t = EXPORT_MUSTER.find(([re]) => re.test(n));
+  return t ? { name: t[1], rechtNoetig: true } : null;
+}
+
+/** Anzeige des KI-Verbrauchs: { text, prozent (0–100 oder null), warnung, gesperrt }. */
+export function kiStandText(s) {
+  const de = (x) => Number(x || 0).toLocaleString('de-DE');
+  if (!s || s.verfuegbar === false) return { text: 'Verbrauch wird auf diesem Server nicht gezählt.', prozent: null, warnung: false, gesperrt: false };
+  const basis = `${de(s.tokens)} Tokens bei ${de(s.anfragen)} KI-Anfragen im ${String(s.monat || '').split('-').reverse().join('.')}`;
+  if (!s.grenze) return { text: `${basis} – ohne Budget-Grenze.`, prozent: null, warnung: false, gesperrt: false };
+  const prozent = Math.min(100, Math.round((Number(s.tokens) / s.grenze) * 100));
+  return { text: `${basis} – ${prozent} % von ${de(s.grenze)} Tokens.`, prozent, warnung: prozent >= 80, gesperrt: Number(s.tokens) >= s.grenze };
+}

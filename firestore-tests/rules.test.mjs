@@ -1555,6 +1555,13 @@ await pruefe('R116: Zugriffsprotokoll löschen nur nach 400 Tagen und nur durch 
   await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'protokoll', 'alt')), 'alter Eintrag darf weg');
 });
 
+await pruefe('R117: KI-Budget (kiGrenze) im Betriebsdokument setzt nur ein Admin', async () => {
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam'), { kiGrenze: { tokenProMonat: 2000000 } }, { merge: true }), 'Admin setzt Budget');
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam'), { kiGrenze: { tokenProMonat: 9000000 } }, { merge: true }), 'Büro hebt Budget nicht an');
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam'), { firmenname: 'Test GmbH' }, { merge: true }), 'Büro ändert andere Betriebsdaten wie bisher');
+  await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKi', 'gemeinsam'), { kiGrenze: { tokenProMonat: 1 } }, { merge: true }), 'fremder Betrieb nicht');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

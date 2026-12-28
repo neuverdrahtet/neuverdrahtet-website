@@ -38,6 +38,8 @@ async function idToken(uid, payload = {}) {
 // Werkora-Benutzer mit Rollen (users/{uid}.role)
 const ROLLEN = { 'admin-1': 'admin', 'buero-1': 'buero', 'mitarbeiter-1': 'mitarbeiter', 'kunde-1': 'kunde' };
 const protokoll = [];
+// Eigene Konten (bergerKiKonten/{uid}) für die KI-Grenzen (Runde 25e)
+const KONTEN = {};
 const intern = new Map();
 const STRIPE_KEY = `rk_live_${'t3st'.repeat(6)}`;
 globalThis.fetch = async (url, init = {}) => {
@@ -45,6 +47,19 @@ globalThis.fetch = async (url, init = {}) => {
   protokoll.push(u);
   if (u.includes('securetoken@system.gserviceaccount.com')) return new Response(JSON.stringify({ keys: [jwk] }));
   if (u === 'https://oauth2.googleapis.com/token') return new Response(JSON.stringify({ access_token: 'sa-token', expires_in: 3600 }));
+  // Atomare Zähler (KI-Grenzen, Runde 25e): documents:commit mit increment
+  if (u.startsWith('https://firestore.googleapis.com/') && u.endsWith('/documents:commit')) {
+    const { writes } = JSON.parse(init.body);
+    const results = writes.map((w) => {
+      if (w.update) { const pfad = w.update.name.split('/documents/')[1]; intern.set(pfad, { ...(intern.get(pfad) || {}), ...w.update.fields }); return {}; }
+      const pfad = w.transform.document.split('/documents/')[1];
+      const f = { ...(intern.get(pfad) || {}) };
+      const transformResults = w.transform.fieldTransforms.map((t) => { const neu = Number(f[t.fieldPath]?.integerValue || 0) + Number(t.increment.integerValue); f[t.fieldPath] = { integerValue: String(neu) }; return { integerValue: String(neu) }; });
+      intern.set(pfad, f);
+      return { transformResults };
+    });
+    return new Response(JSON.stringify({ writeResults: results }));
+  }
   // Push-Ablage des Workers (bergerKiIntern/…) als kleiner Speicher
   if (u.startsWith('https://firestore.googleapis.com/') && u.includes('/bergerKiIntern/')) {
     const pfad = decodeURIComponent(new URL(u).pathname.split('/documents/')[1]);
@@ -57,6 +72,11 @@ globalThis.fetch = async (url, init = {}) => {
     if (intern.has(pfad)) return new Response(JSON.stringify({ fields: intern.get(pfad) }));
     const kinder = [...intern.entries()].filter(([k]) => k.startsWith(`${pfad}/`) && k.split('/').length === pfad.split('/').length + 1);
     return kinder.length ? new Response(JSON.stringify({ documents: kinder.map(([, f]) => ({ fields: f })) })) : new Response('{}', { status: 404 });
+  }
+  if (u.startsWith('https://firestore.googleapis.com/') && u.includes('/bergerKiKonten/')) {
+    const k = KONTEN[decodeURIComponent(u.split('/bergerKiKonten/')[1] || '')];
+    if (!k) return new Response('{}', { status: 404 });
+    return new Response(JSON.stringify({ fields: Object.fromEntries(Object.entries(k).map(([f, v]) => [f, Array.isArray(v) ? { arrayValue: { values: v.map((x) => ({ stringValue: x })) } } : typeof v === 'boolean' ? { booleanValue: v } : { stringValue: v }])) }));
   }
   if (u.startsWith('https://firestore.googleapis.com/')) {
     const uid = decodeURIComponent(u.split('/users/')[1] || '');
@@ -75,7 +95,7 @@ globalThis.fetch = async (url, init = {}) => {
       : String(body.system).includes('Aufmaß-Zeilen') ? JSON.stringify({ zeilen: [{ text: 'Wand', anzahl: 1, laenge: 3.5, breite: 0, hoehe: 2.6, abzug: false }], hinweis: '' })
       : String(body.system).includes('Antwortvorschlag') ? JSON.stringify({ antwort: 'Guten Tag, gern am Dienstag.' })
       : JSON.stringify({ titel: 'Bad', fragen: [{ frage: 'Wanne?', optionen: ['Ja', 'Nein'] }] });
-    return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text }] }));
+    return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 120, output_tokens: 30 } }));
   }
   return new Response('unerwartet', { status: 599 });
 };
@@ -327,6 +347,27 @@ await pruefe('B14: Online bezahlen - Stripe verbinden nur Admin/Büro, Schlüsse
   assert(kunde.status === 404, `unbekannter Rechnungslink erwartet 404, war ${kunde.status}`);
   const fremd = await worker.fetch(anfrage('/berger-ki/api/zahlung/checkout', { body: { token: 'Q'.repeat(32) }, origin: 'https://boese.example' }), ENV);
   assert(fremd.status === 403, `fremde Herkunft erwartet 403, war ${fremd.status}`);
+});
+
+await pruefe('B14: KI-Grenzen: Konto ohne Recht "ki" bzw. ohne zweiten Faktor -> 403 ohne KI-Aufruf; Verbrauch wird dem Betrieb gebucht', async () => {
+  KONTEN['buero-1'] = { uid: 'buero-1', rolle: 'buero', betrieb: 'gemeinsam', rechte: ['planung'] };
+  protokoll.length = 0;
+  let res = await worker.fetch(anfrage('/berger-ki/api/fragen', { body: FRAGEN, tok: await idToken('buero-1') }), ENV);
+  assert(res.status === 403, `ohne Recht: erwartet 403, war ${res.status}`);
+  assert(/KI-Funktionen/.test((await res.json()).error), 'Meldung nennt das Recht');
+  assert(!protokoll.some((u) => u.startsWith('https://api.anthropic.com/')), 'Anthropic trotzdem aufgerufen');
+  KONTEN['buero-1'] = { uid: 'buero-1', rolle: 'buero', betrieb: 'gemeinsam', rechte: ['ki'], mfaPflicht: true };
+  res = await worker.fetch(anfrage('/berger-ki/api/fragen', { body: FRAGEN, tok: await idToken('buero-1') }), ENV);
+  assert(res.status === 403, `2FA-Pflicht ohne Faktor: erwartet 403, war ${res.status}`);
+  res = await worker.fetch(anfrage('/berger-ki/api/fragen', { body: FRAGEN, tok: await idToken('buero-1', { firebase: { sign_in_provider: 'password', sign_in_second_factor: 'totp' } }) }), ENV);
+  assert(res.status === 200, `mit zweitem Faktor: erwartet 200, war ${res.status}`);
+  const monat = new Date().toISOString().slice(0, 7);
+  const n = intern.get(`bergerKiIntern/kiNutzung-gemeinsam-${monat}`);
+  assert(n && Number(n.tokens.integerValue) >= 150 && Number(n['je.fragen'].integerValue) >= 150, 'Verbrauch gebucht: ' + JSON.stringify(n));
+  res = await worker.fetch(anfrage('/berger-ki/api/ki/stand', { method: 'GET', tok: await idToken('buero-1', { firebase: { sign_in_second_factor: 'totp' } }) }), ENV);
+  const st = await res.json();
+  assert(res.status === 200 && st.betrieb === 'gemeinsam' && st.tokens >= 150 && st.grenze === null, 'Stand: ' + JSON.stringify(st));
+  delete KONTEN['buero-1'];
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
