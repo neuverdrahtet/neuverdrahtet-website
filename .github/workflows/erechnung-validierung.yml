@@ -59,7 +59,9 @@ jobs:
       - name: Validieren
         run: |
           mkdir -p kosit-berichte
-          java -jar "$JAR" -s "$SZENARIEN" -r "$REPO" -o kosit-berichte -h erechnung-beispiele/*.xml || true
+          # ab 1.6 ohne Main-Manifest: über den Klassenpfad (Jar + libs/) starten
+          KP="$JAR:$(dirname "$JAR")/libs/*"
+          java -cp "$KP" de.kosit.validationtool.cmd.CommandLineApplication -s "$SZENARIEN" -r "$REPO" -o kosit-berichte -h erechnung-beispiele/*.xml || true
           node scripts/erechnung-kosit-auswerten.mjs kosit-berichte "$(ls erechnung-beispiele/*.xml | wc -l)"
       - name: Berichte aufbewahren
         if: always()
