@@ -104,7 +104,7 @@ import { GUTSCHEIN_HINWEIS, GUTSCHEIN_ANLASS, GUTSCHEIN_STATUS_NAME, gutscheinCo
 import { IDEE_KATEGORIEN, IDEE_ICON, IDEE_STATUS, IDEE_STATUS_NAME, IDEE_HINWEIS, ideeUebernehmen, ideeBewerten, alleIdeen, ideenStatistik, ideenSpiegel } from './ideen.js';
 import { telLink, kundeZuTelefon, rueckrufAusEingabe, istRueckruf, offeneRueckrufe, rueckrufVersuch, rueckrufErledigt, rueckrufKontakt, rueckrufKunde, rueckrufStatistik } from './rueckrufe.js';
 import { ENTSORGUNG_ARTEN, ENTSORGUNG_NAME, ENTSORGUNG_ICON, ENTSORGUNG_EINHEITEN, ENTSORGUNG_HINWEIS, SCHROTT_STEUER_HINWEIS, entsorgungAusEingabe, entsorgungEintrag, entsorgungEinkauf, schrottKasse, projektEntsorgung, entsorgungJahr, entsorgungCsv } from './entsorgung.js';
-import { LEIH_HINWEIS, KAUTION_HINWEIS, verleihEinstellen, istLeihgeraet, leihscheinText, verleihen, zurueckgeben, laufendeMiete, leihUeberfaellig, leihOffen, leihPosition, alsAbgerechnet, kautionKasse, leihUebersicht } from './leihgeraete.js';
+import { LEIH_HINWEIS, KAUTION_HINWEIS, verleihEinstellen, istLeihgeraet, leihscheinText, verleihen, zurueckgeben, laufendeMiete, leihUeberfaellig, leihOffen, alsAbgerechnet, kautionKasse, leihUebersicht } from './leihgeraete.js';
 import { istReservierbar, reservierungAusEingabe, konflikte, reservieren, stornieren, aufraeumen, reservierungsRaster, belegung, reservierungSpiegel, reservierungUebernehmen } from './reservierung.js';
 import { BV_ARTEN, BV_NAME, BV_ICON, BV_INTERVALL_NAME, BV_HINWEIS, plusMonate as plusMonateBv, bvAusEingabe, bvTitel, aktuellesEnde, bvFristen, bvUebersicht, bvFesteKosten, versicherungFuerSchaden, kuendigungText } from './betriebsvertraege.js';
 import { INVENTUR_HINWEIS, neueInventur, zaehlListe, zaehlen, inventurStand, inventurAbschliessen, inventurCsv, inventurZumJahr, inventurSpiegel, inventurAusMeldung } from './inventur.js';
@@ -197,6 +197,14 @@ import { GEWERKE, VORLEISTUNG_VORSCHLAEGE, gewerkAusEingabe, gewerkStatus, gewer
 import { VB_HINWEIS, verbrauchCsvLesen, verbrauchAnalyse, verbrauchVorschlaege, analyseSpeichern } from './verbrauch.js';
 import { KLEIN_HINWEIS, kleinmaterialCheck } from './kleinmaterial.js';
 import { P14A_HINWEIS, P14A_ARTEN, P14A_MODULE, P14A_CHECKS, p14aVorschlag, p14aRelevant, p14aAusEingabe, p14aStand, p14aKundenblatt } from './paragraf14a.js';
+import { BA_HINWEIS, eigeneFreistellung, bauabzugKunde, bauabzugBetrag, bauabzugZahlung, einbehaltSumme, bauabzugUebersicht, freistellungMail } from './bauabzug.js';
+import { AB_HINWEIS, AB_BAUTEILE, AB_KLASSEN, AB_SYSTEME, abschottungAusEingabe, abschottungStand, abschottungSpeichern, abschottungLoeschen, abschottungPdf } from './abschottung.js';
+import { RL_GRUENDE, RL_HINWEIS, ruecklastschriftBuchen, offeneRlGebuehren, rlGebuehrenErledigt, mandatSperren } from './ruecklastschrift.js';
+import { VM_HINWEIS, RUECKGABE_PUNKTE, verleihStaffel, rueckgabePruefung, rueckgabeAbschliessen, mietGesperrt, mietSperreAufheben, mietPositionen, mietOffenJeKunde, mietRechnungPositionen, geraetErloes } from './vermietung.js';
+import { ZL_HINWEIS, ZL_STATUS, zuladungDaten, beladung } from './zuladung.js';
+import { EH_HINWEIS, ehUebersicht, baustellenOhneErsthelfer, ehAushang } from './ersthelfer.js';
+import { AFA_HINWEIS, AFA_KATEGORIEN, AFA_METHODEN, GWG_GRENZE, afaAusEingabe, afaVon, afaKategorieVon, anlagenverzeichnis, afaCsv, afaPdf } from './afa.js';
+import { AW_HINWEIS, AW_JAHRE, AW_STATUS, naechsteAusweisNr, ausweisAusstellen, ausweisSperren, ausweisStatus, ausweisAufgaben, ausweisQrText, ausweisSpiegel } from './ausweis.js';
 import { BAUSTEIN_ORTE, PLATZHALTER as TB_PLATZHALTER, textbaustein, mitTextbaustein, ohneTextbaustein, bausteineFuer, mitPlatzhaltern, textEinfuegen } from './textbausteine.js';
 import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
 import { ortPruefung, ortKurz, ORTUNG_RADIUS } from './ortung.js';
@@ -620,6 +628,12 @@ function route({ scroll = 0 } = {}) {
     verbrauch: [renderVerbrauch, ''],
     kleinmaterial: [renderKleinmaterial, ''],
     paragraf14a: [renderParagraf14a, ''],
+    bauabzug: [renderBauabzug, ''],
+    vermietung: [renderVermietung, ''],
+    zuladung: [renderZuladung, ''],
+    ersthelfer: [renderErsthelfer, ''],
+    afa: [renderAfa, ''],
+    ausweise: [renderAusweise, ''],
     ids: [renderIdsRueckweg, ''],
   };
   let render;
@@ -1131,6 +1145,7 @@ function menue() {
       !mitarbeiterModus && { route: 'freigaben', icon: '👀', titel: 'Vier-Augen-Freigabe', kurz: 'Freigaben', sub: 'Große oder knappe Angebote gibt der Chef frei, bevor sie rausgehen' },
       { route: 'mahnlauf', icon: '⚠️', titel: 'Mahnlauf', sub: 'Fällige Zahlungserinnerungen und Mahnungen prüfen und senden' },
       !mitarbeiterModus && { route: 'forderungen', icon: '⚖️', titel: 'Verzugszinsen & Mahnbescheid', kurz: 'Verzugszinsen', sub: 'Tagesgenaue Zinsen, 40-€-Pauschale, Forderungsaufstellung, Angaben für den Online-Mahnantrag' },
+      !mitarbeiterModus && { route: 'bauabzug', icon: '🏗', titel: 'Bauabzugsteuer (§ 48 EStG)', kurz: 'Bauabzug', sub: 'Eigene Freistellung an Firmenkunden, 15 % Einbehalt buchen, Übersicht je Jahr' },
       { route: 'gutscheine', icon: '🎁', titel: 'Gutscheine', sub: 'Wertgutscheine mit Code als PDF, Einlösung auf Rechnungen, Restwert' },
       { route: 'vorlagen', icon: '★', titel: 'Angebotsvorlagen', kurz: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
       { route: 'textbausteine', icon: '🧩', titel: 'Textbausteine', sub: 'Langtexte für Positionen und den Text vor den Positionen – mit einem Tipp einfügen' },
@@ -1150,9 +1165,11 @@ function menue() {
       !mitarbeiterModus && { route: 'kleinmaterial', icon: '🔩', titel: 'Kleinmaterial-Check', kurz: 'Kleinmaterial', sub: 'Kalkulierter Zuschlag gegen tatsächlichen Verbrauch je Arbeitsstunde' },
       { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', kurz: 'Großhandel', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
       { route: 'inventar', icon: '📦', titel: 'Lager, Werkzeug & Fahrzeuge', kurz: 'Lager & Fahrzeuge', sub: 'Bestand, Entnahmen fürs Projekt, wer hat welches Gerät, Prüfungen, HU' },
+      !mitarbeiterModus && { route: 'zuladung', icon: '⚖️', titel: 'Zuladung & Ladungssicherung', kurz: 'Zuladung', sub: 'Gewicht aus Fahrzeuglager, Werkzeug und Packliste gegen die zulässige Zuladung' },
       { route: 'inventur', icon: '📋', titel: 'Inventur zum Stichtag', kurz: 'Inventur', sub: 'Lager und Fahrzeuge zählen (auch in der Mitarbeiter-App), Differenzen buchen, Inventurliste mit Wert' },
       { route: 'bonus', icon: '🏷', titel: 'Großhändler-Bonus', kurz: 'Bonus', sub: 'Einkaufsvolumen je Großhändler, Bonusstaffel, was zur nächsten Stufe fehlt, Bonus anfordern' },
       { route: 'leihgeraete', icon: '🔌', titel: 'Leihgeräte an Kunden', kurz: 'Leihgeräte', sub: 'Bautrockner, Notstrom, Heizlüfter verleihen: Leihschein, Kaution, Miete auf die Rechnung' },
+      !mitarbeiterModus && { route: 'vermietung', icon: '💶', titel: 'Gerätevermietung: Erlös & Mietrechnung', kurz: 'Vermietung', sub: 'Erlös und Auslastung je Gerät, Mietrechnung je Kunde, Sperre nach Rückgabe mit Mangel' },
       !mitarbeiterModus && { route: 'mietgeraete', icon: '🏗', titel: 'Mietgeräte vom Verleih', kurz: 'Mietgeräte', sub: 'Hebebühne, Kernbohrgerät, Bautrockner: Mietzeit, Tagespreis, Kosten am Auftrag, Rückgabe-Erinnerung' },
       !mitarbeiterModus && { route: 'werkzeugkosten', icon: '🔧', titel: 'Werkzeug: Reparieren oder ersetzen?', kurz: 'Reparieren/ersetzen', sub: 'Reparatur-, Prüfkosten und Ausfalltage je Gerät gegen den Neupreis, Ersatz-Empfehlung, teuerste Geräte im Jahr' },
       { route: 'reservierung', icon: '📅', titel: 'Gerätereservierung', kurz: 'Reservierung', sub: 'Teure Geräte tageweise reservieren, Doppelbelegung erkennen' },
@@ -1183,6 +1200,8 @@ function menue() {
       !mitarbeiterModus && { route: 'praemien', icon: '🏅', titel: 'Prämien für Monteure', kurz: 'Prämien', sub: 'Regeln für verkaufte Zusatzarbeiten, gute Bewertungen und Stundenbudget – Monatsliste fürs Lohnbüro' },
       { route: 'gespraeche', icon: '🗣', titel: 'Mitarbeitergespräche', kurz: 'Gespräche', sub: 'Jahres- und Probezeitgespräch mit Leitfaden, Vorbereitung in der App, Protokoll' },
       { route: 'arbeitsschutz', icon: '🦺', titel: 'Arbeitsschutz', sub: 'Unterweisungen mit Unterschrift, Nachweise, Gefährdungsbeurteilung' },
+      !mitarbeiterModus && { route: 'ersthelfer', icon: '⛑', titel: 'Ersthelfer & Beauftragte', kurz: 'Ersthelfer', sub: 'Soll nach Betriebsgröße, ablaufende Lehrgänge, Ersthelfer je Baustelle, Aushang' },
+      !mitarbeiterModus && { route: 'ausweise', icon: '🪪', titel: 'Digitale Firmenausweise', kurz: 'Firmenausweise', sub: 'Ausweis mit Foto und QR in der Mitarbeiter-App, ausstellen, verlängern, sperren' },
       { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
       !mitarbeiterModus && { route: 'fahrzeugkosten', icon: '🚐', titel: 'Fahrzeugkosten je km', kurz: 'Fahrzeugkosten', sub: 'Belege je Fahrzeug durch Fahrtenbuch-km, Fahrzeuge vergleichen, km-Satz in den Bausteinrechner' },
       !mitarbeiterModus && { route: 'tankkarte', icon: '⛽', titel: 'Tank- und Ladekarten-Import', kurz: 'Tankkarte', sub: 'CSV der Tankkarte einlesen, Fahrzeug über das Kennzeichen, Abgleich mit dem Fahrtenbuch, fließt in die Kosten je km' },
@@ -1203,6 +1222,7 @@ function menue() {
       { route: 'wochenbericht', icon: '📰', titel: 'Wochenbericht', sub: 'Die letzte Woche auf einen Blick: Umsatz, Eingang, Angebote, offene Rechnungen, Stunden' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, Angebotsquote, Anfragen nach Herkunft, Kalkulation vs. Ist' },
       !mitarbeiterModus && { route: 'bwa', icon: '📈', titel: 'Einnahmen & Ausgaben', kurz: 'Monatsauswertung', sub: 'BWA light: Umsatz, Kosten nach Kostenarten, Ergebnis je Monat, Vorjahresvergleich, PDF/CSV' },
+      !mitarbeiterModus && { route: 'afa', icon: '🧮', titel: 'Anlagenverzeichnis & AfA', kurz: 'AfA-Liste', sub: 'Aus Werkzeug und Fahrzeugen: linear, GWG, Sammelposten, Restbuchwert, CSV/PDF' },
       !mitarbeiterModus && { route: 'jahresrueckblick', icon: '🎯', titel: 'Jahresrückblick', sub: 'Umsatz, Marge, Stunden, Gewinnquote, beste Kunden und Auftragsarten im Vorjahresvergleich – mit Auffälligkeiten' },
       { route: 'jahresuebergabe', icon: '🗂', titel: 'Jahresübergabe an den Steuerberater', kurz: 'Jahresübergabe', sub: 'Checkliste fürs Geschäftsjahr, Lücken finden, alles als ein Paket (ZIP)' },
       { route: 'datev', icon: '📤', titel: 'DATEV-Export', sub: 'Ausgangs- und Eingangsrechnungen als Buchungsstapel fürs Steuerbüro' },
@@ -1755,6 +1775,22 @@ async function renderProjekte(modus = startModus) {
         if (fu.eingereicht.length) spaeteAufgaben.push({ art: 'fuehrerschein', projekt: { id: '' }, titel: `Führerschein-Fotos prüfen (${fu.eingereicht.length})`, sub: fu.eingereicht.map((z) => z.m.name).join(', '), kopf: 'Team', href: '#/fuehrerschein', warn: true });
         else if (fu.faellig.length) spaeteAufgaben.push({ art: 'fuehrerschein', projekt: { id: '' }, titel: `Führerscheinkontrolle fällig (${fu.faellig.length})`, sub: fu.faellig.map((z) => z.m.name).join(', '), kopf: 'Team', href: '#/fuehrerschein', warn: true });
       } catch { /* ohne Runde-21-Hinweise */ }
+      // Runde 22: Firmenausweis, Ersthelfer je Baustelle, eigene Freistellung, gesperrte Mietgeräte
+      try {
+        const h = heuteIso();
+        const ma22 = await alleMitarbeiterR16();
+        for (const x of ausweisAufgaben(ma22, h).slice(0, 3)) spaeteAufgaben.push({ art: 'ausweis', projekt: { id: '' }, titel: x.text, sub: x.art === 'sperren' ? 'Ausweis in der Mitarbeiter-App sperren' : 'Neuen Ausweis ausstellen', kopf: 'Team', href: '#/ausweise', warn: x.art === 'sperren' });
+        const oeh = baustellenOhneErsthelfer(eintraegeAlle, ma22, h);
+        if (oeh.length === 1) { const g = oeh[0]; spaeteAufgaben.push({ art: 'ersthelfer', projekt: g.projektId ? { id: g.projektId } : { id: '' }, titel: `Kein Ersthelfer: ${g.titel || 'Einsatz'}`, sub: `${g.namen.join(', ')}${g.vorschlag.length ? ` · verfügbar: ${g.vorschlag.join(', ')}` : ''}`, kopf: 'Team', href: '#/ersthelfer', warn: true }); }
+        else if (oeh.length > 1) spaeteAufgaben.push({ art: 'ersthelfer', projekt: { id: '' }, titel: `Kein Ersthelfer auf ${oeh.length} Baustellen heute`, sub: oeh.slice(0, 3).map((g) => g.titel || 'Einsatz').join(', ') + (oeh.length > 3 ? ' …' : ''), kopf: 'Team', href: '#/ersthelfer', warn: true });
+        const eu = ehUebersicht(ma22, { heute: h, verwaltung: !!betrieb.ersthelferVerwaltung });
+        const ehAb = eu.ablauf.filter((x) => x.art === 'ersthelfer');
+        if (eu.fehlt.ersthelfer || ehAb.length) spaeteAufgaben.push({ art: 'ersthelfer', projekt: { id: '' }, titel: eu.fehlt.ersthelfer ? `Ersthelfer fehlen: ${eu.fehlt.ersthelfer}` : `Ersthelfer-Fortbildung fällig (${ehAb.length})`, sub: ehAb.map((x) => `${x.m.name} bis ${formatDatum(x.n.gueltigBis)}`).slice(0, 3).join(', ') || `${eu.versicherte} Beschäftigte`, kopf: 'Team', href: '#/ersthelfer' });
+        const fs22 = eigeneFreistellung(betrieb, h);
+        if (fs22.status !== 'ok' && kunden.some((k) => bauabzugKunde(k) && projekte.some((p) => p.kundeId === k.id && ['angenommen', 'berechnet'].includes(p.status)))) spaeteAufgaben.push({ art: 'bauabzug', projekt: { id: '' }, titel: fs22.status === 'bald' ? `Freistellungsbescheinigung läuft ab (${formatDatum(fs22.n.gueltigBis)})` : 'Freistellungsbescheinigung § 48b fehlt', sub: 'Firmenkunden behalten sonst 15 % Bauabzugsteuer ein – beim Finanzamt beantragen', kopf: 'Finanzen', href: '#/bauabzug', warn: fs22.status !== 'bald' });
+        const gesp = inventar.filter((w) => !w._geloescht && mietGesperrt(w));
+        if (gesp.length) spaeteAufgaben.push({ art: 'vermietung', projekt: { id: '' }, titel: `Mietgerät gesperrt: ${gesp.map((w) => w.name).slice(0, 2).join(', ')}`, sub: 'Nach Rückgabe mit Mangel – instand setzen, prüfen, freigeben', kopf: 'Arbeit', href: '#/vermietung' });
+      } catch { /* ohne Runde-22-Hinweise */ }
     }
     const buBald = naechsterBetriebsurlaub(betrieb.betriebsurlaub || [], heuteIso());
     if (buBald && buBald.von > heuteIso() && buBald.von <= plusTageIso(heuteIso(), 21)) aufgaben.push({ art: 'betriebsurlaub', projekt: { id: '' }, titel: `${buBald.titel || 'Betriebsurlaub'} ab ${formatDatum(buBald.von)}`, sub: 'Kunden informieren: Hinweistexte für Mail, Website und Abwesenheitsnotiz', kopf: 'Team', href: '#/betriebsurlaub' });
@@ -1854,7 +1890,7 @@ async function renderProjekte(modus = startModus) {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡', leih: '🔌', vertrag: '📑', gespraech: '🗣', referenz: '🖼', entsorgung: '♻️', freigabe: '👀', inventur: '📋', steuer: '🗂', bonus: '🏷', schulung: '🎓', reparatur: '🛠', rechnungspruefung: '🔎', skonto: '💸', wochenzettel: '✍️', betriebsurlaub: '🏖', firmennachweis: '📁', zahlungsmoral: '💳', preisanfrage: '📨', fortschritt: '📐', besetzung: '👥', routine: '✅', bem: '🤝', reservierung: '📦', cockpit: '🎛', loeschen: '🗑', pfand: '🧵', miete: '🏗', buergschaft: '📜', nichtda: '🚪', zeitencheck: '🔍', gewerk: '🤝', fuehrerschein: '🪪' };
+  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡', leih: '🔌', vertrag: '📑', gespraech: '🗣', referenz: '🖼', entsorgung: '♻️', freigabe: '👀', inventur: '📋', steuer: '🗂', bonus: '🏷', schulung: '🎓', reparatur: '🛠', rechnungspruefung: '🔎', skonto: '💸', wochenzettel: '✍️', betriebsurlaub: '🏖', firmennachweis: '📁', zahlungsmoral: '💳', preisanfrage: '📨', fortschritt: '📐', besetzung: '👥', routine: '✅', bem: '🤝', reservierung: '📦', cockpit: '🎛', loeschen: '🗑', pfand: '🧵', miete: '🏗', buergschaft: '📜', nichtda: '🚪', zeitencheck: '🔍', gewerk: '🤝', fuehrerschein: '🪪', ausweis: '🪪', ersthelfer: '⛑', bauabzug: '🏗', vermietung: '💶' };
   const kachel = (titel, wert, sub, warn = false, href = '') => `<${href ? `a href="${href}"` : 'div'} class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</${href ? 'a' : 'div'}>`;
 
   const brauchtAnzahl = aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length;
@@ -3661,7 +3697,7 @@ async function renderProjekt(id) {
       ${zeitAbschnitt(p, gruppen)}
       ${p.status === 'angenommen' && !p.rechnung ? '<div id="budget-box"></div>' : ''}
       ${p.status === 'angenommen' && !p.rechnung && !mitarbeiterModus ? '<div id="r18-box"></div>' : ''}
-      ${p.status === 'angenommen' && !mitarbeiterModus ? '<div id="r20-box"></div>' : ''}${['angenommen', 'angebot', 'rechnung'].includes(p.status) && !mitarbeiterModus ? '<div id="r21-box"></div>' : ''}
+      ${p.status === 'angenommen' && !mitarbeiterModus ? '<div id="r20-box"></div>' : ''}${['angenommen', 'angebot', 'rechnung'].includes(p.status) && !mitarbeiterModus ? '<div id="r21-box"></div>' : ''}${['angenommen', 'berechnet', 'bezahlt', 'rechnung'].includes(p.status) && !mitarbeiterModus ? '<div id="r22-box"></div>' : ''}
       ${!p.rechnung && ['entwurf', 'versendet', 'angenommen'].includes(p.status || 'entwurf') && (p.ergebnis?.positionen || []).length ? '<div id="preischeck-box"></div>' : ''}
       ${!p.rechnung && !mitarbeiterModus ? '<div id="r16-box"></div>' : ''}
       ${nachkalkulationAbschnitt(p, projektBelege)}
@@ -3804,6 +3840,7 @@ async function renderProjekt(id) {
   zeichneProjektR18(view.querySelector('#r18-box'), p).catch((err) => console.warn('Cockpit:', err.message));
   zeichneProjektR20(view.querySelector('#r20-box'), p);
   zeichneProjektR21(view.querySelector('#r21-box'), p);
+  zeichneProjektR22(view.querySelector('#r22-box'), p).catch((err) => console.warn('Runde 22:', err.message));
   zeichnePreisCheck(view.querySelector('#preischeck-box'), p).catch((err) => console.warn('Preis-Check:', err.message));
   zeichneRunde16Projekt(view.querySelector('#r16-box'), p).catch((err) => console.warn('Runde 16:', err.message));
   view.querySelector('#abschlag-ls')?.addEventListener('click', () => {
@@ -4818,7 +4855,10 @@ async function dokumentSheet(p, typ, beleg = null) {
         <button type="button" class="btn sekundaer" id="bezahlt">💶 Zahlung erfassen</button>
         <button type="button" class="btn ${ueberfaelligTage ? 'warn' : 'sekundaer'}" id="mahnen" ${ueberfaelligTage ? '' : 'disabled title="Erst nach Fälligkeit"'}>⚠ Mahnen</button>
         ${ueberfaelligTage ? '<button type="button" class="btn sekundaer" id="forderung">⚖️ Zinsen</button>' : ''}
+        ${bauabzugKunde(kunde) && !einbehaltSumme(dok) && !mitarbeiterModus ? '<button type="button" class="btn sekundaer" id="bauabzug">🏗 15 % Einbehalt</button>' : ''}
       </div>${mahnsperreZeile(p, dok, kunde)}${zahlLinkBlock(dok)}` : ''}
+      ${(bezahlt || teilzahlungsSumme(dok) > 0) && !mitarbeiterModus ? '<button type="button" class="btn sekundaer block" id="rueckl" style="margin-bottom:12px">↩️ Rücklastschrift / Rückbuchung erfassen</button>' : ''}
+      ${offeneRlGebuehren(dok) > 0 ? `<p class="mute klein" style="margin-top:-6px">↩️ Rücklastschrift-Gebühr ${esc(formatEuro(offeneRlGebuehren(dok)))} noch nicht weiterberechnet – wird bei der nächsten Mahnung vorgeschlagen.</p>` : ''}
       ${bezahlt && dok.zahlung?.quelle === 'online' && !(dok.teilzahlungen || []).length ? `<p class="mute klein" style="margin-top:-6px">💳 ${esc(dok.zahlung.name)} am ${esc(formatDatum(dok.zahlung.datum))}</p>` : ''}
       ${(dok.mahnungen || []).length ? `<div class="karte" style="margin-bottom:12px">${dok.mahnungen.map((m, i) => `
         <button type="button" class="zeile" data-mahnung="${i}"><span class="zeile-main"><span class="zeile-titel">${esc(m.titel)} vom ${esc(formatDatum(m.datum))}</span><span class="zeile-sub">${esc(formatEuro(m.gesamt))} · Frist ${esc(formatDatum(m.frist))}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}` : ''}
@@ -4900,6 +4940,8 @@ async function dokumentSheet(p, typ, beleg = null) {
   }));
   s.querySelector('#mahnen')?.addEventListener('click', () => mahnDialog(p, dok, kunde));
   s.querySelector('#forderung')?.addEventListener('click', () => forderungSheet(p, dok, kunde));
+  s.querySelector('#bauabzug')?.addEventListener('click', () => bauabzugSheet(p, dok, kunde, (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok)));
+  s.querySelector('#rueckl')?.addEventListener('click', () => ruecklastschriftSheet(p, dok, kunde, (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok)));
   s.querySelector('#mahnsperre')?.addEventListener('click', () => mahnsperreDialog(p, dok, (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok)));
   bindeZahlLinkBlock(s, () => p, () => dok, kunde, (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok));
   s.querySelectorAll('[data-mahnung]').forEach((b) => b.addEventListener('click', () => mahnungSheet(p, dok, dok.mahnungen[Number(b.dataset.mahnung)], kunde)));
@@ -11454,21 +11496,23 @@ function mahnDialog(p, dok, kunde) {
     <form id="mf">
       <label class="feld"><span>Stufe</span><select name="stufe">${MAHNSTUFEN.map((m) => `<option value="${m.stufe}" ${m.stufe === naechste ? 'selected' : ''}>${esc(m.titel)}</option>`).join('')}</select></label>
       <div class="reihe">
-        <label class="feld"><span>${kunde?.firma ? 'Gebühr / Pauschale (€)' : 'Mahngebühr (€)'}</span><input name="gebuehr" type="number" min="0" step="0.01" inputmode="decimal" value="${vorschlagMahngebuehr(naechste, { betrieb, kunde, beleg: dok })}"></label>
+        <label class="feld"><span>${kunde?.firma ? 'Gebühr / Pauschale (€)' : 'Mahngebühr (€)'}</span><input name="gebuehr" type="number" min="0" step="0.01" inputmode="decimal" value="${Math.round((vorschlagMahngebuehr(naechste, { betrieb, kunde, beleg: dok }) + offeneRlGebuehren(dok)) * 100) / 100}"></label>
         <label class="feld"><span>Neue Frist (Tage)</span><input name="fristTage" type="number" min="1" step="1" inputmode="numeric" value="${esc(betrieb.mahnFristTage ?? 7)}"></label>
       </div>
       <label class="check"><input type="checkbox" name="zinsen" ${bisher.length ? '' : 'disabled'}> <span>Verzugszinsen berechnen (${esc(formatMenge(satz))} % p. a.)${bisher.length ? ` ab ${esc(formatDatum(new Date(new Date(`${bisher[0].datum}T12:00:00`).getTime() + 86400000).toISOString()))}` : ' – erst ab der 2. Stufe, Verzug beginnt mit der ersten Mahnung'}</span></label>
       <p class="mute klein">${kunde?.firma ? 'Firmenkunde: einmalig 40 € Verzugspauschale (§ 288 Abs. 5 BGB) möglich, Zinsen 9 Prozentpunkte über dem Basiszins.' : 'Privatkunde: nur die tatsächlichen Kosten als Mahngebühr (meist 1–3 €), Zinsen 5 Prozentpunkte über dem Basiszins.'}</p>
+      ${offeneRlGebuehren(dok) > 0 ? `<p class="mute klein">Enthält ${esc(formatEuro(offeneRlGebuehren(dok)))} Bankgebühr der Rücklastschrift. ${esc(RL_HINWEIS)}</p>` : ''}
       <button class="btn block" type="submit">Mahnung erstellen</button>
     </form>`);
   const form = s.querySelector('#mf');
-  form.stufe.addEventListener('change', () => { form.gebuehr.value = vorschlagMahngebuehr(Number(form.stufe.value), { betrieb, kunde, beleg: dok }); });
+  form.stufe.addEventListener('change', () => { form.gebuehr.value = Math.round((vorschlagMahngebuehr(Number(form.stufe.value), { betrieb, kunde, beleg: dok }) + offeneRlGebuehren(dok)) * 100) / 100; });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
       const d = formularDaten(form);
       const m = erstelleMahnung(dok, { betrieb, kunde, stufe: Number(d.stufe), gebuehr: d.gebuehr, zinsen: d.zinsen, fristTage: d.fristTage, gutschrift: gutschriftSumme(p, dok.nummer) });
-      const neu = await speichereProjekt(mitBeleg(p, dok, (b) => ({ ...b, mahnungen: [...(b.mahnungen || []), m] })));
+      const rlWeiter = offeneRlGebuehren(dok) > 0 && Number(String(d.gebuehr).replace(',', '.')) >= offeneRlGebuehren(dok);
+      const neu = await speichereProjekt(mitBeleg(p, dok, (b) => ({ ...(rlWeiter ? rlGebuehrenErledigt(b) : b), mahnungen: [...(b.mahnungen || []), m] })));
       toast(`${m.titel} erstellt`, 'ok');
       mahnungSheet(neu, belegAus(neu, dok.nummer), m, kunde);
     } catch (err) { toast(err.message, 'fehler'); }
@@ -17409,7 +17453,7 @@ async function spiegleUrlaub(m, vorhanden = undefined, inventar = undefined, kun
     const neu = { ...urlaubSpiegel(m, { land: betrieb?.bundesland || 'NW' }), ...werkzeugSpiegel(inv, m.id, { heute: heuteIso() }), ...berichtsheftSpiegel(m), ...auslagenSpiegel(m), ...notdienstSpiegel(betrieb?.notdienst, m.id, heuteIso()),
       ...schluesselSpiegel(kd, m.id, kundenName), ...psaSpiegel(m), ...einarbeitungSpiegel(m), ...ideenSpiegel(m),
       ...gespraechSpiegel(m, { heute: heuteIso() }), ...reservierungSpiegel(inv, m.id, { heute: heuteIso() }),
-      ...inventurSpiegel(betrieb?.inventuren || [], inv, m.id), ...schulungSpiegel(m, { heute: heuteIso() }), ...fuehrerscheinSpiegel(m, inv),
+      ...inventurSpiegel(betrieb?.inventuren || [], inv, m.id), ...schulungSpiegel(m, { heute: heuteIso() }), ...fuehrerscheinSpiegel(m, inv), ...ausweisSpiegel(m, betrieb || {}),
       wochenzettel: wochenzettelSpiegel(m), ...betriebsurlaubSpiegel() };
     const alt = vorhanden !== undefined ? vorhanden : await store.get('urlaubskonten', m.id).catch(() => null);
     if (!spiegelGleich(alt, neu)) await store.put('urlaubskonten', neu);
@@ -24121,6 +24165,8 @@ function leihEinstellenSheet(w, kandidaten = []) {
       ${w ? '' : `<label class="feld"><span>Gerät</span><select name="id">${kandidaten.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.inventarnummer ? ` (${esc(x.inventarnummer)})` : ''}</option>`).join('')}</select></label>`}
       <div class="reihe"><label class="feld"><span>Miete pro Tag (€ netto)</span><input name="tagespreis" inputmode="decimal" required value="${w?.verleih ? esc(String(w.verleih.tagespreis).replace('.', ',')) : ''}"></label>
         <label class="feld"><span>Kaution (€)</span><input name="kaution" inputmode="decimal" value="${w?.verleih?.kaution ? esc(String(w.verleih.kaution).replace('.', ',')) : ''}"></label></div>
+      <div class="reihe"><label class="feld"><span>Wochenmiete (€, optional)</span><input name="wochenpreis" inputmode="decimal" value="${w?.verleih?.wochenpreis ? esc(String(w.verleih.wochenpreis).replace('.', ',')) : ''}"></label>
+        <label class="feld"><span>Reinigungspauschale (€)</span><input name="reinigung" inputmode="decimal" value="${w?.verleih?.reinigung ? esc(String(w.verleih.reinigung).replace('.', ',')) : ''}"></label></div>
       <button class="btn block" type="submit">Speichern</button>
       ${w?.verleih?.aktiv && !w.ausleihe ? '<button type="button" class="btn sekundaer block" id="leih-aus">Nicht mehr verleihen</button>' : ''}
     </form>`);
@@ -24128,7 +24174,7 @@ function leihEinstellenSheet(w, kandidaten = []) {
     ev.preventDefault();
     const d = formularDaten(ev.target);
     try {
-      await inventarAendern(w?.id || d.id, (x) => verleihEinstellen(x, { aktiv: true, tagespreis: d.tagespreis, kaution: d.kaution }));
+      await inventarAendern(w?.id || d.id, (x) => verleihStaffel(verleihEinstellen(x, { aktiv: true, tagespreis: d.tagespreis, kaution: d.kaution }), { wochenpreis: d.wochenpreis, reinigung: d.reinigung }));
       schliesseSheet(); toast('Gespeichert', 'ok'); route({ scroll: window.scrollY });
     } catch (err) { toast(err.message, 'fehler'); }
   });
@@ -24151,7 +24197,10 @@ async function leihgeraetSheet(w) {
       <form id="leih-z" class="stack" style="margin-top:12px">
         <label class="feld"><span>Rückgabe am</span><input type="date" name="datum" value="${heute}"></label>
         <label class="feld"><span>Zustand bei Rückgabe</span><input name="zustand" maxlength="300" placeholder="z. B. sauber, funktioniert"></label>
+        <fieldset class="stack" id="leih-pruefung" style="border:0;padding:0;margin:0"><legend class="mute klein">Rückgabeprüfung</legend>
+          ${RUECKGABE_PUNKTE.map(([k, t]) => `<label class="check"><input type="checkbox" name="${k}" checked> ${esc(t)}</label>`).join('')}</fieldset>
         <label class="check"><input type="checkbox" name="schaden"> Gerät beschädigt / unvollständig</label>
+        <div class="reihe"><label class="feld"><span>Mängel</span><input name="maengel" maxlength="300" placeholder="z. B. Leitung angescheuert"></label><label class="feld"><span>Instandsetzung berechnen (€)</span><input name="schadenBetrag" inputmode="decimal"></label></div>
         ${a.kautionBar ? '<label class="check"><input type="checkbox" name="kautionZurueck" checked> Kaution bar zurückgezahlt (Kassenbuch)</label>' : ''}
         <button class="btn block" type="submit">Zurückgenommen</button>
         <p class="mute klein">${esc(KAUTION_HINWEIS)}</p></form>`);
@@ -24159,7 +24208,9 @@ async function leihgeraetSheet(w) {
       ev.preventDefault();
       const d = formularDaten(ev.target);
       try {
-        const neu = await inventarAendern(w.id, (x) => zurueckgeben(x, { datum: d.datum, zustand: d.zustand, schaden: !!d.schaden, wer: meinName() }));
+        const pruefung = rueckgabePruefung({ ...d, schadenBetrag: String(d.schadenBetrag || '').replace(',', '.') }, { datum: d.datum, wer: meinName() });
+        const neu = await inventarAendern(w.id, (x) => rueckgabeAbschliessen(zurueckgeben(x, { datum: d.datum, zustand: d.zustand, schaden: !!d.schaden || !!d.maengel, wer: meinName() }), pruefung));
+        if (pruefung.sperren) toast('Gerät gesperrt, bis es instand gesetzt und geprüft ist', 'info');
         if (d.kautionZurueck) await kasseBuchen(({ nr, ids, eintraege }) => [kassenBuchung(kautionKasse(w, a, { zurueck: true, datum: d.datum }), { id: ids[0], nr, eintraege, heute, von: meinName(), kleinunternehmer: !!betrieb.kleinunternehmer })]);
         const e = neu.ausleihen.at(-1);
         schliesseSheet();
@@ -24167,6 +24218,11 @@ async function leihgeraetSheet(w) {
         leihAbrechnenSheet(neu, e);
       } catch (err) { toast(err.message, 'fehler'); }
     });
+    return;
+  }
+  if (mietGesperrt(w)) {
+    const g = sheet(`<h3>⛔ ${esc(w.name)}</h3><p class="hinweis-band warn">Gesperrt seit ${esc(formatDatum(w.mietSperre.datum))}: ${esc(w.mietSperre.grund)}</p><p class="mute">${esc(VM_HINWEIS)}</p><button type="button" class="btn block" id="leih-frei">Instand gesetzt und geprüft – freigeben</button>`);
+    g.querySelector('#leih-frei').addEventListener('click', async () => { await inventarAendern(w.id, (x) => mietSperreAufheben(x)); schliesseSheet(); route({ scroll: window.scrollY }); });
     return;
   }
   const [kunden, projekte] = await Promise.all([store.list('kunden').catch(() => []), store.list('projekte').catch(() => [])]);
@@ -24211,18 +24267,20 @@ async function leihgeraetSheet(w) {
 async function leihAbrechnenSheet(w, e) {
   const p = e.projektId ? await store.get('projekte', e.projektId).catch(() => null) : null;
   const nachtragMoeglich = p && p.angebot && !p.rechnung;
-  const pos = leihPosition(w, e);
+  const posListe = mietPositionen(w, e, { neueId: uid });
   const s = sheet(`<h3>🧾 Miete abrechnen</h3>
     <p class="mute" style="margin-top:-6px">${esc(w.name)} · ${esc(e.kundeName)}</p>
-    <div class="karte"><div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(pos.bezeichnung)}</span><span class="zeile-sub">${esc(pos.beschreibung)}</span></span><b>${esc(formatEuro(e.betrag))}</b></div></div>
+    <div class="karte" id="leih-pos">${posListe.map((pos) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(pos.bezeichnung)}</span><span class="zeile-sub">${esc(pos.beschreibung)}</span></span><b>${esc(formatEuro(pos.menge * pos.einzelpreis))}</b></div>`).join('')}</div>
     ${e.schaden ? `<p class="hinweis-band">⚠ Schaden bei Rückgabe: ${esc(e.zustandZurueck || 'siehe Notiz')} – Kosten ggf. zusätzlich berechnen.</p>` : ''}
     ${nachtragMoeglich ? `<button type="button" class="btn block" id="leih-nt">➕ Als Nachtrag in „${esc(anzeigeTitel(p))}“</button><p class="mute klein">Der Nachtrag gilt als beauftragt (Leihschein unterschrieben) und kommt mit der Schlussrechnung.</p>` : '<p class="mute klein">Kein offener Auftrag zugeordnet – Miete bitte über einen Auftrag oder eine Rechnung abrechnen.</p>'}
+    <button type="button" class="btn sekundaer block" id="leih-auftrag" style="margin-top:8px">🧾 Mietrechnung als eigener Auftrag (alle offenen Mieten des Kunden)</button>
     <button type="button" class="btn sekundaer block" id="leih-erl" style="margin-top:8px">Als abgerechnet markieren</button>`);
+  s.querySelector('#leih-auftrag').addEventListener('click', () => { schliesseSheet(); mietAuftragAnlegen(e.kundeId); });
   s.querySelector('#leih-nt')?.addEventListener('click', async () => {
     try {
       const nid = uid();
       let q = neuerNachtrag(await ladeProjekt(p.id), { id: nid, titel: `Leihgerät ${w.name}`, grund: `Leihschein vom ${formatDatum(e.von)}` });
-      q = aendereNachtrag(q, nid, (n) => ({ ...n, positionen: [pos] }));
+      q = aendereNachtrag(q, nid, (n) => ({ ...n, positionen: posListe }));
       q = entscheideNachtrag(q, nid, { angenommen: true, unterschrift: e.unterschrift || null });
       await speichereProjekt(q);
       await inventarAendern(w.id, (x) => alsAbgerechnet(x, e.id, { wie: 'nachtrag', heute: heuteIso() }));
@@ -28317,5 +28375,430 @@ async function p14aSheet(projektId) {
     const b = p14aKundenblatt(lies(), { kundeName: kunde ? kundenName(kunde) : '' });
     pdfSheet({ titel: 'Infoblatt § 14a EnWG', untertitel: kunde ? kundenName(kunde) : anzeigeTitel(p), kunde,
       erzeuge: async () => (await import('./pdf.js')).berichtPdf({ betrieb, titel: 'Ihre steuerbaren Geräte (§ 14a EnWG)', untertitel: `${kunde ? `${kundenName(kunde)} · ` : ''}${anzeigeTitel(p)}`, abschnitte: b.abschnitte, texte: b.texte, hinweis: P14A_HINWEIS, dateiname: `Infoblatt_14a_${dateiName(anzeigeTitel(p))}.pdf` }) });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Runde 22: Bauabzugsteuer, Brandschutz-Abschottungen, Rücklastschriften,
+// Gerätevermietung, Zuladung, Ersthelfer & Beauftragte, AfA-Liste,
+// digitaler Firmenausweis
+// ---------------------------------------------------------------------------
+async function zeichneProjektR22(box, p) {
+  if (!box || mitarbeiterModus) return;
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const st = abschottungStand(p);
+  const fs = eigeneFreistellung(betrieb, heuteIso());
+  const ba = bauabzugKunde(kunde) && fs.status !== 'ok';
+  box.innerHTML = `${ba ? `<div class="hinweis-band warn" id="ba-band">🏗 Firmenkunde: ${fs.status === 'fehlt' ? 'Keine eigene Freistellungsbescheinigung hinterlegt' : fs.status === 'abgelaufen' ? 'Eigene Freistellungsbescheinigung abgelaufen' : `Freistellungsbescheinigung läuft am ${esc(formatDatum(fs.n.gueltigBis))} ab`} – der Kunde muss sonst 15 % Bauabzugsteuer einbehalten. <a href="#/bauabzug">Bauabzug</a></div>` : ''}
+    <div class="reihe" style="margin-bottom:12px;flex-wrap:wrap">
+      <button type="button" class="btn sekundaer" id="ab-oeffnen" style="flex:1">🧯 Brandschutz-Abschottungen${st.zeilen.length ? ` · ${st.zeilen.length}${st.unvollstaendig ? ` (${st.unvollstaendig} unvollständig)` : ' ✓'}` : ''}</button>
+      ${bauabzugKunde(kunde) && !kunde.freistellungGesendet && fs.n ? '<button type="button" class="btn sekundaer" id="ba-senden" style="flex:1">🏗 Freistellung an Kunden</button>' : ''}
+    </div>`;
+  box.querySelector('#ab-oeffnen').addEventListener('click', () => abschottungenSheet(p.id));
+  box.querySelector('#ba-senden')?.addEventListener('click', () => freistellungSenden(kunde));
+}
+
+/* ── Brandschutz-Abschottungen ── */
+
+async function abschottungenSheet(pid) {
+  const p = await store.get('projekte', pid);
+  if (!p) return;
+  const st = abschottungStand(p);
+  const s = sheet(`<h3>🧯 Brandschutz-Abschottungen</h3>
+    <p class="mute" style="margin-top:-6px">${esc(anzeigeTitel(p))} · je Durchführung Ort, System, Zulassung, Schild und Foto. Monteure erfassen sie in der Mitarbeiter-App.</p>
+    <div class="karte" id="ab-liste">${st.zeilen.map(({ x, nr, luecken }) => `<div class="zeile" data-ab="${esc(x.id)}"><span class="aufgabe-icon" aria-hidden="true">${x.fotos?.length ? `<img src="${esc(x.fotos[0].url)}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:6px">` : '🧯'}</span><span class="zeile-main"><span class="zeile-titel">${nr}. ${esc(x.ort)}</span><span class="zeile-sub">${esc(AB_BAUTEILE[x.bauteil])} ${esc(x.klasse)} · ${esc(x.system)}${x.zulassung ? ` · ${esc(x.zulassung)}` : ''}${x.schildNr ? ` · Schild ${esc(x.schildNr)}` : ''}${x.von ? ` · ${esc(x.von)}` : ''}${luecken.length ? ` · <b class="warn-text">fehlt: ${esc(luecken.join(', '))}</b>` : ''}</span></span><button type="button" class="btn sekundaer klein" data-ab-weg="${esc(x.id)}" aria-label="Löschen">✕</button></div>`).join('') || '<p class="mute" style="padding:10px 14px">Noch keine Abschottung erfasst.</p>'}</div>
+    <h4 style="margin:14px 0 6px">Neue Abschottung</h4>
+    <form id="ab-form" class="stack">
+      <label class="feld"><span>Ort (Geschoss, Raum, Achse)</span><input name="ort" required maxlength="120" placeholder="z. B. KG Technik, Decke Achse B"></label>
+      <div class="reihe"><label class="feld"><span>Bauteil</span><select name="bauteil">${Object.entries(AB_BAUTEILE).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select></label>
+        <label class="feld"><span>Feuerwiderstand</span><select name="klasse">${AB_KLASSEN.map((k) => `<option ${k === 'EI 90' ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div>
+      <label class="feld"><span>System</span><input name="system" required list="ab-systeme" maxlength="120"><datalist id="ab-systeme">${AB_SYSTEME.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>
+      <div class="reihe"><label class="feld"><span>Hersteller</span><input name="hersteller" maxlength="80"></label><label class="feld"><span>Zulassung (abZ/aBG/ETA)</span><input name="zulassung" maxlength="60" placeholder="z. B. Z-19.53-2123"></label></div>
+      <div class="reihe"><label class="feld"><span>Kennzeichnungsschild-Nr.</span><input name="schildNr" maxlength="40"></label><label class="feld"><span>Datum</span><input type="date" name="datum" value="${heuteIso()}"></label></div>
+      <label class="feld"><span>Leitungen / Belegung</span><input name="leitungen" maxlength="200" placeholder="z. B. 3× NYM-J 5x2,5, 1× Leerrohr M25"></label>
+      <label class="feld"><span>Foto</span><input type="file" name="foto" accept="image/*" capture="environment"></label>
+      <button class="btn block" type="submit">Abschottung speichern</button>
+    </form>
+    <button type="button" class="btn sekundaer block" id="ab-pdf" style="margin-top:10px" ${st.zeilen.length ? '' : 'disabled'}>📄 Übereinstimmungserklärung (PDF)</button>
+    <p class="mute klein">${esc(AB_HINWEIS)}</p>`);
+  s.querySelector('#ab-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    const datei = ev.target.foto.files?.[0];
+    try {
+      abschottungAusEingabe(d, { id: 'probe', heute: heuteIso() });
+      const id = uid();
+      let fotos = [];
+      if (datei) {
+        const blob = await bildAlsBlob(datei, dateien.inline ? { maxSeite: 900, qualitaet: 0.55 } : { maxSeite: 1600, qualitaet: 0.8 });
+        const r = await dateien.hochladen(pid, `abschottung-${id}.jpg`, blob, 'image/jpeg');
+        fotos = [{ pfad: r.pfad, url: r.url }];
+      }
+      const x = abschottungAusEingabe({ ...d, fotos }, { id, heute: heuteIso(), von: meinName() });
+      await speichereProjekt(abschottungSpeichern(await store.get('projekte', pid), x));
+      toast('Abschottung gespeichert', 'ok');
+      schliesseSheet(); abschottungenSheet(pid);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelectorAll('[data-ab-weg]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await bestaetigen('Diese Abschottung löschen?', { ja: 'Löschen', gefahr: true }))) return;
+    await speichereProjekt(abschottungLoeschen(await store.get('projekte', pid), b.dataset.abWeg));
+    schliesseSheet(); abschottungenSheet(pid);
+  }));
+  s.querySelector('#ab-pdf').addEventListener('click', async () => {
+    const pr = await store.get('projekte', pid);
+    const kunde = pr.kundeId ? await store.get('kunden', pr.kundeId).catch(() => null) : null;
+    const inhalt = abschottungPdf(pr, { betrieb, kunde: kunde || {}, ort: [pr.strasse, pr.ort].filter(Boolean).join(', '), heute: heuteIso() });
+    pdfSheet({
+      titel: 'Übereinstimmungserklärung Abschottungen', untertitel: anzeigeTitel(pr), kunde,
+      erzeuge: async () => (await import('./pdf.js')).berichtPdf({ betrieb, titel: 'Übereinstimmungserklärung', untertitel: `Brandschutz-Abschottungen – ${anzeigeTitel(pr)}`, abschnitte: inhalt.abschnitte, texte: inhalt.texte, hinweis: AB_HINWEIS, dateiname: `Abschottungen-${dateiName(anzeigeTitel(pr))}.pdf` }),
+    });
+  });
+}
+
+/* ── Bauabzugsteuer ── */
+
+async function freistellungSenden(kunde) {
+  const fs = eigeneFreistellung(betrieb, heuteIso());
+  if (!fs.n) { toast('Erst die Freistellungsbescheinigung unter Firmennachweise hinterlegen.', 'fehler'); return; }
+  const m = freistellungMail(fs.n, kunde, betrieb);
+  const s = sheet(`<h3>🏗 Freistellung an ${esc(kundenName(kunde))}</h3>
+    <p class="mute" style="margin-top:-6px">Bescheinigung ${fs.n.nummer ? `Nr. ${esc(fs.n.nummer)} ` : ''}${fs.n.gueltigBis ? `gültig bis ${esc(formatDatum(fs.n.gueltigBis))}` : ''}</p>
+    ${fs.n.datei?.url ? `<a class="btn sekundaer block" href="${esc(fs.n.datei.url)}" target="_blank" rel="noopener" id="ba-datei">📎 Bescheinigung öffnen (zum Anhängen speichern)</a>` : '<p class="hinweis-band">Keine Datei am Nachweis – Scan unter Firmennachweise hochladen, dann anhängen.</p>'}
+    <a class="btn block" style="margin-top:8px" id="ba-mail" href="${esc(mailtoLink(m.an, m.betreff, m.text))}">✉️ Mail an ${esc(m.an || 'Kunden')} schreiben</a>
+    <button type="button" class="btn sekundaer block" id="ba-gesendet" style="margin-top:8px">✓ Als gesendet vermerken</button>
+    <p class="mute klein">${esc(BA_HINWEIS)}</p>`);
+  s.querySelector('#ba-gesendet').addEventListener('click', async () => {
+    const k = await store.get('kunden', kunde.id);
+    await speichereKunde({ ...k, freistellungGesendet: { datum: heuteIso(), nachweisId: fs.n.id || '', gueltigBis: fs.n.gueltigBis || '' } });
+    schliesseSheet(); toast('Vermerkt', 'ok'); route({ scroll: window.scrollY });
+  });
+}
+
+function bauabzugSheet(p, dok, kunde, danach) {
+  const max = bauabzugBetrag(dok);
+  const s = sheet(`<h3>🏗 Bauabzug-Einbehalt buchen</h3>
+    <p class="mute" style="margin-top:-6px">${esc(kundenName(kunde))} hat 15 % der Gegenleistung (${esc(formatEuro(max))}) einbehalten und ans Finanzamt abgeführt. Der Betrag gilt als gezahlt – die Rechnung erscheint nicht mehr im Mahnlauf.</p>
+    <form id="ba-form" class="stack">
+      <div class="reihe"><label class="feld"><span>Datum (Abrechnung des Kunden)</span><input type="date" name="datum" value="${heuteIso()}" required></label><label class="feld"><span>Betrag (€)</span><input name="betrag" inputmode="decimal" value="${esc(max.toFixed(2).replace('.', ','))}"></label></div>
+      <div class="reihe"><label class="feld"><span>Finanzamt des Kunden</span><input name="finanzamt" maxlength="80"></label><label class="feld"><span>Anmeldezeitraum</span><input name="zeitraum" maxlength="20" placeholder="z. B. 12/2026"></label></div>
+      <button class="btn block" type="submit">Einbehalt buchen</button>
+      <p class="mute klein">Abrechnungsbeleg des Kunden (§ 48a Abs. 2 EStG) in die Akte legen – der Einbehalt wird auf die eigene Lohn-, Einkommen- bzw. Körperschaftsteuer angerechnet. ${esc(BA_HINWEIS)}</p>
+    </form>`);
+  s.querySelector('#ba-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const z = bauabzugZahlung(dok, d);
+      const r = await bucheEingang(p.id, dok.nummer, z, { skontoAuto: false });
+      if (!r) throw new Error('Auf diesem Beleg ist nichts mehr offen.');
+      schliesseSheet();
+      toast(r.voll ? 'Einbehalt gebucht – Rechnung bezahlt' : `Einbehalt gebucht – offen noch ${formatEuro(r.rest)}`, 'ok');
+      if (danach) danach(r.projekt); else route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function renderBauabzug() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const jahr = Number(heute.slice(0, 4));
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
+  const fs = eigeneFreistellung(betrieb, heute);
+  const u = bauabzugUebersicht(projekte, kunden, { betrieb, jahr });
+  const u1 = bauabzugUebersicht(projekte, kunden, { betrieb, jahr: jahr - 1 });
+  const firmen = kunden.filter((k) => !k._geloescht && bauabzugKunde(k));
+  const aktiveIds = new Set(projekte.filter((p) => !p._geloescht && ['angenommen', 'berechnet'].includes(p.status)).map((p) => p.kundeId));
+  const ohneMail = firmen.filter((k) => aktiveIds.has(k.id) && (!k.freistellungGesendet || (fs.n?.gueltigBis && k.freistellungGesendet.gueltigBis !== fs.n.gueltigBis)));
+  const st = { ok: '✅ gültig', bald: '🟠 läuft bald ab', abgelaufen: '🔴 abgelaufen', fehlt: '🔴 nicht hinterlegt' };
+  view.innerHTML = `${kopf({ zurueck: '#/forderungen' })}
+    <h1 class="h1">🏗 Bauabzugsteuer (§ 48 EStG)</h1>
+    <p class="mute">Unternehmer als Auftraggeber müssen 15 % von Bauleistungen einbehalten, wenn ihnen keine gültige Freistellungsbescheinigung vorliegt. Hier: eigene Bescheinigung, Versand an Firmenkunden und gebuchte Einbehalte.</p>
+    <div class="karte" id="ba-eigen"><div class="zeile"><span class="zeile-main"><span class="zeile-titel">Eigene Freistellungsbescheinigung: ${st[fs.status]}</span><span class="zeile-sub">${fs.n ? `${fs.n.nummer ? `Nr. ${esc(fs.n.nummer)} · ` : ''}${fs.n.aussteller ? `${esc(fs.n.aussteller)} · ` : ''}${fs.n.gueltigBis ? `gültig bis ${esc(formatDatum(fs.n.gueltigBis))}` : 'ohne Ablauf'}` : 'Beim Finanzamt beantragen (Formular „Antrag auf Erteilung einer Freistellungsbescheinigung“) und als Firmennachweis hinterlegen.'}</span></span><a class="btn sekundaer klein" href="#/firmennachweise">Firmennachweise</a></div></div>
+    <div class="kacheln" style="margin-top:12px">
+      <div class="kachel"><span class="kachel-titel">Einbehalt ${jahr}</span><b id="ba-summe">${esc(formatEuro(u.einbehalt))}</b></div>
+      <div class="kachel"><span class="kachel-titel">Einbehalt ${jahr - 1}</span><b>${esc(formatEuro(u1.einbehalt))}</b></div>
+      <div class="kachel"><span class="kachel-titel">ohne Freistellung offen</span><b id="ba-risiko">${u.risiko.length}</b></div>
+    </div>
+    ${ohneMail.length ? `<h2 class="h2">Freistellung schicken <small>${ohneMail.length}</small></h2><div class="karte" id="ba-senden-liste">${ohneMail.map((k) => `<button type="button" class="zeile" data-ba-k="${esc(k.id)}"><span class="aufgabe-icon">✉️</span><span class="zeile-main"><span class="zeile-titel">${esc(kundenName(k))}</span><span class="zeile-sub">${k.freistellungGesendet ? `zuletzt ${esc(formatDatum(k.freistellungGesendet.datum))} – neue Bescheinigung schicken` : 'laufender Auftrag, noch nicht geschickt'}</span></span><span class="chev">›</span></button>`).join('')}</div>` : ''}
+    <h2 class="h2">Rechnungen an Firmenkunden ${jahr}</h2>
+    <div class="karte" id="ba-liste">${u.zeilen.map((z) => `<a class="zeile" href="#/p/${esc(z.p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(z.beleg.nummer || '')} · ${esc(kundenName(z.kunde))}</span><span class="zeile-sub">${esc(formatDatum(z.beleg.datum))} · ${esc(formatEuro(z.betrag))}${z.einbehalt ? ` · einbehalten ${esc(formatEuro(z.einbehalt))}` : ''}${z.freigestellt ? ' · freigestellt' : ''}${z.risiko ? ' · <b class="warn-text">ohne Freistellung – Einbehalt möglich</b>' : ''}</span></span><span class="chev">›</span></a>`).join('') || '<p class="mute" style="padding:10px 14px">Keine Rechnungen an Firmenkunden in diesem Jahr.</p>'}</div>
+    <p class="mute klein">Den Einbehalt bucht man an der Rechnung („🏗 15 % Einbehalt“). Kunden, die keine Unternehmer sind, behalten nichts ein; einzelne Kunden lassen sich in der Kundenakte ausnehmen. ${esc(BA_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-ba-k]').forEach((b) => b.addEventListener('click', () => freistellungSenden(kunden.find((k) => k.id === b.dataset.baK))));
+}
+
+/* ── Rücklastschrift ── */
+
+function ruecklastschriftSheet(p, dok, kunde, danach) {
+  const istRechnung = p.rechnung?.nummer === dok.nummer;
+  const gezahltSchon = (dok.teilzahlungen || []).reduce((n, z) => n + (Number(z.betrag) || 0), 0);
+  const zahlbetrag = Math.round((belegBetraege(dok).zahlbetrag - gutschriftSumme(p, dok.nummer)) * 100) / 100;
+  const vorschlag = (dok.teilzahlungen || []).length ? Math.round(gezahltSchon * 100) / 100 : zahlbetrag;
+  const s = sheet(`<h3>↩️ Rücklastschrift ${esc(dok.nummer)}</h3>
+    <p class="mute" style="margin-top:-6px">Die Bank hat die Zahlung zurückgebucht. Der Beleg ist danach wieder offen und kommt in den Mahnlauf.</p>
+    <form id="rl-form" class="stack">
+      <div class="reihe"><label class="feld"><span>Rückbuchung am</span><input type="date" name="datum" value="${heuteIso()}" required></label><label class="feld"><span>Betrag (€)</span><input name="betrag" inputmode="decimal" value="${esc(String(vorschlag).replace('.', ','))}"></label></div>
+      <div class="reihe"><label class="feld"><span>Bankgebühr (€)</span><input name="gebuehr" inputmode="decimal" placeholder="z. B. 3,50"></label><label class="feld"><span>Grund (Rückgabecode)</span><select name="grund">${Object.entries(RL_GRUENDE).map(([k, t]) => `<option value="${k}">${k} – ${esc(t)}</option>`).join('')}</select></label></div>
+      ${kunde?.sepa ? '<label class="check"><input type="checkbox" name="sperren" checked> SEPA-Mandat sperren (keine weiteren Lastschriften)</label>' : ''}
+      <button class="btn warn block" type="submit">Rücklastschrift buchen</button>
+      <p class="mute klein">Die Gebühr wird mit der nächsten Mahnung vorgeschlagen. ${esc(RL_HINWEIS)}</p>
+    </form>`);
+  s.querySelector('#rl-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const pr = await store.get('projekte', p.id);
+      const b = belegAus(pr, dok.nummer);
+      const basis = !b.zahlung && !(b.teilzahlungen || []).length && (istRechnung ? pr.status === 'bezahlt' : b.bezahlt) ? { ...b, zahlung: { datum: b.bezahltAm || d.datum, betrag: zahlbetrag } } : b;
+      const neuB = ruecklastschriftBuchen(basis, { ...d, id: uid() }, { betragBeleg: zahlbetrag });
+      let neu = mitBeleg(pr, b, () => neuB);
+      if (istRechnung && pr.status === 'bezahlt') neu = { ...neu, status: 'berechnet' };
+      neu = await speichereProjekt(neu);
+      if (d.sperren && kunde?.sepa) await speichereKunde(mandatSperren(await store.get('kunden', kunde.id), { datum: d.datum, grund: RL_GRUENDE[d.grund] }));
+      schliesseSheet();
+      toast('Rücklastschrift gebucht – Beleg wieder offen', 'ok');
+      if (danach) danach(neu); else route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/* ── Gerätevermietung ── */
+
+async function mietAuftragAnlegen(kundeId) {
+  const inventar = await store.list('inventar').catch(() => []);
+  const g = mietOffenJeKunde(inventar).find((x) => x.kundeId === kundeId);
+  if (!g) { toast('Keine offene Miete für diesen Kunden.', 'fehler'); return; }
+  if (!(await bestaetigen(`Mietrechnung für ${g.kundeName} als neuen Auftrag anlegen (${g.eintraege.length} Miete${g.eintraege.length === 1 ? '' : 'n'}, ${formatEuro(g.summe)} netto)?`, { ja: 'Anlegen' }))) return;
+  const id = uid();
+  const positionen = mietRechnungPositionen(g, { neueId: uid });
+  const titel = `Gerätemiete ${g.kundeName}`.slice(0, 120);
+  await speichereProjekt({ ...neuesProjekt({ id, beschreibung: titel, ort: '' }), titel, kundeId, status: 'angenommen', ergebnis: { betreff: titel, einleitung: 'Für die Miete unserer Geräte berechnen wir Ihnen:', positionen }, mietVon: g.eintraege.map(({ w, e }) => ({ geraetId: w.id, ausleiheId: e.id })) });
+  for (const { w, e } of g.eintraege) await inventarAendern(w.id, (x) => alsAbgerechnet(x, e.id, { wie: 'auftrag', heute: heuteIso() }));
+  toast('Auftrag angelegt – Positionen prüfen, dann Rechnung erstellen.', 'ok');
+  geheZu(`#/p/${id}`);
+}
+
+async function renderVermietung() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const jahr = Number(heute.slice(0, 4));
+  const inventar = await store.list('inventar').catch(() => []);
+  const er = geraetErloes(inventar, { jahr, heute });
+  const offen = mietOffenJeKunde(inventar);
+  const gesperrt = inventar.filter((w) => !w._geloescht && mietGesperrt(w));
+  const summe = er.reduce((n, z) => n + z.erloes, 0);
+  view.innerHTML = `${kopf({ zurueck: '#/leihgeraete' })}
+    <h1 class="h1">💶 Gerätevermietung</h1>
+    <p class="mute">Baustromverteiler, Bautrockner, Messgeräte: Erlös und Auslastung je Gerät, offene Mieten als eigene Rechnung. Ausgabe, Leihschein und Rückgabe laufen über „Leihgeräte an Kunden“.</p>
+    <div class="kacheln">
+      <div class="kachel"><span class="kachel-titel">Mieterlös ${jahr}</span><b id="vm-erloes">${esc(formatEuro(summe))}</b></div>
+      <div class="kachel"><span class="kachel-titel">abzurechnen</span><b id="vm-offen">${esc(formatEuro(offen.reduce((n, g) => n + g.summe, 0)))}</b></div>
+      <div class="kachel"><span class="kachel-titel">gesperrt</span><b id="vm-gesperrt">${gesperrt.length}</b></div>
+    </div>
+    ${offen.length ? `<h2 class="h2">Mietrechnung schreiben</h2><div class="karte" id="vm-kunden">${offen.map((g) => `<button type="button" class="zeile" data-vm-k="${esc(g.kundeId)}"><span class="aufgabe-icon">🧾</span><span class="zeile-main"><span class="zeile-titel">${esc(g.kundeName)}</span><span class="zeile-sub">${g.eintraege.map(({ w, e }) => `${esc(w.name)} (${e.tage} T.)`).join(', ')}</span></span><b>${esc(formatEuro(g.summe))}</b></button>`).join('')}</div>` : ''}
+    ${gesperrt.length ? `<h2 class="h2">Gesperrt nach Rückgabe</h2><div class="karte" id="vm-sperren">${gesperrt.map((w) => `<button type="button" class="zeile" data-vm-frei="${esc(w.id)}"><span class="aufgabe-icon">⛔</span><span class="zeile-main"><span class="zeile-titel">${esc(w.name)}</span><span class="zeile-sub">${esc(formatDatum(w.mietSperre.datum))} · ${esc(w.mietSperre.grund)}</span></span><span class="btn sekundaer klein">Freigeben</span></button>`).join('')}</div>` : ''}
+    <h2 class="h2">Erlös je Gerät ${jahr}</h2>
+    <div class="karte" id="vm-geraete">${er.map((z) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(z.w.name)}${z.w.ausleihe ? ' <span class="chip">vermietet</span>' : ''}</span><span class="zeile-sub">${z.tage} Miettage · Auslastung ${z.auslastung} %${z.amortisiert !== null ? ` · ${z.amortisiert} % vom Kaufpreis eingespielt` : ''}${z.w.verleih?.wochenpreis ? ` · Woche ${esc(formatEuro(z.w.verleih.wochenpreis))}` : ''}</span></span><b>${esc(formatEuro(z.erloes))}</b></div>`).join('') || '<p class="mute" style="padding:10px 14px">Noch keine Geräte zur Vermietung freigegeben.</p>'}</div>
+    <p class="mute klein">${esc(VM_HINWEIS)} ${esc(KAUTION_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-vm-k]').forEach((b) => b.addEventListener('click', () => mietAuftragAnlegen(b.dataset.vmK)));
+  view.querySelectorAll('[data-vm-frei]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await bestaetigen('Gerät instand gesetzt und geprüft? Dann wieder zur Vermietung freigeben.', { ja: 'Freigeben' }))) return;
+    await inventarAendern(b.dataset.vmFrei, (x) => mietSperreAufheben(x));
+    route({ scroll: window.scrollY });
+  }));
+}
+
+/* ── Zuladung ── */
+
+let zuladungWahl = {};
+async function renderZuladung() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const [inventar, projekte] = await Promise.all([store.list('inventar').catch(() => []), store.list('projekte').catch(() => [])]);
+  const fahrzeuge = inventar.filter((x) => x.art === 'fahrzeug' && !x._geloescht && !x.ausgemustert);
+  const auftraege = projekte.filter((p) => !p._geloescht && p.status === 'angenommen' && !p.rechnung);
+  const karten = fahrzeuge.map((f) => {
+    const w = zuladungWahl[f.id] || {};
+    const p = auftraege.find((x) => x.id === w.projektId);
+    const b = beladung(f, { inventar, packpunkte: p ? packliste(p, betrieb).punkte : [], mitfahrer: w.mitfahrer || 0 });
+    const farbe = b.status === 'ueber' ? 'var(--warn, #c62828)' : b.status === 'knapp' ? '#ef6c00' : 'var(--akzent, #2e7d32)';
+    return `<div class="karte" style="padding:12px 14px;margin-bottom:12px" data-zl="${esc(f.id)}">
+      <div class="zeile" style="padding:0"><span class="zeile-main"><span class="zeile-titel">🚐 ${esc(f.name)}${f.modell ? ` · ${esc(f.modell)}` : ''}</span><span class="zeile-sub" data-zl-status>${esc(ZL_STATUS[b.status])}${b.max ? ` · ${esc(formatMenge(b.summe))} von ${esc(formatMenge(b.max))} kg (${b.anteil} %)` : ' – zGM und Leergewicht eintragen'}</span></span><button type="button" class="btn sekundaer klein" data-zl-edit="${esc(f.id)}">Gewichte</button></div>
+      ${b.max ? `<div style="height:10px;border-radius:5px;background:var(--linie,#ddd);overflow:hidden;margin:8px 0"><div style="height:100%;width:${Math.min(100, b.anteil)}%;background:${farbe}"></div></div>` : ''}
+      <div class="reihe"><label class="feld"><span>Auftrag (Packliste)</span><select data-zl-p="${esc(f.id)}"><option value="">– nur Fahrzeuglager –</option>${auftraege.map((x) => `<option value="${esc(x.id)}" ${x.id === w.projektId ? 'selected' : ''}>${esc(anzeigeTitel(x))}</option>`).join('')}</select></label>
+        <label class="feld"><span>Mitfahrer</span><input type="number" min="0" max="8" value="${esc(w.mitfahrer || 0)}" data-zl-m="${esc(f.id)}"></label></div>
+      <details><summary class="mute klein">Aufstellung (${b.zeilen.length} Posten${b.ohne.length ? `, ${b.ohne.length} ohne Gewicht` : ''})</summary>
+        ${b.zeilen.map((z) => `<div class="summe"><span>${esc(z.text)}${z.quelle === 'kabel' ? ' (geschätzt)' : ''}</span><span>${esc(formatMenge(z.kg))} kg</span></div>`).join('')}
+        ${b.ohne.length ? `<p class="mute klein" style="margin-top:6px">Ohne Gewicht: ${b.ohne.map((o) => o.id ? `<button type="button" class="mappe-link" data-zl-g="${esc(o.id)}">${esc(o.text)}</button>` : esc(o.text)).join(', ')}</p>` : ''}
+      </details>
+    </div>`;
+  }).join('');
+  view.innerHTML = `${kopf({ zurueck: '#/inventar' })}
+    <h1 class="h1">⚖️ Zuladung & Ladungssicherung</h1>
+    <p class="mute">Gewicht aus Grundbeladung, Fahrzeuglager, Werkzeug beim Fahrer und Packliste des Auftrags gegen die zulässige Zuladung (zGM − Leergewicht laut Zulassungsbescheinigung Teil I, Feld F.2 und G).</p>
+    <div id="zl-liste">${karten || '<p class="mute">Noch keine Fahrzeuge im Inventar.</p>'}</div>
+    <p class="mute klein">Ladungssicherung prüfen die Monteure in der Abfahrtskontrolle („Ladung gesichert, nichts lose“). ${esc(ZL_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-zl-p]').forEach((s) => s.addEventListener('change', () => { zuladungWahl[s.dataset.zlP] = { ...(zuladungWahl[s.dataset.zlP] || {}), projektId: s.value }; route({ scroll: window.scrollY }); }));
+  view.querySelectorAll('[data-zl-m]').forEach((s) => s.addEventListener('change', () => { zuladungWahl[s.dataset.zlM] = { ...(zuladungWahl[s.dataset.zlM] || {}), mitfahrer: Number(s.value) || 0 }; route({ scroll: window.scrollY }); }));
+  view.querySelectorAll('[data-zl-edit]').forEach((b) => b.addEventListener('click', () => {
+    const f = fahrzeuge.find((x) => x.id === b.dataset.zlEdit);
+    const s = sheet(`<h3>⚖️ ${esc(f.name)}</h3><form id="zl-form" class="stack">
+      <div class="reihe"><label class="feld"><span>Zul. Gesamtmasse (kg, F.2)</span><input name="zulGesamtKg" inputmode="numeric" value="${esc(f.zulGesamtKg || '')}"></label><label class="feld"><span>Leergewicht (kg, G)</span><input name="leergewichtKg" inputmode="numeric" value="${esc(f.leergewichtKg || '')}"></label></div>
+      <label class="feld"><span>Grundbeladung (kg): Regale, Einbauten, Stammwerkzeug</span><input name="grundlastKg" inputmode="numeric" value="${esc(f.grundlastKg || '')}"></label>
+      <button class="btn block" type="submit">Speichern</button></form>`);
+    s.querySelector('#zl-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try { await inventarAendern(f.id, (x) => zuladungDaten(x, formularDaten(ev.target))); schliesseSheet(); toast('Gespeichert', 'ok'); route({ scroll: window.scrollY }); } catch (err) { toast(err.message, 'fehler'); }
+    });
+  }));
+  view.querySelectorAll('[data-zl-g]').forEach((b) => b.addEventListener('click', () => {
+    const x = inventar.find((y) => y.id === b.dataset.zlG);
+    const s = sheet(`<h3>${esc(x.name)}</h3><form id="zl-g" class="stack"><label class="feld"><span>Gewicht in kg ${x.art === 'lager' ? `je ${esc(x.einheit || 'Stk.')}` : ''}</span><input name="gewichtKg" inputmode="decimal" required value="${esc(String(x.gewichtKg || '').replace('.', ','))}"></label><button class="btn block" type="submit">Speichern</button></form>`);
+    s.querySelector('#zl-g').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const g = Number(String(ev.target.gewichtKg.value).replace(',', '.'));
+      if (!(g > 0 && g < 5000)) { toast('Bitte ein Gewicht in kg angeben.', 'fehler'); return; }
+      await inventarAendern(x.id, (y) => ({ ...y, gewichtKg: Math.round(g * 1000) / 1000 }));
+      schliesseSheet(); route({ scroll: window.scrollY });
+    });
+  }));
+}
+
+/* ── Ersthelfer & Beauftragte ── */
+
+async function renderErsthelfer() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const [mitarbeiter, termine, projekte, kunden] = await Promise.all([alleMitarbeiterR16(), tafel.termine().catch(() => []), store.list('projekte').catch(() => []), store.list('kunden').catch(() => [])]);
+  const verwaltung = !!betrieb.ersthelferVerwaltung;
+  const u = ehUebersicht(mitarbeiter, { heute, verwaltung });
+  const eintraege = plantafelEintraege({ termine, kiProjekte: projekte, kiKunden: kunden });
+  const tage = [heute, plusTageIso(heute, 1)];
+  const ohne = tage.map((t) => ({ t, l: baustellenOhneErsthelfer(eintraege, mitarbeiter, t) }));
+  const reihe = (k, t) => `<div class="kachel"><span class="kachel-titel">${t}</span><b id="eh-${k}">${u.ist[k].length} / ${u.soll[k]}</b></div>`;
+  view.innerHTML = `${kopf({ zurueck: '#/arbeitsschutz' })}
+    <h1 class="h1">⛑ Ersthelfer & Beauftragte</h1>
+    <p class="mute">${u.versicherte} Beschäftigte. Soll nach Betriebsgröße, Ist aus den Nachweisen der Mitarbeiter (Arbeitsschutz → Nachweise: „Ersthelfer“, „Brandschutzhelfer“, „Bestellung Sicherheitsbeauftragter“).</p>
+    <div class="kacheln">${reihe('ersthelfer', 'Ersthelfer')}${reihe('brandschutz', 'Brandschutzhelfer')}${reihe('sibe', 'Sicherheitsbeauftragte')}</div>
+    ${Object.entries(u.fehlt).filter(([, n]) => n).map(([k, n]) => `<p class="hinweis-band warn">Es fehlen ${n} ${k === 'ersthelfer' ? 'Ersthelfer' : k === 'brandschutz' ? 'Brandschutzhelfer' : 'Sicherheitsbeauftragte'}.</p>`).join('')}
+    ${ohne.map(({ t, l }) => `<h2 class="h2">${t === heute ? 'Heute' : 'Morgen'}: Baustellen ohne Ersthelfer <small>${l.length}</small></h2><div class="karte" data-eh-tag="${t}">${l.map((g) => `<${g.projektId ? `a href="#/p/${esc(g.projektId)}"` : 'div'} class="zeile"><span class="aufgabe-icon">⛑</span><span class="zeile-main"><span class="zeile-titel">${esc(g.titel || 'Einsatz')}</span><span class="zeile-sub">${esc(g.namen.join(', '))}${g.vorschlag.length ? ` · Ersthelfer verfügbar: ${esc(g.vorschlag.join(', '))}` : ''}</span></span></${g.projektId ? 'a' : 'div'}>`).join('') || '<p class="mute" style="padding:10px 14px">✓ Jedes Team hat einen gültigen Ersthelfer.</p>'}</div>`).join('')}
+    <h2 class="h2">Lehrgänge laufen ab</h2>
+    <div class="karte" id="eh-ablauf">${u.ablauf.map((a) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(a.m.name)} · ${esc(QUALI_ARTEN[a.art]?.titel || a.art)}</span><span class="zeile-sub">${a.abgelaufen ? '🔴 abgelaufen' : '🟠 gültig'} bis ${esc(formatDatum(a.n.gueltigBis))}${a.art === 'ersthelfer' ? ' · Fortbildung alle 2 Jahre (9 UE)' : ''}</span></span></div>`).join('') || '<p class="mute" style="padding:10px 14px">Nichts läuft in den nächsten 60 Tagen ab.</p>'}</div>
+    <label class="check" style="margin-top:10px"><input type="checkbox" id="eh-verw" ${verwaltung ? 'checked' : ''}> Verwaltungs-/Handelsbetrieb (5 % statt 10 % Ersthelfer)</label>
+    <button type="button" class="btn sekundaer block" id="eh-pdf" style="margin-top:10px">📄 Aushang „Erste Hilfe“ (PDF)</button>
+    <p class="mute klein">Kosten der Aus- und Fortbildung übernimmt in der Regel die Berufsgenossenschaft. ${esc(EH_HINWEIS)}</p>`;
+  view.querySelector('#eh-verw').addEventListener('change', async (ev) => { await speichereBetrieb({ ersthelferVerwaltung: ev.target.checked }); route(); });
+  view.querySelector('#eh-pdf').addEventListener('click', () => {
+    const inhalt = ehAushang(u, { betrieb });
+    pdfSheet({ titel: 'Aushang Erste Hilfe', untertitel: betrieb.firmenname || '', erzeuge: async () => (await import('./pdf.js')).berichtPdf({ betrieb, titel: 'Erste Hilfe & Brandschutz', untertitel: `Stand ${formatDatum(heute)}`, abschnitte: inhalt.abschnitte, texte: inhalt.texte, hinweis: EH_HINWEIS, dateiname: 'Aushang-Erste-Hilfe.pdf' }) });
+  });
+}
+
+/* ── Anlagenverzeichnis & AfA ── */
+
+let afaJahrWahl = 0;
+async function renderAfa() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const jahr = afaJahrWahl || Number(heute.slice(0, 4));
+  const inventar = await store.list('inventar').catch(() => []);
+  const v = anlagenverzeichnis(inventar, jahr);
+  view.innerHTML = `${kopf({ zurueck: '#/bwa' })}
+    <h1 class="h1">🧮 Anlagenverzeichnis & AfA</h1>
+    <p class="mute">Aus „Werkzeug & Geräte“ und „Fahrzeuge“: Anschaffungskosten netto, Nutzungsdauer, Abschreibung linear monatsgenau, GWG bis ${GWG_GRENZE} €, Sammelposten, digitale Wirtschaftsgüter.</p>
+    <div class="reihe"><label class="feld"><span>Jahr</span><select id="afa-jahr">${[0, 1, 2, 3].map((i) => Number(heute.slice(0, 4)) - i).map((j) => `<option ${j === jahr ? 'selected' : ''}>${j}</option>`).join('')}</select></label></div>
+    <div class="kacheln">
+      <div class="kachel"><span class="kachel-titel">AfA ${jahr}</span><b id="afa-summe">${esc(formatEuro(v.summen.afa))}</b></div>
+      <div class="kachel"><span class="kachel-titel">Zugänge</span><b>${esc(formatEuro(v.summen.zugang))}</b></div>
+      <div class="kachel"><span class="kachel-titel">Restbuchwert 31.12.</span><b id="afa-rbw">${esc(formatEuro(v.summen.rbwEnde))}</b></div>
+    </div>
+    ${v.wahlrechtKonflikt ? '<p class="hinweis-band warn">⚠ Im selben Jahr GWG (über 250 €) und Sammelposten gewählt – das Wahlrecht gilt für alle Anschaffungen eines Jahres einheitlich.</p>' : ''}
+    <div class="karte" id="afa-liste" style="margin-top:12px">${v.zeilen.map((z) => `<button type="button" class="zeile" data-afa="${esc(z.x.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(z.x.name)}${z.a.vorschlag ? ' <span class="chip">Vorschlag</span>' : ''}</span><span class="zeile-sub">${esc(formatDatum(z.a.kaufdatum))} · ${esc(formatEuro(z.a.ak))} · ${esc(AFA_METHODEN[z.a.methode])}${z.a.methode === 'linear' ? ` ${z.a.nd} J.` : ''}${z.abgang ? ` · Abgang ${esc(formatDatum(z.a.abgang))}` : ''} · RBW ${esc(formatEuro(z.rbwEnde))}</span></span><b>${esc(formatEuro(z.afa))}</b></button>`).join('') || '<p class="mute" style="padding:10px 14px">Keine Wirtschaftsgüter mit Kaufdatum und Kaufpreis.</p>'}</div>
+    ${v.ohne.length ? `<h2 class="h2">Ohne Anschaffungsdaten <small>${v.ohne.length}</small></h2><div class="karte" id="afa-ohne">${v.ohne.slice(0, 40).map((x) => `<button type="button" class="zeile" data-afa="${esc(x.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(x.name)}</span><span class="zeile-sub">${x.art === 'fahrzeug' ? 'Fahrzeug' : 'Werkzeug & Geräte'} – Kaufdatum und Preis eintragen</span></span><span class="chev">›</span></button>`).join('')}</div>` : ''}
+    <div class="reihe" style="margin-top:12px"><button type="button" class="btn sekundaer" id="afa-csv">⬇️ CSV</button><button type="button" class="btn sekundaer" id="afa-pdf">📄 PDF für den Steuerberater</button></div>
+    <p class="mute klein">${esc(AFA_HINWEIS)}</p>`;
+  view.querySelector('#afa-jahr').addEventListener('change', (ev) => { afaJahrWahl = Number(ev.target.value); route(); });
+  view.querySelectorAll('[data-afa]').forEach((b) => b.addEventListener('click', () => afaSheet(inventar.find((x) => x.id === b.dataset.afa))));
+  view.querySelector('#afa-csv').addEventListener('click', () => plattform.speichere(new Blob([afaCsv(v)], { type: 'text/csv;charset=utf-8' }), `Anlagenverzeichnis-${jahr}.csv`));
+  view.querySelector('#afa-pdf').addEventListener('click', () => {
+    const inhalt = afaPdf(v);
+    pdfSheet({ titel: `Anlagenverzeichnis ${jahr}`, untertitel: betrieb.firmenname || '', erzeuge: async () => (await import('./pdf.js')).berichtPdf({ betrieb, titel: `Anlagenverzeichnis & AfA ${jahr}`, untertitel: betrieb.firmenname || '', abschnitte: inhalt.abschnitte, texte: [], hinweis: AFA_HINWEIS, dateiname: `Anlagenverzeichnis-${jahr}.pdf` }) });
+  });
+}
+
+function afaSheet(x) {
+  if (!x) return;
+  const a = afaVon(x) || { kategorie: afaKategorieVon(x), kaufdatum: '', ak: '', nd: AFA_KATEGORIEN[afaKategorieVon(x)].nd, methode: '' };
+  const s = sheet(`<h3>🧮 ${esc(x.name)}</h3>
+    <form id="afa-form" class="stack">
+      <label class="feld"><span>Kategorie</span><select name="kategorie">${Object.entries(AFA_KATEGORIEN).map(([k, c]) => `<option value="${k}" ${k === a.kategorie ? 'selected' : ''}>${esc(c.titel)} (${c.nd} J.)</option>`).join('')}</select></label>
+      <div class="reihe"><label class="feld"><span>Kaufdatum</span><input type="date" name="kaufdatum" required value="${esc(a.kaufdatum || '')}"></label><label class="feld"><span>Anschaffungskosten netto (€)</span><input name="ak" inputmode="decimal" required value="${esc(String(a.ak || '').replace('.', ','))}"></label></div>
+      <div class="reihe"><label class="feld"><span>Methode</span><select name="methode"><option value="">automatisch</option>${Object.entries(AFA_METHODEN).map(([k, t]) => `<option value="${k}" ${!a.vorschlag && k === a.methode ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label><label class="feld"><span>Nutzungsdauer (Jahre)</span><input name="nd" type="number" min="1" max="50" value="${esc(a.nd || '')}"></label></div>
+      <div class="reihe"><label class="feld"><span>Abgang (Verkauf/Verschrottung)</span><input type="date" name="abgang" value="${esc(a.abgang || '')}"></label><label class="feld"><span>Verkaufserlös netto (€)</span><input name="abgangErloes" inputmode="decimal" value="${esc(a.abgangErloes ? String(a.abgangErloes).replace('.', ',') : '')}"></label></div>
+      <button class="btn block" type="submit">Speichern</button>
+      <p class="mute klein">Anschaffungskosten = Kaufpreis netto plus Nebenkosten (Lieferung, Montage, Zulassung). ${esc(AFA_HINWEIS)}</p>
+    </form>`);
+  s.querySelector('#afa-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try { await inventarAendern(x.id, (y) => afaAusEingabe(y, formularDaten(ev.target))); schliesseSheet(); toast('Gespeichert', 'ok'); route({ scroll: window.scrollY }); } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/* ── Digitaler Firmenausweis ── */
+
+async function renderAusweise() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const mitarbeiter = (await alleMitarbeiterR16()).filter((m) => !(m.austrittsdatum && m.austrittsdatum < plusTageIso(heute, -365)));
+  const aufg = ausweisAufgaben(mitarbeiter, heute);
+  view.innerHTML = `${kopf({ zurueck: '#/arbeitsschutz' })}
+    <h1 class="h1">🪪 Digitale Firmenausweise</h1>
+    <p class="mute">Ausweis mit Foto, Name, Firma, Gültigkeit und QR-Code (Klartext) in der Mitarbeiter-App – zum Vorzeigen bei Kunden, Hausverwaltungen und auf Baustellen. Bei Austritt sperren.</p>
+    ${aufg.map((a) => `<p class="hinweis-band warn">${esc(a.text)}</p>`).join('')}
+    <div class="karte" id="aw-liste">${mitarbeiter.map((m) => { const s = ausweisStatus(m.ausweis, heute); return `<button type="button" class="zeile" data-aw="${esc(m.id)}"><span class="aufgabe-icon">${m.ausweis?.foto?.url ? `<img src="${esc(m.ausweis.foto.url)}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:50%">` : '🪪'}</span><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span><span class="zeile-sub">${esc(AW_STATUS[s])}${m.ausweis ? ` · ${esc(m.ausweis.nr)} · bis ${esc(formatDatum(m.ausweis.gueltigBis))}` : ''}${m.austrittsdatum && m.austrittsdatum < heute ? ' · ausgeschieden' : ''}</span></span><span class="chev">›</span></button>`; }).join('') || '<p class="mute" style="padding:10px 14px">Keine Mitarbeiter.</p>'}</div>
+    <p class="mute klein">${esc(AW_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-aw]').forEach((b) => b.addEventListener('click', () => ausweisSheet(b.dataset.aw)));
+}
+
+async function ausweisSheet(maId) {
+  const heute = heuteIso();
+  const { m, eigen } = await ladeMitarbeiter(maId);
+  if (!m) { toast('Mitarbeiter nicht gefunden', 'fehler'); return; }
+  const a = m.ausweis;
+  const st = ausweisStatus(a, heute);
+  const s = sheet(`<h3>🪪 ${esc(m.name)}</h3>
+    ${a ? `<div class="karte" style="padding:12px;display:flex;gap:12px;align-items:center;margin-bottom:10px" id="aw-vorschau">
+      ${a.foto?.url ? `<img src="${esc(a.foto.url)}" alt="" style="width:72px;height:90px;object-fit:cover;border-radius:6px">` : ''}
+      <div style="flex:1"><b>${esc(betrieb.firmenname || '')}</b><br>${esc(m.name)}${a.funktion ? `<br><span class="mute">${esc(a.funktion)}</span>` : ''}<br><span class="mute klein">${esc(a.nr)} · ${esc(AW_STATUS[st])} · bis ${esc(formatDatum(a.gueltigBis))}</span></div>
+      <div style="width:90px">${qrSvgCode(ausweisQrText(m, betrieb), 'QR-Code Firmenausweis')}</div></div>` : ''}
+    <form id="aw-form" class="stack">
+      <label class="feld"><span>Funktion</span><input name="funktion" maxlength="60" value="${esc(a?.funktion || m.position || '')}" placeholder="z. B. Elektroniker, Monteur"></label>
+      <label class="feld"><span>Gültig bis</span><input type="date" name="gueltigBis" value="${esc(a && !a.gesperrt && a.gueltigBis >= heute ? a.gueltigBis : '')}"></label>
+      <label class="feld"><span>Passfoto${a?.foto ? ' (ersetzen)' : ''}</span><input type="file" name="foto" accept="image/*" capture="user"></label>
+      <button class="btn block" type="submit">${a && !a.gesperrt ? 'Ausweis verlängern / ändern' : 'Ausweis ausstellen'}</button>
+    </form>
+    ${a && !a.gesperrt ? '<button type="button" class="btn warn block" id="aw-sperren" style="margin-top:8px">⛔ Ausweis sperren</button>' : ''}
+    <p class="mute klein">Ohne Datum gilt der Ausweis ${AW_JAHRE} Jahre, höchstens bis zum Austritt. ${esc(AW_HINWEIS)}</p>`);
+  s.querySelector('#aw-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    const datei = ev.target.foto.files?.[0];
+    try {
+      let foto;
+      if (datei) {
+        const blob = await bildAlsBlob(datei, { maxSeite: 600, qualitaet: 0.7 });
+        const r = await dateien.hochladen(`ausweis-${maId}`, `foto-${uid().slice(0, 6)}.jpg`, blob, 'image/jpeg');
+        foto = { pfad: r.pfad, url: r.url };
+      }
+      const nr = naechsteAusweisNr(await alleMitarbeiterR16(), heute);
+      const neu = ausweisAusstellen(m, { ...d, ...(foto ? { foto } : {}) }, { heute, nr, wer: meinName() });
+      await speichereAkte(m, eigen, { ausweis: neu.ausweis });
+      schliesseSheet(); toast(`Ausweis ${neu.ausweis.nr} gültig bis ${formatDatum(neu.ausweis.gueltigBis)}`, 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#aw-sperren')?.addEventListener('click', async () => {
+    if (!(await bestaetigen(`Ausweis von ${m.name} sperren? Die Mitarbeiter-App zeigt ihn dann als gesperrt.`, { ja: 'Sperren', gefahr: true }))) return;
+    const neu = ausweisSperren(m, { heute, grund: m.austrittsdatum && m.austrittsdatum <= heute ? 'Austritt' : 'gesperrt' });
+    await speichereAkte(m, eigen, { ausweis: neu.ausweis });
+    schliesseSheet(); toast('Gesperrt', 'ok'); route({ scroll: window.scrollY });
   });
 }

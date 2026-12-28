@@ -65,6 +65,7 @@ export const QUALI_ARTEN = {
   buehne: { titel: 'Hubarbeitsbühne (Bedienerausweis)', monate: 0 },
   stapler: { titel: 'Flurförderzeug / Stapler', monate: 0 },
   brandschutz: { titel: 'Brandschutzhelfer', monate: 0 },
+  sibe: { titel: 'Bestellung Sicherheitsbeauftragter', monate: 0 },
   vorsorge: { titel: 'Arbeitsmedizinische Vorsorge', monate: 0 },
   fuehrerschein: { titel: 'Führerscheinkontrolle', monate: 6 },
   sonstiges: { titel: 'Sonstiger Nachweis', monate: 0 },
