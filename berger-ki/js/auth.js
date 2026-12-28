@@ -202,6 +202,15 @@ export async function idToken() {
   return auth.currentUser ? auth.currentUser.getIdToken() : '';
 }
 
+/** Wurde diese Sitzung mit dem zweiten Faktor angemeldet? (Grundlage der 2FA-Pflicht) */
+export async function zweiterFaktorAktiv() {
+  if (DEMO_MODUS) return false;
+  await init();
+  if (!auth.currentUser) return false;
+  const r = await auth.currentUser.getIdTokenResult();
+  return !!r?.signInSecondFactor;
+}
+
 /** Betrieb aus dem Anmelde-Token (Custom Claim "betrieb", vom Server gesetzt). */
 export async function tokenBetrieb({ neu = false } = {}) {
   if (DEMO_MODUS) return null;

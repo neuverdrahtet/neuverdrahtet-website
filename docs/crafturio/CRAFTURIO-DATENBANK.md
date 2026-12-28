@@ -15,3 +15,14 @@ Website in `berger-ki/js/config.js`.
 
 `betrieb` in den Link-Dokumenten ist die Firmenanschrift für die
 Kundenseite. Deshalb heißt das Mandantenfeld dort `mandant`.
+
+## Runde 25c/25d
+
+| Pfad | Inhalt | Regeln |
+|---|---|---|
+| `bergerKi/{betrieb}/personal/{mitarbeiterId}` | Felder der Personalakte (`personalFelder()`) | nur Recht `personal` |
+| `bergerKi/{betrieb}/protokoll/{auto}` | `uid, name, art, am (Serverzeit), geraet, ziel` | anhängen; lesen Admin; löschen nach 400 Tagen |
+| `bergerKiKonten/{uid}.profil, .rechte` | Rollenprofil, Rechteliste | nur Admin des Betriebs |
+| `bergerKiKonten/{uid}.mfaPflicht` | 2FA-Pflicht | Admin für andere; selbst nur mit zweitem Faktor |
+| `bergerKi/{betrieb}.sicherheit.abmeldenNachMinuten` | automatische Abmeldung | wie Betriebsdaten |
+

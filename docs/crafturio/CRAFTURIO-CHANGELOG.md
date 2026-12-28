@@ -1,5 +1,25 @@
 # Crafturio – Änderungen
 
+## Runde 25d – Zwei-Faktor-Pflicht, Sitzungen, automatische Abmeldung, Zugriffsprotokoll
+
+- 2FA-Pflicht je Konto (`mfaPflicht`), serverseitig erzwungen: ohne
+  Anmeldung über den zweiten Faktor keine Betriebsdaten, nur das eigene
+  Konto. Setzen: Admin für andere Konten; das eigene Konto nur in einer
+  Sitzung mit zweitem Faktor. In der App führt eine Hinweisseite zur
+  Einrichtung.
+- Automatische Abmeldung nach Inaktivität (Einstellung je Betrieb:
+  15 Min. bis 8 Std.), über alle Tabs. Nicht übertragene Änderungen
+  verschieben die Abmeldung, nichts geht verloren.
+- Zugriffsprotokoll `bergerKi/{betrieb}/protokoll`. Erfasst werden:
+  Anmeldung, Abmeldung, automatische Abmeldung, DATEV-Export,
+  Jahresübergabe, geöffnete Personalakte, Rollen-/Rechte- und
+  2FA-Änderungen.
+- Das Protokoll ist nur anhängbar und trägt die Serverzeit. Lesen dürfen
+  nur Admins, löschen frühestens nach 400 Tagen.
+- Ansicht „Zugriffsprotokoll“ mit letzter Anmeldung je Gerät und Filter.
+- Tests: R113–R116 (Emulator), `sitzung.test.mjs` (4), Browser-Test
+  Runde 25 (19 Prüfungen, auch für 25c).
+
 ## Runde 25c – Rollen und Rechte
 
 - 15 Rollenprofile über den drei Grundstufen, Rechte je Büro-Konto

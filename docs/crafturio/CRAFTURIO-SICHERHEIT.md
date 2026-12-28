@@ -28,6 +28,17 @@ Die Regel `betriebVon()` in `firestore.rules` und `eigenerBetrieb()` in
 | Öffentliche Links (Angebot, Rechnung, Termin, Umfrage, Portal) | Büro sieht, ändert und löscht nur Links des eigenen Betriebs (Feld `mandant`). Kunden sehen sie wie bisher über das geheime Token bis zum Ablauf. | R108 |
 | Werkora-Übernahme | erzeugt nur Konten im Ursprungsbetrieb | R80 |
 
+## Zwei-Faktor-Pflicht und Zugriffsprotokoll (Runde 25d)
+
+| Maßnahme | Erzwungen | Nachweis |
+|---|---|---|
+| 2FA-Pflicht je Konto | Server: `bkMfaOk()` prüft `request.auth.token.firebase.sign_in_second_factor` | R113, R114 |
+| Zugriffsprotokoll unveränderlich, Serverzeit, nur Admins lesen | Server | R115, R116 |
+| Automatische Abmeldung nach Inaktivität | App (Token bleibt bis zu 1 Std. gültig) | Browser-Test, `sitzung.test.mjs` |
+| Gerätespeicher leeren beim Abmelden | App (schon vorher) | – |
+
+Grenzen: Siehe Offene Punkte 14–17.
+
 ## Rollen und Personalakte (Runde 25c)
 
 Details in `CRAFTURIO-ROLLEN.md`. Serverseitig: `bkRecht('personal')` für

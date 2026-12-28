@@ -15,4 +15,8 @@
 | 11 | Export serverseitig sperren | Export läuft im Browser aus lesbaren Daten; braucht Export über den Worker | offen |
 | 12 | Abwesenheitsart „krank“ für alle Büro-Konten sichtbar | Plantafel braucht die Abwesenheit, nicht den Grund | offen |
 | 13 | Benutzer-Seite im Browser-Test | nur mit echten Konten erreichbar, nicht im Demo-Modus | offen |
+| 14 | Auf allen Geräten abmelden (Tokens widerrufen) | braucht Firebase-Admin-Rechte für das Worker-Dienstkonto (wie Punkt Custom Claims) | offen, extern |
+| 15 | 2FA-Pflicht auch für Dateien (Storage) | Storage-Regeln lesen kein Firestore; Lösung über Custom Claim `mfa` aus dem Worker | offen |
+| 16 | Protokoll ist clientseitig geschrieben | Einträge sind unveränderlich, aber ein manipulierter Client kann Einträge weglassen; serverseitiges Protokoll braucht Worker/Cloud Functions | offen, bekannt |
+| 17 | Automatische Abmeldung ist eine App-Funktion | Ein Firebase-Token bleibt bis zu 1 Std. gültig; serverseitig nicht erzwungen | bekannt |
 

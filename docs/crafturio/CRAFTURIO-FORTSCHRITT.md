@@ -29,5 +29,6 @@ weiterlesen.
 | 25a Mandantentrennung serverseitig | erledigt, Emulator-Tests grün | `CRAFTURIO-SICHERHEIT.md`, R104–R108 |
 | 25b Storage je Betrieb | erledigt, Emulator- und Worker-Tests grün | S17/S18, M1–M6 |
 | 25c Rollen und Rechte | erledigt (Personalakte serverseitig, übrige Rechte in der App) | R109–R112, `CRAFTURIO-ROLLEN.md` |
-| 25d 2FA-Pflicht, Sitzungen, Abmeldung | nächster Schritt | |
+| 25d 2FA-Pflicht, Sitzungen, Abmeldung, Zugriffsprotokoll | erledigt (2FA-Pflicht und Protokoll serverseitig, Abmeldung in der App) | R113–R116, Browser-Test Runde 25 |
+| 25e Rate-Limits, KI-Kostenlimits, Exportschutz | nächster Schritt | |
 | alle weiteren | offen | Reihenfolge laut Roadmap |
