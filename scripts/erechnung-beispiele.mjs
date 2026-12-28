@@ -1,6 +1,6 @@
 // Beispielrechnungen für die E-Rechnung (Crafturio Runde 26d): aus dem
 // echten App-Code (logik.js, erechnung.js) erzeugt. Werden in der CI mit dem
-// offiziellen KoSIT-Validator (XRechnung-Konfiguration) geprüft und hier vom
+// offiziellen KoSIT-Validator (XRechnung-Konfiguration; UBL und CII) geprüft und hier vom
 // eingebauten Prüfbericht. Reine Testdaten, keine Produktivdaten.
 //
 // Aufruf als Skript: node erechnung-beispiele.mjs <zielordner>
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const BASIS = process.env.ERECHNUNG_APP || new URL('../berger-ki/js/', import.meta.url).href;
-const { xrechnungXml } = await import(new URL('erechnung.js', BASIS.endsWith('/') ? BASIS : `${BASIS}/`).href);
+const { xrechnungXml, zugferdXml } = await import(new URL('erechnung.js', BASIS.endsWith('/') ? BASIS : `${BASIS}/`).href);
 const { erstelleAbschlag, erstelleRechnung } = await import(new URL('logik.js', BASIS.endsWith('/') ? BASIS : `${BASIS}/`).href);
 
 const betrieb = {
@@ -50,6 +50,10 @@ export function beispielRechnungen() {
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const ziel = process.argv[2] || 'erechnung-beispiele';
   mkdirSync(ziel, { recursive: true });
-  for (const { name, daten } of beispielRechnungen()) writeFileSync(join(ziel, `${name}.xml`), xrechnungXml(daten));
-  console.log(`${beispielRechnungen().length} Beispielrechnungen in ${ziel}`);
+  // XRechnung (UBL) und die ZUGFeRD-Daten (CII, Profil EN 16931) derselben Rechnung
+  for (const { name, daten } of beispielRechnungen()) {
+    writeFileSync(join(ziel, `${name}.xml`), xrechnungXml(daten));
+    writeFileSync(join(ziel, `${name}-zugferd-cii.xml`), zugferdXml(daten));
+  }
+  console.log(`${beispielRechnungen().length * 2} Beispielrechnungen (UBL und CII) in ${ziel}`);
 }
