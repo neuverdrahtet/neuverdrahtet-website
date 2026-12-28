@@ -58,7 +58,9 @@ export const UNTERWEISUNG_VORLAGEN = [
 
 export const QUALI_ARTEN = {
   ersthelfer: { titel: 'Ersthelfer-Ausbildung / Fortbildung', monate: 24 },
+  vefk: { titel: 'Bestellung verantwortliche Elektrofachkraft (VEFK)', monate: 0 },
   efk: { titel: 'Bestellung Elektrofachkraft', monate: 0 },
+  efk_ft: { titel: 'Elektrofachkraft für festgelegte Tätigkeiten', monate: 0 },
   eup: { titel: 'Elektrotechnisch unterwiesene Person (EuP)', monate: 0 },
   schalt: { titel: 'Schaltberechtigung', monate: 0 },
   aus: { titel: 'Arbeiten unter Spannung (AuS)', monate: 0 },
@@ -67,6 +69,8 @@ export const QUALI_ARTEN = {
   brandschutz: { titel: 'Brandschutzhelfer', monate: 0 },
   sibe: { titel: 'Bestellung Sicherheitsbeauftragter', monate: 0 },
   vorsorge: { titel: 'Arbeitsmedizinische Vorsorge', monate: 0 },
+  ju_erst: { titel: 'Erstuntersuchung Jugendarbeitsschutz (§ 32 JArbSchG)', monate: 0 },
+  ju_nach: { titel: 'Nachuntersuchung Jugendarbeitsschutz (§ 33 JArbSchG)', monate: 0 },
   fuehrerschein: { titel: 'Führerscheinkontrolle', monate: 6 },
   sonstiges: { titel: 'Sonstiger Nachweis', monate: 0 },
 };

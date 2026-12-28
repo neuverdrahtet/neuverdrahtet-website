@@ -205,6 +205,14 @@ import { ZL_HINWEIS, ZL_STATUS, zuladungDaten, beladung } from './zuladung.js';
 import { EH_HINWEIS, ehUebersicht, baustellenOhneErsthelfer, ehAushang } from './ersthelfer.js';
 import { AFA_HINWEIS, AFA_KATEGORIEN, AFA_METHODEN, GWG_GRENZE, afaAusEingabe, afaVon, afaKategorieVon, anlagenverzeichnis, afaCsv, afaPdf } from './afa.js';
 import { AW_HINWEIS, AW_JAHRE, AW_STATUS, naechsteAusweisNr, ausweisAusstellen, ausweisSperren, ausweisStatus, ausweisAufgaben, ausweisQrText, ausweisSpiegel } from './ausweis.js';
+import { JU_HINWEIS, JU_ARTEN, juUebersicht, juAufgaben, juPlanKonflikte, schultage } from './jugendschutz.js';
+import { MS_HINWEIS, MS_VERBOTE, MS_PFLICHTEN, MS_PHASE, msAusEingabe, schutzfrist, msStatus, msAbwesenheiten, msZeitenPruefung, msAufgaben } from './mutterschutz.js';
+import { NL_HINWEIS, NL_SYSTEME, NL_PRUEF, NL_DAUER, notlichtAusEingabe, leuchtenAusText, leuchtenText, notlichtPruefung, notlichtBehoben, notlichtStand, notlichtUebersicht, notlichtUebernehmen, notlichtPdf, notlichtAufgaben } from './notlicht.js';
+import { DS_HINWEIS, DS_ARTEN, DS_WEGE, dsAnfrage, dsVerlaengern, dsErledigt, dsFrist, dsSpeichern, dsOffen, auskunftDaten, auskunftJson, loeschPruefung, dsAntwortText } from './dsgvo.js';
+import { BE_HINWEIS, BE_ARTEN, bestellungAusEingabe, bestellungUnterschrift, bestellungUrkunde, elektroRolle, truppCheckAktiv, truppOhneFachkraft, truppPlanKonflikte, bestellungStand } from './efkbestellung.js';
+import { RV_HINWEIS, RV_WARN, RV_STATUS, preiseText, rahmenAusEingabe, rahmenSpeichern, rahmenVerbrauch, naechsteAbrufNr, abrufFelder, rahmenPosition, preisAbweichungen, rahmenUebersicht, rahmenAufgaben } from './rahmenvertrag.js';
+import { EFZ_HINWEIS, U1_SATZ_STANDARD, U1_GRENZE, efzFaelle, entgeltJeTag, u1Beschaeftigte, efzSetzen, efzUebersicht, efzAufgaben } from './efz.js';
+import { DW_HINWEIS, DW_ANTRIEBE, DW_METHODEN, DW_WEG, dwAusEingabe, dwUebersicht, dwCsv, dwAufgaben } from './dienstwagen.js';
 import { BAUSTEIN_ORTE, PLATZHALTER as TB_PLATZHALTER, textbaustein, mitTextbaustein, ohneTextbaustein, bausteineFuer, mitPlatzhaltern, textEinfuegen } from './textbausteine.js';
 import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
 import { ortPruefung, ortKurz, ORTUNG_RADIUS } from './ortung.js';
@@ -634,6 +642,14 @@ function route({ scroll = 0 } = {}) {
     ersthelfer: [renderErsthelfer, ''],
     afa: [renderAfa, ''],
     ausweise: [renderAusweise, ''],
+    jugendschutz: [renderJugendschutz, ''],
+    mutterschutz: [renderMutterschutz, ''],
+    notlicht: [renderNotlicht, ''],
+    datenschutz: [renderDatenschutz, ''],
+    vefk: [renderEfkBestellungen, ''],
+    rahmenvertraege: [renderRahmenvertraege, ''],
+    efz: [renderEfz, ''],
+    dienstwagen: [renderDienstwagen, ''],
     ids: [renderIdsRueckweg, ''],
   };
   let render;
@@ -1113,6 +1129,7 @@ function menue() {
       !mitarbeiterModus && { route: 'rueckrufe', icon: '📞', titel: 'Rückrufe & Telefonnotizen', kurz: 'Rückrufe', sub: 'Anruf schnell notieren, zurückrufen, Ergebnis in die Kundenakte' },
       { route: 'tour', icon: '🧭', titel: 'Tourenplanung', kurz: 'Touren', sub: 'Tagesroute je Mitarbeiter: beste Reihenfolge, Fahrzeiten, Navigation' },
       { route: 'vertraege', icon: '🔁', titel: 'Wartung & Verträge', sub: 'Wartungsverträge und Daueraufträge mit wiederkehrender Rechnung' },
+      !mitarbeiterModus && { route: 'rahmenvertraege', icon: '📑', titel: 'Rahmenverträge & Abrufe', kurz: 'Rahmenverträge', sub: 'Festpreise, Höchstbetrag, Abrufaufträge mit Abrufnummer, Restbudget mit Warnung ab 80 %' },
       !mitarbeiterModus && { route: 'vertragsrendite', icon: '📉', titel: 'Rentabilität der Wartungsverträge', kurz: 'Vertrags-Rentabilität', sub: 'Ertrag gegen Stunden und Material je Vertrag – Ampel und Vorschlag für den neuen Preis' },
       !mitarbeiterModus && { route: 'fristen', icon: '⏰', titel: 'Alle Fristen als Kalender', kurz: 'Fristen-Kalender', sub: 'Prüfungen, Wartungen, Fuhrpark, Nachweise, Garantie, Zahlungen, Angebote als .ics-Datei mit Erinnerung' },
       { route: 'netzanmeldungen', icon: '⚡', titel: 'Netzanmeldungen', sub: 'Wallbox, PV, Speicher, Wärmepumpe: Netzbetreiber und Marktstammdatenregister' },
@@ -1129,6 +1146,7 @@ function menue() {
       !mitarbeiterModus && { route: 'dubletten', icon: '👥', titel: 'Doppelte Kunden', kurz: 'Dubletten', sub: 'Gleiche Kunden finden und zusammenführen – Aufträge, Rechnungen, Anlagen ziehen mit um' },
       !mitarbeiterModus && { route: 'verbrauch', icon: '📈', titel: 'Verbrauchsanalyse', kurz: 'Verbrauch', sub: 'Zähler-CSV: Grundlast, Spitzen, Tagesprofil → Vorschläge fürs Angebot' },
       { route: 'anlagen', icon: '🔌', titel: 'Anlagen', sub: 'Zählerschrank, Wallbox, PV, Wärmepumpe … je Kunde mit Prüf- und Wartungsfristen' },
+      !mitarbeiterModus && { route: 'notlicht', icon: '🔦', titel: 'Prüfbuch Sicherheitsbeleuchtung', kurz: 'Notlicht-Prüfbuch', sub: 'Leuchtenliste, monatliche Funktionsprüfung, jährliche Betriebsdauer, Batterietausch, PDF' },
       { route: 'schluessel', icon: '🔑', titel: 'Schlüssel', sub: 'Kundenschlüssel und Transponder: wer hat welchen seit wann, Ausgabe mit Unterschrift' },
       mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
       mail.verfuegbar && { route: 'serienmail', icon: '📣', titel: 'Serien-Mail', sub: 'Info oder Angebot an ausgewählte Kunden – mit Platzhaltern und Werbe-Einwilligung' },
@@ -1195,14 +1213,19 @@ function menue() {
       !mitarbeiterModus && { route: 'betriebsurlaub', icon: '🏖', titel: 'Betriebsurlaub & Brückentage', kurz: 'Betriebsurlaub', sub: 'Betriebsferien planen, Urlaub bei allen eintragen, Kundentexte, Brückentag-Vorschläge' },
       !mitarbeiterModus && { route: 'urlaubskalender', icon: '👥', titel: 'Urlaubskalender & Mindestbesetzung', kurz: 'Urlaubskalender', sub: 'Wer fehlt wann? Monatsübersicht aller Mitarbeiter, Warnung bei zu wenig Leuten oder ohne Fachkraft' },
       !mitarbeiterModus && { route: 'fehlzeiten', icon: '📉', titel: 'Fehlzeiten-Auswertung', kurz: 'Fehlzeiten', sub: 'Krankheitstage, Krankenquote, Kurzerkrankungen, 6-Wochen- und BEM-Hinweis – nur Chef und Büro' },
+      !mitarbeiterModus && { route: 'efz', icon: '🩺', titel: 'Entgeltfortzahlung & U1', kurz: 'EFZ & U1', sub: '6 Wochen je Krankheit, Fortsetzungserkrankung, Wartezeit, U1-Erstattung, Antrag-Erinnerung' },
       !mitarbeiterModus && { route: 'zeitencheck', icon: '🔍', titel: 'Zeiten-Check', kurz: 'Zeiten-Check', sub: 'Überschneidungen, vergessenes Ausstempeln, Lücken, Zeiten ohne Auftrag und Termine ohne gebuchte Zeit je Woche' },
       !mitarbeiterModus && { route: 'verpflegung', icon: '🥪', titel: 'Verpflegungspauschalen', kurz: 'Verpflegung', sub: 'Auswärtstage über 8 Stunden aus den Baustellenzeiten, Kürzung bei gestellten Mahlzeiten, Monatsliste für den Lohn' },
       !mitarbeiterModus && { route: 'praemien', icon: '🏅', titel: 'Prämien für Monteure', kurz: 'Prämien', sub: 'Regeln für verkaufte Zusatzarbeiten, gute Bewertungen und Stundenbudget – Monatsliste fürs Lohnbüro' },
       { route: 'gespraeche', icon: '🗣', titel: 'Mitarbeitergespräche', kurz: 'Gespräche', sub: 'Jahres- und Probezeitgespräch mit Leitfaden, Vorbereitung in der App, Protokoll' },
       { route: 'arbeitsschutz', icon: '🦺', titel: 'Arbeitsschutz', sub: 'Unterweisungen mit Unterschrift, Nachweise, Gefährdungsbeurteilung' },
+      !mitarbeiterModus && { route: 'vefk', icon: '⚡', titel: 'VEFK & Bestellungen', kurz: 'VEFK', sub: 'Bestellungsurkunden mit Unterschrift, Trupp-Check: Elektrofachkraft dabei, kein Azubi allein' },
+      !mitarbeiterModus && { route: 'jugendschutz', icon: '🧒', titel: 'Jugendarbeitsschutz', kurz: 'Unter 18', sub: 'Arbeitszeit, Pausen, Berufsschule, Wochenende, Erst- und Nachuntersuchung' },
+      !mitarbeiterModus && { route: 'mutterschutz', icon: '🤰', titel: 'Mutterschutz', sub: 'Schutzfristen, Pflichten, verbotene Tätigkeiten – nur in der Akte im Büro' },
       !mitarbeiterModus && { route: 'ersthelfer', icon: '⛑', titel: 'Ersthelfer & Beauftragte', kurz: 'Ersthelfer', sub: 'Soll nach Betriebsgröße, ablaufende Lehrgänge, Ersthelfer je Baustelle, Aushang' },
       !mitarbeiterModus && { route: 'ausweise', icon: '🪪', titel: 'Digitale Firmenausweise', kurz: 'Firmenausweise', sub: 'Ausweis mit Foto und QR in der Mitarbeiter-App, ausstellen, verlängern, sperren' },
       { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
+      !mitarbeiterModus && { route: 'dienstwagen', icon: '🚘', titel: 'Dienstwagen · geldwerter Vorteil', kurz: 'Dienstwagen', sub: '1 % / 0,5 % / 0,25 % plus Arbeitsweg je Mitarbeiter, CSV fürs Lohnbüro' },
       !mitarbeiterModus && { route: 'fahrzeugkosten', icon: '🚐', titel: 'Fahrzeugkosten je km', kurz: 'Fahrzeugkosten', sub: 'Belege je Fahrzeug durch Fahrtenbuch-km, Fahrzeuge vergleichen, km-Satz in den Bausteinrechner' },
       !mitarbeiterModus && { route: 'tankkarte', icon: '⛽', titel: 'Tank- und Ladekarten-Import', kurz: 'Tankkarte', sub: 'CSV der Tankkarte einlesen, Fahrzeug über das Kennzeichen, Abgleich mit dem Fahrtenbuch, fließt in die Kosten je km' },
       !mitarbeiterModus && { route: 'fuehrerschein', icon: '🪪', titel: 'Führerscheinkontrolle', kurz: 'Führerschein', sub: 'Halbjährliche Kontrolle der Fahrer, Foto aus der Mitarbeiter-App, Erinnerung' },
@@ -1238,6 +1261,7 @@ function menue() {
       !mitarbeiterModus && { route: 'firmennachweise', icon: '📁', titel: 'Firmennachweise & Ausschreibungsmappe', kurz: 'Firmennachweise', sub: 'Freistellung, Unbedenklichkeit, Haftpflicht mit Ablaufdatum – Mappe als ZIP' },
       !mitarbeiterModus && { route: 'notfallordner', icon: '🆘', titel: 'Notfallordner', sub: 'Vertretung, Bank, Versicherungen, Verträge, Zugänge (ohne Passwörter), laufende Aufträge – alles in einem PDF' },
       !mitarbeiterModus && { route: 'loeschfristen', icon: '🗑', titel: 'Löschfristen & Aufbewahrung', kurz: 'Löschfristen', sub: 'DSGVO: inaktive Kunden, alte Anfragen, Aufbewahrungsfristen – anonymisieren mit Protokoll' },
+      !mitarbeiterModus && { route: 'datenschutz', icon: '🛡', titel: 'Datenschutz-Anfragen', kurz: 'Datenschutz', sub: 'Auskunft und Löschung je Kunde: PDF und Datei, Monatsfrist, Aufbewahrungspflicht, Protokoll' },
     ] },
     { id: 'einstellungen', icon: '⚙', titel: 'Einstellungen', eintraege: [
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
@@ -1791,6 +1815,29 @@ async function renderProjekte(modus = startModus) {
         const gesp = inventar.filter((w) => !w._geloescht && mietGesperrt(w));
         if (gesp.length) spaeteAufgaben.push({ art: 'vermietung', projekt: { id: '' }, titel: `Mietgerät gesperrt: ${gesp.map((w) => w.name).slice(0, 2).join(', ')}`, sub: 'Nach Rückgabe mit Mangel – instand setzen, prüfen, freigeben', kopf: 'Arbeit', href: '#/vermietung' });
       } catch { /* ohne Runde-22-Hinweise */ }
+      // Runde 23: Jugend- und Mutterschutz, Notlicht-Prüfungen, Datenschutz-Fristen, VEFK, Rahmenverträge, EFZ/U1, Dienstwagen
+      try {
+        const h = heuteIso();
+        const ma23 = await alleMitarbeiterR16();
+        const ju = juAufgaben(juUebersicht(ma23, await store.list('zeiten').catch(() => []), { heute: h, tage: 14 }));
+        if (ju.length) spaeteAufgaben.push({ art: 'jugendschutz', projekt: { id: '' }, titel: ju.length === 1 ? ju[0].text : `Jugendarbeitsschutz: ${ju.length} Hinweise`, sub: [...new Set(ju.map((x) => x.m.name))].join(', '), kopf: 'Team', href: '#/jugendschutz', warn: true });
+        const ms = msAufgaben(ma23, h);
+        if (ms.length) spaeteAufgaben.push({ art: 'mutterschutz', projekt: { id: '' }, titel: ms[0].text, sub: ms.length > 1 ? `und ${ms.length - 1} weitere` : 'Mutterschutz', kopf: 'Team', href: '#/mutterschutz', warn: true });
+        const nl = notlichtAufgaben(kunden, h);
+        if (nl.length) spaeteAufgaben.push({ art: 'notlicht', projekt: { id: '' }, titel: nl.length === 1 ? nl[0].text : `Sicherheitsbeleuchtung: ${nl.length} Prüfungen fällig`, sub: nl.slice(0, 3).map((x) => kundenName(x.kunde)).join(', '), kopf: 'Arbeit', href: '#/notlicht' });
+        const ds = dsOffen(kunden, h).filter((x) => x.stand.bald || x.stand.ueber);
+        if (ds.length) spaeteAufgaben.push({ art: 'datenschutz', projekt: { id: '' }, titel: `Datenschutz-Anfrage: Frist ${ds[0].stand.ueber ? 'überschritten' : `in ${ds[0].stand.tage} Tagen`}`, sub: ds.map((x) => kundenName(x.kunde)).slice(0, 3).join(', '), kopf: 'Finanzen', href: '#/datenschutz', warn: true });
+        const be = bestellungStand(ma23, { betrieb, heute: h });
+        if (be.ohneUnterschrift.length) spaeteAufgaben.push({ art: 'vefk', projekt: { id: '' }, titel: `Bestellung ohne Unterschrift (${be.ohneUnterschrift.length})`, sub: be.ohneUnterschrift.map((x) => x.m.name).join(', '), kopf: 'Team', href: '#/vefk' });
+        const tr = truppOhneFachkraft(eintraegeAlle, ma23, h);
+        if (tr.length) spaeteAufgaben.push({ art: 'vefk', projekt: tr.length === 1 && tr[0].projektId ? { id: tr[0].projektId } : { id: '' }, titel: tr.length === 1 ? `Ohne Elektrofachkraft: ${tr[0].titel || 'Einsatz'}` : `${tr.length} Trupps heute ohne Elektrofachkraft`, sub: tr.flatMap((g) => g.namen).slice(0, 4).join(', '), kopf: 'Team', href: '#/vefk', warn: true });
+        const rv = rahmenAufgaben(rahmenUebersicht(kunden, projekte, h));
+        for (const x of rv.slice(0, 2)) spaeteAufgaben.push({ art: 'rahmen', projekt: { id: '' }, titel: x.text, sub: kundenName(x.kunde), kopf: 'Finanzen', href: '#/rahmenvertraege', warn: x.verbrauch.ueber });
+        const ef = efzAufgaben(efzUebersicht(ma23, { heute: h, monate: 6, satz: Number(betrieb.u1Satz) || U1_SATZ_STANDARD, land: betrieb.bundesland || 'NW' }), { heute: h, u1: betrieb.u1 !== false && u1Beschaeftigte(ma23, h) <= U1_GRENZE });
+        if (ef.length) spaeteAufgaben.push({ art: 'efz', projekt: { id: '' }, titel: ef.length === 1 ? ef[0].text : `Entgeltfortzahlung/U1: ${ef.length} Hinweise`, sub: [...new Set(ef.map((x) => x.m.name))].join(', '), kopf: 'Finanzen', href: '#/efz' });
+        const dw = dwAufgaben(inventar, [], { heute: h });
+        if (dw.length) spaeteAufgaben.push({ art: 'dienstwagen', projekt: { id: '' }, titel: dw[0].text, sub: 'Geldwerter Vorteil für die Lohnabrechnung', kopf: 'Finanzen', href: '#/dienstwagen' });
+      } catch (err) { console.warn('Runde 23:', err.message); }
     }
     const buBald = naechsterBetriebsurlaub(betrieb.betriebsurlaub || [], heuteIso());
     if (buBald && buBald.von > heuteIso() && buBald.von <= plusTageIso(heuteIso(), 21)) aufgaben.push({ art: 'betriebsurlaub', projekt: { id: '' }, titel: `${buBald.titel || 'Betriebsurlaub'} ab ${formatDatum(buBald.von)}`, sub: 'Kunden informieren: Hinweistexte für Mail, Website und Abwesenheitsnotiz', kopf: 'Team', href: '#/betriebsurlaub' });
@@ -1890,7 +1937,7 @@ async function renderProjekte(modus = startModus) {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡', leih: '🔌', vertrag: '📑', gespraech: '🗣', referenz: '🖼', entsorgung: '♻️', freigabe: '👀', inventur: '📋', steuer: '🗂', bonus: '🏷', schulung: '🎓', reparatur: '🛠', rechnungspruefung: '🔎', skonto: '💸', wochenzettel: '✍️', betriebsurlaub: '🏖', firmennachweis: '📁', zahlungsmoral: '💳', preisanfrage: '📨', fortschritt: '📐', besetzung: '👥', routine: '✅', bem: '🤝', reservierung: '📦', cockpit: '🎛', loeschen: '🗑', pfand: '🧵', miete: '🏗', buergschaft: '📜', nichtda: '🚪', zeitencheck: '🔍', gewerk: '🤝', fuehrerschein: '🪪', ausweis: '🪪', ersthelfer: '⛑', bauabzug: '🏗', vermietung: '💶' };
+  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡', leih: '🔌', vertrag: '📑', gespraech: '🗣', referenz: '🖼', entsorgung: '♻️', freigabe: '👀', inventur: '📋', steuer: '🗂', bonus: '🏷', schulung: '🎓', reparatur: '🛠', rechnungspruefung: '🔎', skonto: '💸', wochenzettel: '✍️', betriebsurlaub: '🏖', firmennachweis: '📁', zahlungsmoral: '💳', preisanfrage: '📨', fortschritt: '📐', besetzung: '👥', routine: '✅', bem: '🤝', reservierung: '📦', cockpit: '🎛', loeschen: '🗑', pfand: '🧵', miete: '🏗', buergschaft: '📜', nichtda: '🚪', zeitencheck: '🔍', gewerk: '🤝', fuehrerschein: '🪪', ausweis: '🪪', ersthelfer: '⛑', bauabzug: '🏗', vermietung: '💶', jugendschutz: '🧒', mutterschutz: '🤰', notlicht: '🔦', datenschutz: '🛡', vefk: '⚡', rahmen: '📑', efz: '🩺', dienstwagen: '🚘' };
   const kachel = (titel, wert, sub, warn = false, href = '') => `<${href ? `a href="${href}"` : 'div'} class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</${href ? 'a' : 'div'}>`;
 
   const brauchtAnzahl = aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length;
@@ -3225,6 +3272,16 @@ async function bucheExterneMeldungen(liste) {
       await store.put('mitarbeiter', neu);
       Object.assign(m, neu);
       await spiegleUrlaub(neu);
+    } else if (meld.daten.notlicht) {
+      // Runde 23: Prüfung der Sicherheitsbeleuchtung ins Prüfbuch des Kunden
+      try {
+        const p = meld.projektId ? await store.get('projekte', meld.projektId).catch(() => null) : null;
+        const k = p?.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+        if (!k) throw new Error('Auftrag ohne Kunde.');
+        const neu = notlichtUebernehmen(k, meld.daten.notlicht, { id: meld.id, datum: String(meld.am || new Date().toISOString()).slice(0, 10), von: meld.name || '' });
+        await store.put('kunden', neu);
+        if (meld.daten.notlicht.defekte?.length) toast(`🔦 ${meld.daten.text}`, 'fehler');
+      } catch (err) { toast(`🔦 Notlicht-Prüfung nicht übernommen: ${err.message}`, 'fehler'); }
     } else if (meld.daten.fuehrerschein) {
       const m = ma.find((x) => x.id === meld.mitarbeiterId);
       const neu = fsUebernehmen(m, meld);
@@ -3697,7 +3754,7 @@ async function renderProjekt(id) {
       ${zeitAbschnitt(p, gruppen)}
       ${p.status === 'angenommen' && !p.rechnung ? '<div id="budget-box"></div>' : ''}
       ${p.status === 'angenommen' && !p.rechnung && !mitarbeiterModus ? '<div id="r18-box"></div>' : ''}
-      ${p.status === 'angenommen' && !mitarbeiterModus ? '<div id="r20-box"></div>' : ''}${['angenommen', 'angebot', 'rechnung'].includes(p.status) && !mitarbeiterModus ? '<div id="r21-box"></div>' : ''}${['angenommen', 'berechnet', 'bezahlt', 'rechnung'].includes(p.status) && !mitarbeiterModus ? '<div id="r22-box"></div>' : ''}
+      ${p.status === 'angenommen' && !mitarbeiterModus ? '<div id="r20-box"></div>' : ''}${['angenommen', 'angebot', 'rechnung'].includes(p.status) && !mitarbeiterModus ? '<div id="r21-box"></div>' : ''}${['angenommen', 'berechnet', 'bezahlt', 'rechnung'].includes(p.status) && !mitarbeiterModus ? '<div id="r22-box"></div>' : ''}${p.rahmen?.id && !mitarbeiterModus ? '<div id="r23-box"></div>' : ''}
       ${!p.rechnung && ['entwurf', 'versendet', 'angenommen'].includes(p.status || 'entwurf') && (p.ergebnis?.positionen || []).length ? '<div id="preischeck-box"></div>' : ''}
       ${!p.rechnung && !mitarbeiterModus ? '<div id="r16-box"></div>' : ''}
       ${nachkalkulationAbschnitt(p, projektBelege)}
@@ -3841,6 +3898,7 @@ async function renderProjekt(id) {
   zeichneProjektR20(view.querySelector('#r20-box'), p);
   zeichneProjektR21(view.querySelector('#r21-box'), p);
   zeichneProjektR22(view.querySelector('#r22-box'), p).catch((err) => console.warn('Runde 22:', err.message));
+  zeichneProjektR23(view.querySelector('#r23-box'), p).catch((err) => console.warn('Rahmenvertrag:', err.message));
   zeichnePreisCheck(view.querySelector('#preischeck-box'), p).catch((err) => console.warn('Preis-Check:', err.message));
   zeichneRunde16Projekt(view.querySelector('#r16-box'), p).catch((err) => console.warn('Runde 16:', err.message));
   view.querySelector('#abschlag-ls')?.addEventListener('click', () => {
@@ -17001,7 +17059,13 @@ async function zeichnePlantafel(box) {
   const raster = plantafelWoche({ woche, eintraege, mitarbeiter: ma });
   // Einsätze an Tagen, an denen jemand krank/im Urlaub ist: als Konflikt markieren
   const konflikte = planKonflikte(raster, await mitAkte(ma));
-  const KONFLIKT_NAME = { krank: '🤒 krank – umplanen', urlaub: '🌴 Urlaub – umplanen' };
+  const KONFLIKT_NAME = { krank: '🤒 krank – umplanen', urlaub: '🌴 Urlaub – umplanen', mutterschutz: '🤰 Mutterschutz – umplanen', beschaeftigungsverbot: '⛔ Beschäftigungsverbot – umplanen' };
+  // Runde 23: Jugendarbeitsschutz (unter 18, Berufsschule) und Trupp ohne Elektrofachkraft
+  let r23 = {};
+  try {
+    const ma23 = await alleMitarbeiterR16();
+    r23 = { ...truppPlanKonflikte(eintraege, ma23, raster.tage), ...juPlanKonflikte(raster, ma23) };
+  } catch (err) { console.warn('Runde 23 Plantafel:', err.message); }
   // Qualifikation fehlt/abgelaufen für den Einsatz (Nachweise aus dem Arbeitsschutz)
   let qualis = {};
   try {
@@ -17030,9 +17094,10 @@ async function zeichnePlantafel(box) {
       ${raster.tage.map((t) => `<div class="pt-tag ${t === heute ? 'heute' : ''}" role="columnheader"><b>${WOCHENTAG_KURZ[new Date(`${t}T12:00:00`).getDay()]}</b> ${esc(formatDatum(t).slice(0, 6))}</div>`).join('')}
       ${raster.zeilen.map((z) => `
         <div class="pt-name" role="rowheader">${z.id === OHNE ? '' : `<span class="ma-punkt" style="background:${esc(z.farbe || '#94a3b8')}"></span>`}<span>${esc(nurTermine ? 'Termine' : z.name)}${z.id !== OHNE ? `<small>${z.belegteTage ? `${z.belegteTage} von ${raster.tage.length} Tagen` : 'frei'}</small>` : ''}</span></div>
-        ${z.zellen.map((zelle, i) => `<div class="pt-zelle ${raster.tage[i] === heute ? 'heute' : ''} ${raster.tage[i] < heute ? 'vergangen' : ''} ${konflikte[`${z.id}|${raster.tage[i]}`] || qualis[`${z.id}|${raster.tage[i]}`] ? 'pt-konflikt' : ''}" data-zeile="${esc(z.id)}" data-tag="${raster.tage[i]}" role="gridcell">
+        ${z.zellen.map((zelle, i) => `<div class="pt-zelle ${raster.tage[i] === heute ? 'heute' : ''} ${raster.tage[i] < heute ? 'vergangen' : ''} ${konflikte[`${z.id}|${raster.tage[i]}`] || qualis[`${z.id}|${raster.tage[i]}`] || r23[`${z.id}|${raster.tage[i]}`] ? 'pt-konflikt' : ''}" data-zeile="${esc(z.id)}" data-tag="${raster.tage[i]}" role="gridcell">
           ${konflikte[`${z.id}|${raster.tage[i]}`] ? `<span class="pt-konflikt-marke">${esc(KONFLIKT_NAME[konflikte[`${z.id}|${raster.tage[i]}`]] || '⚠ abwesend – umplanen')}</span>` : ''}
           ${qualis[`${z.id}|${raster.tage[i]}`] ? `<span class="pt-konflikt-marke pt-quali" title="${esc(qualis[`${z.id}|${raster.tage[i]}`].map((l) => `${l.titel}: ${l.status === 'abgelaufen' ? 'abgelaufen' : 'kein Nachweis'}`).join(', '))}">${esc(qualiMarke(qualis[`${z.id}|${raster.tage[i]}`]))}</span>` : ''}
+          ${r23[`${z.id}|${raster.tage[i]}`] ? `<span class="pt-konflikt-marke pt-r23">${esc(r23[`${z.id}|${raster.tage[i]}`])}</span>` : ''}
           ${resRaster[`${z.id}|${raster.tage[i]}`] ? `<span class="pt-res-marke" title="Gerät reserviert">📅 ${esc(resRaster[`${z.id}|${raster.tage[i]}`].join(', '))}</span>` : ''}
           ${zelle.map((e) => eintragHtml(e, raster.tage[i])).join('')}
           ${raster.tage[i] >= heute ? `<button type="button" class="pt-plus" aria-label="Am ${esc(formatDatum(raster.tage[i]))}${z.id === OHNE ? '' : ` für ${esc(z.name)}`} einplanen">＋</button>` : ''}
@@ -17773,13 +17838,17 @@ function azubiSheet(m, eigen) {
       <div class="reihe"><label class="feld"><span>Ausbildungsbeginn</span><input type="date" name="beginn" value="${esc(a.beginn || '')}" required></label>
       <label class="feld"><span>Beruf</span><input name="beruf" maxlength="80" value="${esc(a.beruf || '')}" placeholder="Elektroniker/in Energie- und Gebäudetechnik"></label></div>
       <label class="feld"><span>Ausbilder/in</span><input name="ausbilder" maxlength="80" value="${esc(a.ausbilder || betrieb.inhaber || '')}"></label>
+      <div class="feld"><span>Berufsschultage (zählen als Arbeitszeit)</span><div class="reihe" id="az-schultage" style="flex-wrap:wrap">${['Mo', 'Di', 'Mi', 'Do', 'Fr'].map((t, i) => `<label class="check"><input type="checkbox" name="st_${i + 1}" ${(a.schultage || []).includes(i + 1) ? 'checked' : ''}> ${t}</label>`).join('')}</div></div>
+      <label class="feld"><span>Langer Schultag (mehr als 5 Unterrichtsstunden, unter 18: keine Arbeit danach)</span><select name="langerSchultag"><option value="">keiner</option>${['Mo', 'Di', 'Mi', 'Do', 'Fr'].map((t, i) => `<option value="${i + 1}" ${Number(a.langerSchultag) === i + 1 ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <button class="btn block" type="submit">Speichern</button>
     </form>`);
   s.querySelector('#azf').addEventListener('submit', async (e) => {
     e.preventDefault();
     const d = formularDaten(e.target);
     try {
-      await speichereAkte(m, eigen, { azubi: { aktiv: !!d.aktiv, beginn: d.beginn, beruf: String(d.beruf || '').trim().slice(0, 80), ausbilder: String(d.ausbilder || '').trim().slice(0, 80) } });
+      const schultage = [1, 2, 3, 4, 5].filter((i) => d[`st_${i}`]);
+      const lang = Number(d.langerSchultag) || 0;
+      await speichereAkte(m, eigen, { azubi: { ...(m.azubi || {}), aktiv: !!d.aktiv, beginn: d.beginn, beruf: String(d.beruf || '').trim().slice(0, 80), ausbilder: String(d.ausbilder || '').trim().slice(0, 80), schultage: lang && !schultage.includes(lang) ? [...schultage, lang].sort() : schultage, langerSchultag: lang } });
       schliesseSheet();
       toast('Gespeichert', 'ok');
       route({ scroll: window.scrollY });
@@ -18230,6 +18299,7 @@ async function teamLohn(el, monatRoh) {
       <a class="rund" href="#/team/lohn/${verschiebe(1)}" aria-label="Nächster Monat">›</a>
     </div>
     ${lm.bis >= heute ? '<p class="hinweis-band">Der Monat läuft noch – die Werte sind vorläufig.</p>' : ''}
+    <div id="lohn-dw"></div>
     ${wzOffen.length ? `<p class="hinweis-band" id="lohn-wz">✍️ Wochenzettel nicht bestätigt: ${wzOffen.map((x) => `${esc(x.m.name)} (${x.wochen.map((w) => `KW ${w.kw}${w.status === 'geaendert' ? ' geändert' : ''}`).join(', ')})`).join('; ')}. <a href="#/wochenzettel">Zu den Wochenzetteln</a></p>` : ''}
     ${offen.length ? `<p class="hinweis-band">⚠️ Nicht alle Wochen sind freigegeben: ${offen.map((z) => `${esc(z.name)} (${z.offeneWochen.map((w) => `<a href="#/team/zeiten/${w}">KW ${kalenderwoche(w).kw}</a>`).join(', ')})`).join('; ')}. Bitte erst prüfen und freigeben.</p>` : ''}
     <div class="stack" style="margin-bottom:16px">
@@ -18256,6 +18326,16 @@ async function teamLohn(el, monatRoh) {
       </div>`).join('') : '<div class="leer"><p>Keine Mitarbeiter und keine Zeiten in diesem Monat.</p></div>'}
     ${lm.feiertage.length ? `<p class="mute klein">Feiertage (${esc(BUNDESLAENDER.find(([k]) => k === land)?.[1] || land)}): ${lm.feiertage.map(([d, n]) => `${esc(formatDatum(d))} ${esc(n)}`).join(', ')}.</p>` : ''}
     <p class="mute klein">Soll = Wochenstunden aus der Mitarbeiterakte auf die Arbeitstage verteilt, ohne Feiertage. Urlaub, Krank usw. kommen aus der Akte (Abwesenheiten)${zeitQuelle.eigen ? ' oder' : ' bzw.'} aus Zeiten mit der Tätigkeit „Urlaub“, „Krank“, „Feiertag“, „Schule“. Zuschlagsstunden nach § 3b EStG: Nacht 20–6 Uhr (davon 0–4 Uhr), Sonntag, Feiertag sowie 24.12./31.12. ab 14 Uhr; die Pause wird anteilig abgezogen. Prozentsätze und Abrechnung macht das Lohnbüro.</p>`;
+  // Runde 23: geldwerter Vorteil Dienstwagen gehört in dieselbe Lohnabrechnung
+  try {
+    const [inv23, fahrten23] = await Promise.all([store.list('inventar').catch(() => []), store.list('fahrten').catch(() => [])]);
+    const dw = dwUebersicht(inv23, mitarbeiter, { monat, fahrten: fahrten23 });
+    const box = el.querySelector('#lohn-dw');
+    if (dw.length && box) {
+      box.innerHTML = `<p class="hinweis-band" id="lohn-dw-band">🚘 Geldwerter Vorteil Dienstwagen: ${dw.map((x) => `${esc(x.m.name)} ${esc(formatEuro(x.wert.summe))}`).join(', ')} · <button type="button" class="chip" id="lohn-dw-csv">⬇ CSV</button> <a href="#/dienstwagen" class="klein">Details</a></p>`;
+      box.querySelector('#lohn-dw-csv').addEventListener('click', () => plattform.speichere(new Blob([dwCsv(dw, monat)], { type: 'text/csv;charset=utf-8' }), `Dienstwagen-${monat}.csv`));
+    }
+  } catch (err) { console.warn('Dienstwagen:', err.message); }
   const speichere = (inhalt, name, typ) => plattform.speichere(new Blob([inhalt], { type: typ }), name);
   el.querySelectorAll('[data-lohn]').forEach((b) => b.addEventListener('click', async () => {
     const art = b.dataset.lohn;
@@ -28800,5 +28880,540 @@ async function ausweisSheet(maId) {
     const neu = ausweisSperren(m, { heute, grund: m.austrittsdatum && m.austrittsdatum <= heute ? 'Austritt' : 'gesperrt' });
     await speichereAkte(m, eigen, { ausweis: neu.ausweis });
     schliesseSheet(); toast('Gesperrt', 'ok'); route({ scroll: window.scrollY });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Runde 23: Jugendarbeitsschutz, Mutterschutz, Prüfbuch Sicherheitsbeleuchtung,
+// Datenschutz-Anfragen, VEFK & Bestellungen, Rahmenverträge, Entgeltfortzahlung
+// & U1, Dienstwagen (geldwerter Vorteil). Alles nur Chef und Büro.
+// ---------------------------------------------------------------------------
+
+const r23Datum = (d) => (d ? formatDatum(d) : '–');
+const r23Wahl = (obj, wert) => Object.entries(obj).map(([k, t]) => `<option value="${k}" ${k === wert ? 'selected' : ''}>${esc(typeof t === 'string' ? t : t.titel)}</option>`).join('');
+const r23Pdf = (titel, untertitel, inhalt, hinweis) => pdfSheet({ titel, untertitel, erzeuge: async () => (await import('./pdf.js')).berichtPdf({ betrieb, titel, untertitel, abschnitte: inhalt.abschnitte, texte: inhalt.texte || [], hinweis, dateiname: `${titel.replace(/[^\wäöüÄÖÜß-]+/g, '-')}.pdf` }) });
+
+/* ── Jugendarbeitsschutz ── */
+
+async function renderJugendschutz() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const [mitarbeiter, zeiten] = await Promise.all([alleMitarbeiterR16(), store.list('zeiten').catch(() => [])]);
+  const ue = juUebersicht(mitarbeiter, zeiten, { heute, tage: 28 });
+  const U_TEXT = { ok: '✅ vorhanden', fehlt: '🔴 fehlt', alt: '🔴 älter als 14 Monate', entfaellt: '–', faellig: '🟠 fällig', ueberfaellig: '🔴 überfällig', spaeter: 'später' };
+  view.innerHTML = `${kopf({ zurueck: '#/arbeitsschutz' })}
+    <h1 class="h1">🧒 Jugendarbeitsschutz</h1>
+    <p class="mute">Mitarbeiter unter 18 (aus dem Geburtsdatum in der Akte). Geprüft werden die erfassten Zeiten der letzten 4 Wochen, Berufsschultage aus dem Ausbildungsbogen zählen mit. In der Plantafel erscheinen Einsätze am Wochenende und am langen Schultag als Hinweis.</p>
+    ${ue.length ? '' : '<p class="leer" id="ju-leer">Keine Mitarbeiter unter 18. Das Geburtsdatum steht in der Mitarbeiterakte unter „Daten“.</p>'}
+    <div id="ju-liste">${ue.map((u) => `<div class="karte" data-ju="${esc(u.m.id)}" style="margin-bottom:12px">
+      <div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(u.m.name)} · ${u.alter} Jahre</span><span class="zeile-sub">volljährig am ${r23Datum(u.volljaehrig)}${u.unters.beginn ? ` · Beginn ${r23Datum(u.unters.beginn)}` : ''}</span></span><a class="chip" href="#/team/m/${esc(u.m.id)}">Akte</a></div>
+      <div class="zeile"><span class="zeile-main"><span class="zeile-titel">Erstuntersuchung (§ 32)</span><span class="zeile-sub" data-ju-erst>${U_TEXT[u.unters.erst]}</span></span></div>
+      <div class="zeile"><span class="zeile-main"><span class="zeile-titel">Nachuntersuchung (§ 33)</span><span class="zeile-sub" data-ju-nach>${U_TEXT[u.unters.nach]}${u.unters.nachBis && u.unters.nach !== 'entfaellt' ? ` · ${r23Datum(u.unters.nachAb)} bis ${r23Datum(u.unters.nachBis)}` : ''}</span></span></div>
+      <div class="zeile"><span class="zeile-main"><span class="zeile-titel">Berufsschule</span><span class="zeile-sub">${(() => { const st = schultage(u.m); return st.tage.length ? `${st.tage.map((t) => ['', 'Mo', 'Di', 'Mi', 'Do', 'Fr'][t]).join(', ')}${st.lang ? ` · langer Tag: ${['', 'Mo', 'Di', 'Mi', 'Do', 'Fr'][st.lang]}` : ''}` : 'nicht eingetragen (Akte → Ausbildung)'; })()}</span></span></div>
+      <h4 style="margin:10px 0 4px">Hinweise aus den Zeiten <small>${u.verstoesse.length}</small></h4>
+      <div data-ju-v>${u.verstoesse.length ? u.verstoesse.slice(0, 30).map((v) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(formatDatum(v.datum))} · ${esc(JU_ARTEN[v.art] || v.art)}</span><span class="zeile-sub">${esc(v.text)}</span></span></div>`).join('') : '<p class="mute klein">Keine Auffälligkeiten.</p>'}</div>
+    </div>`).join('')}</div>
+    <p class="mute klein">Untersuchungen trägst du unter Arbeitsschutz → Nachweise ein („Erstuntersuchung JArbSchG“, „Nachuntersuchung JArbSchG“). ${esc(JU_HINWEIS)}</p>`;
+}
+
+/* ── Mutterschutz ── */
+
+async function renderMutterschutz() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const mitarbeiter = (await alleMitarbeiterR16()).filter((m) => !(m.austrittsdatum && m.austrittsdatum < heute));
+  const mit = mitarbeiter.filter((m) => m.mutterschutz?.et).map((m) => ({ m, s: msStatus(m, heute) }));
+  view.innerHTML = `${kopf({ zurueck: '#/arbeitsschutz' })}
+    <h1 class="h1">🤰 Mutterschutz</h1>
+    <p class="mute">Nur in der Mitarbeiterakte im Büro gespeichert – nichts davon erscheint in der Mitarbeiter-App oder bei Kollegen. Schutzfrist und Beschäftigungsverbot sperren die Plantafel.</p>
+    <div class="karte" id="ms-liste">${mit.length ? mit.map(({ m, s }) => `<button type="button" class="zeile" data-ms="${esc(m.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(m.name)} · ${esc(MS_PHASE[s.phase])}</span><span class="zeile-sub">Schutzfrist ${r23Datum(s.frist.von)} – ${r23Datum(s.frist.bis)}${s.offen.length && s.phase !== 'beendet' ? ` · ${s.offen.length} Pflicht${s.offen.length === 1 ? '' : 'en'} offen` : ''}</span></span><span class="marke ${s.phase === 'beendet' ? 'grau' : s.offen.length ? 'warn' : 'ok'}">${s.offen.length && s.phase !== 'beendet' ? 'offen' : 'ok'}</span></button>`).join('') : '<p class="leer">Keine Mitteilung erfasst.</p>'}</div>
+    <div class="reihe" style="margin-top:12px"><label class="feld" style="flex:1"><span>Mitteilung erfassen für</span><select id="ms-wahl"><option value="">Mitarbeiterin wählen …</option>${mitarbeiter.filter((m) => !m.mutterschutz?.et).map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select></label></div>
+    <p class="mute klein">${esc(MS_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-ms]').forEach((b) => b.addEventListener('click', () => mutterschutzSheet(b.dataset.ms)));
+  view.querySelector('#ms-wahl').addEventListener('change', (ev) => { if (ev.target.value) mutterschutzSheet(ev.target.value); });
+}
+
+async function mutterschutzSheet(id) {
+  const { m, eigen } = await ladeMitarbeiter(id);
+  if (!m) return;
+  const ms = m.mutterschutz || {};
+  const heute = heuteIso();
+  const f = ms.et ? schutzfrist(ms) : null;
+  const zeiten = (await store.list('zeiten').catch(() => [])).filter((z) => z.mitarbeiterId === m.id && z.datum >= (ms.gemeldetAm || plusTageIso(heute, -60)));
+  const zv = ms.et ? msZeitenPruefung(zeiten, m) : [];
+  const s = sheet(`<h3>🤰 Mutterschutz · ${esc(m.name)}</h3>
+    ${f ? `<p class="hinweis-band" id="ms-frist">Schutzfrist ${r23Datum(f.von)} bis ${r23Datum(f.bis)} (${f.nachTage} Tage nach der Entbindung)</p>` : ''}
+    ${zv.length ? `<div class="hinweis-band warn" id="ms-zeiten">⚠ ${zv.slice(0, 6).map((v) => `${esc(formatDatum(v.datum))}: ${esc(v.text)}`).join('<br>')}</div>` : ''}
+    <form id="ms-f" class="stack">
+      <input type="hidden" name="formular" value="1">
+      <div class="reihe"><label class="feld"><span>Mitteilung am</span><input type="date" name="gemeldetAm" value="${esc(ms.gemeldetAm || heute)}"></label><label class="feld"><span>Errechneter Entbindungstermin</span><input type="date" name="et" required value="${esc(ms.et || '')}"></label></div>
+      <div class="reihe"><label class="feld"><span>Tatsächliche Entbindung</span><input type="date" name="entbindung" value="${esc(ms.entbindung || '')}"></label><label class="feld"><span>Stillend bis (falls mitgeteilt)</span><input type="date" name="stillendBis" value="${esc(ms.stillendBis || '')}"></label></div>
+      <label class="check"><input type="checkbox" name="verlaengert" ${ms.verlaengert ? 'checked' : ''}> Früh-/Mehrlingsgeburt oder Behinderung des Kindes (12 Wochen nach der Geburt)</label>
+      <label class="feld"><span>Beschäftigungsverbot ab (ärztlich oder betrieblich)</span><input type="date" name="verbotAb" value="${esc(ms.verbotAb || '')}"></label>
+      <h4 style="margin:8px 0 0">Pflichten des Betriebs</h4>
+      ${MS_PFLICHTEN.map((p) => `<label class="check"><input type="checkbox" name="p_${p.id}" ${ms.pflichten?.[p.id] ? 'checked' : ''}> ${esc(p.titel)}${ms.pflichten?.[p.id] ? ` <small class="mute">${r23Datum(ms.pflichten[p.id])}</small>` : ''}</label>`).join('')}
+      <h4 style="margin:8px 0 0">Nicht mehr einsetzen für</h4>
+      ${MS_VERBOTE.map((v) => `<label class="check"><input type="checkbox" name="v_${v.id}" ${(ms.verbote || []).includes(v.id) || (!ms.et && ['spannung', 'absturz', 'heben', 'staub', 'nacht', 'sonntag', 'mehrarbeit', 'allein'].includes(v.id)) ? 'checked' : ''}> ${esc(v.titel)}</label>`).join('')}
+      <label class="feld"><span>Notiz (keine Diagnosen)</span><textarea name="notiz" rows="2" maxlength="500">${esc(ms.notiz || '')}</textarea></label>
+      <button class="btn block" type="submit">Speichern</button>
+      ${ms.et ? '<button class="btn sekundaer block" type="button" id="ms-weg">Mutterschutz-Daten entfernen</button>' : ''}
+      <p class="mute klein">${esc(MS_HINWEIS)}</p>
+    </form>`);
+  s.querySelector('#ms-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const neu = msAusEingabe({ ...formularDaten(ev.target), heute }, ms);
+      await speichereAkte(m, eigen, { mutterschutz: neu, abwesenheiten: msAbwesenheiten(m.abwesenheiten || [], neu) });
+      schliesseSheet(); toast('Gespeichert – Schutzfrist in der Plantafel gesperrt', 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#ms-weg')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Alle Mutterschutz-Daten dieser Mitarbeiterin löschen (z. B. nach Ende der Stillzeit)?', { ja: 'Entfernen', gefahr: true }))) return;
+    await speichereAkte(m, eigen, { mutterschutz: null, abwesenheiten: msAbwesenheiten(m.abwesenheiten || [], null) });
+    schliesseSheet(); toast('Entfernt', 'ok'); route();
+  });
+}
+
+/* ── Prüfbuch Sicherheitsbeleuchtung ── */
+
+async function renderNotlicht() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const kunden = (await store.list('kunden').catch(() => [])).filter((k) => !k._geloescht && !k.anonymisiert);
+  const ue = notlichtUebersicht(kunden, heute);
+  const fz = (x) => (x.nie ? 'noch nie' : x.ueber ? `🔴 seit ${r23Datum(x.faellig)}` : x.tage <= 14 ? `🟠 ${r23Datum(x.faellig)}` : r23Datum(x.faellig));
+  view.innerHTML = `${kopf({ zurueck: '#/anlagen' })}
+    <h1 class="h1">🔦 Prüfbuch Sicherheitsbeleuchtung</h1>
+    <p class="mute">Notlicht- und Rettungszeichenleuchten beim Kunden: Leuchtenliste, monatliche Funktionsprüfung, jährliche Prüfung der Betriebsdauer, Batterietausch. Monteure tragen Prüfungen in der Mitarbeiter-App ein.</p>
+    <div class="karte" id="nl-liste">${ue.length ? ue.map(({ kunde, anlage: a, stand: st }) => `<button type="button" class="zeile" data-nl="${esc(kunde.id)}|${esc(a.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(kundenName(kunde))} · ${esc(a.bezeichnung || 'Sicherheitsbeleuchtung')}</span><span class="zeile-sub">${(a.notlicht.leuchten || []).length} Leuchten · monatlich: ${fz(st.monat)} · jährlich: ${fz(st.jahr)}${st.batterie.tauschAm ? ` · Batterie ${st.batterie.ueber ? '🔴' : st.batterie.bald ? '🟠' : ''} ${r23Datum(st.batterie.tauschAm)}` : ''}${st.offeneMaengel.length ? ` · ${st.offeneMaengel.length} offene Mängel` : ''}</span></span><span class="marke ${st.monat.ueber || st.jahr.ueber || st.offeneMaengel.length ? 'rot' : 'ok'}">${st.monat.ueber || st.jahr.ueber ? 'fällig' : st.offeneMaengel.length ? 'Mangel' : 'ok'}</span></button>`).join('') : '<p class="leer">Noch kein Prüfbuch angelegt.</p>'}</div>
+    <h2 class="h2">Neues Prüfbuch</h2>
+    <form id="nl-neu" class="stack karte" style="padding:12px">
+      <label class="feld"><span>Kunde</span><select name="kundeId" required><option value="">Kunde wählen …</option>${kunden.map((k) => `<option value="${esc(k.id)}">${esc(kundenName(k))}</option>`).join('')}</select></label>
+      <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" maxlength="80" value="Sicherheitsbeleuchtung"></label>
+      <button class="btn block" type="submit">Anlegen</button>
+    </form>
+    <p class="mute klein">${esc(NL_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-nl]').forEach((b) => b.addEventListener('click', () => { const [k, a] = b.dataset.nl.split('|'); notlichtSheet(k, a); }));
+  view.querySelector('#nl-neu').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const k = await store.get('kunden', d.kundeId);
+      if (!k) throw new Error('Bitte einen Kunden wählen.');
+      const vorhanden = (k.anlagen || []).find((a) => a.typ === 'beleuchtung' && !a.notlicht && !a._geloescht);
+      const a = { ...(vorhanden || anlageAusEingabe({ typ: 'beleuchtung', bezeichnung: d.bezeichnung || 'Sicherheitsbeleuchtung', intervall: 12 }, { id: uid() })), notlicht: notlichtAusEingabe({}) };
+      await store.put('kunden', mitAnlage(k, a));
+      notlichtSheet(k.id, a.id);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function notlichtSheet(kundeId, anlageId) {
+  const k = await store.get('kunden', kundeId);
+  const a = (k?.anlagen || []).find((x) => x.id === anlageId);
+  if (!a) return;
+  const heute = heuteIso();
+  const nl = a.notlicht || notlichtAusEingabe({});
+  const st = notlichtStand({ ...a, notlicht: nl }, heute);
+  const speichern = async (neuA) => { const frisch = await store.get('kunden', kundeId); await store.put('kunden', mitAnlage(frisch, neuA)); };
+  const s = sheet(`<h3>🔦 ${esc(a.bezeichnung || 'Sicherheitsbeleuchtung')} · ${esc(kundenName(k))}</h3>
+    <div class="kacheln"><div class="kachel"><span class="kachel-titel">Monatlich fällig</span><b id="nl-monat">${st.monat.nie ? 'jetzt' : r23Datum(st.monat.faellig)}</b></div><div class="kachel"><span class="kachel-titel">Jährlich fällig</span><b id="nl-jahr">${st.jahr.nie ? 'jetzt' : r23Datum(st.jahr.faellig)}</b></div><div class="kachel"><span class="kachel-titel">Batterietausch</span><b>${r23Datum(st.batterie.tauschAm)}</b></div></div>
+    ${st.offeneMaengel.length ? `<div class="karte" id="nl-maengel">${st.offeneMaengel.map((p) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">⚠ ${esc(formatDatum(p.datum))} · ${p.defekte.length ? `Leuchte ${esc(p.defekte.join(', '))}` : ''}${p.zuKurz ? ` Betriebsdauer ${p.dauerMin} statt ${p.sollMin} Min.` : ''}</span><span class="zeile-sub">${esc(p.bemerkung || '')}</span></span><button type="button" class="chip" data-nl-behoben="${esc(p.id)}">behoben</button></div>`).join('')}</div>` : ''}
+    <h4 style="margin:12px 0 4px">Prüfung eintragen</h4>
+    <form id="nl-pf" class="stack">
+      <div class="reihe"><label class="feld"><span>Art</span><select name="art">${r23Wahl(NL_PRUEF, st.jahr.ueber || st.jahr.nie ? 'jahr' : 'monat')}</select></label><label class="feld"><span>Datum</span><input type="date" name="datum" value="${heute}" required></label></div>
+      <div class="reihe"><label class="feld"><span>Defekte Leuchten (Nr.)</span><input name="defekte" placeholder="z. B. 3, 7"></label><label class="feld"><span>Betriebsdauer (Min., jährlich)</span><input name="dauerMin" inputmode="numeric" placeholder="Soll ${nl.dauerH * 60}"></label></div>
+      <label class="feld"><span>Bemerkung</span><input name="bemerkung" maxlength="300"></label>
+      <button class="btn block" type="submit">Prüfung speichern</button>
+    </form>
+    <h4 style="margin:14px 0 4px">Anlage</h4>
+    <form id="nl-af" class="stack">
+      <div class="reihe"><label class="feld"><span>System</span><select name="system">${r23Wahl(NL_SYSTEME, nl.system)}</select></label><label class="feld"><span>Nennbetriebsdauer</span><select name="dauerH">${NL_DAUER.map((h) => `<option value="${h}" ${h === nl.dauerH ? 'selected' : ''}>${h} Std.</option>`).join('')}</select></label></div>
+      <div class="reihe"><label class="feld"><span>Batterie eingebaut</span><input type="date" name="batterieEinbau" value="${esc(nl.batterieEinbau || '')}"></label><label class="feld"><span>Lebensdauer (Jahre)</span><input name="batterieJahre" inputmode="numeric" value="${esc(nl.batterieJahre || 4)}"></label></div>
+      <label class="feld"><span>Standort Zentrale / Unterverteilung</span><input name="standortZentrale" maxlength="80" value="${esc(nl.standortZentrale || '')}"></label>
+      <label class="feld"><span>Leuchten – je Zeile „Nr; Ort; Art“ (Art: rettung, sicherheit, antipanik, arbeitsplatz)</span><textarea name="leuchten" rows="6" id="nl-leuchten">${esc(leuchtenText(nl.leuchten || []))}</textarea></label>
+      <button class="btn sekundaer block" type="submit">Anlage speichern</button>
+    </form>
+    <div class="reihe" style="margin-top:12px;flex-wrap:wrap"><button type="button" class="btn sekundaer" id="nl-pdf" style="flex:1">📄 Prüfbuch (PDF)</button><button type="button" class="btn sekundaer" id="nl-vertrag" style="flex:1">🔁 Wartungsvertrag anbieten</button></div>
+    <p class="mute klein">${esc(NL_HINWEIS)}</p>`);
+  s.querySelector('#nl-pf').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try { await speichern(notlichtPruefung({ ...a, notlicht: nl }, { ...formularDaten(ev.target), id: uid(), von: meinName() })); toast('Prüfung eingetragen', 'ok'); notlichtSheet(kundeId, anlageId); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#nl-af').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const neu = notlichtAusEingabe(d, nl);
+      neu.leuchten = leuchtenAusText(d.leuchten, { idVon: (i) => nl.leuchten?.[i]?.id || uid() });
+      await speichern({ ...a, notlicht: neu });
+      toast(`Gespeichert · ${neu.leuchten.length} Leuchten`, 'ok'); notlichtSheet(kundeId, anlageId);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelectorAll('[data-nl-behoben]').forEach((b) => b.addEventListener('click', async () => { await speichern(notlichtBehoben({ ...a, notlicht: nl }, b.dataset.nlBehoben, { datum: heute, von: meinName() })); notlichtSheet(kundeId, anlageId); }));
+  s.querySelector('#nl-pdf').addEventListener('click', () => r23Pdf(`Prüfbuch Sicherheitsbeleuchtung`, `${kundenName(k)} · Stand ${formatDatum(heute)}`, notlichtPdf(k, { ...a, notlicht: nl }, { heute }), NL_HINWEIS));
+  s.querySelector('#nl-vertrag').addEventListener('click', async () => {
+    schliesseSheet();
+    await vertragSheet(null, await store.list('kunden'), { kundeId, vorgabe: { titel: `Wartung Sicherheitsbeleuchtung ${a.bezeichnung || ''}`.trim().slice(0, 100), positionen: [{ bezeichnung: `Prüfung Sicherheitsbeleuchtung nach DIN EN 50172: 12 Funktionsprüfungen und 1 Prüfung der Nennbetriebsdauer, ${(nl.leuchten || []).length} Leuchten, Prüfbuch`, menge: 1, einheit: 'psch.' }] } });
+  });
+}
+
+/* ── Datenschutz: Auskunft und Löschung je Kunde ── */
+
+async function renderDatenschutz() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const kunden = (await store.list('kunden').catch(() => [])).filter((k) => !k._geloescht);
+  const offen = dsOffen(kunden, heute);
+  const erledigt = kunden.flatMap((k) => (k.dsgvo || []).filter((a) => a.erledigtAm).map((a) => ({ k, a }))).sort((x, y) => y.a.erledigtAm.localeCompare(x.a.erledigtAm)).slice(0, 20);
+  view.innerHTML = `${kopf({ zurueck: '#/loeschfristen' })}
+    <h1 class="h1">🛡 Datenschutz-Anfragen</h1>
+    <p class="mute">Auskunft, Löschung, Widerspruch … je Kunde mit Monatsfrist. Auskunft mit einem Klick als PDF und Datei, Löschung nur, wenn keine Aufbewahrungspflicht entgegensteht – mit Protokoll.</p>
+    <h2 class="h2">Offen <small>${offen.length}</small></h2>
+    <div class="karte" id="ds-offen">${offen.length ? offen.map(({ kunde, anfrage: a, stand: f }) => `<button type="button" class="zeile" data-ds="${esc(kunde.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(DS_ARTEN[a.art] || a.art)} · ${esc(kundenName(kunde))}</span><span class="zeile-sub">Eingang ${r23Datum(a.eingang)} · Frist ${r23Datum(a.frist)}${a.verlaengert ? ' (verlängert)' : ''}</span></span><span class="marke ${f.ueber ? 'rot' : f.bald ? 'warn' : ''}">${f.ueber ? 'überfällig' : `${f.tage} Tage`}</span></button>`).join('') : '<p class="leer">Keine offenen Anfragen.</p>'}</div>
+    <h2 class="h2">Neue Anfrage</h2>
+    <div class="reihe"><label class="feld" style="flex:1"><span>Kunde</span><select id="ds-wahl"><option value="">Kunde wählen …</option>${kunden.filter((k) => !k.anonymisiert).map((k) => `<option value="${esc(k.id)}">${esc(kundenName(k))}</option>`).join('')}</select></label></div>
+    ${erledigt.length ? `<h2 class="h2">Erledigt</h2><div class="karte" id="ds-erledigt">${erledigt.map(({ k, a }) => `<button type="button" class="zeile" data-ds="${esc(k.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(DS_ARTEN[a.art] || a.art)} · ${esc(kundenName(k))}</span><span class="zeile-sub">erledigt ${r23Datum(a.erledigtAm)}${a.erledigtVon ? ` · ${esc(a.erledigtVon)}` : ''}</span></span></button>`).join('')}</div>` : ''}
+    <p class="mute klein">${esc(DS_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-ds]').forEach((b) => b.addEventListener('click', () => datenschutzSheet(b.dataset.ds)));
+  view.querySelector('#ds-wahl').addEventListener('change', (ev) => { if (ev.target.value) datenschutzSheet(ev.target.value); });
+}
+
+async function datenschutzSheet(kundeId) {
+  const heute = heuteIso();
+  const [k, projekte, termine, anfragen, chat] = await Promise.all([store.get('kunden', kundeId), store.list('projekte').catch(() => []), tafel.termine().catch(() => []), store.list('anfragen').catch(() => []), store.list('chat').catch(() => [])]);
+  if (!k) return;
+  const lp = loeschPruefung(k, projekte, heute);
+  const liste = (k.dsgvo || []).slice().sort((x, y) => y.eingang.localeCompare(x.eingang));
+  const s = sheet(`<h3>🛡 Datenschutz · ${esc(kundenName(k))}</h3>
+    <div class="karte" id="ds-anfragen">${liste.length ? liste.map((a) => { const f = dsFrist(a, heute); return `<div class="zeile" data-ds-a="${esc(a.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(DS_ARTEN[a.art] || a.art)} · ${r23Datum(a.eingang)}</span><span class="zeile-sub">${a.erledigtAm ? `✅ erledigt ${r23Datum(a.erledigtAm)}` : `Frist ${r23Datum(a.frist)}${f.ueber ? ' · 🔴 überfällig' : ` · noch ${f.tage} Tage`}`}${a.identGeprueft ? ' · Identität geprüft' : ''}</span></span>${a.erledigtAm ? '' : `<button type="button" class="chip" data-ds-erl="${esc(a.id)}">erledigt</button>${a.verlaengert ? '' : `<button type="button" class="chip" data-ds-verl="${esc(a.id)}">+2 Monate</button>`}`}<button type="button" class="chip" data-ds-text="${esc(a.id)}">✉ Antwort</button></div>`; }).join('') : '<p class="leer">Noch keine Anfrage.</p>'}</div>
+    <h4 style="margin:12px 0 4px">Anfrage erfassen</h4>
+    <form id="ds-f" class="stack">
+      <div class="reihe"><label class="feld"><span>Art</span><select name="art">${r23Wahl(DS_ARTEN, 'auskunft')}</select></label><label class="feld"><span>Eingang</span><input type="date" name="eingang" value="${heute}" required></label></div>
+      <div class="reihe"><label class="feld"><span>Weg</span><select name="weg">${r23Wahl(DS_WEGE, 'mail')}</select></label><label class="check" style="align-self:end"><input type="checkbox" name="identGeprueft"> Identität geprüft</label></div>
+      <label class="feld"><span>Notiz</span><input name="notiz" maxlength="300"></label>
+      <button class="btn block" type="submit">Anfrage speichern</button>
+    </form>
+    <div class="reihe" style="margin-top:12px;flex-wrap:wrap"><button type="button" class="btn sekundaer" id="ds-pdf" style="flex:1">📄 Auskunft (PDF)</button><button type="button" class="btn sekundaer" id="ds-json" style="flex:1">⬇️ Daten als Datei (JSON)</button></div>
+    <p class="hinweis-band ${lp.erlaubt ? '' : 'warn'}" id="ds-loesch">${lp.erlaubt ? '🗑 ' : '🔒 '}${esc(lp.grund)}</p>
+    ${lp.erlaubt ? '<button type="button" class="btn gefahr block" id="ds-anon">Kunde jetzt anonymisieren</button>' : ''}
+    <p class="mute klein">${esc(DS_HINWEIS)}</p>`);
+  const sichern = async (fn) => { const frisch = await store.get('kunden', kundeId); await store.put('kunden', fn(frisch)); datenschutzSheet(kundeId); };
+  s.querySelector('#ds-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try { const a = dsAnfrage(formularDaten(ev.target), { id: uid(), heute }); await sichern((x) => dsSpeichern(x, a)); toast(`Gespeichert – Frist ${formatDatum(a.frist)}`, 'ok'); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  const finde = (id) => (k.dsgvo || []).find((a) => a.id === id);
+  s.querySelectorAll('[data-ds-erl]').forEach((b) => b.addEventListener('click', async () => {
+    const a = finde(b.dataset.dsErl);
+    await sichern((x) => dsSpeichern(x, dsErledigt(a, { am: heute, von: meinName() })));
+    await speichereBetrieb({ loeschprotokoll: loeschProtokoll(betrieb.loeschprotokoll || [], { am: new Date().toISOString(), von: meinName(), art: 'dsgvo', anzahl: 1, text: `${DS_ARTEN[a.art] || a.art} erledigt (Kunde ${k.kundennummer || k.id})` }) });
+  }));
+  s.querySelectorAll('[data-ds-verl]').forEach((b) => b.addEventListener('click', async () => {
+    const grund = window.prompt('Begründung für die Verlängerung (wird dem Kunden mitgeteilt):', 'Umfang und Anzahl der Anfragen');
+    if (!grund) return;
+    try { const a = dsVerlaengern(finde(b.dataset.dsVerl), { grund, heute }); await sichern((x) => dsSpeichern(x, a)); } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  s.querySelectorAll('[data-ds-text]').forEach((b) => b.addEventListener('click', () => {
+    const a = finde(b.dataset.dsText);
+    const text = dsAntwortText(a, k, { betrieb, loesch: lp });
+    if (k.email) window.open(mailtoLink(k.email, `Ihre Datenschutz-Anfrage vom ${formatDatum(a.eingang)}`, text), '_blank');
+    else { navigator.clipboard?.writeText(text).catch(() => {}); toast('Kein E-Mail-Kontakt – Text in die Zwischenablage kopiert', 'info'); }
+  }));
+  const au = () => auskunftDaten(k, { projekte, termine, anfragen, chat, betrieb });
+  s.querySelector('#ds-pdf').addEventListener('click', () => { const x = au(); r23Pdf('Auskunft nach Art. 15 DSGVO', `${x.name} · Stand ${formatDatum(heute)}`, { abschnitte: x.abschnitte, texte: [] }, DS_HINWEIS); });
+  s.querySelector('#ds-json').addEventListener('click', () => plattform.speichere(new Blob([auskunftJson(au())], { type: 'application/json' }), `Datenauskunft-${(k.kundennummer || k.id)}.json`));
+  s.querySelector('#ds-anon')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Kunden jetzt anonymisieren? Name, Anschrift, Kontaktdaten, Anlagen und Notizen werden gelöscht. Das lässt sich nicht rückgängig machen.', { ja: 'Anonymisieren', gefahr: true }))) return;
+    const offene = (k.dsgvo || []).filter((a) => !a.erledigtAm && a.art === 'loeschung');
+    await store.put('kunden', kundeAnonymisieren(k, { am: heute, von: meinName() }));
+    for (const p of projekte.filter((x) => x.kundeId === k.id && !x._geloescht)) await speichereProjekt(projektAnonymisieren(p));
+    await speichereBetrieb({ loeschprotokoll: loeschProtokoll(betrieb.loeschprotokoll || [], { am: new Date().toISOString(), von: meinName(), art: 'kunden', anzahl: 1, text: `1 Kunde anonymisiert (Löschantrag${offene.length ? ` vom ${formatDatum(offene[0].eingang)}` : ''})` }) });
+    schliesseSheet(); toast('Anonymisiert und protokolliert', 'ok'); route();
+  });
+}
+
+/* ── VEFK & Bestellungen ── */
+
+async function renderEfkBestellungen() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const [mitarbeiter, termine, projekte, kunden] = await Promise.all([alleMitarbeiterR16(), tafel.termine().catch(() => []), store.list('projekte').catch(() => []), store.list('kunden').catch(() => [])]);
+  const st = bestellungStand(mitarbeiter, { betrieb, heute });
+  const eintraege = plantafelEintraege({ termine, kiProjekte: projekte, kiKunden: kunden });
+  const tage = [0, 1, 2, 3, 4, 5, 6].map((i) => plusTageIso(heute, i));
+  const trupp = tage.flatMap((t) => truppOhneFachkraft(eintraege, mitarbeiter, t).map((g) => ({ ...g, t })));
+  const ROLLE = { vefk: 'VEFK', efk: 'Elektrofachkraft', efk_ft: 'EFK festgelegte Tätigkeiten', eup: 'Elektrotechnisch unterwiesen', azubi: 'Auszubildende/r', '': '–' };
+  view.innerHTML = `${kopf({ zurueck: '#/arbeitsschutz' })}
+    <h1 class="h1">⚡ VEFK & Bestellungen</h1>
+    <p class="mute">Schriftliche Bestellung mit Unterschrift beider Seiten für VEFK, Elektrofachkraft, EFK für festgelegte Tätigkeiten und elektrotechnisch unterwiesene Person. Die Plantafel warnt, wenn ein Trupp keine Elektrofachkraft hat oder ein Azubi allein eingeteilt ist.</p>
+    ${st.vefkFehlt ? '<p class="hinweis-band warn" id="be-vefk">⚠ Keine verantwortliche Elektrofachkraft bestellt. Trägt die Inhaberin bzw. der Inhaber selbst die Fachverantwortung (Meister), unten ankreuzen.</p>' : ''}
+    <label class="check"><input type="checkbox" id="be-inhaber" ${betrieb.vefkInhaber ? 'checked' : ''}> Inhaber/in trägt die Fachverantwortung selbst (keine VEFK-Bestellung nötig)</label>
+    <h2 class="h2">Rollen im Team</h2>
+    <div class="karte" id="be-rollen">${mitarbeiter.filter((m) => !(m.austrittsdatum && m.austrittsdatum < heute)).map((m) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span><span class="zeile-sub" data-rolle="${esc(m.id)}">${esc(ROLLE[elektroRolle(m, heute)])}</span></span></div>`).join('')}</div>
+    <h2 class="h2">Bestellungen <small>${st.liste.length}</small></h2>
+    <div class="karte" id="be-liste">${st.liste.length ? st.liste.map(({ m, n, gilt, vollstaendig }) => `<button type="button" class="zeile" data-be="${esc(m.id)}|${esc(n.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(m.name)} · ${esc(BE_ARTEN[n.art].titel)}</span><span class="zeile-sub">${r23Datum(n.datum)}${n.bestellung?.bereich ? ` · ${esc(n.bestellung.bereich)}` : ''}${gilt ? '' : ' · abgelaufen'}</span></span><span class="marke ${vollstaendig ? 'ok' : 'warn'}">${vollstaendig ? 'unterschrieben' : 'Unterschrift fehlt'}</span></button>`).join('') : '<p class="leer">Noch keine Bestellung.</p>'}</div>
+    <h2 class="h2">Trupps ohne Elektrofachkraft (7 Tage) <small>${trupp.length}</small></h2>
+    <div class="karte" id="be-trupp">${trupp.length ? trupp.map((g) => `<${g.projektId ? `a href="#/p/${esc(g.projektId)}"` : 'div'} class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(formatDatum(g.t))} · ${esc(g.titel || 'Einsatz')}</span><span class="zeile-sub">${esc(g.namen.join(', '))}</span></span></${g.projektId ? 'a' : 'div'}>`).join('') : `<p class="leer">${truppCheckAktiv(mitarbeiter) ? 'Alle Trupps haben eine Elektrofachkraft.' : 'Check startet, sobald eine Elektrofachkraft (Nachweis oder Bestellung) eingetragen ist.'}</p>`}</div>
+    <h2 class="h2">Neue Bestellung</h2>
+    <form id="be-f" class="stack karte" style="padding:12px">
+      <div class="reihe"><label class="feld"><span>Mitarbeiter</span><select name="mitarbeiterId" required><option value="">wählen …</option>${mitarbeiter.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select></label><label class="feld"><span>Art</span><select name="art">${r23Wahl(BE_ARTEN, 'efk')}</select></label></div>
+      <label class="feld"><span>Verantwortungsbereich</span><input name="bereich" maxlength="200" required placeholder="z. B. gesamter Betrieb / Kundendienst / Baustellen Wohnungsbau"></label>
+      <label class="feld"><span>Festgelegte Tätigkeiten (nur EFK-FT)</span><textarea name="taetigkeiten" rows="2" maxlength="500" placeholder="z. B. Austausch von Leuchtmitteln und Steckdosen gleicher Art"></textarea></label>
+      <label class="feld"><span>Befugnisse (optional)</span><input name="befugnisse" maxlength="300" placeholder="Weisungsbefugnis, Freigabe von Arbeitsmitteln …"></label>
+      <div class="reihe"><label class="feld"><span>Bestellt am</span><input type="date" name="datum" value="${heute}"></label><label class="feld"><span>Gültig bis (optional)</span><input type="date" name="gueltigBis"></label></div>
+      <button class="btn block" type="submit">Bestellung anlegen</button>
+    </form>
+    <p class="mute klein">Ergänzt den Qualifikations-Check aus den Nachweisen (Arbeitsschutz). ${esc(BE_HINWEIS)}</p>`;
+  view.querySelector('#be-inhaber').addEventListener('change', async (ev) => { await speichereBetrieb({ vefkInhaber: ev.target.checked }); route(); });
+  view.querySelectorAll('[data-be]').forEach((b) => b.addEventListener('click', () => { const [mid, nid] = b.dataset.be.split('|'); efkBestellungSheet(mid, nid); }));
+  view.querySelector('#be-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const { m, eigen } = await ladeMitarbeiter(d.mitarbeiterId);
+      if (!m) throw new Error('Bitte einen Mitarbeiter wählen.');
+      const n = bestellungAusEingabe(d, { id: uid(), heute, von: betrieb.inhaber || meinName() });
+      await speichereAkte(m, eigen, { nachweise: [...(m.nachweise || []).filter((x) => x.id !== n.id), n] });
+      toast('Bestellung angelegt – jetzt unterschreiben lassen', 'ok');
+      efkBestellungSheet(m.id, n.id);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function efkBestellungSheet(mid, nid) {
+  const { m, eigen } = await ladeMitarbeiter(mid);
+  const n = (m?.nachweise || []).find((x) => x.id === nid);
+  if (!n) return;
+  const b = n.bestellung || {};
+  const u = (x) => (x ? `✅ ${esc(x.name || '')} · ${esc(formatDatum(String(x.am || '').slice(0, 10)))}` : '— fehlt');
+  const s = sheet(`<h3>⚡ ${esc(BE_ARTEN[n.art].titel)} · ${esc(m.name)}</h3>
+    <div class="karte">
+      <div class="zeile"><span class="zeile-main"><span class="zeile-titel">Bereich</span><span class="zeile-sub">${esc(b.bereich || '')}</span></span></div>
+      ${b.taetigkeiten ? `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">Festgelegte Tätigkeiten</span><span class="zeile-sub">${esc(b.taetigkeiten)}</span></span></div>` : ''}
+      <div class="zeile"><span class="zeile-main"><span class="zeile-titel">Unterschrift Betrieb</span><span class="zeile-sub" id="be-u-betrieb">${u(b.unterschriftBetrieb)}</span></span>${b.unterschriftBetrieb ? '' : '<button type="button" class="chip" data-be-u="betrieb">✍ unterschreiben</button>'}</div>
+      <div class="zeile"><span class="zeile-main"><span class="zeile-titel">Unterschrift ${esc(m.name)}</span><span class="zeile-sub" id="be-u-ma">${u(b.unterschriftMa)}</span></span>${b.unterschriftMa ? '' : '<button type="button" class="chip" data-be-u="ma">✍ unterschreiben</button>'}</div>
+    </div>
+    <div class="reihe" style="margin-top:12px"><button type="button" class="btn sekundaer" id="be-pdf" style="flex:1">📄 Bestellungsurkunde (PDF)</button><button type="button" class="btn sekundaer" id="be-weg">Löschen</button></div>
+    <p class="mute klein">${esc(BE_HINWEIS)}</p>`);
+  s.querySelectorAll('[data-be-u]').forEach((x) => x.addEventListener('click', async () => {
+    const wer = x.dataset.beU;
+    const urk = bestellungUrkunde(n, m, { betrieb });
+    const sig = await unterschreibenLassen({ titel: BE_ARTEN[n.art].titel, text: urk.texte.join('\n').slice(0, 900), name: wer === 'ma' ? m.name : (betrieb.inhaber || ''), ort: betrieb.ort || '' });
+    if (!sig) return;
+    const neu = bestellungUnterschrift(n, wer, sig);
+    await speichereAkte(m, eigen, { nachweise: (m.nachweise || []).map((y) => (y.id === n.id ? neu : y)) });
+    toast('Unterschrift gespeichert', 'ok');
+    efkBestellungSheet(mid, nid);
+  }));
+  s.querySelector('#be-pdf').addEventListener('click', () => r23Pdf(BE_ARTEN[n.art].titel, `${m.name} · ${betrieb.firmenname || ''}`, bestellungUrkunde(n, m, { betrieb }), BE_HINWEIS));
+  s.querySelector('#be-weg').addEventListener('click', async () => {
+    if (!(await bestaetigen('Bestellung löschen?', { ja: 'Löschen', gefahr: true }))) return;
+    await speichereAkte(m, eigen, { nachweise: (m.nachweise || []).filter((y) => y.id !== n.id) });
+    schliesseSheet(); route();
+  });
+}
+
+/* ── Rahmenverträge & Abrufaufträge ── */
+
+async function renderRahmenvertraege() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const [kunden, projekte] = await Promise.all([store.list('kunden').catch(() => []), store.list('projekte').catch(() => [])]);
+  const ue = rahmenUebersicht(kunden.filter((k) => !k._geloescht), projekte.filter((p) => !p._geloescht), heute);
+  view.innerHTML = `${kopf({ zurueck: '#/vertraege' })}
+    <h1 class="h1">📑 Rahmenverträge & Abrufe</h1>
+    <p class="mute">Festpreise und Höchstbetrag je Kunde (z. B. Hausverwaltung, Wohnungsbaugesellschaft). Jeder Abruf wird ein eigener Auftrag mit Abrufnummer; das Restbudget sinkt mit jedem Angebot und jeder Rechnung, ab ${RV_WARN} % gibt es eine Warnung. Monatlich abrechnen geht über die Sammelrechnung beim Kunden.</p>
+    <div class="karte" id="rv-liste">${ue.length ? ue.map(({ kunde, rv, status, verbrauch: v }) => `<button type="button" class="zeile" data-rv="${esc(kunde.id)}|${esc(rv.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(rv.titel)}${rv.nummer ? ` · ${esc(rv.nummer)}` : ''} · ${esc(kundenName(kunde))}</span><span class="zeile-sub">${esc(RV_STATUS[status])}${rv.bis ? ` bis ${r23Datum(rv.bis)}` : ''} · ${v.abrufe.length} Abrufe · ${esc(formatEuro(v.verbraucht))}${rv.budget ? ` von ${esc(formatEuro(rv.budget))} (${v.anteil} %) · Rest ${esc(formatEuro(v.rest))}` : ''}</span></span><span class="marke ${v.ueber ? 'rot' : v.warn ? 'warn' : status === 'aktiv' || status === 'laeuftAb' ? 'ok' : 'grau'}" data-rv-anteil>${rv.budget ? `${v.anteil} %` : esc(RV_STATUS[status])}</span></button>`).join('') : '<p class="leer">Noch kein Rahmenvertrag.</p>'}</div>
+    <div class="reihe" style="margin-top:12px"><label class="feld" style="flex:1"><span>Neuer Rahmenvertrag für</span><select id="rv-wahl"><option value="">Kunde wählen …</option>${kunden.filter((k) => !k._geloescht && !k.anonymisiert).map((k) => `<option value="${esc(k.id)}">${esc(kundenName(k))}</option>`).join('')}</select></label></div>
+    <p class="mute klein">${esc(RV_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-rv]').forEach((b) => b.addEventListener('click', () => { const [k, r] = b.dataset.rv.split('|'); rahmenSheet(k, r); }));
+  view.querySelector('#rv-wahl').addEventListener('change', (ev) => { if (ev.target.value) rahmenSheet(ev.target.value, ''); });
+}
+
+async function rahmenSheet(kundeId, rvId) {
+  const [k, projekte] = await Promise.all([store.get('kunden', kundeId), store.list('projekte').catch(() => [])]);
+  if (!k) return;
+  const rv = (k.rahmenvertraege || []).find((x) => x.id === rvId) || null;
+  const v = rv ? rahmenVerbrauch(rv, projekte) : null;
+  const s = sheet(`<h3>📑 ${rv ? esc(rv.titel) : 'Neuer Rahmenvertrag'} · ${esc(kundenName(k))}</h3>
+    ${v ? `<div class="kacheln"><div class="kachel"><span class="kachel-titel">Verbraucht</span><b id="rv-verbraucht">${esc(formatEuro(v.verbraucht))}</b></div><div class="kachel"><span class="kachel-titel">Rest</span><b id="rv-rest">${rv.budget ? esc(formatEuro(v.rest)) : '–'}</b></div><div class="kachel"><span class="kachel-titel">Abrufe</span><b>${v.abrufe.length}</b></div></div>
+      ${v.ueber ? '<p class="hinweis-band warn">🔴 Höchstbetrag überschritten – vor dem nächsten Abruf mit dem Kunden klären.</p>' : v.warn ? `<p class="hinweis-band warn">🟠 ${v.anteil} % des Höchstbetrags ausgeschöpft.</p>` : ''}
+      <div class="karte" id="rv-abrufe">${v.abrufe.map((x) => `<a class="zeile" href="#/p/${esc(x.p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(x.p.rahmen?.abrufNr || '')} · ${esc(anzeigeTitel(x.p))}</span><span class="zeile-sub">${esc(x.p.rahmen?.besteller || '')}${x.p.rahmen?.abrufDatum ? ` · ${r23Datum(x.p.rahmen.abrufDatum)}` : ''}</span></span><span>${esc(formatEuro(x.netto))}</span></a>`).join('') || '<p class="leer">Noch kein Abruf.</p>'}</div>
+      <h4 style="margin:12px 0 4px">Neuer Abruf</h4>
+      <form id="rv-abruf" class="stack">
+        <div class="reihe"><label class="feld"><span>Abrufnummer${rv.abrufNrPflicht ? ' (Pflicht)' : ''}</span><input name="abrufNr" maxlength="40" placeholder="${esc(naechsteAbrufNr(rv, projekte))}" ${rv.abrufNrPflicht ? 'required' : ''}></label><label class="feld"><span>Besteller/in</span><input name="besteller" maxlength="80" value="${esc(rv.ansprechpartner || '')}"></label></div>
+        <label class="feld"><span>Einsatzort / Wohnung</span><input name="ort" maxlength="120" placeholder="z. B. Hauptstr. 5, 2. OG links"></label>
+        <label class="feld"><span>Was ist zu tun?</span><input name="titel" maxlength="120" required placeholder="z. B. Steckdose Küche defekt"></label>
+        <button class="btn block" type="submit">Abrufauftrag anlegen</button>
+      </form>` : ''}
+    <h4 style="margin:12px 0 4px">${rv ? 'Vertrag bearbeiten' : 'Vertragsdaten'}</h4>
+    <form id="rv-f" class="stack">
+      <div class="reihe"><label class="feld"><span>Titel</span><input name="titel" required maxlength="100" value="${esc(rv?.titel || 'Rahmenvertrag Instandhaltung')}"></label><label class="feld"><span>Vertragsnummer</span><input name="nummer" maxlength="40" value="${esc(rv?.nummer || '')}"></label></div>
+      <div class="reihe"><label class="feld"><span>Von</span><input type="date" name="von" value="${esc(rv?.von || '')}"></label><label class="feld"><span>Bis</span><input type="date" name="bis" value="${esc(rv?.bis || '')}"></label></div>
+      <div class="reihe"><label class="feld"><span>Höchstbetrag netto (€)</span><input name="budget" inputmode="decimal" value="${esc(rv?.budget || '')}"></label><label class="feld"><span>Stundensatz netto (€)</span><input name="stundensatz" inputmode="decimal" value="${esc(rv?.stundensatz || '')}"></label><label class="feld"><span>Anfahrt pauschal (€)</span><input name="anfahrt" inputmode="decimal" value="${esc(rv?.anfahrt || '')}"></label></div>
+      <label class="feld"><span>Festpreise – je Zeile „Bezeichnung; Einheit; Preis netto“</span><textarea name="preise" rows="5" id="rv-preise">${esc(preiseText(rv?.preise || []))}</textarea></label>
+      <label class="feld"><span>Ansprechpartner/in beim Kunden</span><input name="ansprechpartner" maxlength="80" value="${esc(rv?.ansprechpartner || '')}"></label>
+      <label class="check"><input type="checkbox" name="abrufNrPflicht" ${rv?.abrufNrPflicht ? 'checked' : ''}> Abrufnummer des Kunden ist Pflicht (steht auf der Rechnung)</label>
+      <label class="check"><input type="checkbox" name="monatsrechnung" ${rv?.monatsrechnung ? 'checked' : ''}> Abrufe monatlich gesammelt abrechnen</label>
+      <label class="check"><input type="checkbox" name="aktiv" ${rv?.aktiv === false ? '' : 'checked'}> aktiv</label>
+      <button class="btn block" type="submit">Speichern</button>
+    </form>
+    <p class="mute klein">${esc(RV_HINWEIS)}</p>`);
+  s.querySelector('#rv-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const neu = rahmenAusEingabe(formularDaten(ev.target), { id: rv?.id || uid(), alt: rv || {} });
+      await store.put('kunden', rahmenSpeichern(await store.get('kunden', kundeId), neu));
+      toast('Gespeichert', 'ok'); rahmenSheet(kundeId, neu.id); if (location.hash === '#/rahmenvertraege') route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#rv-abruf')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      const f = abrufFelder(rv, k, { abrufNr: d.abrufNr || naechsteAbrufNr(rv, projekte), besteller: d.besteller, ort: d.ort, heute: heuteIso(), projekte });
+      const id = uid();
+      const titel = `${f.rahmen.abrufNr}: ${String(d.titel || '').trim()}`.slice(0, 120);
+      await speichereProjekt({ ...neuesProjekt({ id, beschreibung: titel, ort: f.ort }), titel, kundeId: k.id, status: 'angenommen', rahmen: f.rahmen, referenz: f.referenz, ergebnis: { betreff: titel, einleitung: `Abruf ${f.rahmen.abrufNr} aus ${rv.titel}${rv.nummer ? ` (${rv.nummer})` : ''}${f.rahmen.besteller ? `, beauftragt von ${f.rahmen.besteller}` : ''}.`, positionen: [] } });
+      schliesseSheet(); toast('Abrufauftrag angelegt – Positionen aus dem Rahmenvertrag im Auftrag hinzufügen', 'ok'); geheZu(`#/p/${id}`);
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+async function zeichneProjektR23(box, p) {
+  if (!box || mitarbeiterModus || !p.rahmen?.id) return;
+  const k = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const rv = (k?.rahmenvertraege || []).find((x) => x.id === p.rahmen.id);
+  if (!rv) return;
+  const projekte = await store.list('projekte').catch(() => []);
+  const v = rahmenVerbrauch(rv, projekte);
+  const pos = [...(p.rechnung?.positionen || p.ergebnis?.positionen || [])];
+  const abw = preisAbweichungen(rv, pos);
+  box.innerHTML = `<div class="karte" id="rv-box" style="margin-bottom:12px;padding:10px">
+    <div class="zeile"><span class="zeile-main"><span class="zeile-titel">📑 Abruf ${esc(p.rahmen.abrufNr || '')} · ${esc(rv.titel)}</span><span class="zeile-sub">${rv.budget ? `${v.anteil} % verbraucht · Rest ${esc(formatEuro(v.rest))}` : `${v.abrufe.length} Abrufe`}${abw.length ? ` · ⚠ ${abw.length} Preis${abw.length === 1 ? '' : 'e'} weicht vom Rahmenvertrag ab` : ''}</span></span><button type="button" class="chip" id="rv-oeffnen">Vertrag</button></div>
+    ${p.status !== 'bezahlt' ? `<div class="reihe" style="flex-wrap:wrap;gap:6px;margin-top:6px">
+      <select id="rv-pos" style="flex:1;min-width:180px"><option value="">Position aus dem Rahmenvertrag …</option>${rv.stundensatz ? `<option value="_stunde">Arbeitsstunde · ${esc(formatEuro(rv.stundensatz))}</option>` : ''}${rv.anfahrt ? `<option value="_anfahrt">Anfahrt · ${esc(formatEuro(rv.anfahrt))}</option>` : ''}${rv.preise.map((x) => `<option value="${esc(x.id)}">${esc(x.bezeichnung)} · ${esc(formatEuro(x.preis))}/${esc(x.einheit)}</option>`).join('')}</select>
+      <input id="rv-menge" inputmode="decimal" value="1" style="width:70px" aria-label="Menge">
+      <button type="button" class="btn sekundaer" id="rv-add">＋ übernehmen</button></div>` : ''}
+  </div>`;
+  box.querySelector('#rv-oeffnen').addEventListener('click', () => rahmenSheet(k.id, rv.id));
+  box.querySelector('#rv-add')?.addEventListener('click', async () => {
+    const wahl = box.querySelector('#rv-pos').value;
+    if (!wahl) { toast('Bitte eine Position wählen.'); return; }
+    try {
+      const frisch = await store.get('projekte', p.id);
+      const neu = rahmenPosition(rv, wahl, { id: uid(), menge: box.querySelector('#rv-menge').value });
+      const feld = frisch.rechnung && !frisch.rechnung.nummer ? 'rechnung' : 'ergebnis';
+      const ziel = { ...(frisch[feld] || {}), positionen: [...(frisch[feld]?.positionen || []), neu] };
+      await speichereProjekt({ ...frisch, [feld]: ziel });
+      toast(`Übernommen: ${neu.bezeichnung}`, 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/* ── Entgeltfortzahlung & U1 ── */
+
+async function renderEfz() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const mitarbeiter = await alleMitarbeiterR16();
+  const satz = Number(betrieb.u1Satz) || U1_SATZ_STANDARD;
+  const ue = efzUebersicht(mitarbeiter, { heute, monate: 18, satz, land: betrieb.bundesland || 'NW' });
+  const auf = efzAufgaben(ue, { heute, u1: betrieb.u1 !== false });
+  const besch = u1Beschaeftigte(mitarbeiter, heute);
+  const summe = ue.flatMap((x) => x.faelle).filter((f) => !f.u1?.erstattetAm).reduce((n, f) => n + f.erst.erstattung, 0);
+  view.innerHTML = `${kopf({ zurueck: '#/fehlzeiten' })}
+    <h1 class="h1">🩺 Entgeltfortzahlung & U1</h1>
+    <p class="mute">Aus den Krankmeldungen der Akte: 6-Wochen-Anspruch je Krankheit (auch über mehrere Krankmeldungen derselben Ursache), Wartezeit in den ersten 4 Wochen, Beginn des Krankengelds und die voraussichtliche U1-Erstattung. Die Fehlzeiten-Auswertung zeigt weiterhin den einfachen 6-Wochen-Hinweis; hier wird gerechnet.</p>
+    <div class="kacheln">
+      <div class="kachel"><span class="kachel-titel">Beschäftigte (U1-Zählung)</span><b id="efz-besch">${String(besch).replace('.', ',')}</b></div>
+      <div class="kachel"><span class="kachel-titel">Erstattungssatz</span><b>${satz} %</b></div>
+      <div class="kachel"><span class="kachel-titel">Noch zu erstatten (vorauss.)</span><b id="efz-summe">${esc(formatEuro(summe))}</b></div>
+    </div>
+    ${besch > U1_GRENZE ? `<p class="hinweis-band warn">Mehr als ${U1_GRENZE} Beschäftigte – der Betrieb nimmt in der Regel nicht am U1-Verfahren teil.</p>` : ''}
+    ${auf.map((a) => `<p class="hinweis-band warn">${esc(a.text)}</p>`).join('')}
+    <div class="reihe"><label class="feld"><span>U1-Erstattungssatz der Krankenkasse</span><select id="efz-satz">${[40, 50, 60, 65, 70, 75, 80].map((n) => `<option ${n === satz ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+    <div id="efz-liste">${ue.length ? ue.map(({ m, faelle }) => `<div class="karte" style="margin-bottom:12px"><div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}</span><span class="zeile-sub">${m.lohn ? `${esc(formatEuro(entgeltJeTag(m)))} je Arbeitstag` : 'kein Lohn in der Akte – Erstattung nicht berechenbar'}</span></span></div>
+      ${faelle.slice().reverse().map((f) => `<button type="button" class="zeile" data-efz="${esc(m.id)}|${esc(f.key)}"><span class="zeile-main"><span class="zeile-titel">${r23Datum(f.von)} – ${r23Datum(f.bis)} · ${f.kalendertage} Tage${f.gruppe !== f.key ? ' · Fortsetzung' : ''}</span><span class="zeile-sub">${f.wartezeit ? 'Wartezeit · ' : ''}EFZ ${f.efzTage} Tage${f.efzBis ? ` bis ${r23Datum(f.efzBis)}` : ''}${f.krankengeldAb ? ` · Krankengeld ab ${r23Datum(f.krankengeldAb)}` : ''} · U1 ${esc(formatEuro(f.erst.erstattung))}${f.u1?.erstattetAm ? ' ✅ erstattet' : f.u1?.beantragtAm ? ' · beantragt' : ''}</span></span>${f.endeBald ? '<span class="marke warn">endet bald</span>' : ''}</button>`).join('')}</div>`).join('') : '<p class="leer">Keine Krankmeldungen in den letzten 18 Monaten.</p>'}</div>
+    <p class="mute klein">Den Antrag stellst du über das Lohnprogramm bzw. das Lohnbüro (elektronisch, Erstattungsantrag U1). ${esc(EFZ_HINWEIS)}</p>`;
+  view.querySelector('#efz-satz').addEventListener('change', async (ev) => { await speichereBetrieb({ u1Satz: Number(ev.target.value) }); route(); });
+  view.querySelectorAll('[data-efz]').forEach((b) => b.addEventListener('click', () => { const [mid, key] = b.dataset.efz.split('|'); efzSheet(mid, key); }));
+}
+
+async function efzSheet(mid, key) {
+  const { m, eigen } = await ladeMitarbeiter(mid);
+  if (!m) return;
+  const faelle = efzFaelle(m, { heute: heuteIso() });
+  const f = faelle.find((x) => x.key === key);
+  if (!f) return;
+  const frueher = faelle.filter((x) => x.von < f.von);
+  const u1 = m.efz?.u1?.[key] || {};
+  const s = sheet(`<h3>🩺 ${esc(m.name)} · ${r23Datum(f.von)} – ${r23Datum(f.bis)}</h3>
+    <form id="efz-f" class="stack">
+      <label class="feld"><span>Gleiche Ursache wie (Fortsetzungserkrankung, laut Krankenkasse)</span><select name="gruppe"><option value="">eigene Krankheit</option>${frueher.map((x) => `<option value="${esc(x.gruppe)}" ${m.efz?.gruppen?.[key] === x.gruppe ? 'selected' : ''}>${r23Datum(x.von)} – ${r23Datum(x.bis)}</option>`).join('')}</select></label>
+      <div class="reihe"><label class="feld"><span>U1 beantragt am</span><input type="date" name="beantragtAm" value="${esc(u1.beantragtAm || '')}"></label><label class="feld"><span>Erstattet am</span><input type="date" name="erstattetAm" value="${esc(u1.erstattetAm || '')}"></label></div>
+      <label class="feld"><span>Erstatteter Betrag (€)</span><input name="betrag" inputmode="decimal" value="${esc(u1.betrag ?? '')}"></label>
+      <button class="btn block" type="submit">Speichern</button>
+      <p class="mute klein">Keine Diagnosen eintragen. Ob es dieselbe Krankheit ist, teilt die Krankenkasse auf Anfrage mit (Vorerkrankungsanfrage). ${esc(EFZ_HINWEIS)}</p>
+    </form>`);
+  s.querySelector('#efz-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    const betrag = Number(String(d.betrag || '').replace(',', '.')) || 0;
+    const efz = efzSetzen(m.efz || {}, key, { gruppe: d.gruppe || '', u1: d.beantragtAm || d.erstattetAm || betrag ? { beantragtAm: d.beantragtAm || '', erstattetAm: d.erstattetAm || '', betrag } : null });
+    await speichereAkte(m, eigen, { efz });
+    schliesseSheet(); toast('Gespeichert', 'ok'); route({ scroll: window.scrollY });
+  });
+}
+
+/* ── Dienstwagen: geldwerter Vorteil ── */
+
+let dwMonatWahl = '';
+async function renderDienstwagen() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const monat = dwMonatWahl || heute.slice(0, 7);
+  const [inventar, mitarbeiter, fahrten] = await Promise.all([store.list('inventar').catch(() => []), alleMitarbeiterR16(), store.list('fahrten').catch(() => [])]);
+  const fz = inventar.filter((x) => x.art === 'fahrzeug' && !x._geloescht && !x.ausgemustert);
+  const ue = dwUebersicht(inventar, mitarbeiter, { monat, fahrten });
+  const auf = dwAufgaben(inventar, fahrten, { heute });
+  const monate = [0, 1, 2, 3, 4, 5].map((i) => { const [j, mm] = heute.slice(0, 7).split('-').map(Number); const d = new Date(Date.UTC(j, mm - 1 - i, 1)); return d.toISOString().slice(0, 7); });
+  view.innerHTML = `${kopf({ zurueck: '#/fahrtenbuch' })}
+    <h1 class="h1">🚘 Dienstwagen · geldwerter Vorteil</h1>
+    <p class="mute">Private Nutzung von Firmenwagen je Mitarbeiter und Monat: 1-%-Regel (0,5 % Plug-in-Hybrid, 0,25 % Elektro) plus Arbeitsweg, abzüglich Nutzungsentgelt – oder Fahrtenbuch-Methode mit den tatsächlichen Kosten. Ergebnis als CSV fürs Lohnbüro.</p>
+    <div class="reihe"><label class="feld"><span>Monat</span><select id="dw-monat">${monate.map((x) => `<option ${x === monat ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
+    ${auf.map((a) => `<p class="hinweis-band warn">${esc(a.text)}</p>`).join('')}
+    <div class="karte" id="dw-liste">${ue.length ? ue.map(({ fz: f, m, wert }) => `<button type="button" class="zeile" data-dw="${esc(f.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(m.name)} · ${esc(f.name)}${f.kennzeichen ? ` (${esc(f.kennzeichen)})` : ''}</span><span class="zeile-sub">${wert.zeilen.map(([t, b]) => `${esc(t)}: ${esc(formatEuro(b))}`).join(' · ')}</span></span><b data-dw-summe>${esc(formatEuro(wert.summe))}</b></button>`).join('') : '<p class="leer">Kein Fahrzeug mit privater Nutzung in diesem Monat.</p>'}</div>
+    <div class="reihe" style="margin-top:12px"><button type="button" class="btn sekundaer" id="dw-csv" ${ue.length ? '' : 'disabled'}>⬇️ CSV fürs Lohnbüro</button></div>
+    <h2 class="h2">Fahrzeuge</h2>
+    <div class="karte" id="dw-fz">${fz.length ? fz.map((f) => `<button type="button" class="zeile" data-dw="${esc(f.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(f.name)}${f.kennzeichen ? ` · ${esc(f.kennzeichen)}` : ''}</span><span class="zeile-sub">${f.dienstwagen ? `privat: ${esc(mitarbeiter.find((m) => m.id === f.dienstwagen.mitarbeiterId)?.name || '?')} · ${esc(DW_METHODEN[f.dienstwagen.methode])}` : 'keine private Nutzung'}</span></span></button>`).join('') : '<p class="leer">Keine Fahrzeuge im Inventar.</p>'}</div>
+    <p class="mute klein">Das Fahrtenbuch bleibt die Alternative zur 1-%-Regel; Fahrten zur Arbeit für die Einzelbewertung kommen aus dem Fahrtenbuch (Art „Arbeitsweg“). ${esc(DW_HINWEIS)}</p>`;
+  view.querySelector('#dw-monat').addEventListener('change', (ev) => { dwMonatWahl = ev.target.value; route(); });
+  view.querySelectorAll('[data-dw]').forEach((b) => b.addEventListener('click', () => dienstwagenSheet(inventar.find((x) => x.id === b.dataset.dw), mitarbeiter)));
+  view.querySelector('#dw-csv').addEventListener('click', () => plattform.speichere(new Blob([dwCsv(ue, monat)], { type: 'text/csv;charset=utf-8' }), `Dienstwagen-${monat}.csv`));
+}
+
+function dienstwagenSheet(fz, mitarbeiter) {
+  if (!fz) return;
+  const dw = fz.dienstwagen || {};
+  const s = sheet(`<h3>🚘 ${esc(fz.name)}</h3>
+    <form id="dw-f" class="stack">
+      <label class="feld"><span>Privat genutzt von</span><select name="mitarbeiterId"><option value="">niemand (keine private Nutzung)</option>${mitarbeiter.map((m) => `<option value="${esc(m.id)}" ${m.id === dw.mitarbeiterId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+      <div class="reihe"><label class="feld"><span>Methode</span><select name="methode">${r23Wahl(DW_METHODEN, dw.methode || 'pauschal')}</select></label><label class="feld"><span>Antrieb</span><select name="antrieb">${r23Wahl(DW_ANTRIEBE, dw.antrieb || 'verbrenner')}</select></label></div>
+      <div class="reihe"><label class="feld"><span>Bruttolistenpreis inkl. Sonderausstattung (€)</span><input name="listenpreis" inputmode="decimal" value="${esc(dw.listenpreis || '')}"></label><label class="feld"><span>Angeschafft am</span><input type="date" name="anschaffung" value="${esc(dw.anschaffung || '')}"></label></div>
+      <div class="reihe"><label class="feld"><span>Arbeitsweg</span><select name="weg">${r23Wahl(DW_WEG, dw.weg || 'monat')}</select></label><label class="feld"><span>Entfernung Wohnung – Betrieb (km)</span><input name="entfernungKm" inputmode="numeric" value="${esc(dw.entfernungKm || '')}"></label></div>
+      <div class="reihe"><label class="feld"><span>Nutzungsentgelt des Mitarbeiters je Monat (€)</span><input name="zuzahlung" inputmode="decimal" value="${esc(dw.zuzahlung || '')}"></label><label class="feld"><span>Gesamtkosten im Jahr (nur Fahrtenbuch, €)</span><input name="kostenJahr" inputmode="decimal" value="${esc(dw.kostenJahr || '')}"></label></div>
+      <div class="reihe"><label class="feld"><span>Ab</span><input type="date" name="ab" value="${esc(dw.ab || '')}"></label><label class="feld"><span>Bis</span><input type="date" name="bis" value="${esc(dw.bis || '')}"></label></div>
+      <button class="btn block" type="submit">Speichern</button>
+      <p class="mute klein">${esc(DW_HINWEIS)}</p>
+    </form>`);
+  s.querySelector('#dw-f').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    try {
+      await inventarAendern(fz.id, (x) => { const neu = { ...x }; if (d.mitarbeiterId) neu.dienstwagen = dwAusEingabe(d, x.dienstwagen || {}); else delete neu.dienstwagen; return neu; });
+      schliesseSheet(); toast('Gespeichert', 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
   });
 }
