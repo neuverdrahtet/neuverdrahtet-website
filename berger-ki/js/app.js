@@ -11,6 +11,7 @@ import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
 import { ibanGueltig, qrMatrix } from './girocode.js';
 import { schluesselGruppen } from './zweifaktor.js';
 import { ki, kiServerBasis, setzeKiProtokoll } from './ki.js';
+import { K_HINWEIS, K_GRUNDLAGEN, K_PARTEIEN, K_ZUGANG, K_STATUS, K_FELDNAMEN, MAT_STATUS, materialZeile, materialAusProjekt, materialSummen, kuendigungAnlegen, kuendigungAendern, kuendigungsStand, abrechnungsVorschlag, chronologie, uebergabeprotokoll, fehlendeAngaben, exportPaket, BEH_URSACHEN, behinderung, behinderungSummen } from './kuendigung.js';
 import { CC_HINWEIS, CC_ARTEN, kennzahlen as ccKennzahlen, SIM_FRAGEN, simuliere, VW_ARTEN, verlustWarnungen, fertigstellungsPrognose } from './chefcockpit.js';
 import { PREIS_HERKUNFT, preisHerkunft, herkunftUebersicht, herkunftText, schaetzungenBestaetigen, FREIGABE_AKTIONEN, KI_AKTIONEN, protokollEintrag, protokollAbgelaufen, protokollAuswertung, bueroPruefung, PRUEF_ARTEN } from './kiassistent.js';
 import { SAMMLUNG as FEST_SAMMLUNG, ART_NAME as FEST_ART, journalPruefen, eintragFuer as festEintrag } from './festschreibung.js';
@@ -157,7 +158,7 @@ import { abFaellig, nachtraegeOhneAb, abVermerk, abZuSenden, abGesendet, abMail,
 import { INVENTAR_ARTEN, LAGER_EINHEITEN, inventarAusEingabe, lagerBuchung, entnahmeAlsEinkauf, rueckgabeAlsGutschrift, werkzeugUmsetzen, pruefungErledigt, inventarFaellig, inventarUebersicht, inventarSuche, lagerCsv, KOSTEN_ARTEN, fahrzeugKosten, fahrzeugKostenLoeschen, fahrzeugKostenUebersicht, bestandOrte, umbuchen, fahrzeugSollSetzen, auffuellListe, fahrzeugMaterial } from './inventar.js';
 import { FAHRT_ARTEN, FAHRT_ART_NAME, FELD_NAME, zeitpunkt, HINWEIS_SCHWER, fahrt, aendereFahrt, storniereFahrt, fahrtenVon, naechsterKmStand, pruefeFahrten, fahrtenSummen, fahrtenJahre, fahrtVorschlaege, fahrtenCsv, kmZahl } from './fahrtenbuch.js';
 import { ANFRAGE_QUELLEN, offeneAnfragen, kundeZuAnfrage, kundeAusAnfrage, anfrageTermin, beschreibungAusAnfrage } from './anfragen.js';
-import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON } from './ui.js';
+import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON, datei } from './ui.js';
 import { plattform } from './plattform.js';
 import { tafelTermin, mitarbeiterDatensatz, freieFarbe, MA_FARBEN, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, wartungenZuBerechnen, wartungPositionen, plusTageIso, zeitDatensatz, laufMinuten, zeitenFuerStundennachweis, einladungsCode, normalisiereCode, codeAnzeige, EINLADUNG_TAGE, nettoMinuten, BUNDESLAENDER, mitarbeiterAkte, abwesenheit, urlaubskonto, monatsStunden, VERTRAGSARTEN, LOHNARTEN, ABWESENHEITEN } from './team.js';
 import { KASSE_ARTEN, STUECKELUNG, kassenBuchung, stornoBuchung, kassensturz, kassenVerlauf, kassenBestand, kassenMonat, kassenCsv, negativeTage, abgeschlossenBis, stornierteIds, zaehlSumme } from './kassenbuch.js';
@@ -414,7 +415,7 @@ const ROUTE_RECHT = {
   auswertung: 'auswertungen', liquiditaet: 'auswertungen', bwa: 'auswertungen', produktiv: 'auswertungen', wochenbericht: 'auswertungen', abcanalyse: 'auswertungen', jahresrueckblick: 'auswertungen', fahrzeugkosten: 'auswertungen', vertragsrendite: 'auswertungen',
   bestellungen: 'einkauf', grosshandel: 'einkauf', lieferantenbewertung: 'einkauf', bonus: 'einkauf', retouren: 'einkauf', bausteinpreise: 'einkauf',
   firma: 'einstellungen', felder: 'einstellungen', texte: 'einstellungen', automatik: 'einstellungen', csvimport: 'einstellungen', import: 'einstellungen', kalender: 'einstellungen',
-  kiassistent: 'ki', chefcockpit: 'auswertungen',
+  kiassistent: 'ki', chefcockpit: 'auswertungen', kuendigung: 'rechnungen',
   stundensatz: 'kalkulation', bausteine: 'kalkulation', vorlagen: 'kalkulation', preisblatt: 'kalkulation',
   inventar: 'lager',
 };
@@ -571,6 +572,7 @@ function route({ scroll = 0 } = {}) {
     stundensatz: [renderStundensatz, ''],
     spannungsfall: [renderSpannungsfall, ''],
     pv: [() => renderPv(teile[1]), ''],
+    kuendigung: [() => renderKuendigung(teile[1]), ''],
     leitungsbedarf: [() => renderLeitungsbedarf(teile[1]), ''],
     verteilerplan: [() => renderVerteilerplan(teile[1]), ''],
     leistungsbilanz: [() => renderLeistungsbilanz(teile[1]), ''],
@@ -3888,7 +3890,7 @@ async function renderProjekt(id) {
             <button type="button" class="pos ${VARIANTEN[ps.variante] ? 'pos-variante' : ''}" data-i="${index}">
               <span class="pos-kopf"><span>${esc(ps.bezeichnung)}</span><span>${VARIANTEN[ps.variante] ? `(${esc(formatEuro(variantenBetrag(ps)))})` : esc(formatEuro(positionsBetrag(ps)))} <span class="pos-stift" aria-hidden="true">✎</span></span></span>
               ${VARIANTEN[ps.variante] ? `<span class="pos-variante-text">${esc(variantenText(pos, ps))}</span>` : ''}
-              <span class="pos-sub">${ps.aufmass?.length ? '📏 ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${rabattVon(ps) ? ` − ${esc(formatMenge(rabattVon(ps)))} % Rabatt` : ''}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${g.id !== 'arbeit' && Number(ps.einzelpreis) > 0 ? (() => { const h = preisHerkunft(ps); return ` · <span class="ph ph-${h.art}" title="${esc(h.label)}${h.hinweis ? `: ${esc(h.hinweis)}` : ''}">${h.zeichen} ${esc(h.schaetzung ? `KI-Schätzung${h.hinweis ? ` (${h.hinweis})` : ''}` : h.hinweis && h.art !== 'manuell' ? h.hinweis : h.label)}</span>`; })() : ''}</span>
+              <span class="pos-sub">${ps.aufmass?.length ? '📏 ' : ''}${esc(formatMenge(ps.menge))} ${esc(ps.einheit)} × ${esc(formatEuro(ps.einzelpreis))}${rabattVon(ps) ? ` − ${esc(formatMenge(rabattVon(ps)))} % Rabatt` : ''}${ps.gewerk ? ` · ${esc(ps.gewerk)}` : ''}${ps.beistellung ? ' · <span class="ph ph-bs">🤝 Beistellung Kunde</span>' : ''}${g.id !== 'arbeit' && Number(ps.einzelpreis) > 0 ? (() => { const h = preisHerkunft(ps); return ` · <span class="ph ph-${h.art}" title="${esc(h.label)}${h.hinweis ? `: ${esc(h.hinweis)}` : ''}">${h.zeichen} ${esc(h.schaetzung ? `KI-Schätzung${h.hinweis ? ` (${h.hinweis})` : ''}` : h.hinweis && h.art !== 'manuell' ? h.hinweis : h.label)}</span>`; })() : ''}</span>
               ${ps.beschreibung ? `<span class="pos-sub">${esc(ps.beschreibung)}</span>` : ''}
               ${ps.annahme ? `<span class="pos-annahme">${g.id === 'arbeit' ? 'Herleitung' : 'Annahme'}: ${esc(ps.annahme)}</span>` : ''}
             </button>`).join('')}
@@ -8499,6 +8501,7 @@ function vobAbschnitt(p) {
       <button type="button" class="chip" data-vob-neu="mehrkosten">＋ Mehrkostenanzeige</button>
     </div>
     ${liste.length ? '' : '<p class="mute klein">Schriftlich und rechtzeitig anzeigen sichert Vergütung, Fristverlängerung und Haftung – mit Vorlage nach VOB/B oder BGB, als PDF auf deinem Briefkopf.</p>'}
+    ${behinderungAbschnitt(p)}
   </section>`;
 }
 
@@ -8507,6 +8510,8 @@ function bindeVob(p) {
   if (!box) return;
   box.querySelectorAll('[data-vob-neu]').forEach((b) => b.addEventListener('click', () => vobSheet(p, null, b.dataset.vobNeu)));
   box.querySelectorAll('[data-schreiben]').forEach((b) => b.addEventListener('click', () => vobDetail(p, (p.schreiben || []).find((x) => x.id === b.dataset.schreiben))));
+  box.querySelector('#beh-neu')?.addEventListener('click', () => behinderungSheet(p));
+  box.querySelectorAll('[data-beh]').forEach((b) => b.addEventListener('click', () => behinderungSheet(p, (p.behinderungen || []).find((x) => x.id === b.dataset.beh))));
 }
 
 async function vobSpeichern(p, neu) {
@@ -9303,6 +9308,228 @@ async function vertragsregelnVorschau(projekt) {
 }
 
 /** Partneraufträge importieren: Dokument → erkannte Daten → prüfen → Auftrag → Tourenvorschlag. */
+// ---------------------------------------------------------------------------
+// Runde 34 – Kündigungsakte und Behinderungstagebuch (Logik in kuendigung.js)
+// ---------------------------------------------------------------------------
+function behinderungSheet(p, alt = null) {
+  const b = alt || {};
+  const schreiben = (p.schreiben || []).filter((x) => x.art === 'behinderung');
+  const s = sheet(`<h3>⛔ Behinderung festhalten</h3>
+    <p class="mute klein" style="margin-top:-8px">Tagebuch für die Beweissicherung. Die förmliche Behinderungsanzeige an den Auftraggeber schreibst du unter „Schreiben an den Auftraggeber“.</p>
+    <form id="f" class="stack">
+      <div class="reihe"><label class="feld"><span>Von</span><input type="date" name="von" value="${esc(b.von || heuteIso())}" required></label>
+      <label class="feld"><span>Bis (leer = dauert an)</span><input type="date" name="bis" value="${esc(b.bis || '')}"></label></div>
+      <label class="feld"><span>Ursache</span><select name="ursache">${Object.entries(BEH_URSACHEN).map(([k, t]) => `<option value="${k}" ${k === b.ursache ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <label class="feld"><span>Was behindert die Arbeit?</span><textarea name="grund" rows="2" required>${esc(b.grund || '')}</textarea></label>
+      <label class="feld"><span>Folgen (z. B. Leerlauf, Umsetzen, Wartezeit)</span><textarea name="folgen" rows="2">${esc(b.folgen || '')}</textarea></label>
+      <div class="reihe"><label class="feld"><span>Ausfallstunden</span><input type="number" step="any" min="0" name="stunden" value="${esc(b.stunden || '')}"></label>
+      <label class="feld"><span>Betroffene Personen</span><input type="number" min="0" name="personen" value="${esc(b.personen || '')}"></label></div>
+      ${schreiben.length ? `<label class="feld"><span>Angezeigt mit</span><select name="angezeigt"><option value="">– noch nicht angezeigt –</option>${schreiben.map((x) => `<option value="${esc(x.id)}" ${x.id === b.angezeigt ? 'selected' : ''}>Behinderungsanzeige ${esc(nummerFuer(p, x))} vom ${esc(formatDatum(x.datum))}</option>`).join('')}</select></label>` : ''}
+      <button class="btn block" type="submit">Speichern</button>
+    </form>`);
+  s.querySelector('#f').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const neu = behinderung(formularDaten(e.target), { id: b.id || uid(), von: meinName(), jetzt: b.erfasstAm || new Date().toISOString() });
+      if (alt) neu.geaendertAm = new Date().toISOString();
+      const frisch = await ladeProjekt(p.id);
+      const liste = frisch.behinderungen || [];
+      await speichereProjekt({ ...frisch, behinderungen: liste.some((x) => x.id === neu.id) ? liste.map((x) => (x.id === neu.id ? neu : x)) : [...liste, neu] });
+      schliesseSheet(); toast('Behinderung gespeichert', 'ok'); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message); }
+  });
+}
+
+function behinderungAbschnitt(p) {
+  const liste = [...(p.behinderungen || [])].sort((a, b) => String(b.von).localeCompare(String(a.von)));
+  const sum = behinderungSummen(liste, heuteIso());
+  return `<div id="beh-box" style="margin-top:8px">
+    ${liste.length ? `<p class="mute klein">Behinderungstagebuch: ${sum.anzahl} Einträge · ${sum.tage} Tage · ${esc(formatMenge(sum.stunden))} Ausfallstunden${sum.offen ? ` · ${sum.offen} dauert an` : ''}</p>
+    <div class="karte">${liste.map((b) => `<button type="button" class="zeile" data-beh="${esc(b.id)}"><span class="zeile-main"><span class="zeile-titel">⛔ ${esc(BEH_URSACHEN[b.ursache])}: ${esc(b.grund)}</span>
+      <span class="zeile-sub">${esc(formatDatum(b.von))} – ${b.bis ? esc(formatDatum(b.bis)) : 'dauert an'}${b.stunden ? ` · ${esc(formatMenge(b.stunden))} Std.` : ''}${b.angezeigt ? ' · angezeigt' : ' · nicht angezeigt'}</span></span></button>`).join('')}</div>` : ''}
+    <div class="chips-wrap" style="margin-top:8px">
+      <button type="button" class="chip" id="beh-neu">＋ Behinderung ins Tagebuch</button>
+      <a class="chip" href="#/kuendigung/${esc(p.id)}" id="kd-link">⚖ ${p.kuendigung ? 'Kündigungsakte öffnen' : 'Auftrag gekündigt / abgebrochen'}</a>
+    </div>
+  </div>`;
+}
+
+async function renderKuendigung(id) {
+  const p = await ladeProjekt(id).catch(() => null);
+  if (!p) { view.innerHTML = `${kopf({ zurueck: '#/auftraege' })}<p class="leer">Auftrag nicht gefunden.</p>`; return; }
+  const [kunden, bestellungen, zeiten] = await Promise.all([store.list('kunden'), store.list('bestellungen').catch(() => []), werkoraTeam() ? Promise.resolve([]) : zeitQuelle.liste().catch(() => [])]);
+  const kunde = kunden.find((k) => k.id === p.kundeId);
+  const k = p.kuendigung;
+  const titel = anzeigeTitel(p);
+  if (!k) {
+    view.innerHTML = `${kopf({ zurueck: `#/p/${p.id}` })}
+      <h1 class="h1">⚖ Auftrag gekündigt oder abgebrochen</h1>
+      <p class="mute">${esc(titel)}${kunde ? ` · ${esc(kundenName(kunde))}` : ''}</p>
+      <p class="hinweis-band">${esc(K_HINWEIS)}</p>
+      <form id="kd-neu" class="karte stack" style="padding:14px">
+        <div class="reihe"><label class="feld"><span>Kündigungsdatum (Datum der Erklärung)</span><input type="date" name="kuendigungsdatum" value="${esc(heuteIso())}"></label>
+        <label class="feld"><span>Zugegangen am</span><input type="date" name="zugangAm"></label></div>
+        <div class="reihe"><label class="feld"><span>Zugang per</span><select name="zugangArt">${Object.entries(K_ZUGANG).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('')}</select></label>
+        <label class="feld"><span>Wer hat gekündigt?</span><select name="partei">${Object.entries(K_PARTEIEN).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('')}</select></label></div>
+        <label class="feld"><span>Dokumentierter Grund (so wie mitgeteilt)</span><textarea name="grund" rows="3"></textarea></label>
+        <button class="btn block" type="submit" id="kd-anlegen">Kündigungsakte anlegen</button>
+        <p class="mute klein">Der Auftrag selbst, Rechnungen und Abschläge bleiben unverändert. Jede spätere Änderung an der Akte wird mit Datum und Person protokolliert.</p>
+      </form>`;
+    view.querySelector('#kd-neu').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const frisch = await ladeProjekt(p.id);
+      try {
+        const neu = kuendigungAnlegen(frisch, { ...formularDaten(e.target), material: materialAusProjekt(frisch, bestellungen) }, { von: meinName(), betrieb });
+        await speichereProjekt({ ...frisch, kuendigung: neu });
+        toast('Kündigungsakte angelegt', 'ok'); route();
+      } catch (err) { toast(err.message); }
+    });
+    return;
+  }
+  const stand = kuendigungsStand(p, { betrieb, teamZeiten: zeiten });
+  const v = abrechnungsVorschlag(p, stand, { betrieb });
+  const chronik = chronologie(p, { teamZeiten: zeiten, bestellungen });
+  const fehlt = fehlendeAngaben(k, stand);
+  const zu = k.status === 'abgeschlossen';
+  const dis = zu ? 'disabled' : '';
+  const feld = (name, label, typ = 'text', extra = '') => `<label class="feld"><span>${esc(label)}</span>${typ === 'textarea' ? `<textarea name="${name}" rows="2" ${dis}>${esc(k[name] || '')}</textarea>` : `<input type="${typ}" name="${name}" value="${esc(k[name] ?? '')}" ${typ === 'number' ? 'step="any" min="0"' : ''} ${dis} ${extra}>`}</label>`;
+  const wahl = (name, label, opt) => `<label class="feld"><span>${esc(label)}</span><select name="${name}" ${dis}>${Object.entries(opt).map(([o, t]) => `<option value="${o}" ${o === k[name] ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  const euro = (n) => esc(formatEuro(n));
+  const block = (id, t, zeilen, summe, klasse = '') => `<div class="karte kd-block ${klasse}" id="${id}" style="padding:12px 14px"><h3 style="margin:0 0 6px">${esc(t)}</h3>
+    <table class="ba-tabelle">${zeilen.map((x) => `<tr><td>${esc(x.titel)}<br><small class="mute">${esc(x.formel)}</small>${x.hinweis ? `<br><small>${esc(x.hinweis)}</small>` : ''}</td><td style="text-align:right;white-space:nowrap">${euro(x.betrag)}</td></tr>`).join('')}
+    <tr><td><b>Summe</b></td><td style="text-align:right"><b>${euro(summe)}</b></td></tr></table></div>`;
+  view.innerHTML = `${kopf({ zurueck: `#/p/${p.id}` })}
+    <h1 class="h1">⚖ Kündigungsakte</h1>
+    <p class="mute">${esc(titel)}${kunde ? ` · ${esc(kundenName(kunde))}` : ''} · ${esc(K_STATUS[k.status])}</p>
+    <p class="hinweis-band">${esc(K_HINWEIS)}</p>
+    ${fehlt.length ? `<p class="hinweis-band" id="kd-fehlt">Noch nicht erfasst: ${esc(fehlt.join(', '))}</p>` : ''}
+    <div class="chips-wrap" style="margin:10px 0">
+      <button type="button" class="chip" id="kd-pdf">📄 Akte als PDF</button>
+      <button type="button" class="chip" id="kd-export">⬇ Export mit Prüfsumme (JSON)</button>
+      <button type="button" class="chip" id="kd-ls">📊 Leistungsstand pflegen</button>
+      ${zu ? '<button type="button" class="chip" id="kd-oeffnen">Akte wieder öffnen</button>' : '<button type="button" class="chip" id="kd-abschliessen">✓ Akte abschließen</button>'}
+    </div>
+    <h2 class="h2">Vertrag und Kündigung</h2>
+    <form id="kd-form" class="karte stack" style="padding:14px">
+      <div class="reihe">${wahl('grundlage', 'Vertragsgrundlage', K_GRUNDLAGEN)}${feld('vertragsdokument', 'Vertragsdokument (z. B. Angebot AN-…, AGB)')}</div>
+      <div class="reihe">${feld('auftragsdatum', 'Auftragsdatum', 'date')}${feld('auftragswert', 'Ursprünglicher Auftragswert (netto, €)', 'number')}</div>
+      <div class="reihe">${feld('kuendigungsdatum', 'Kündigungsdatum', 'date')}${feld('zugangAm', 'Zugang der Kündigung', 'date')}</div>
+      <div class="reihe">${wahl('zugangArt', 'Zugang per', K_ZUGANG)}${wahl('partei', 'Kündigende Partei', K_PARTEIEN)}</div>
+      ${feld('grund', 'Dokumentierter Kündigungsgrund', 'textarea')}${feld('grundBeleg', 'Beleg zum Grund (z. B. Schreiben vom …)')}
+      <div class="reihe">${feld('planungStunden', 'Planungsstunden', 'number')}${feld('planungText', 'Planungsleistungen')}</div>
+      <h3>Übergabe</h3>
+      ${feld('baustellenzustand', 'Baustellenzustand', 'textarea')}
+      <div class="reihe">${feld('aufmassAm', 'Aufmaß am', 'date')}${feld('aufmassTeilnehmer', 'Teilnehmer')}</div>
+      <label class="check"><input type="checkbox" name="aufmassGemeinsam" ${k.aufmassGemeinsam ? 'checked' : ''} ${dis}> Aufmaß gemeinsam mit dem Auftraggeber</label>
+      <div class="reihe">${feld('schluesselAm', 'Schlüsselübergabe am', 'date')}${feld('schluesselAn', 'an')}</div>
+      ${feld('schluesselText', 'Welche Schlüssel')}
+      <div class="reihe">${feld('unterlagenAm', 'Unterlagen herausgegeben am', 'date')}${feld('unterlagenText', 'Welche Unterlagen')}</div>
+      <label class="feld"><span>Notiz</span><textarea name="notiz" rows="2">${esc(k.notiz || '')}</textarea></label>
+      <button class="btn block" type="submit" id="kd-speichern">Speichern</button>
+    </form>
+    <h2 class="h2">Leistungsstand</h2>
+    <div class="karte" style="padding:12px 14px" id="kd-stand">
+      <p><b>${esc(formatMenge(stand.leistungsstand))} %</b> erbracht = ${euro(stand.erbracht)} von ${euro(stand.auftragswert)} netto${stand.gepflegt ? '' : ' <span class="marke gelb">Leistungsstand noch nicht gepflegt</span>'}</p>
+      <p class="klein">Arbeitsstunden: ${esc(formatMenge(stand.stunden))} · Planung: ${esc(formatMenge(stand.planungStunden))} Std. · Fotos: ${stand.fotos} · Schreiben: ${stand.schreiben} · Dokumente: ${stand.dokumente}</p>
+      <details><summary>Ausgeführt (${stand.ausgefuehrt.length}) / nicht ausgeführt (${stand.offen.length})</summary>
+        <table class="ba-tabelle"><tr><th>Position</th><th>erbracht</th><th>Wert</th></tr>${stand.ausgefuehrt.map((x) => `<tr><td>${esc(x.bezeichnung)}</td><td>${x.prozent} %</td><td>${euro(x.wert)}</td></tr>`).join('')}</table>
+        <table class="ba-tabelle" style="margin-top:6px"><tr><th>Nicht ausgeführt</th><th>offen</th><th>Wert</th></tr>${stand.offen.map((x) => `<tr><td>${esc(x.bezeichnung)}</td><td>${x.prozent} %</td><td>${euro(x.wert)}</td></tr>`).join('')}</table>
+      </details>
+      <p class="klein">Nachträge freigegeben: ${stand.nachtraegeFrei.map((n) => `${esc(n.nummer)} (${euro(n.wert)}${n.online ? ', online' : ''})`).join(', ') || '–'} · offen: ${stand.nachtraegeOffen.map((n) => `${esc(n.nummer)} (${euro(n.wert)})`).join(', ') || '–'}</p>
+      <p class="klein">Abschläge: ${stand.abschlaege.map((a) => `${esc(a.nummer)} ${euro(a.netto)}${a.bezahlt ? ' bezahlt' : ''}`).join(', ') || '–'}</p>
+    </div>
+    <h2 class="h2">Material</h2>
+    <div class="karte" style="padding:12px 14px" id="kd-material">
+      <table class="ba-tabelle"><tr><th>Material</th><th>Menge</th><th>EK</th><th>Status</th><th>rückgabefähig</th><th>Gebühr</th></tr>
+      ${(k.material || []).map((m, i) => `<tr data-m="${i}"><td>${esc(m.bezeichnung)}<br><small class="mute">${esc(m.quelle)}</small></td><td>${esc(formatMenge(m.menge))} ${esc(m.einheit)}</td><td>${euro(m.ek)}</td>
+        <td><select data-m-status="${i}" ${dis}>${Object.entries(MAT_STATUS).map(([o, t]) => `<option value="${o}" ${o === m.status ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></td>
+        <td><input type="checkbox" data-m-rueck="${i}" ${m.rueckgabefaehig ? 'checked' : ''} ${dis}></td><td><input type="number" step="any" min="0" style="width:80px" data-m-geb="${i}" value="${esc(m.ruecknahmegebuehr || '')}" ${dis}></td></tr>`).join('')}</table>
+      ${zu ? '' : '<div class="chips-wrap" style="margin-top:8px"><button type="button" class="chip" id="kd-m-speichern">Material speichern</button><button type="button" class="chip" id="kd-m-holen">Aus Bestellungen ergänzen</button><button type="button" class="chip" id="kd-m-neu">＋ Zeile</button></div>'}
+    </div>
+    <h2 class="h2">Kosten und Abrechnungsvorschlag</h2>
+    ${block('kd-kosten', '1. Dokumentierte Kosten (eigene Kosten, belegt/erfasst)', v.kosten, v.kostenSumme)}
+    ${block('kd-verguetung', '2. Vergütung für erbrachte Leistungen (vereinbarte Preise × Leistungsstand)', v.verguetung, v.verguetungSumme)}
+    ${v.nachtraegeFreiInfo ? `<p class="mute klein">${esc(v.nachtraegeFreiInfo)}</p>` : ''}
+    ${block('kd-pruefen', '3. Rechtlich zu prüfen – keine Forderung ohne Prüfung', v.pruefen, v.pruefenSumme, 'kd-warn')}
+    <h2 class="h2">Chronologische Projektakte</h2>
+    <div class="karte" style="padding:8px 14px" id="kd-chronik"><table class="ba-tabelle">${chronik.map((x) => `<tr><td style="white-space:nowrap">${esc(formatDatum(x.datum))}</td><td>${esc(x.text)}</td></tr>`).join('')}</table></div>
+    <h2 class="h2">Übergabeprotokoll</h2>
+    <div class="karte" style="padding:8px 14px" id="kd-uebergabe"><table class="ba-tabelle">${uebergabeprotokoll(k).map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table></div>
+    <details class="karte" style="padding:10px 14px;margin-top:12px" id="kd-historie"><summary>Änderungshistorie (${(k.historie || []).length})</summary>
+      <table class="ba-tabelle">${[...(k.historie || [])].reverse().map((h) => `<tr><td style="white-space:nowrap">${esc(new Date(h.am).toLocaleString('de-DE'))}</td><td>${esc(h.von || '–')}</td><td>${h.aktion === 'angelegt' ? 'Akte angelegt' : `${esc(K_FELDNAMEN[h.feld] || h.feld)}: ${esc(String(h.alt ?? '') || '–')} → ${esc(String(h.neu ?? '') || '–')}`}</td></tr>`).join('')}</table>
+      <p class="mute klein">Die Historie wird nie gekürzt. Für die Beweissicherung zusätzlich den Export mit Prüfsumme sichern.</p></details>`;
+
+  const aendern = async (e) => {
+    const frisch = await ladeProjekt(p.id);
+    await speichereProjekt({ ...frisch, kuendigung: kuendigungAendern(frisch.kuendigung, e, { von: meinName() }) });
+  };
+  view.querySelector('#kd-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await aendern(formularDaten(e.target)); toast('Gespeichert', 'ok'); route({ scroll: window.scrollY });
+  });
+  const materialAusTabelle = () => (k.material || []).map((m, i) => ({ ...m, status: view.querySelector(`[data-m-status="${i}"]`)?.value || m.status, rueckgabefaehig: !!view.querySelector(`[data-m-rueck="${i}"]`)?.checked, ruecknahmegebuehr: view.querySelector(`[data-m-geb="${i}"]`)?.value || 0 }));
+  view.querySelector('#kd-m-speichern')?.addEventListener('click', async () => { await aendern({ material: materialAusTabelle() }); toast('Material gespeichert', 'ok'); route({ scroll: window.scrollY }); });
+  view.querySelector('#kd-m-holen')?.addEventListener('click', async () => {
+    const vorhanden = new Set((k.material || []).map((m) => m.id));
+    const neu = materialAusProjekt(p, bestellungen).filter((m) => !vorhanden.has(m.id));
+    if (!neu.length) { toast('Keine neuen Positionen aus Bestellungen oder Einkäufen.'); return; }
+    await aendern({ material: [...materialAusTabelle(), ...neu] }); toast(`${neu.length} Zeile(n) ergänzt`, 'ok'); route({ scroll: window.scrollY });
+  });
+  view.querySelector('#kd-m-neu')?.addEventListener('click', () => {
+    const s = sheet(`<h3>Materialzeile</h3><form id="f" class="stack">
+      <label class="feld"><span>Bezeichnung</span><input name="bezeichnung" required></label>
+      <div class="reihe"><label class="feld"><span>Menge</span><input type="number" step="any" min="0" name="menge" value="1"></label><label class="feld"><span>Einheit</span><input name="einheit" value="Stk."></label></div>
+      <div class="reihe"><label class="feld"><span>EK je Einheit (€)</span><input type="number" step="any" min="0" name="ek"></label><label class="feld"><span>Status</span><select name="status">${Object.entries(MAT_STATUS).map(([o, t]) => `<option value="${o}">${esc(t)}</option>`).join('')}</select></label></div>
+      <label class="check"><input type="checkbox" name="rueckgabefaehig"> rückgabefähig</label>
+      <label class="feld"><span>Rücknahmegebühr (€)</span><input type="number" step="any" min="0" name="ruecknahmegebuehr"></label>
+      <button class="btn block" type="submit">Hinzufügen</button></form>`);
+    s.querySelector('#f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await aendern({ material: [...materialAusTabelle(), materialZeile({ ...formularDaten(e.target), id: uid(), quelle: 'von Hand' })] });
+      schliesseSheet(); route({ scroll: window.scrollY });
+    });
+  });
+  view.querySelector('#kd-ls').addEventListener('click', () => leistungsstandSheet(p));
+  view.querySelector('#kd-abschliessen')?.addEventListener('click', async () => {
+    if (!(await bestaetigen('Akte abschließen? Danach sind nur noch Notizen möglich; alles bleibt in der Historie.', { ja: 'Abschließen', gefahr: false }))) return;
+    await aendern({ status: 'abgeschlossen' }); route();
+  });
+  view.querySelector('#kd-oeffnen')?.addEventListener('click', async () => { await aendern({ status: 'offen' }); route(); });
+  view.querySelector('#kd-export').addEventListener('click', async () => {
+    const paket = exportPaket(p, { betrieb, teamZeiten: zeiten, bestellungen });
+    paket.erstelltVon = meinName();
+    const { sha256, kanonisch } = await import('./festschreibung.js');
+    const pruefsumme = await sha256(kanonisch(paket));
+    const blob = new Blob([JSON.stringify({ ...paket, pruefsumme: { verfahren: 'SHA-256 über den kanonischen Inhalt ohne dieses Feld', wert: pruefsumme } }, null, 2)], { type: 'application/json' });
+    datei(blob, `Kuendigungsakte_${dateiName(titel)}_${heuteIso()}.json`);
+    toast(`Export erstellt · SHA-256 ${pruefsumme.slice(0, 12)}…`, 'ok');
+  });
+  view.querySelector('#kd-pdf').addEventListener('click', () => {
+    const z = (l) => l.map((x) => [x.titel + (x.hinweis ? `\n${x.hinweis}` : ''), x.formel, formatEuro(x.betrag)]);
+    const ms = materialSummen(k.material || []);
+    pdfSheet({
+      titel: 'Kündigungsakte', untertitel: 'Dokumentation – keine Rechtsberatung', kunde,
+      erzeuge: async () => (await import('./pdf.js')).berichtPdf({
+        betrieb, titel: `Kündigungsakte: ${titel}`, untertitel: `${kunde ? `${kundenName(kunde)} · ` : ''}Stand ${formatDatum(heuteIso())}`,
+        abschnitte: [
+          { titel: 'Vertrag und Kündigung', kopf: ['Angabe', 'Inhalt'], zeilen: [['Vertragsgrundlage', K_GRUNDLAGEN[k.grundlage]], ['Vertragsdokument', k.vertragsdokument || '–'], ['Auftragsdatum', k.auftragsdatum ? formatDatum(k.auftragsdatum) : '–'], ['Auftragswert netto', formatEuro(stand.auftragswert)], ['Kündigungsdatum', k.kuendigungsdatum ? formatDatum(k.kuendigungsdatum) : '–'], ['Zugang', `${k.zugangAm ? formatDatum(k.zugangAm) : '–'} (${K_ZUGANG[k.zugangArt]})`], ['Kündigende Partei', K_PARTEIEN[k.partei]], ['Dokumentierter Grund', k.grund || '–']] },
+          { titel: 'Leistungsstand', kopf: ['Position', 'erbracht', 'Wert'], zeilen: [...stand.ausgefuehrt.map((x) => [x.bezeichnung, `${x.prozent} %`, formatEuro(x.wert)]), ['Summe erbracht', `${formatMenge(stand.leistungsstand)} %`, formatEuro(stand.erbracht)]] },
+          { titel: 'Nicht ausgeführte Leistungen', kopf: ['Position', 'offen', 'Wert'], zeilen: stand.offen.map((x) => [x.bezeichnung, `${x.prozent} %`, formatEuro(x.wert)]) },
+          { titel: 'Materialübersicht', kopf: ['Material', 'Menge', 'EK', 'Status'], zeilen: [...(k.material || []).map((m) => [m.bezeichnung, `${formatMenge(m.menge)} ${m.einheit}`, formatEuro(m.ek), `${MAT_STATUS[m.status]}${m.rueckgabefaehig ? ', rückgabefähig' : ''}${m.ruecknahmegebuehr ? `, Gebühr ${formatEuro(m.ruecknahmegebuehr)}` : ''}`]), ['Summe EK', '', formatEuro(ms.gesamtEk), '']] },
+          { titel: '1. Dokumentierte Kosten', kopf: ['Posten', 'Rechenweg', 'Betrag'], zeilen: [...z(v.kosten), ['Summe', '', formatEuro(v.kostenSumme)]] },
+          { titel: '2. Vergütung für erbrachte Leistungen', kopf: ['Posten', 'Rechenweg', 'Betrag'], zeilen: [...z(v.verguetung), ['Summe', '', formatEuro(v.verguetungSumme)]] },
+          { titel: '3. Rechtlich zu prüfen', kopf: ['Posten', 'Rechenweg', 'Betrag'], zeilen: z(v.pruefen) },
+          { titel: 'Chronologische Projektakte', kopf: ['Datum', 'Ereignis'], zeilen: chronik.map((x) => [formatDatum(x.datum), x.text]) },
+          { titel: 'Fotodokumentation', kopf: ['Nr.', 'Foto'], zeilen: [...(p.bilder || []), ...(p.fotos || [])].map((f, i) => [String(i + 1), f?.name || f?.titel || `Foto ${i + 1}`]) },
+          { titel: 'Übergabeprotokoll', kopf: ['Punkt', 'Angabe'], zeilen: uebergabeprotokoll(k) },
+          { titel: 'Änderungshistorie', kopf: ['Zeitpunkt', 'Person', 'Änderung'], zeilen: (k.historie || []).map((h) => [new Date(h.am).toLocaleString('de-DE'), h.von || '–', h.aktion === 'angelegt' ? 'Akte angelegt' : `${K_FELDNAMEN[h.feld] || h.feld}: ${h.alt || '–'} → ${h.neu || '–'}`]) },
+        ],
+        hinweis: K_HINWEIS, dateiname: `Kuendigungsakte_${dateiName(titel)}.pdf`,
+      }),
+    });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Runde 33 – Chef-Cockpit: Kennzahlen mit Rechenweg, Simulator, Verlustwarnungen
 // ---------------------------------------------------------------------------
@@ -14989,6 +15216,7 @@ function bearbeitePosition(p, index, vorbelegt = null) {
         <label class="feld"><span>Rabatt (%)</span><input name="rabatt" type="number" step="any" min="0" max="100" inputmode="decimal" value="${esc(rabattVon(pos) || '')}" placeholder="0"></label>
         <p class="mute klein" id="rabatt-info" style="align-self:end;margin:0 0 14px"></p>
       </div>
+      <label class="check" id="bs-feld" ${pos.art === 'material' ? '' : 'hidden'}><input type="checkbox" name="beistellung" ${pos.beistellung ? 'checked' : ''}> Beistellung: dieses Material stellt der Kunde (nur Einbau berechnen)</label>
       ${p.gaeb && pos.gaeb ? '' : `<label class="feld"><span>Im Angebot</span><select name="variante">
         <option value="">Normale Position (in der Summe)</option>
         <option value="bedarf" ${pos.variante === 'bedarf' ? 'selected' : ''}>Bedarfsposition (nicht in der Summe)</option>
@@ -15008,6 +15236,7 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     </form>`);
   s.querySelector('[name="art"]').addEventListener('change', (e) => {
     s.querySelector('#ek-feld').hidden = e.target.value === 'arbeit';
+    if (s.querySelector('#bs-feld')) s.querySelector('#bs-feld').hidden = e.target.value !== 'material';
     s.querySelector('#ek-info').hidden = e.target.value === 'arbeit';
     if (e.target.value === 'arbeit') {
       s.querySelector('[name="einheit"]').value = 'Std.';
@@ -15030,7 +15259,9 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     e.preventDefault();
     const d = formularDaten(e.target);
     const { katalogAuto, variante: vAlt, alternativZu: _az, ...bisher } = pos; // bearbeitet = geprüft
-    const { ek: ekEingabe, variante: vEingabe = vAlt || '', alternativZu: azEingabe = '', rabatt: rabattEingabe = '', ...rest } = d;
+    const { ek: ekEingabe, variante: vEingabe = vAlt || '', alternativZu: azEingabe = '', rabatt: rabattEingabe = '', beistellung: bsEingabe = false, ...rest } = d;
+    delete bisher.beistellung;
+    const beistellung = rest.art === 'material' && bsEingabe === true;
     const rabatt = rabattVon({ rabatt: rabattEingabe });
     const { ek: ekAlt, rabatt: _rabattAlt, ...ohneEk } = bisher;
     const ek = rest.art === 'arbeit' ? 0 : Number(ekEingabe) || 0;
@@ -15039,7 +15270,7 @@ function bearbeitePosition(p, index, vorbelegt = null) {
     const id = pos.id || uid();
     // Runde 32: wer die Position gespeichert hat, hat den Preis gesehen – aus einer KI-Schätzung wird „manuell geprüft“
     if (vorhanden && preisHerkunft(pos).schaetzung) rest.preisGeprueft = true;
-    const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), ...(variante ? { variante } : {}), ...(alternativZu ? { alternativZu } : {}), id, menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0, ...(rabatt ? { rabatt } : {}) };
+    const neu = { ...ohneEk, ...rest, ...(ek > 0 ? { ek } : {}), ...(variante ? { variante } : {}), ...(alternativZu ? { alternativZu } : {}), ...(beistellung ? { beistellung: true } : {}), id, menge: Number(d.menge) || 0, einzelpreis: Number(d.einzelpreis) || 0, ...(rabatt ? { rabatt } : {}) };
     if ('abschnitt' in d) { if (titelText(d.abschnitt)) neu.abschnitt = titelText(d.abschnitt); else delete neu.abschnitt; }
     const mitBasis = mitMengenBasis(p, { uidFn: uid });
     let positionen = mitBasis.ergebnis.positionen.slice();

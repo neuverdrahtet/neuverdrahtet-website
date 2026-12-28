@@ -1,5 +1,48 @@
 # Crafturio – Änderungen
 
+## Runde 34 – Gekündigte oder abgebrochene Aufträge, Beweissicherung
+
+**Kündigungsakte** (im Auftrag unter „Schreiben an den Auftraggeber“ › „Auftrag
+gekündigt / abgebrochen“, Recht „Rechnungen“):
+- Erfasst Vertragsgrundlage, Vertragsdokument, Auftragsdatum, ursprünglichen
+  Auftragswert, Kündigungsdatum, Zugang (Datum und Weg), kündigende Partei,
+  dokumentierten Grund mit Beleg, Planungsleistungen, Baustellenzustand,
+  gemeinsames Aufmaß, Schlüsselübergabe und Herausgabe von Unterlagen.
+- Aus dem Auftrag übernommen: Leistungsstand je Position (ausgeführt / nicht
+  ausgeführt), Arbeitsstunden, freigegebene und offene Nachträge, Abschläge,
+  Fotos, Schriftverkehr, Dokumente.
+- **Materialliste** mit Status bestellt / geliefert / eingebaut / zurückgegeben /
+  Beistellung, rückgabefähig und Rücknahmegebühr – vorbelegt aus Bestellungen
+  und Material-Einkäufen am Auftrag.
+- **Abrechnungsvorschlag in drei getrennten Blöcken**: 1. dokumentierte Kosten,
+  2. Vergütung für erbrachte Leistungen (vereinbarte Preise × Leistungsstand,
+  abzüglich Abschläge), 3. rechtlich zu prüfen (nicht erbrachte Leistungen mit
+  Hinweis auf § 648 / § 648a BGB bzw. § 8 VOB/B, nicht freigegebene Nachträge,
+  geliefertes Material). **Keine Einstufung** einer Kündigung als wirksam oder
+  unwirksam – Hinweis „keine Rechtsberatung“.
+- **Chronologische Projektakte** aus Anfrage, Angebot, Auftragsbestätigung,
+  Terminen, Arbeitszeiten, Nachträgen, Abschlägen, Bestellungen, Lieferungen,
+  Schreiben, Behinderungen, Kündigung, Aufmaß und Übergabe.
+- **Änderungshistorie**: jede Änderung mit Zeit, Person, Feld, alt → neu; die
+  Historie wird nie gekürzt. Abgeschlossene Akten nehmen nur noch Notizen an.
+- **Export**: PDF „Kündigungsakte“ (alle Übersichten, Fotoliste, Historie) und
+  JSON-Paket für Steuerberater oder Rechtsanwalt mit SHA-256-Prüfsumme.
+- Der Auftrag, seine Rechnungen und Abschläge bleiben unverändert; gekündigte
+  Aufträge erscheinen nicht mehr in den Verlustwarnungen.
+
+**Behinderungstagebuch** je Auftrag: Zeitraum, Ursache, Beschreibung, Folgen,
+Ausfallstunden, Personen und Verknüpfung zur Behinderungsanzeige.
+
+**Kundenbeistellung**: Materialpositionen lassen sich als „Material stellt der
+Kunde“ kennzeichnen (Hinweis in der Positionszeile, Übernahme in die
+Materialliste der Kündigungsakte).
+
+Bereits vorhanden und nur verknüpft: digitale Auftragsbestätigung,
+Nachtragsfreigabe per Link mit Online-Unterschrift, Teilabnahme
+(Abnahmeprotokoll), Subunternehmerverwaltung.
+
+- Tests: `kuendigung.test.mjs` (6), E2E `e2e-runde34` (21). SW-Cache kk-v129.
+
 ## Runde 33 – Chef-Cockpit, Unternehmenssimulator, Verlustwarnungen
 
 **Chef-Cockpit** (Auswertung › Chef-Cockpit, Recht „Auswertungen“): 26 Kennzahlen

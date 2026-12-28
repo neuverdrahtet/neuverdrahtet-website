@@ -1959,3 +1959,8 @@ html.dunkel .marke.gruen { background: #14532d; color: #bbf7d0; }
 .vw-liste li { padding: 6px 8px; margin-top: 6px; border-left: 3px solid #d9822b; background: rgba(217, 130, 43, .08); border-radius: 4px; font-size: 14px; }
 .vw-prognose { margin-top: 10px; font-size: 14px; }
 .vw-prognose summary { cursor: pointer; }
+
+/* Runde 34 – Kündigungsakte */
+.kd-block { margin-bottom: 10px; }
+.kd-block.kd-warn { border-left: 3px solid #d9822b; }
+.ph-bs { background: rgba(0, 206, 198, .12); color: #091B40; }

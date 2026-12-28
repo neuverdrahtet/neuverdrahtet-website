@@ -310,7 +310,7 @@ export const VW_ARTEN = {
  */
 export function verlustWarnungen(p, { teamZeiten = [], betrieb = {}, jetzt = new Date() } = {}) {
   const w = [];
-  if (!lebt(p) || p.status !== 'angenommen') return w;
+  if (!lebt(p) || p.status !== 'angenommen' || p.kuendigung) return w;
   const g = { zielMarge: 15, materialPlus: 10, fahrtAnteil: 20, ...(betrieb.verlustGrenzen || {}) };
   const add = (art, text, formel) => w.push({ art, titel: VW_ARTEN[art], text, formel });
   const b = stundenBudget(p, teamZeiten, jetzt);
