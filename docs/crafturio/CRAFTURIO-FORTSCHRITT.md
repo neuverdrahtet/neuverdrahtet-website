@@ -35,4 +35,5 @@ weiterlesen.
 | 26a Rechnungen serverseitig festschreiben | erledigt (Journal mit Prüfsumme, Sperre in den Datenbankregeln, Prüfansicht) | R118–R121, 14 kk-Regeltests, `festschreibung.test.mjs`, Browser-Test Runde 26 |
 | 26b Belegjournal | erledigt (alle Belegereignisse, nur anlegen, Ansicht und CSV) | R122–R123, 7 kk-Regeltests, `journal.test.mjs`, Browser-Test Runde 26b |
 | 26c Geldrundung prüfen | erledigt (Grenzfall- und Eigenschaftstests, ein Fehler in den offenen Posten behoben) | `geldrundung.test.mjs` |
+| 26d E-Rechnung validieren | erledigt (KoSIT in CI: 22/22 angenommen; Prüfbericht in der App) | Workflow „E-Rechnung validieren (KoSIT)“, `erechnung-pruefen.test.mjs` |
 | alle weiteren | offen | Reihenfolge laut Roadmap |

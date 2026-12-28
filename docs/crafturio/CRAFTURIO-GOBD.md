@@ -49,7 +49,13 @@ Nettosumme des Belegs. Geprüft in `geldrundung.test.mjs`. Grenzfall: Die
 Steuer jedes Abschlags ist einzeln gerundet. Decken Abschläge das ganze
 Netto, kann die Schlussrechnung −0,01 € ausweisen.
 
+## E-Rechnung (Runde 26d)
+
+Die XML-Daten (XRechnung UBL, ZUGFeRD CII) sind für 11 typische Fälle vom
+KoSIT-Validator angenommen (CI). Der Prüfbericht in der App prüft je
+Rechnung eine Teilmenge der Regeln und sagt das auch so. Offen: PDF/A-3b
+mit veraPDF prüfen.
+
 ## Noch offen (Roadmap)
 
-- 26d E-Rechnung validieren (KoSIT-Validator).
 - 27b Betriebsexport und -wiederherstellung.

@@ -1,5 +1,31 @@
 # Crafturio – Änderungen
 
+## Runde 26d – E-Rechnung validieren
+
+- Neuer CI-Ablauf „E-Rechnung validieren (KoSIT)“
+  (`.github/workflows/erechnung-validierung.yml`):
+  - Er lädt den offiziellen KoSIT-Validator und die aktuelle
+    XRechnung-Konfiguration aus deren GitHub-Releases.
+  - `scripts/erechnung-beispiele.mjs` erzeugt 11 Beispielrechnungen aus dem
+    echten App-Code, jede als XRechnung (UBL) und als ZUGFeRD-Daten (CII):
+    19 %, 7 %, Kleinunternehmer, § 13b, Photovoltaik 0 %, Rabatt und
+    Nachlass, Skonto, Storno, Leitweg-ID, Abschlag, Schlussrechnung.
+  - Der Lauf bricht ab, sobald eine Datei abgelehnt wird. Die Berichte
+    bleiben 30 Tage als Artefakt.
+  - Er läuft bei jeder Änderung an `erechnung.js`, `logik.js` und den
+    Skripten.
+- Erster Lauf (Validator 1.6.3, Konfiguration XRechnung 3.0.2 vom
+  02.09.2026): **22 von 22 Dateien angenommen, 0 abgelehnt.** Ein Hinweis
+  (keine Ablehnung): Die Abschlagsrechnung hat kein Leistungsdatum
+  (BR-DE-TMP-32).
+- App: neuer Button „E-Rechnung prüfen (Prüfbericht)“ im Beleg. Er prüft eine
+  Teilmenge der Regeln (Pflichtangaben, Rechenregeln BR-CO-10/13/14/15/16,
+  Steuerkategorien, IBAN, Skonto-Format) direkt im Gerät. Hinweis in der
+  App: „Keine offizielle Validierung – die Rechnung gilt dadurch nicht als
+  gültig.“
+- Tests: `erechnung-pruefen.test.mjs` (alle Beispiele ohne Befund,
+  manipulierte Summen, Steuer und IBAN werden erkannt). SW-Cache kk-v120.
+
 ## Runde 26c – Geldrundung prüfen
 
 - Neue Testdatei `geldrundung.test.mjs` (11 Tests, mehrere tausend

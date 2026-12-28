@@ -28,3 +28,5 @@
 | 24 | Bestehende Rechnungen im Live-Bestand | Sie haben noch keinen Journal-Eintrag. Ihre Kernfelder sind trotzdem schon gesperrt. Festschreiben unter GoBD → „Festschreibung prüfen“ → „nachträglich festschreiben“, einmal durch das Büro | offen, Bedienung |
 | 25 | Belegjournal vor Runde 26b | Ereignisse vor dem Livegang von 26b sind nicht im Journal; nachtragen lässt sich nichts Verlässliches | bekannt |
 | 26 | Belegjournal außerhalb einer Transaktion | Beim normalen Speichern eines Projekts entsteht der Eintrag direkt nach dem Speichern. Fällt die Verbindung genau dazwischen aus, fehlt er. Rechnung erstellen, Storno und Vertragsabrechnung laufen in einer Transaktion | bekannt |
+| 27 | PDF/A-3b der ZUGFeRD-Datei | Die XML-Daten sind mit KoSIT validiert, die PDF/A-3b-Hülle nicht (veraPDF ist nicht eingebunden) | offen |
+| 28 | Leistungsdatum der Abschlagsrechnung | KoSIT-Hinweis BR-DE-TMP-32 (Warnung, keine Ablehnung): Die Abschlagsrechnung hat keinen Leistungszeitraum. Bei Anzahlungen ist die Leistung meist noch nicht erbracht | bekannt |
