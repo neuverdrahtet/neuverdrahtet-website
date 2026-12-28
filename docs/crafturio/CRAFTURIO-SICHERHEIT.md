@@ -1,6 +1,6 @@
 # Crafturio – Sicherheit und Mandantentrennung
 
-Stand: Runde 25a. Geprüft mit dem Firestore-Emulator
+Stand: Runde 25b. Geprüft mit dem Firestore-Emulator
 (`npm run test:rules`, Tests R104–R108). Keine Zertifizierung, kein
 externer Penetrationstest.
 
@@ -28,13 +28,40 @@ Die Regel `betriebVon()` in `firestore.rules` und `eigenerBetrieb()` in
 | Öffentliche Links (Angebot, Rechnung, Termin, Umfrage, Portal) | Büro sieht, ändert und löscht nur Links des eigenen Betriebs (Feld `mandant`). Kunden sehen sie wie bisher über das geheime Token bis zum Ablauf. | R108 |
 | Werkora-Übernahme | erzeugt nur Konten im Ursprungsbetrieb | R80 |
 
+## Dateiablage (Storage, Runde 25b)
+
+Storage-Regeln können ohne Cross-Service-Zugriff kein Firestore-Konto
+lesen (im Emulator nicht verlässlich prüfbar, siehe `storage.rules`).
+Darum steht der Betrieb als **Custom Claim `betrieb`** im Anmelde-Token:
+
+| Ordner | Zugriff | Test |
+|---|---|---|
+| `bergerKi/{uid}/…` | nur das Konto selbst (wie bisher) | S12–S15 |
+| `bergerKi/gemeinsam/…` | Konten ohne bzw. ohne gültigen `b-`-Claim (wie bisher alle angemeldeten Konten, aber nie Konten neuer Betriebe) | S16, S18 |
+| `bergerKi/b-…/…` | nur Konten mit genau diesem Claim | S17 |
+
+- Den Claim setzt nur der Worker (`POST /berger-ki/api/konto/betrieb`,
+  `cloudflare-worker/berger-ki/mandant.js`), Quelle ist immer
+  `bergerKiKonten/{uid}.betrieb`. Tests M1–M6.
+- Die App ruft das nach dem Login auf, wenn ein Konto eines neuen Betriebs
+  noch keinen passenden Claim hat, und holt danach ein frisches Token.
+- **Voraussetzung (extern):** Das Dienstkonto in
+  `FIREBASE_SERVICE_ACCOUNT_JSON` braucht das Recht, Firebase-Auth-Konten zu
+  ändern (z. B. Rolle „Firebase Authentication Admin“). Für den
+  Ursprungsbetrieb wird der Endpunkt nie gebraucht.
+- **Restrisiko:** Wird ein Konto von einem neuen Betrieb zurück in den
+  Ursprungsbetrieb verschoben (oder umgekehrt), gilt das alte Token bis zu
+  einer Stunde weiter. Beim Verschieben muss die Plattformverwaltung den
+  Claim sofort neu setzen (Runde 35).
+
 ## Bekannte Grenzen (offen)
 
-- **Storage** (`storage.rules`): `bergerKi/gemeinsam/…` ist für jedes
-  angemeldete Konto les- und schreibbar. Neue Betriebe dürfen dort erst
-  arbeiten, wenn Runde 25b umgesetzt ist.
+- **Storage außerhalb von Crafturio** (`ausgaben/`, `fotos/`, `dokumente/` …,
+  Werkora): weiterhin jedes angemeldete Konto. Werkora ist einbetrieblich.
 - **Worker-Läufe** `morgenLauf`/`abendLauf` lesen nur `GEMEINSAMER_BESTAND`.
   Push an Konten neuer Betriebe kommt erst mit einer Betriebsliste.
+  (Behoben in 25b: Push- und Zahlungsaufrufe eines Kontos nutzen jetzt den
+  Bestand seines Betriebs statt immer `gemeinsam`.)
 - **KI-Kontingent** zählt je Konto, nicht je Betrieb (Runde 25c/32).
 - **Anlegen neuer Betriebe** geht nur mit Admin-Rechten über die Konsole
   (Runde 35). Bis dahin gibt es praktisch nur den Ursprungsbetrieb.

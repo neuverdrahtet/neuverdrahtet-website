@@ -183,6 +183,7 @@
 
 import { handle as handleBergerKiApi, morgenLauf as bergerKiMorgenLauf, abendLauf as bergerKiAbendLauf, istAbendCron as bergerKiIstAbendCron } from './berger-ki/worker.js';
 import { rollenPruefung, bergerKiRolle } from './berger-ki/zugang.js';
+import { betriebVon as bergerKiBetriebVon } from './berger-ki/mandant.js';
 
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://neuverdrahtet.com',
@@ -7034,7 +7035,7 @@ async function handleBergerKi(request, env) {
       leseWerkoraRolle: async (u) => (await lies('users', u))?.role || null,
     });
   });
-  // Push-Benachrichtigungen: Rolle/Mitarbeiter wie oben, Bestand ist immer der gemeinsame
+  // Push-Benachrichtigungen: Rolle/Mitarbeiter wie oben, Bestand aus dem Konto
   const pushKonto = async (uid) => {
     if (!serviceAccount || !uid) return null;
     const lies = (collection, id) => firestoreGetDoc({ serviceAccount, collection, id: encodeURIComponent(id) });
@@ -7046,9 +7047,13 @@ async function handleBergerKi(request, env) {
       leseWerkoraRolle: async (u) => (werkora = await lies('users', u))?.role || null,
     });
     if (!rolle) return null;
-    return { bestand: 'gemeinsam', rolle, mitarbeiterId: konto?.mitarbeiterId || werkora?.mitarbeiterId || '' };
+    // Bestand = Betrieb des Kontos (Mandantentrennung, Runde 25b); ohne Konto der Ursprungsbetrieb
+    return { bestand: bergerKiBetriebVon(konto?.betrieb), rolle, mitarbeiterId: konto?.mitarbeiterId || werkora?.mitarbeiterId || '' };
   };
-  return handleBergerKiApi(request, bergerKiEnv(env, serviceAccount), { pruefeZugang, praefix: '/berger-ki', pushKonto });
+  const kontoLeser = serviceAccount
+    ? (uid) => firestoreGetDoc({ serviceAccount, collection: 'bergerKiKonten', id: encodeURIComponent(uid) })
+    : null;
+  return handleBergerKiApi(request, bergerKiEnv(env, serviceAccount), { pruefeZugang, praefix: '/berger-ki', pushKonto, kontoLeser });
 }
 
 export default {

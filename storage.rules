@@ -49,22 +49,32 @@ service firebase.storage {
       return request.resource.contentType.matches('image/.*');
     }
 
-    // Berger KI Software (/berger-ki/): Fotos und Dokumente der Kunden- und
-    // Projektakte. Jeder Nutzer nur in seinem eigenen Ordner bergerKi/{uid}/.
-    // Die Rollenprüfung (Admin/Büro) steckt in firestore.rules: nur wer die
-    // zugehörigen Akte-Einträge lesen darf, kennt Pfad und Download-Link.
-    match /bergerKi/{uid}/{eintragId}/{dateiname} {
-      allow read, delete: if istEingeloggt() && request.auth.uid == uid;
-      allow create, update: if istEingeloggt() && request.auth.uid == uid
-        && istAkteDatei() && request.resource.size < 25 * 1024 * 1024;
+    // Berger KI / Crafturio (/berger-ki/): Fotos und Dokumente der Kunden-
+    // und Projektakte unter bergerKi/{ordner}/{eintrag}/{datei}.
+    //
+    // Mandantentrennung (Crafturio Runde 25b) ohne Cross-Service-Zugriff
+    // (siehe oben): Der Betrieb eines Kontos steht als Custom Claim
+    // "betrieb" im Anmelde-Token. Nur der Server (Admin-SDK) setzt ihn,
+    // das Konto selbst kann ihn nicht ändern. Fehlt er oder ist er keine
+    // Kennung "b-…", gehört das Konto zum Ursprungsbetrieb "gemeinsam" -
+    // wie betriebVon() in firestore.rules. Damit gilt:
+    //  - eigener Ordner bergerKi/{uid}: nur das Konto selbst (wie bisher)
+    //  - bergerKi/gemeinsam: nur Konten des Ursprungsbetriebs (wie bisher
+    //    jedes angemeldete Konto, aber nie eines neuen Betriebs)
+    //  - bergerKi/b-…: nur Konten mit genau diesem Betrieb im Token
+    // Kein Auflisten der Ordner (nur get statt read).
+    function tokenBetrieb() {
+      return request.auth.token.get('betrieb', '') is string
+          && request.auth.token.get('betrieb', '').matches('b-[A-Za-z0-9_-]{8,40}')
+        ? request.auth.token.get('betrieb', '') : 'gemeinsam';
     }
-    // Gemeinsamer Bestand (bergerKi/gemeinsam/...): Storage kann die Rolle
-    // nicht prüfen (siehe oben), daher nur Einzelabruf/Löschen über den
-    // genauen Pfad (nicht erratbare Eintrags-ID aus der Akte, die nur
-    // Admin/Büro lesen dürfen) - kein Auflisten des Ordners.
-    match /bergerKi/gemeinsam/{eintragId}/{dateiname} {
-      allow get, delete: if istEingeloggt();
-      allow create, update: if istEingeloggt()
+    function bkOrdnerErlaubt(ordner) {
+      return istEingeloggt() && (request.auth.uid == ordner || ordner == tokenBetrieb());
+    }
+    match /bergerKi/{ordner}/{eintragId}/{dateiname} {
+      allow get, delete: if bkOrdnerErlaubt(ordner);
+      allow list: if istEingeloggt() && request.auth.uid == ordner;
+      allow create, update: if bkOrdnerErlaubt(ordner)
         && istAkteDatei() && request.resource.size < 25 * 1024 * 1024;
     }
 

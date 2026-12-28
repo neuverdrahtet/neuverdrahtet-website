@@ -201,3 +201,12 @@ export async function idToken() {
   await init();
   return auth.currentUser ? auth.currentUser.getIdToken() : '';
 }
+
+/** Betrieb aus dem Anmelde-Token (Custom Claim "betrieb", vom Server gesetzt). */
+export async function tokenBetrieb({ neu = false } = {}) {
+  if (DEMO_MODUS) return null;
+  await init();
+  if (!auth.currentUser) return null;
+  const r = await auth.currentUser.getIdTokenResult(neu);
+  return typeof r?.claims?.betrieb === 'string' ? r.claims.betrieb : null;
+}

@@ -81,7 +81,6 @@ await pruefe('S11: eingeloggt -> Lesen eines bekannten, bereits hochgeladenen Pf
   await assertSucceeds(getBytes(ref(nutzerStorage, 'ausgaben/beleg1')));
 });
 
-console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 // Berger KI: nur im eigenen Ordner bergerKi/{uid}/
 const fremdStorage = testEnv.authenticatedContext('anderer-uid').storage();
 await pruefe('S12: Berger KI -> Foto im eigenen Ordner hochladen, lesen und löschen erlaubt', async () => {
@@ -120,5 +119,36 @@ await pruefe('S16: Berger KI gemeinsamer Ordner -> eingeloggt hochladen, über g
   await assertSucceeds(deleteObject(r));
 });
 
+// Crafturio Runde 25b: Mandantentrennung über den Custom Claim "betrieb"
+// (vom Server gesetzt). Synthetische Betriebe, keine Produktivdaten.
+const B = 'b-testbetrieb02', C = 'b-testbetrieb03';
+const bStorage = testEnv.authenticatedContext('b-konto', { betrieb: B }).storage();
+const cStorage = testEnv.authenticatedContext('c-konto', { betrieb: C }).storage();
+const altStorage = testEnv.authenticatedContext('alt-konto', { betrieb: 'gemeinsam' }).storage();
+const unsinnStorage = testEnv.authenticatedContext('x-konto', { betrieb: 'b-' }).storage();
+await pruefe('S17: Betrieb B -> eigener Betriebsordner erlaubt, gemeinsamer Ordner und Betrieb C gesperrt', async () => {
+  const r = ref(bStorage, `bergerKi/${B}/e1/foto.jpg`);
+  await assertSucceeds(uploadBytes(r, bild, { contentType: 'image/jpeg' }));
+  await assertSucceeds(getBytes(r));
+  await assertFails(listAll(ref(bStorage, `bergerKi/${B}`)), 'kein Auflisten');
+  await assertFails(getBytes(ref(cStorage, `bergerKi/${B}/e1/foto.jpg`)), 'C liest B nicht');
+  await assertFails(deleteObject(ref(cStorage, `bergerKi/${B}/e1/foto.jpg`)), 'C löscht B nicht');
+  await assertFails(uploadBytes(ref(cStorage, `bergerKi/${B}/e2/x.jpg`), bild, { contentType: 'image/jpeg' }), 'C schreibt nicht in B');
+  await assertFails(getBytes(ref(nutzerStorage, `bergerKi/${B}/e1/foto.jpg`)), 'Ursprungsbetrieb liest B nicht');
+  await assertSucceeds(uploadBytes(ref(nutzerStorage, 'bergerKi/gemeinsam/e5/foto.jpg'), bild, { contentType: 'image/jpeg' }));
+  await assertFails(getBytes(ref(bStorage, 'bergerKi/gemeinsam/e5/foto.jpg')), 'B liest den gemeinsamen Ordner nicht');
+  await assertFails(uploadBytes(ref(bStorage, 'bergerKi/gemeinsam/e6/x.jpg'), bild, { contentType: 'image/jpeg' }), 'B schreibt nicht in gemeinsam');
+  await assertFails(deleteObject(ref(bStorage, 'bergerKi/gemeinsam/e5/foto.jpg')), 'B löscht nicht in gemeinsam');
+  await assertSucceeds(deleteObject(r));
+});
+await pruefe('S18: Konten ohne oder mit ungültigem Claim bleiben im Ursprungsbetrieb', async () => {
+  await assertSucceeds(getBytes(ref(altStorage, 'bergerKi/gemeinsam/e5/foto.jpg')));
+  await assertSucceeds(getBytes(ref(unsinnStorage, 'bergerKi/gemeinsam/e5/foto.jpg')));
+  await assertFails(uploadBytes(ref(unsinnStorage, 'bergerKi/b-/e1/x.jpg'), bild, { contentType: 'image/jpeg' }));
+  await assertFails(uploadBytes(ref(nutzerStorage, `bergerKi/${C}/e1/x.jpg`), bild, { contentType: 'image/jpeg' }), 'ohne Claim kein neuer Betrieb');
+  await assertSucceeds(deleteObject(ref(nutzerStorage, 'bergerKi/gemeinsam/e5/foto.jpg')));
+});
+
+console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 if (fehlgeschlagen > 0) process.exit(1);

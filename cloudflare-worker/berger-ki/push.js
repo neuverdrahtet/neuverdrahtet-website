@@ -152,12 +152,15 @@ function ausFs(v) {
 }
 const dokAus = (d) => Object.fromEntries(Object.entries(d.fields || {}).map(([k, x]) => [k, ausFs(x)]));
 
-let tokenCache = null;
-async function googleToken(sa, fetchFn) {
-  if (tokenCache && tokenCache.email === sa.client_email && tokenCache.ablauf > Date.now() + 60000) return tokenCache.token;
+const tokenCache = new Map();
+const DATASTORE = 'https://www.googleapis.com/auth/datastore';
+/** OAuth-Zugriffstoken des Dienstkontos für einen Bereich (scope), mit Cache. */
+export async function googleToken(sa, fetchFn, scope = DATASTORE) {
+  const gemerkt = tokenCache.get(scope);
+  if (gemerkt && gemerkt.email === sa.client_email && gemerkt.ablauf > Date.now() + 60000) return gemerkt.token;
   const jetzt = Math.floor(Date.now() / 1000);
   const kopf = b64url(enc.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
-  const inhalt = b64url(enc.encode(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/datastore', aud: 'https://oauth2.googleapis.com/token', iat: jetzt, exp: jetzt + 3600 })));
+  const inhalt = b64url(enc.encode(JSON.stringify({ iss: sa.client_email, scope, aud: 'https://oauth2.googleapis.com/token', iat: jetzt, exp: jetzt + 3600 })));
   const pem = String(sa.private_key || '').replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
   const key = await crypto.subtle.importKey('pkcs8', Uint8Array.from(atob(pem), (c) => c.charCodeAt(0)), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(`${kopf}.${inhalt}`));
@@ -167,7 +170,7 @@ async function googleToken(sa, fetchFn) {
   });
   if (!res.ok) throw new Error(`Google-Anmeldung fehlgeschlagen (${res.status})`);
   const d = await res.json();
-  tokenCache = { email: sa.client_email, token: d.access_token, ablauf: Date.now() + (Number(d.expires_in) || 3600) * 1000 };
+  tokenCache.set(scope, { email: sa.client_email, token: d.access_token, ablauf: Date.now() + (Number(d.expires_in) || 3600) * 1000 });
   return d.access_token;
 }
 

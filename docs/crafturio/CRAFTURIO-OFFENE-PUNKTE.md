@@ -2,8 +2,8 @@
 
 | Nr. | Punkt | Grund | Status |
 |---|---|---|---|
-| 1 | Storage je Betrieb | Runde 25b | offen |
-| 2 | Worker-Läufe für mehrere Betriebe | Runde 25b/35 | offen |
+| 1 | Storage je Betrieb | Runde 25b | erledigt (Regeln + Claim); Recht des Dienstkontos für Auth-Konten: **extern prüfen** |
+| 2 | Morgen-/Abendlauf für mehrere Betriebe | Runde 35 (Betriebsliste) | offen |
 | 3 | Anlegen neuer Betriebe (Plattform) | Runde 35, braucht Admin-SDK | offen |
 | 4 | Rechnungen serverseitig festschreiben | Runde 26a | offen |
 | 5 | Backup-Export einschalten | braucht GCS-Bucket und IAM im Google-Cloud-Projekt | **externe Prüfung / Freigabe** |

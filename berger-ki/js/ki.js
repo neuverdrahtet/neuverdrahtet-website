@@ -48,6 +48,8 @@ export const kiServerBasis = () => basisUrl().then((b) => String(b || '').replac
 
 export const ki = {
   kontingent: () => anfrage('/api/kontingent'),
+  /** Betrieb des Kontos ins Anmelde-Token übernehmen (Dateiablage je Betrieb) */
+  betriebAbgleichen: () => anfrage('/api/konto/betrieb', { method: 'POST', body: {} }),
   /** Push-Benachrichtigungen (siehe push.js) */
   push: {
     schluessel: () => anfrage('/api/push/schluessel'),
