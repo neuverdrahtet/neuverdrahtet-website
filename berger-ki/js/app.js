@@ -5053,7 +5053,9 @@ async function dokumentSheet(p, typ, beleg = null) {
         <button type="button" class="btn sekundaer block" data-z="laden">ZUGFeRD-Rechnung (PDF mit Daten) speichern</button>
         ${plattform.kannTeilen ? '<button type="button" class="btn sekundaer block" data-x="teilen">XRechnung (nur XML) senden …</button>' : ''}
         <button type="button" class="btn sekundaer block" data-x="laden">XRechnung (nur XML) speichern</button>
+        <button type="button" class="btn sekundaer block" id="er-pruefen">E-Rechnung prüfen (Prüfbericht)</button>
       </div>
+      <div id="er-bericht"></div>
       <p class="mute klein">Für Firmenkunden: ZUGFeRD ist ein normales PDF, in dem die Rechnungsdaten nach EN 16931 stecken – lesbar für Mensch und Buchhaltungssoftware. Öffentliche Auftraggeber verlangen meist die XRechnung (Leitweg-ID beim Kunden eintragen). Privatkunden bekommen einfach das PDF.</p>` : ''}
     ${istRechnung && !istStorno && dok.zeiten?.length ? '<button type="button" class="btn sekundaer block" id="stunden-pdf" style="margin-top:10px">Stundennachweis zur Rechnung (PDF)</button>' : ''}
     ${anbindungBlock(p, dok, istRechnung)}
@@ -5131,6 +5133,18 @@ async function dokumentSheet(p, typ, beleg = null) {
     } catch (err) { btn.disabled = false; toast(err.message || 'Senden fehlgeschlagen', 'fehler'); }
   });
   if (istRechnung) mail.vorbereiten().catch(() => {});
+  // Prüfbericht (Runde 26d): Teilmenge der Regeln, ausdrücklich keine offizielle Validierung
+  s.querySelector('#er-pruefen')?.addEventListener('click', async () => {
+    try {
+      const [{ xrechnungXml }, { pruefeXRechnung, HINWEIS }] = await Promise.all([import('./erechnung.js'), import('./erechnung-pruefen.js')]);
+      const r = pruefeXRechnung(xrechnungXml({ beleg: dok, betrieb, kunde, projekt: p }));
+      const zeilen = [...r.regeln.filter((x) => !x.ok), ...r.regeln.filter((x) => x.ok)];
+      s.querySelector('#er-bericht').innerHTML = `<div class="karte" style="margin-top:8px">
+        <p style="font-weight:700;margin:0 0 6px">${r.fehler ? `✗ ${r.fehler} von ${r.geprueft} Prüfungen mit Befund` : `✓ ${r.geprueft} Prüfungen ohne Befund`}</p>
+        ${zeilen.map((x) => `<div class="mute klein">${x.ok ? '✓' : '✗'} ${esc(x.text)} <span style="opacity:.7">(${esc(x.id)})</span></div>`).join('')}
+        <p class="mute klein" style="margin-top:8px">${esc(HINWEIS)} Die offizielle Prüfung macht der KoSIT-Validator; er läuft in der Entwicklung für Beispielrechnungen aus genau diesem Programmcode.</p></div>`;
+    } catch (err) { toast(err.message || 'Prüfung nicht möglich', 'fehler'); }
+  });
   s.querySelectorAll('[data-x]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
     try {
