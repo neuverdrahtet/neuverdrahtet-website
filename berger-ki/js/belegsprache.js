@@ -45,6 +45,25 @@ export function posTextEn(pos) {
 }
 export const quelleVon = (pos) => `${pos?.bezeichnung || ''}\u241e${pos?.beschreibung || ''}`;
 
+/**
+ * Rechnungen sind festgeschrieben (Runde 26a): die englischen Texte liegen
+ * deshalb neben den Positionen in beleg.uebersetzungEn [{ quelle, bezeichnung,
+ * beschreibung }] und werden beim Lesen angehängt. Ältere Rechnungen mit
+ * pos.en funktionieren weiter.
+ */
+export function positionenMitEn(beleg) {
+  const liste = Array.isArray(beleg?.uebersetzungEn) ? beleg.uebersetzungEn : [];
+  if (!liste.length) return beleg?.positionen || [];
+  return uebersetzungAnwenden(beleg.positionen, new Map(liste.map((t) => [t.quelle, t])));
+}
+
+/** Neue Übersetzungen (Map quelle → { bezeichnung, beschreibung }) in uebersetzungEn übernehmen. */
+export function uebersetzungEnMit(alt, map) {
+  const neu = [...map].filter(([, t]) => t?.bezeichnung).map(([quelle, t]) => ({ quelle, bezeichnung: String(t.bezeichnung || ''), beschreibung: String(t.beschreibung || '') }));
+  const ersetzt = new Set(neu.map((t) => t.quelle));
+  return [...(Array.isArray(alt) ? alt : []).filter((t) => !ersetzt.has(t.quelle)), ...neu];
+}
+
 /** Positionen, deren englischer Text fehlt oder veraltet ist. */
 export function fehlendeUebersetzungen(positionen) {
   return (positionen || []).filter((p) => String(p?.bezeichnung || '').trim() && !posTextEn(p));

@@ -19,6 +19,7 @@ weiterlesen.
 | Unit-Tests Website und Worker | Website | `npm run test:unit` |
 | Firestore-Regeln | Website | `npm run test:rules` (Emulator, Java vorhanden) |
 | Storage-Regeln | Website | `npm run test:storage-rules` |
+| Firestore-Regeln kk (`betriebe/`) | ki-kalkulator | `npm run test:regeln`; Firebase CLI fehlt dort, daher Regeldatei und Test in einen Ordner unter der Website kopieren und mit deren `node_modules/.bin/firebase emulators:exec` starten |
 
 ## Stand
 
@@ -31,4 +32,5 @@ weiterlesen.
 | 25c Rollen und Rechte | erledigt (Personalakte serverseitig, übrige Rechte in der App) | R109–R112, `CRAFTURIO-ROLLEN.md` |
 | 25d 2FA-Pflicht, Sitzungen, Abmeldung, Zugriffsprotokoll | erledigt (2FA-Pflicht und Protokoll serverseitig, Abmeldung in der App) | R113–R116, Browser-Test Runde 25 |
 | 25e Rate-Limits, KI-Kostenlimits, Exportschutz | erledigt (KI-Grenzen im Worker, Budget-Regel serverseitig; Exportschutz in der App) | G1–G7, B14, R117, Browser-Test Runde 25 |
+| 26a Rechnungen serverseitig festschreiben | erledigt (Journal mit Prüfsumme, Sperre in den Datenbankregeln, Prüfansicht) | R118–R121, 14 kk-Regeltests, `festschreibung.test.mjs`, Browser-Test Runde 26 |
 | alle weiteren | offen | Reihenfolge laut Roadmap |

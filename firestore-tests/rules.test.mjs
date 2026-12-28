@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, Timestamp, serverTimestamp, runTransaction } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, Timestamp, serverTimestamp, runTransaction, writeBatch } from 'firebase/firestore';
 
 const hierDir = path.dirname(fileURLToPath(import.meta.url));
 const rules = fs.readFileSync(path.join(hierDir, '..', 'firestore.rules'), 'utf8');
@@ -1560,6 +1560,81 @@ await pruefe('R117: KI-Budget (kiGrenze) im Betriebsdokument setzt nur ein Admin
   await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam'), { kiGrenze: { tokenProMonat: 9000000 } }, { merge: true }), 'Büro hebt Budget nicht an');
   await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam'), { firmenname: 'Test GmbH' }, { merge: true }), 'Büro ändert andere Betriebsdaten wie bisher');
   await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKi', 'gemeinsam'), { kiGrenze: { tokenProMonat: 1 } }, { merge: true }), 'fremder Betrieb nicht');
+});
+
+// Runde 26a: Festschreibung der Rechnungen
+const FS_SUMME = 'a'.repeat(64);
+const festEintrag = (uid, nummer, projektId, extra = {}) => ({ id: nummer.replace(/\//g, '_'), nummer, art: 'rechnung', projektId, kundeId: 'k1', datum: '2026-12-28', inhalt: `{"nummer":"${nummer}"}`, pruefsumme: FS_SUMME, nachgetragen: false, version: 1, uid, am: serverTimestamp(), ...extra });
+const reBeleg = (nummer, extra = {}) => ({ nummer, datum: '2026-12-28', positionen: [{ text: 'Steckdose', menge: 2, preis: 30 }], steuersatz: 19, kleinunternehmer: false, steuerart: '', abschlaege: [], betreff: 'Bad', ...extra });
+const festSchreiben = (db, uid, projekt, nummern) => {
+  const b = writeBatch(db);
+  b.set(doc(db, 'bergerKi', 'gemeinsam', 'projekte', projekt.id), projekt);
+  for (const n of nummern) b.set(doc(db, 'bergerKi', 'gemeinsam', 'festschreibung', n.replace(/\//g, '_')), festEintrag(uid, n, projekt.id));
+  return b.commit();
+};
+
+await pruefe('R118: Festschreibungs-Journal: nur anlegen mit Serverzeit und eigenem Konto, nie ändern oder löschen', async () => {
+  const db = bergerDb('buero-1');
+  const F = (id) => doc(db, 'bergerKi', 'gemeinsam', 'festschreibung', id);
+  await assertSucceeds(setDoc(F('RE-J-0001'), festEintrag('buero-1', 'RE-J-0001', 'pj')), 'Büro legt an');
+  await assertSucceeds(getDoc(F('RE-J-0001')), 'Büro liest');
+  await assertFails(setDoc(F('RE-J-0001'), festEintrag('buero-1', 'RE-J-0001', 'pj', { inhalt: 'anders' })), 'nicht überschreiben');
+  await assertFails(updateDoc(F('RE-J-0001'), { pruefsumme: 'b'.repeat(64) }), 'nicht ändern');
+  await assertFails(deleteDoc(F('RE-J-0001')), 'Büro löscht nicht');
+  await assertFails(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'festschreibung', 'RE-J-0001')), 'auch Admin löscht nicht');
+  await assertFails(setDoc(F('RE-J-0002'), festEintrag('admin-1', 'RE-J-0002', 'pj')), 'nicht im Namen anderer');
+  await assertFails(setDoc(F('RE-J-0002'), festEintrag('buero-1', 'RE-J-0002', 'pj', { am: new Date('2026-01-01') })), 'keine selbst gewählte Zeit');
+  await assertFails(setDoc(F('RE-J-0002'), festEintrag('buero-1', 'RE-J-0003', 'pj')), 'ID muss zur Nummer passen');
+  await assertFails(setDoc(F('RE-J-0002'), festEintrag('buero-1', 'RE-J-0002', 'pj', { pruefsumme: 'kurz' })), 'Prüfsumme 64 Hex-Zeichen');
+  await assertFails(setDoc(F('RE-J-0002'), festEintrag('buero-1', 'RE-J-0002', 'pj', { extra: 1 })), 'keine Zusatzfelder');
+  await assertSucceeds(setDoc(F('RE_J_0004'), festEintrag('buero-1', 'RE/J/0004', 'pj')), 'Schrägstrich wird zu _');
+  await assertFails(getDoc(doc(bergerDb('b-admin'), 'bergerKi', 'gemeinsam', 'festschreibung', 'RE-J-0001')), 'fremder Betrieb liest nicht');
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'gemeinsam', 'festschreibung', 'RE-J-0005'), festEintrag('mitarbeiter-2', 'RE-J-0005', 'pj')), 'Mitarbeiter nicht');
+});
+
+await pruefe('R119: Neue Rechnung im Projekt nur mit Journal-Eintrag zu diesem Projekt', async () => {
+  const db = bergerDb('buero-1');
+  const P = (id) => doc(db, 'bergerKi', 'gemeinsam', 'projekte', id);
+  await assertSucceeds(setDoc(P('pf1'), { id: 'pf1', titel: 'Bad' }), 'Projekt ohne Rechnung wie bisher');
+  await assertFails(setDoc(P('pf1'), { id: 'pf1', titel: 'Bad', rechnung: reBeleg('RE-F-0001') }), 'Rechnung ohne Journal');
+  await assertSucceeds(festSchreiben(db, 'buero-1', { id: 'pf1', titel: 'Bad', rechnung: reBeleg('RE-F-0001') }, ['RE-F-0001']), 'Rechnung mit Journal in einem Schritt');
+  await assertFails(setDoc(P('pf2'), { id: 'pf2', titel: 'Bad (Kopie)', rechnung: reBeleg('RE-F-0001') }), 'Kopie mit fremder Rechnungsnummer');
+  await assertFails(setDoc(P('pf3'), { id: 'pf3', rechnung: reBeleg('RE-J-0001') }), 'Journal-Eintrag gehört zu anderem Projekt');
+  await assertSucceeds(festSchreiben(db, 'buero-1', { id: 'pf4', titel: 'Neu mit Rechnung', rechnung: reBeleg('RE-F-0002') }, ['RE-F-0002']), 'neues Projekt mit Rechnung (Sammelrechnung, Import)');
+});
+
+await pruefe('R120: Festgeschriebene Rechnung: Kernfelder gesperrt, Zahlung/Versand frei, ersetzen nur per Storno', async () => {
+  const db = bergerDb('buero-1');
+  const P = doc(db, 'bergerKi', 'gemeinsam', 'projekte', 'pf1');
+  const re = reBeleg('RE-F-0001');
+  await assertSucceeds(updateDoc(P, { rechnung: { ...re, bezahlt: true, bezahltAm: '2026-12-29', versendetAm: '2026-12-28', mahnungen: [] } }), 'Zahlung, Versand, Mahnung');
+  await assertSucceeds(updateDoc(P, { titel: 'Bad EG', notiz: 'x' }), 'Projektdaten');
+  for (const [feld, wert] of [['positionen', [{ text: 'Steckdose', menge: 3, preis: 30 }]], ['datum', '2026-12-01'], ['steuersatz', 7], ['leistungVon', '2026-01-01'], ['betreff', 'Anders']]) {
+    await assertFails(updateDoc(P, { rechnung: { ...re, [feld]: wert } }), `${feld} gesperrt`);
+  }
+  await assertFails(updateDoc(P, { rechnung: null }), 'nicht einfach entfernen');
+  await assertFails(updateDoc(P, { rechnung: reBeleg('RE-F-0009') }), 'nicht durch andere ersetzen');
+  await assertFails(deleteDoc(P), 'Projekt mit Rechnung nicht löschen');
+  const storno = { storno: true, ...reBeleg('RE-F-0003'), bezug: { nummer: 'RE-F-0001' } };
+  await assertFails(updateDoc(P, { rechnung: null, archiv: [{ rechnung: re, storno }] }), 'Storno ohne Journal');
+  await assertFails(festSchreiben(db, 'buero-1', { id: 'pf1', rechnung: null, archiv: [{ rechnung: { ...re, positionen: [] }, storno }] }, ['RE-F-0003']), 'Archiv mit veränderter Rechnung');
+  await assertSucceeds(festSchreiben(db, 'buero-1', { id: 'pf1', titel: 'Bad', rechnung: null, archiv: [{ rechnung: { ...re, bezahlt: true }, storno }] }, ['RE-F-0003']), 'Storno mit Journal');
+  await assertFails(updateDoc(P, { archiv: [] }), 'Archiv schrumpft nicht');
+  await assertFails(deleteDoc(P), 'Projekt mit Archiv nicht löschen');
+  await assertSucceeds(festSchreiben(db, 'buero-1', { id: 'pf1', titel: 'Bad', rechnung: reBeleg('RE-F-0004'), archiv: [{ rechnung: re, storno }] }, ['RE-F-0004']), 'neue Rechnung nach Storno');
+});
+
+await pruefe('R121: Abschläge und Gutschriften wachsen nur, neue mit Journal-Eintrag', async () => {
+  const db = bergerDb('buero-1');
+  const P = doc(db, 'bergerKi', 'gemeinsam', 'projekte', 'pf5');
+  await assertSucceeds(setDoc(P, { id: 'pf5', titel: 'Neubau' }));
+  await assertFails(updateDoc(P, { abschlaege: [reBeleg('AB-F-0001')] }), 'Abschlag ohne Journal');
+  await assertSucceeds(festSchreiben(db, 'buero-1', { id: 'pf5', titel: 'Neubau', abschlaege: [reBeleg('AB-F-0001')] }, ['AB-F-0001']), 'Abschlag mit Journal');
+  await assertFails(updateDoc(P, { abschlaege: [] }), 'Abschlag nicht entfernen');
+  await assertFails(deleteDoc(P), 'Projekt mit Abschlag nicht löschen');
+  await assertFails(updateDoc(P, { gutschriften: [reBeleg('GS-F-0001')] }), 'Gutschrift ohne Journal');
+  await assertSucceeds(festSchreiben(db, 'buero-1', { id: 'pf5', titel: 'Neubau', abschlaege: [reBeleg('AB-F-0001')], gutschriften: [reBeleg('GS-F-0001')] }, ['GS-F-0001']), 'Gutschrift mit Journal');
+  await assertSucceeds(updateDoc(P, { abschlaege: [{ ...reBeleg('AB-F-0001'), bezahlt: true }] }), 'Abschlag als bezahlt markieren');
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

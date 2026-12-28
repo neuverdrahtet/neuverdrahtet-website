@@ -22,4 +22,8 @@
 | 18 | KI-Budget in Euro statt Tokens | Preise je Modell ändern sich; ohne gepflegte Preisliste wäre ein Euro-Betrag geraten. Budget daher in Tokens | bekannt |
 | 19 | Rate-Limit je IP für Seiten ohne Login (Kundenseite, Anfrage, Zahlung) | Cloudflare-Rate-Limiter-Binding ist nur im Hauptworker (10/Min. für Upload/Siri); für die Berger-KI-Routen nicht eingerichtet | offen |
 | 20 | Zähler-Dokumente aufräumen | `bergerKiIntern/kiRate-…` entsteht je Konto und Stunde; braucht eine TTL-Regel in der Firestore-Konsole oder einen Aufräumlauf | offen, extern |
+| 21 | Inhalt älterer Abschläge und Gutschriften serverseitig | Die Regeln prüfen nur das jeweils neu angehängte Element und die Länge der Listen. Änderungen an früheren Einträgen zeigt die Prüfansicht als Abweichung, verhindert sie aber nicht (Regeln kennen keine Schleifen) | bekannt |
+| 22 | Neues Projekt mit Archiv oder Abschlägen (Sicherung, Übernahme) | Beim Anlegen prüft die Regel nur `rechnung`. Die App legt die Einträge für alle Belege an, die Regel erzwingt das aber nicht | bekannt |
+| 23 | Journal im Export und in der Sicherung | Das Journal steht noch nicht in der JSON-Sicherung und nicht im Datenexport für die Betriebsprüfung | offen (Runde 26c/27) |
+| 24 | Bestehende Rechnungen im Live-Bestand | Sie haben noch keinen Journal-Eintrag. Ihre Kernfelder sind trotzdem schon gesperrt. Festschreiben unter GoBD → „Festschreibung prüfen“ → „nachträglich festschreiben“, einmal durch das Büro | offen, Bedienung |
 

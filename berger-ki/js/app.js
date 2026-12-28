@@ -11,6 +11,7 @@ import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
 import { ibanGueltig, qrMatrix } from './girocode.js';
 import { schluesselGruppen } from './zweifaktor.js';
 import { ki, kiServerBasis } from './ki.js';
+import { SAMMLUNG as FEST_SAMMLUNG, ART_NAME as FEST_ART, journalPruefen, eintragFuer as festEintrag } from './festschreibung.js';
 import { aufmassAusAnsage } from './aufmass-sprache.js';
 import { xlsxText, textFuerKi, inEigenePreise, inKatalog } from './preisliste.js';
 import {
@@ -231,7 +232,7 @@ import { BAUSTEIN_ORTE, PLATZHALTER as TB_PLATZHALTER, textbaustein, mitTextbaus
 import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
 import { ortPruefung, ortKurz, ORTUNG_RADIUS } from './ortung.js';
 import { mappeTeile, mappeFotos, mappeLeistungen, mappeDeckblatt } from './projektmappe.js';
-import { BELEG_SPRACHEN, belegSprache, fehlendeUebersetzungen, quelleVon, uebersetzungAnwenden } from './belegsprache.js';
+import { BELEG_SPRACHEN, belegSprache, fehlendeUebersetzungen, quelleVon, uebersetzungAnwenden, positionenMitEn, uebersetzungEnMit } from './belegsprache.js';
 import { GEWAEHR_ARTEN, REKL_STATUS, gewaehrStand, gewaehrText, gewaehrDaten, reklamation as reklamationAus, reklOffen, gewaehrAufgaben, gewaehrUebersicht } from './gewaehrleistung.js';
 import { HERKUNFT, UNBEKANNT as HERKUNFT_UNBEKANNT, herkunftDaten, quellenAuswertung, herkunftVon, herkunftTitel } from './quellen.js';
 import { VERLUST_GRUENDE, verlustDaten, gewinnAuswertung, grundVon, grundTitel } from './verluste.js';
@@ -398,7 +399,7 @@ const darf = (recht) => !recht || !eigeneKonten() || !rolle || hatRecht(rolle.ko
 const ROUTE_RECHT = {
   mutterschutz: 'personal', schwerbehinderung: 'personal', elternzeit: 'personal', zeugnis: 'personal', gespraeche: 'personal', efz: 'personal', bewerbungen: 'personal',
   rechnungen: 'rechnungen', mahnlauf: 'rechnungen', kasse: 'rechnungen', zahlungen: 'rechnungen', forderungen: 'rechnungen', bank: 'rechnungen', rechnungspruefung: 'rechnungen', ust: 'rechnungen', zahlungsmoral: 'rechnungen', kreditlimit: 'rechnungen', buergschaften: 'rechnungen',
-  datev: 'export', jahresuebergabe: 'export', gobd: 'export',
+  datev: 'export', jahresuebergabe: 'export', gobd: 'export', festschreibung: 'rechnungen',
   auswertung: 'auswertungen', liquiditaet: 'auswertungen', bwa: 'auswertungen', produktiv: 'auswertungen', wochenbericht: 'auswertungen', abcanalyse: 'auswertungen', jahresrueckblick: 'auswertungen', fahrzeugkosten: 'auswertungen', vertragsrendite: 'auswertungen',
   bestellungen: 'einkauf', grosshandel: 'einkauf', lieferantenbewertung: 'einkauf', bonus: 'einkauf', retouren: 'einkauf', bausteinpreise: 'einkauf',
   firma: 'einstellungen', felder: 'einstellungen', texte: 'einstellungen', automatik: 'einstellungen', csvimport: 'einstellungen', import: 'einstellungen', kalender: 'einstellungen',
@@ -580,6 +581,7 @@ function route({ scroll = 0 } = {}) {
     team: [renderTeam, ''],
     mitarbeiter: [renderMitarbeiter, ''],
     gobd: [renderGobd, ''],
+    festschreibung: [renderFestschreibung, ''],
     felder: [renderFelder, ''],
     texte: [renderTexte, ''],
     textbausteine: [renderTextbausteine, ''],
@@ -4931,7 +4933,7 @@ function stornoDialog(p) {
 // Belege auf Englisch (Kunde › Belegsprache; Logik in belegsprache.js)
 // ---------------------------------------------------------------------------
 function englischQuellen(p, dok, istRechnung) {
-  if (istRechnung) return { positionen: dok.positionen || [], betreffFehlt: !!dok.betreff && !dok.betreffEn, berichtFehlt: !!dok.bericht && !dok.berichtEn };
+  if (istRechnung) return { positionen: positionenMitEn(dok), betreffFehlt: !!dok.betreff && !dok.betreffEn, berichtFehlt: !!dok.bericht && !dok.berichtEn };
   const e = p.ergebnis || {};
   const liste = [...(e.positionen || []), ...(dok.unterschrift ? dok.positionen || [] : [])];
   return {
@@ -4972,7 +4974,8 @@ async function belegUebersetzen(p, dok, istRechnung) {
   const aktuell = await store.get('projekte', p.id) || p;
   if (istRechnung) {
     return speichereProjekt(mitBeleg(aktuell, dok, (b) => ({
-      ...b, positionen: uebersetzungAnwenden(b.positionen, map),
+      // Positionen sind festgeschrieben: Übersetzung daneben ablegen
+      ...b, uebersetzungEn: uebersetzungEnMit(b.uebersetzungEn, map),
       ...(ext.betreff ? { betreffEn: ext.betreff } : {}), ...(ext.bericht ? { berichtEn: ext.bericht } : {}),
     })));
   }
@@ -14157,7 +14160,9 @@ function projektMenue(p) {
   });
   s.querySelector('[data-a="kopie"]').addEventListener('click', async () => {
     const jetzt = new Date().toISOString();
-    const kopie = { ...p, id: uid(), titel: `${anzeigeTitel(p)} (Kopie)`, kundeId: '', angebot: null, status: p.ergebnis ? 'kalkuliert' : p.status, erstelltAm: jetzt };
+    // Rechnungsbelege gehören nur zum Original (keine doppelten Rechnungsnummern)
+    const { rechnung, abschlaege, archiv, gutschriften, sammelrechnung, sammel, lieferscheine, mahnungen, ...rest } = p; // eslint-disable-line no-unused-vars
+    const kopie = { ...rest, id: uid(), titel: `${anzeigeTitel(p)} (Kopie)`, kundeId: '', angebot: null, status: p.ergebnis ? 'kalkuliert' : (['berechnet', 'bezahlt'].includes(p.status) ? 'angenommen' : p.status), erstelltAm: jetzt };
     await speichereProjekt(kopie);
     toast('Kopie erstellt', 'ok');
     geheZu(`#/p/${kopie.id}`);
@@ -16071,7 +16076,9 @@ async function importAusfuehren(form) {
       const haupt = g.rechnung || g.angebot;
       try {
         const kundeId = await kundeFuer(haupt.kunde);
-        await store.put('projekte', { ...projektAusBelegen(g, { id: uid(), kundeId }), geaendertVon: meinName() });
+        // als Transaktion: eine übernommene Rechnung kommt mit ins Festschreibungs-Journal
+        const neuP = { ...projektAusBelegen(g, { id: uid(), kundeId }), geaendertVon: meinName() };
+        await store.transaktion([], () => ({ schreiben: [['projekte', neuP]] }));
         if (g.angebot) ergebnis.angebote++;
         if (g.rechnung) ergebnis.rechnungen++;
       } catch (err) { ergebnis.fehler.push(`${haupt.nummer || haupt.fremdId}: ${err.message}`); }
@@ -16955,14 +16962,19 @@ async function renderProfil() {
     if (!ok) return;
     try {
       let n = 0;
+      const gesperrt = [];
       for (const [samm, liste] of Object.entries(p.sammlungen)) {
         for (const d of liste) {
-          await store.put(samm, d);
+          if (samm === 'projekte') {
+            // Projekte über eine Transaktion (Festschreibungs-Journal). Eine festgeschriebene
+            // Rechnung überschreibt die Sicherung nicht – das Projekt wird dann übersprungen.
+            try { await store.transaktion([['projekte', d.id]], () => ({ schreiben: [['projekte', d]] })); } catch (err) { if (!/permission|festgeschrieben/i.test(String(err?.code || err?.message))) throw err; gesperrt.push(anzeigeTitel(d)); }
+          } else await store.put(samm, d);
           if (++n % 25 === 0) toast(`Wird übernommen … ${n} von ${p.gesamt}`);
         }
       }
       if (p.betrieb) await speichereBetrieb(betriebFuerUmzug(await store.getBetrieb(), p.betrieb));
-      toast(`Übernommen: ${sicherungText(p)}`, 'ok');
+      toast(`Übernommen: ${sicherungText(p)}${gesperrt.length ? ` · ${gesperrt.length} Projekte mit festgeschriebener Rechnung übersprungen (${gesperrt.slice(0, 3).join(', ')}${gesperrt.length > 3 ? ' …' : ''})` : ''}`, 'ok');
       route();
     } catch (err) { toast(`Abgebrochen: ${err.message}`, 'fehler'); }
   });
@@ -18639,10 +18651,46 @@ async function teamWartungen(el) {
 // ---------------------------------------------------------------------------
 // GoBD-Verfahrensdokumentation
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Festschreibung prüfen (Runde 26a): Journal der Rechnungsbelege
+// ---------------------------------------------------------------------------
+async function renderFestschreibung() {
+  view.innerHTML = `${kopf({ zurueck: '#/gobd' })}<h1 class="h1">Festschreibung prüfen</h1><p class="mute">Prüfe alle Rechnungsbelege …</p>`;
+  let projekte; let journal;
+  try { [projekte, journal] = await Promise.all([store.list('projekte'), store.list(FEST_SAMMLUNG)]); } catch (err) { view.querySelector('.mute').textContent = err.message || String(err); return; }
+  const pr = await journalPruefen(projekte, journal);
+  const zeile = (x, marke) => `<a class="zeile" href="#/p/${esc(x.projekt.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(FEST_ART[x.art] || x.art)} ${esc(x.beleg.nummer)}</span><span class="zeile-sub">${esc(formatDatum(x.beleg.datum))} · ${esc(anzeigeTitel(x.projekt))}${x.felder?.length ? ` · geändert: ${esc(x.felder.join(', '))}` : ''}</span></span>${marke}</a>`;
+  const neueste = [...journal].sort((a, b) => String(b.am || '').localeCompare(String(a.am || ''))).slice(0, 30);
+  view.innerHTML = `${kopf({ zurueck: '#/gobd' })}
+    <h1 class="h1">Festschreibung prüfen</h1>
+    <p class="mute">Jeder Rechnungsbeleg bekommt beim Erstellen einen Eintrag im Festschreibungs-Journal: Inhalt und SHA-256-Prüfsumme. Die Datenbank lässt diese Einträge nur anlegen – nicht ändern, nicht löschen. Hier siehst du, ob jeder Beleg noch seinem Eintrag entspricht.</p>
+    <div class="kennzahlen" style="margin-bottom:12px"><div class="kennzahl ok"><span>Unverändert</span><b>${pr.ok}</b></div><div class="kennzahl"><span>Ohne Eintrag</span><b>${pr.fehlt.length}</b></div><div class="kennzahl ${pr.abweichung.length ? 'warn' : ''}"><span>Abweichung</span><b>${pr.abweichung.length}</b></div></div>
+    ${pr.abweichung.length ? `<h2 class="h2">⚠️ Abweichungen</h2><p class="mute klein">Der Beleg im Projekt unterscheidet sich vom festgeschriebenen Stand. Maßgeblich ist der Eintrag im Journal; eine Korrektur geht nur per Storno oder Gutschrift.</p><div class="karte">${pr.abweichung.map((x) => zeile(x, '<span class="marke rot">Abweichung</span>')).join('')}</div>` : ''}
+    ${pr.fehlt.length ? `<h2 class="h2">Ohne Eintrag (${pr.fehlt.length})</h2><p class="mute klein">Belege von vor der Festschreibung (oder aus einem Import). Nachträglich festschreiben legt den Eintrag mit dem heutigen Stand an und vermerkt ihn als „nachgetragen“ – der Beleg selbst bleibt unverändert.</p>
+      <div class="karte">${pr.fehlt.slice(0, 50).map((x) => zeile(x, '<span class="marke grau">fehlt</span>')).join('')}</div>${pr.fehlt.length > 50 ? `<p class="mute klein">… und ${pr.fehlt.length - 50} weitere</p>` : ''}
+      <button type="button" class="btn block" id="fs-nach" style="margin-top:10px">${pr.fehlt.length} Belege nachträglich festschreiben</button>` : ''}
+    ${!pr.abweichung.length && !pr.fehlt.length ? '<p class="hinweis-band ok">✓ Alle Rechnungsbelege entsprechen ihrem festgeschriebenen Stand.</p>' : ''}
+    <h2 class="h2">Zuletzt festgeschrieben</h2>
+    <div class="karte">${neueste.map((e) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(FEST_ART[e.art] || e.art)} ${esc(e.nummer)}</span><span class="zeile-sub">${esc(formatDatum(e.datum))}${e.nachgetragen ? ' · nachgetragen' : ''} · Prüfsumme ${esc(String(e.pruefsumme || '').slice(0, 16))}…</span></span></div>`).join('') || '<p class="mute" style="padding:12px">Noch keine Einträge.</p>'}</div>
+    <p class="mute klein" style="margin-top:12px">Technischer Nachweis, keine Zertifizierung: Ob das Verfahren insgesamt den GoBD genügt, bestätigt nur eine unabhängige Prüfung (keine Steuerberatung).</p>`;
+  view.querySelector('#fs-nach')?.addEventListener('click', async (e) => {
+    if (!(await bestaetigen(`${pr.fehlt.length} Belege jetzt festschreiben? Die Einträge lassen sich danach nicht mehr ändern oder löschen.`, { ja: 'Festschreiben' }))) return;
+    e.target.disabled = true;
+    try {
+      const eintraege = [];
+      for (const x of pr.fehlt) eintraege.push(await festEintrag({ beleg: x.beleg, art: x.art }, x.projekt, { nachgetragen: true }));
+      const n = await store.festschreibenNach(eintraege);
+      toast(`${n} Belege festgeschrieben`, 'ok');
+    } catch (err) { toast(err.message || String(err), 'fehler'); }
+    route();
+  });
+}
+
 function renderGobd() {
   const a = { ...GOBD_STANDARD, ...(betrieb.gobd || {}) };
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">GoBD-Verfahrensdokumentation</h1>
+    <a class="zeile karte" href="#/festschreibung" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">🔒</span><span class="zeile-main"><span class="zeile-titel">Festschreibung prüfen</span><span class="zeile-sub">Journal aller Rechnungsbelege mit Prüfsumme, Abweichungen, ältere Belege nachtragen</span></span><span class="pfeil">›</span></a>
     <p class="mute">Das Finanzamt verlangt eine Beschreibung, wie Belege entstehen, nummeriert, festgeschrieben und aufbewahrt werden. Den Teil zu dieser Software erzeugen wir automatisch; trage hier deine betrieblichen Angaben ein und gib das PDF deinem Steuerbüro.</p>
     <form id="gf">
       ${GOBD_FELDER.map(([name, label, ph]) => (String(a[name] || '').length > 70 || ['datensicherung', 'zugriff', 'kasse', 'scan'].includes(name)

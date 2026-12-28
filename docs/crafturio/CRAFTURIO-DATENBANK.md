@@ -16,6 +16,13 @@ Website in `berger-ki/js/config.js`.
 `betrieb` in den Link-Dokumenten ist die Firmenanschrift für die
 Kundenseite. Deshalb heißt das Mandantenfeld dort `mandant`.
 
+## Runde 26a
+
+| Pfad | Inhalt | Regeln |
+|---|---|---|
+| `bergerKi/{betrieb}/festschreibung/{nummer}` (ID: Nummer, `/` → `_`) | `id, nummer, art, projektId, kundeId, datum, inhalt (kanonisches JSON der Kernfelder), pruefsumme (SHA-256 hex), nachgetragen, version, uid, am (Serverzeit)` | lesen wie Bestand; nur anlegen (eigenes Konto, Serverzeit); nie ändern/löschen |
+| `bergerKi/{betrieb}/projekte/{id}` | unverändert; neu: Regel `rechnungOk()` | neue Rechnungsnummer nur mit Journal; Kernfelder gesperrt; Archiv/Abschläge/Gutschriften wachsen nur; löschen nur ohne Belege |
+
 ## Runde 25c/25d
 
 | Pfad | Inhalt | Regeln |

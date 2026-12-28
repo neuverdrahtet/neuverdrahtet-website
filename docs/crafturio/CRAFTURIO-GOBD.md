@@ -1,0 +1,48 @@
+# Crafturio – GoBD (Stand Runde 26a)
+
+> Technischer Stand der Software, **keine Steuerberatung** und **keine
+> Zertifizierung**. Ob das Verfahren insgesamt den GoBD genügt, bestätigt nur
+> eine unabhängige Prüfung. Crafturio behauptet keine GoBD-Konformität.
+
+## Was die Software erzwingt (serverseitig, in den Datenbankregeln)
+
+| Punkt | Umsetzung | Test |
+|---|---|---|
+| Lückenlose, fortlaufende Rechnungsnummern | Zähler im Betriebsdokument, Vergabe in einer Transaktion (`mitNummer`) | Werkora-Nebenläufigkeitstest, Unit-Tests |
+| Unveränderbarkeit (Festschreibung) | Journal `festschreibung/{nummer}` mit Inhalt und SHA-256. Nur anlegen. Kernfelder der Rechnung im Projekt gesperrt | R118–R121 |
+| Korrektur nur per Storno oder Gutschrift | Regel: Rechnung ersetzen nur mit Archiv-Eintrag und festgeschriebener Stornorechnung | R120 |
+| Keine Löschung von Belegen | Projekte mit Rechnung, Archiv, Abschlag oder Gutschrift nicht löschbar. Journal nie löschbar | R120, R121 |
+| Kassenbuch unveränderbar | `kasse/{id}`: nur anlegen | bestehende Tests |
+| Zeitpunkt und Urheber | Journal: `am` = Serverzeit, `uid` = angemeldetes Konto | R118 |
+
+## Was nur die App prüft (nicht erzwungen)
+
+- Abgleich Beleg ↔ Journal mit Feldnamen (Seite „Festschreibung prüfen“).
+- Inhalt älterer Abschläge und Gutschriften (Offene Punkte 21).
+- Vollständigkeit der Einträge bei neu angelegten Projekten mit Archiv
+  (Offene Punkte 22).
+
+## Kernfelder
+
+Gesperrt in den Regeln: `nummer, datum, leistungVon, leistungBis,
+positionen, steuersatz, kleinunternehmer, steuerart, abschlaege, betreff`.
+
+Im Journal zusätzlich enthalten: `storno` (Kennzeichen), `gutschrift`,
+`bezug`, `grund`, `zahlungszielTage`, `faelligAm`, `skonto`.
+
+Nicht festgeschrieben, weil sie sich bestimmungsgemäß ändern: Zahlung,
+Teilzahlungen, Einbehalt, Versand, Mahnungen, Lexware-Verweis, Anhänge.
+
+## Altbestand
+
+Rechnungen von vor Runde 26a haben keinen Journal-Eintrag. Ihre Kernfelder
+sperren die Regeln trotzdem schon. Den Eintrag legt das Büro einmal an:
+GoBD → „Festschreibung prüfen“ → „… Belege nachträglich festschreiben“.
+Der Eintrag bekommt den Vermerk `nachgetragen: true`. Er belegt den Stand
+zum Zeitpunkt des Nachtragens, nicht den Stand beim Erstellen.
+
+## Noch offen (Roadmap)
+
+- 26b Prüfung der E-Rechnung (XRechnung/ZUGFeRD).
+- 26c Datenexport für die Betriebsprüfung, Journal in Export und Sicherung.
+- 26d Geldbeträge in Cent.

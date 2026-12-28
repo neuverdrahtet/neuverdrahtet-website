@@ -16,7 +16,7 @@ import { gesamtWirtschaftlichkeit, wpWirtschaftlichkeit, wbWirtschaftlichkeit, k
 import { schlusstextFuerBeleg, textBloecke } from './texte.js';
 import { girocodeFuerBeleg, qrMatrix } from './girocode.js';
 import { perLastschrift, vorabInfo } from './sepa.js';
-import { belegSprache, datumEn, euroEn, mengeEn, einheitEn, ART_TITEL_EN, posTextEn, anredeEn, anschriftEn, steuerHinweisEn, variantenTextEn, vorabInfoEn } from './belegsprache.js';
+import { belegSprache, datumEn, euroEn, mengeEn, einheitEn, ART_TITEL_EN, posTextEn, positionenMitEn, anredeEn, anschriftEn, steuerHinweisEn, variantenTextEn, vorabInfoEn } from './belegsprache.js';
 import { zeitachse, kw } from './bauzeitenplan.js';
 import { zeitpunkt } from './fahrtenbuch.js';
 import { briefpapierEinstellung, mitBriefpapier } from './briefpapier.js';
@@ -386,7 +386,7 @@ async function dokumentPdf({ projekt, betrieb, kunde, detailgrad = 'einzelpreise
     y += 4;
   }
   // Unterschriebenes Angebot: die Positionen zum Zeitpunkt der Unterschrift
-  const positionen = istNachtrag ? nt.positionen || [] : istRechnung ? (re.positionen || []).map((pos) => (istStorno ? { ...pos, menge: -(Number(pos.menge) || 0) } : pos)) : (a.unterschrift && a.positionen) || e.positionen;
+  const positionen = istNachtrag ? nt.positionen || [] : istRechnung ? positionenMitEn(re).map((pos) => (istStorno ? { ...pos, menge: -(Number(pos.menge) || 0) } : pos)) : (a.unterschrift && a.positionen) || e.positionen;
   const steuer = istRechnung ? belegSteuer(re) : steuerFuer(betrieb, projekt);
 
   // Positionen

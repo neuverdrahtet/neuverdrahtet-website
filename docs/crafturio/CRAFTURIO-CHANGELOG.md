@@ -1,5 +1,43 @@
 # Crafturio – Änderungen
 
+## Runde 26a – Rechnungen festschreiben
+
+- Neues Festschreibungs-Journal `bergerKi/{betrieb}/festschreibung/{nummer}`
+  (Modul `festschreibung.js`):
+  - Jeder Rechnungsbeleg bekommt beim Erstellen einen Eintrag, in derselben
+    Transaktion wie die Nummer. Das gilt für Rechnung, Schluss-, Abschlags-,
+    Sammel- und Stornorechnung sowie Gutschrift.
+  - Inhalt: Kernfelder als kanonisches JSON, SHA-256-Prüfsumme, Konto,
+    Serverzeit.
+- Die Datenbankregeln erlauben im Journal nur das Anlegen, kein Ändern und
+  kein Löschen, auch nicht für Admins. Für Projekte gilt:
+  - Eine neue Rechnungsnummer braucht ihren Journal-Eintrag zu genau diesem
+    Projekt.
+  - Gesperrt sind Nummer, Datum, Leistungszeitraum, Positionen, Steuersatz,
+    Steuerart, Kleinunternehmer-Kennzeichen, Abschläge und Betreff.
+  - Zahlung, Versand und Mahnung bleiben frei.
+  - Ersetzen geht nur per Storno: Die alte Rechnung kommt unverändert ins
+    Archiv, die Stornorechnung wird festgeschrieben.
+  - Archiv, Abschläge und Gutschriften wachsen nur.
+  - Projekte mit Rechnungsbelegen lassen sich nicht löschen.
+- Neue Seite „Festschreibung prüfen“ (über die GoBD-Seite):
+  - Abgleich jedes Belegs mit dem Journal, Abweichungen mit Feldnamen.
+  - Ältere Belege lassen sich nachträglich festschreiben (Vermerk
+    „nachgetragen“, der Beleg selbst bleibt unverändert).
+- Behoben: „Projekt kopieren“ hat Rechnung, Abschläge und Archiv mitkopiert.
+  Dadurch gab es doppelte Rechnungsnummern. Die Kopie ist jetzt ohne
+  Rechnungsbelege.
+- Import aus Fremdprogrammen, Datenübernahme und das Einspielen einer
+  Sicherung laufen jetzt über Transaktionen. Übernommene Rechnungen landen
+  so im Journal. Eine festgeschriebene Rechnung überschreibt die Sicherung
+  nicht, das Projekt wird dann übersprungen und gemeldet.
+- Die Verfahrensdokumentation (GoBD) beschreibt das Journal.
+- „Mit KI ins Englische übersetzen“ einer Rechnung legt die englischen Texte
+  jetzt neben die festgeschriebenen Positionen (`uebersetzungEn`). Das PDF
+  liest sie von dort, ältere Rechnungen mit Übersetzung an der Position
+  funktionieren weiter.
+- Gleiche Regeln auch in `ki-kalkulator/firestore.rules` (`betriebe/{uid}`).
+
 ## Runde 25e – KI-Grenzen und Exportschutz
 
 - KI-Server (Worker) prüft vor jedem KI-Aufruf:

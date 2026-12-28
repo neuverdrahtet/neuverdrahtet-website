@@ -78,9 +78,9 @@ reproduzierbar noch in CI. → Aufgabe in Runde 37.
 |---|---|---|
 | Transaktionssichere Rechnungsnummern | **GRÜN** | `mitNummer()` vergibt Zähler und speichert das Projekt in **einer Firestore-Transaktion** (`app.js` ab Z. 3568). Werkora hat zusätzlich einen Emulator-Nebenläufigkeitstest. |
 | Nummernkreis je Betrieb | **GELB** | Der Zähler liegt im Betriebsdokument und ist damit je Bestand getrennt. Das trägt aber nur, wenn die Mandantentrennung (3.1) umgesetzt ist. |
-| Unveränderbarkeit festgeschriebener Rechnungen | **ROT** | Die Rechnung steckt im Projektdokument (`p.rechnung`). Die Sperre nach Versand (`gesperrt = istRechnung && versendetAm`) gibt es **nur in der Oberfläche**. Die Regel für `bergerKi/{b}/projekte` erlaubt jede Änderung. Werkora sperrt Rechnungen serverseitig, Crafturio nicht. |
+| Unveränderbarkeit festgeschriebener Rechnungen | **GRÜN** (seit 26a) | Früher: Sperre nur in der Oberfläche. Seit Runde 26a sperren die Datenbankregeln die Kernfelder der Rechnung im Projekt. Eine neue Rechnungsnummer braucht einen Eintrag im Festschreibungs-Journal, das sich nur anlegen lässt. Ersetzen geht nur per Storno. Grenzen: `CRAFTURIO-GOBD.md`. |
 | Storno und Korrektur | **GELB** | Stornorechnungen und Gutschrift sind vorhanden (55 Stellen in `app.js`), Änderungsgrund und vollständige Historie fehlen. |
-| Belegjournal | **GELB** | Es gibt das Kassenbuch (serverseitig nur anlegen, nie ändern – GRÜN) und DATEV-Exporte. Ein revisionsorientiertes Journal aller Belege fehlt. |
+| Belegjournal | **GELB** (seit 26a teilweise) | Kassenbuch: serverseitig nur anlegen (GRÜN). Seit 26a gibt es ein Journal aller Rechnungsbelege mit SHA-256-Prüfsumme, nur anlegen. Es fehlen noch ein Journal für Angebote und Eingangsbelege sowie ein Export des Journals (Runde 26c/27). |
 | Geldbeträge | **GELB** | Gleitkommazahlen mit `rundeCent()` an den Summen. Eine Cent-Ganzzahl-Arithmetik fehlt. Eine systematische Prüfung mit Grenzfällen steht aus. |
 | Verfahrensdokumentation | **GELB** | Generator nach BMF-Schreiben vom 28.11.2019 (`gobd.js`). Betriebsangaben trägt der Betrieb ein. Keine Konformitätsbehauptung. |
 | XRechnung 3.0 (UBL), ZUGFeRD/Factur-X, PDF/A-3b | **GELB** | Erzeugung vorhanden und unitgetestet (`erechnung.js`, `zugferd.js`). **Keine KoSIT-Validierung** – der Validator (Java und Szenarien) ist hier nicht eingebunden. → GRAU, bis der Validator in CI läuft. |
@@ -130,7 +130,7 @@ reproduzierbar noch in CI. → Aufgabe in Runde 37.
 ## 4. Kritische Befunde (P0), nach Dringlichkeit
 
 1. **Mandantentrennung fehlt serverseitig** (3.1): der feste Bestand `gemeinsam`, Konten- und Linklisten ohne Betriebsprüfung, das globale Verbindungsdokument. → Runde 25a
-2. **Rechnungen nicht serverseitig festgeschrieben** (3.2). → Runde 26a
+2. ~~**Rechnungen nicht serverseitig festgeschrieben** (3.2). → Runde 26a~~ erledigt in 26a
 3. **Storage `bergerKi/gemeinsam` für alle angemeldeten Konten offen** (3.1). → Runde 25b
 4. **Automatische Sicherung aus** (3.3). Benötigt einen GCS-Bucket und IAM-Rechte (externe Einrichtung). → Runde 27
 5. **Browser-Tests nicht im Repo** (2.). → Runde 37
