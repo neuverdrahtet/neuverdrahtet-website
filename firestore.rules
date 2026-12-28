@@ -630,11 +630,20 @@ service cloud.firestore {
     // übernimmt die App Werkora-Konten beim ersten Login als eigene Konten.
     function bkKontoPfad() { return /databases/$(database)/documents/bergerKiKonten/$(request.auth.uid); }
     function bkKonto() { return isSignedIn() && exists(bkKontoPfad()) ? get(bkKontoPfad()).data : {}; }
-    function bkRolle() { return bkKonto().get('rolle', null); }
+    // Zwei-Faktor-Pflicht (Crafturio Runde 25d): Ein Konto mit mfaPflicht
+    // arbeitet nur mit einer Anmeldung über den zweiten Faktor (TOTP). Ohne
+    // ihn liest es nur sein eigenes Konto und kann 2FA einrichten.
+    function bkZweiterFaktor() { return isSignedIn() && request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) != null; }
+    function mfaOkFuer(k) { return k.get('mfaPflicht', false) != true || bkZweiterFaktor(); }
+    function bkMfaOk() { return mfaOkFuer(bkKonto()); }
+    function bkRolle() {
+      let k = bkKonto();
+      return mfaOkFuer(k) ? k.get('rolle', null) : null;
+    }
     function bkAdmin() { return isSignedIn() && bkRolle() == 'admin'; }
     function bkZugangPfad() { return /databases/$(database)/documents/bergerKiEinstellungen/zugang; }
     function werkoraLoginAn() { return !exists(bkZugangPfad()) || get(bkZugangPfad()).data.get('werkoraLogin', true) != false; }
-    function bkBuero() { return isSignedIn() && (bkRolle() in ['admin', 'buero'] || (werkoraLoginAn() && isAdminOrBuero())); }
+    function bkBuero() { return isSignedIn() && (bkRolle() in ['admin', 'buero'] || (bkMfaOk() && werkoraLoginAn() && isAdminOrBuero())); }
     // Mandantentrennung (Crafturio Runde 25a): Jedes Konto gehört genau einem
     // Betrieb (bergerKiKonten/{uid}.betrieb). Neue Betriebe haben IDs der
     // Form "b-…" (vom Plattformbetreiber angelegt). Jeder andere oder fehlende
@@ -661,14 +670,16 @@ service cloud.firestore {
       return ['steuerId', 'steuerklasse', 'krankenkasse', 'svNummer', 'iban', 'lohn', 'lohnart', 'geburtsdatum', 'strasse', 'plz', 'ort', 'notfallName', 'notfallTelefon', 'notizen', 'schwerbehinderung', 'mutterschutz', 'familienzeiten', 'gespraeche', 'zeugnisse', 'efz'];
     }
     function bkMitarbeiterId() {
-      return bkRolle() == 'mitarbeiter' ? bkKonto().get('mitarbeiterId', '')
-        : (werkoraLoginAn() && hasRole(['mitarbeiter', 'techniker']) ? myMitarbeiterId() : '');
+      let k = bkKonto();
+      return !mfaOkFuer(k) ? '' : (k.get('rolle', null) == 'mitarbeiter' ? k.get('mitarbeiterId', '')
+        : (werkoraLoginAn() && hasRole(['mitarbeiter', 'techniker']) ? myMitarbeiterId() : ''));
     }
 
     match /bergerKiKonten/{konto} {
       function kontoOk(d) {
-        return d.keys().hasOnly(['uid', 'email', 'name', 'betrieb', 'rolle', 'mitarbeiterId', 'einladung', 'quelle', 'seit', 'geaendertVon', 'geaendertAm', 'profil', 'rechte'])
+        return d.keys().hasOnly(['uid', 'email', 'name', 'betrieb', 'rolle', 'mitarbeiterId', 'einladung', 'quelle', 'seit', 'geaendertVon', 'geaendertAm', 'profil', 'rechte', 'mfaPflicht'])
           && d.uid == konto
+          && d.get('mfaPflicht', false) is bool
           && d.get('profil', '') is string && d.get('profil', '').size() <= 40
           && (!('rechte' in d) || (d.rechte is list && d.rechte.size() <= 20 && d.rechte.toSet().difference(rechteListe().toSet()).size() == 0))
           && d.rolle in ['admin', 'buero', 'mitarbeiter']
@@ -702,7 +713,10 @@ service cloud.firestore {
         && getAfter(einladungPfad()).data.eingeloestVon == konto;
       // Admin ändert Rolle/Name anderer Konten (nie das eigene - so bleibt immer ein Admin)
       allow update: if bkAdmin() && konto != request.auth.uid && kontoOk(request.resource.data) && imBetrieb(resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rolle', 'name', 'mitarbeiterId', 'geaendertVon', 'geaendertAm', 'profil', 'rechte']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rolle', 'name', 'mitarbeiterId', 'geaendertVon', 'geaendertAm', 'profil', 'rechte', 'mfaPflicht']);
+      // Eigene 2FA-Pflicht ein-/ausschalten: nur mit Anmeldung über den zweiten Faktor
+      allow update: if isSignedIn() && konto == request.auth.uid && bkZweiterFaktor() && kontoOk(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mfaPflicht', 'geaendertVon', 'geaendertAm']);
       allow delete: if isSignedIn() && konto != request.auth.uid && imBetrieb(resource.data)
         && (bkAdmin() || (bkBuero() && resource.data.rolle == 'mitarbeiter'));
     }
@@ -803,6 +817,25 @@ service cloud.firestore {
       // Büro übernimmt. Projekte, Kunden, Belege bleiben für sie gesperrt.
       function teamKonto() {
         return uid == bkBetrieb() && bkMitarbeiterId() is string && bkMitarbeiterId().size() > 0;
+      }
+      // Zugriffsprotokoll (Crafturio Runde 25d): nur anhängen. Jeder Eintrag
+      // trägt das eigene Konto und die Serverzeit; ändern geht nie, löschen
+      // nur ein Admin nach Ablauf der Aufbewahrung (400 Tage).
+      function protokollLeser() {
+        return bergerKiZugriff() && (bkAdmin() || uid == request.auth.uid
+          || (!exists(bkKontoPfad()) && werkoraLoginAn() && myRole() == 'admin'));
+      }
+      match /protokoll/{id} {
+        allow create: if (bergerKiZugriff() || teamKonto())
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'art', 'am', 'geraet', 'ziel'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.am == request.time
+          && request.resource.data.art in ['anmeldung', 'abmeldung', 'auto-abmeldung', 'export', 'personalakte', 'rechte', 'zweifaktor']
+          && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 80
+          && request.resource.data.get('geraet', '') is string && request.resource.data.get('geraet', '').size() <= 80
+          && request.resource.data.get('ziel', '') is string && request.resource.data.get('ziel', '').size() <= 160;
+        allow get, list: if protokollLeser();
+        allow delete: if protokollLeser() && bkAdmin() && resource.data.am < request.time - duration.value(400, 'd');
       }
       match /baustellen/{id} {
         allow get, list: if teamKonto() && bkMitarbeiterId() in resource.data.mitarbeiterIds;

@@ -1,7 +1,8 @@
 // Berger KI Software - App-Start, Routing und alle Ansichten.
 import { CONFIG, DEMO_MODUS } from './config.js';
 import { RECHTE, profil as rollenProfil, profileFuerStufe, profilName, hatRecht, profilAnwenden, rechteSauber } from './rollen.js';
-import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN, eigenerBetrieb, aktuellerBetrieb } from './store.js';
+import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN, eigenerBetrieb, aktuellerBetrieb, protokoll } from './store.js';
+import { PROTOKOLL_ARTEN, ABMELDEN_STUFEN, abmeldenText, abmeldenMinuten, abmeldenFaellig, letzteSitzungen, protokollFilter } from './sitzung.js';
 import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
 import { sprache, setzeSprache } from './sprache.js';
@@ -348,6 +349,8 @@ function merkeEinladung() {
   history.replaceState(null, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`);
 }
 let einladungFehler = '';
+// 2FA-Pflicht (Runde 25d): Konto verlangt den zweiten Faktor, diese Sitzung hat ihn nicht
+let zweiFaktorFehlt = false;
 
 async function start() {
   merkeEinladung();
@@ -445,11 +448,14 @@ async function ladeVerbindungen() {
 async function ladeBetrieb() {
   rolle = eigeneKonten() ? await bergerKiKonto() : werkora.verfuegbar ? await werkora.meineRolle(nutzer.uid) : await eigenesTeamKonto();
   if (rolle?.role === 'keiner') { betrieb = null; mitarbeiterModus = false; return; }
+  zweiFaktorFehlt = !!(eigeneKonten() && rolle?.konto?.mfaPflicht && !(await auth.zweiterFaktorAktiv().catch(() => false)));
+  if (zweiFaktorFehlt) { betrieb = null; mitarbeiterModus = false; return; }
   mitarbeiterModus = istMitarbeiterRolle(rolle);
   // Mandant: Büro-Konten eines neu angelegten Betriebs (ID "b-…") arbeiten in
   // dessen Bestand; alle anderen wie bisher im gemeinsamen bzw. eigenen.
   await initStore(nutzer.uid, { bestand: rolle?.eigen ? rolle.betrieb : (eigeneKonten() ? eigenerBetrieb(rolle?.betrieb) : null) });
   setzeLinkBetrieb(aktuellerBetrieb());
+  anmeldungProtokollieren();
   // Dateiablage je Betrieb: storage.rules prüfen den Betrieb im Anmelde-Token
   if (eigeneKonten() && eigenerBetrieb(rolle?.betrieb)) betriebImToken(rolle.betrieb).catch((e) => console.warn('Betriebszuordnung:', e?.message || e));
   starteOffline();
@@ -468,6 +474,7 @@ async function ladeBetrieb() {
     } catch (err) { console.error('Übernahme in den gemeinsamen Bestand:', err); }
   }
   betrieb = { ...STANDARD_BETRIEB, ...(await store.getBetrieb() || {}) };
+  if (await autoAbmeldungStarten(betrieb.sicherheit?.abmeldenNachMinuten)) return;
   setzeEigeneVorlagen(betrieb.eigeneProtokolle);
   if (!betrieb.email && nutzer.email) betrieb.email = nutzer.email;
   starteLive();
@@ -502,6 +509,12 @@ function route({ scroll = 0 } = {}) {
     document.body.classList.remove('angemeldet');
     return renderKeinZugang();
   }
+  if (zweiFaktorFehlt) {
+    tabbar.hidden = true;
+    document.body.classList.add('ohne-tabs');
+    document.body.classList.remove('angemeldet');
+    return location.hash.startsWith('#/sicherheit') ? renderSicherheit({ pflicht: true }) : renderZweiFaktorPflicht();
+  }
   if (mitarbeiterModus) {
     tabbar.hidden = true;
     document.body.classList.add('ohne-tabs');
@@ -534,6 +547,7 @@ function route({ scroll = 0 } = {}) {
     profil: [() => (teile[1] ? renderMenueGruppe(teile[1]) : renderProfil()), 'profil'],
     firma: [renderFirma, ''],
     sicherheit: [renderSicherheit, ''],
+    zugriffsprotokoll: [renderZugriffsprotokoll, ''],
     kunden: [renderKunden, 'kunden'],
     vorlagen: [renderVorlagen, ''],
     auswertung: [renderAuswertung, ''],
@@ -1319,7 +1333,7 @@ function menue() {
     ] },
     { id: 'einstellungen', icon: '⚙', titel: 'Einstellungen', eintraege: [
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
-      { route: 'sicherheit', icon: '🔐', titel: 'Sicherheit', sub: 'Zwei-Faktor-Anmeldung mit Authenticator-App' },
+      { route: 'sicherheit', icon: '🔐', titel: 'Sicherheit', sub: 'Zwei-Faktor-Anmeldung, Pflicht je Konto, automatisch abmelden, Zugriffsprotokoll' },
       eigeneKonten() && rolle?.role === 'admin' && { route: 'benutzer', icon: '🔑', titel: 'Benutzer & Rollen', kurz: 'Benutzer', sub: 'Wer Crafturio nutzen darf, Einladungen, Verbindungen' },
       { route: 'kalender', icon: '🗓', titel: 'Google Kalender', sub: 'Projekttermine automatisch in deinen Google-Kalender' },
       { route: 'felder', icon: '🧩', titel: 'Eigene Datenfelder', kurz: 'Datenfelder', sub: 'Zusätzliche Angaben bei Projekten und Kunden' },
@@ -1452,6 +1466,7 @@ function renderLogin(modus = 'login') {
       <p class="mute" style="margin:0 0 28px">Für Bau, Handwerk und Dienstleistung: Auftrag beschreiben, Fotos machen – die KI kalkuliert Arbeitsaufwand und Material und erstellt dein Angebot.</p>
       <form id="login-form" class="karte" style="padding:20px">
         <h2 class="h2" style="margin-top:0">${titel}</h2>
+        ${modus === 'login' && sessionStorage.getItem('kk-auto-abgemeldet') ? `<p class="hinweis-band">Du wurdest automatisch abgemeldet (keine Bedienung ${esc(sessionStorage.getItem('kk-auto-abgemeldet'))}).</p>` : ''}
         ${modus === 'login' && CONFIG.loginHinweis ? `<p class="mute klein" style="margin:-4px 0 14px">${esc(CONFIG.loginHinweis)}</p>` : ''}
         ${modus !== 'vergessen' && sessionStorage.getItem(EINLADUNG_KEY) ? '<p class="hinweis-band" id="einladung-hinweis">👷 Du wurdest ins Team eingeladen. Melde dich an – oder lege unten mit „Neu hier?“ ein eigenes Konto an. Danach bist du automatisch mit deinem Betrieb verbunden.</p>' : ''}
         <label class="feld"><span>E-Mail</span><input name="email" type="email" autocomplete="username" required></label>
@@ -15790,6 +15805,7 @@ async function renderBenutzer() {
         <span class="zeile-main"><span class="zeile-titel">${esc(k.name || k.email || k.uid)}${k.uid === ich ? ' <small class="mute">(du)</small>' : ''}</span>
           <span class="zeile-sub">${esc([k.name ? k.email : '', k.quelle === 'werkora' ? 'aus Werkora übernommen' : 'per Einladung', `seit ${formatDatum(String(k.seit || '').slice(0, 10))}`].filter(Boolean).join(' · '))}</span></span>
         ${k.rolle === 'mitarbeiter' || k.uid === ich ? `<span class="chip">${esc(profilName(k, KONTO_ROLLEN))}</span>` : `<select data-rolle="${esc(k.uid)}" aria-label="Rolle von ${esc(k.name || k.email)}">${profilOptionen(k)}</select>${k.rolle === 'buero' ? `<button type="button" class="btn klein sekundaer" data-rechte="${esc(k.uid)}">Rechte${Array.isArray(k.rechte) ? ` (${k.rechte.length})` : ''}</button>` : ''}`}
+        ${k.uid !== ich ? `<label class="check klein" title="Ohne Code aus der Authenticator-App kein Zugriff auf Betriebsdaten"><input type="checkbox" data-mfa="${esc(k.uid)}" ${k.mfaPflicht ? 'checked' : ''}> 2FA Pflicht</label>` : (k.mfaPflicht ? '<span class="chip">2FA Pflicht</span>' : '')}
         ${k.uid === ich ? '' : `<button type="button" class="rund" data-konto-weg="${esc(k.uid)}" aria-label="Zugang von ${esc(k.name || k.email)} entfernen">✕</button>`}
       </div>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine Konten.</p>'}</div>
 
@@ -15830,7 +15846,12 @@ async function renderBenutzer() {
     const k = konten.find((x) => x.uid === sel.dataset.rolle);
     const aenderung = profilAnwenden(sel.value);
     if (k.rolle === 'admin' && aenderung.rolle !== 'admin' && admins <= 1) { toast('Es muss mindestens einen Admin geben.', 'fehler'); route(); return; }
-    try { await teamKonten.aendereKonto(k.uid, aenderung); toast(`${k.name || k.email} ist jetzt ${rollenProfil(sel.value).name}`, 'ok'); route(); } catch (err) { fehler(err); route(); }
+    try { await teamKonten.aendereKonto(k.uid, aenderung); protokoll.schreibe('rechte', { ziel: `${k.name || k.email}: ${rollenProfil(sel.value).name}`, name: meinName() }); toast(`${k.name || k.email} ist jetzt ${rollenProfil(sel.value).name}`, 'ok'); route(); } catch (err) { fehler(err); route(); }
+  }));
+  view.querySelectorAll('[data-mfa]').forEach((c) => c.addEventListener('change', async () => {
+    const k = konten.find((x) => x.uid === c.dataset.mfa);
+    if (c.checked && !(await bestaetigen(`${k.name || k.email} kommt dann nur noch mit dem Code aus einer Authenticator-App an die Betriebsdaten. Ist die Zwei-Faktor-Anmeldung dort noch nicht eingerichtet, führt die App beim nächsten Start dorthin.`, { ja: '2FA verlangen' }))) { c.checked = false; return; }
+    try { await teamKonten.setzeMfaPflicht(k.uid, c.checked); protokoll.schreibe('zweifaktor', { ziel: `${k.name || k.email}: Pflicht ${c.checked ? 'an' : 'aus'}`, name: meinName() }); toast(c.checked ? '2FA ist für dieses Konto Pflicht' : '2FA-Pflicht aufgehoben', 'ok'); } catch (err) { c.checked = !c.checked; fehler(err); }
   }));
   view.querySelectorAll('[data-rechte]').forEach((b) => b.addEventListener('click', () => rechteSheet(konten.find((x) => x.uid === b.dataset.rechte))));
   view.querySelectorAll('[data-konto-weg]').forEach((b) => b.addEventListener('click', async () => {
@@ -16773,8 +16794,8 @@ async function mitFrischerAnmeldung(aktion) {
   }
 }
 
-async function renderSicherheit() {
-  view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Sicherheit</h1><p class="mute">Lade …</p>`;
+async function renderSicherheit({ pflicht = false } = {}) {
+  view.innerHTML = `${kopf({ zurueck: pflicht ? '#/' : '#/profil' })}<h1 class="h1">Sicherheit</h1><p class="mute">Lade …</p>`;
   let st;
   try { st = await auth.zweiFaktor.status(); } catch (err) { view.querySelector('.mute').textContent = err.message; return; }
   if (st.demo) {
@@ -16799,7 +16820,11 @@ async function renderSicherheit() {
       : `<p><span class="marke grau">nicht aktiv</span></p>
         <button type="button" class="btn block" id="tf-an" ${st.verifiziert ? '' : 'disabled'}>Einrichten</button>`}
       <p class="mute klein" style="margin-top:12px">Gilt für dein Konto, also auch für andere Programme mit derselben Anmeldung (z. B. Werkora). Jeder im Team richtet sie für sein eigenes Konto ein.</p>
-    </div>`;
+    </div>
+    ${pflicht ? `<p class="hinweis-band" style="margin-top:16px">Nach dem Einrichten bitte <strong>abmelden und neu anmelden</strong> – mit dem Code aus der App. Erst dann gibt der Server die Daten frei.</p>
+      <button type="button" class="btn sekundaer block" id="tf-neu-anmelden" style="margin-top:8px">Abmelden und neu anmelden</button>` : await sicherheitZusatz(f)}`;
+  view.querySelector('#tf-neu-anmelden')?.addEventListener('click', () => abmeldenSicher());
+  sicherheitZusatzBinden(f);
   view.querySelector('#tf-mail')?.addEventListener('click', async (e) => {
     e.target.disabled = true;
     try { await auth.zweiFaktor.sendeBestaetigung(); toast('E-Mail gesendet – bitte den Link darin öffnen und dann „aktualisieren“ tippen.', 'ok'); } catch (err) { toast(err.message, 'fehler'); }
@@ -16813,7 +16838,8 @@ async function renderSicherheit() {
   });
   view.querySelector('#tf-aus')?.addEventListener('click', async () => {
     if (!await bestaetigen('Zwei-Faktor-Anmeldung ausschalten? Dein Konto ist dann nur noch durch das Passwort geschützt.', { ja: 'Ausschalten', gefahr: true })) return;
-    try { await mitFrischerAnmeldung(() => auth.zweiFaktor.deaktiviere(f.uid)); toast('Zwei-Faktor-Anmeldung ausgeschaltet', 'ok'); route(); } catch (err) { if (err.code !== 'abgebrochen') toast(err.message, 'fehler'); }
+    if (rolle?.konto?.mfaPflicht) { toast('Für dein Konto ist die Zwei-Faktor-Anmeldung Pflicht. Ausschalten geht erst, wenn die Pflicht aufgehoben ist.', 'fehler'); return; }
+    try { await mitFrischerAnmeldung(() => auth.zweiFaktor.deaktiviere(f.uid)); protokoll.schreibe('zweifaktor', { ziel: 'ausgeschaltet', name: rolle?.name || nutzer?.email || '' }); toast('Zwei-Faktor-Anmeldung ausgeschaltet', 'ok'); route(); } catch (err) { if (err.code !== 'abgebrochen') toast(err.message, 'fehler'); }
   });
   view.querySelector('#tf-an')?.addEventListener('click', async (e) => {
     e.target.disabled = true;
@@ -16842,6 +16868,7 @@ async function renderSicherheit() {
       try {
         await mitFrischerAnmeldung(() => auth.zweiFaktor.bestaetige(ev.target.code.value));
         toast('Zwei-Faktor-Anmeldung ist eingeschaltet', 'ok');
+        protokoll.schreibe('zweifaktor', { ziel: 'eingerichtet', name: rolle?.name || nutzer?.email || '' });
         schliesseSheet();
         route();
       } catch (err) { btn.disabled = false; if (err.code !== 'abgebrochen') toast(err.message, 'fehler'); }
@@ -17809,6 +17836,7 @@ function uebertragEinzeln(m, eigen, jahr) {
 async function renderMitarbeiterAkte(id) {
   const { m, eigen, alle } = await ladeMitarbeiter(id);
   if (!m) { view.innerHTML = `${kopf({ zurueck: '#/mitarbeiter' })}<div class="leer"><p>Mitarbeiter nicht gefunden.</p></div>`; return; }
+  if (darf('personal') && !personalGesehen.has(id)) { personalGesehen.add(id); protokoll.schreibe('personalakte', { ziel: m.name || id, name: meinName() }); }
   const heute = heuteIso();
   const jahr = Number(heute.slice(0, 4));
   const [zeiten, freigaben, akte] = await Promise.all([zeitQuelle.liste().catch(() => []), store.list('freigaben').catch(() => []), store.list('akte')]);
@@ -21564,6 +21592,7 @@ async function renderDatev() {
     } catch (err) { toast(err.message, 'fehler'); }
   });
   view.querySelector('#dx-laden').addEventListener('click', async (ev) => {
+    protokoll.schreibe('export', { ziel: `DATEV ${w.zeitraum}`, name: meinName() });
     const btn = ev.currentTarget;
     btn.disabled = true;
     try {
@@ -23129,6 +23158,8 @@ async function abmeldenSicher() {
   }
   stoppeLive();
   if (fotoQueue) await fotoQueue.leeren().catch(() => {});
+  await Promise.race([protokoll.schreibe('abmeldung', { name: rolle?.name || nutzer?.email || '' }), new Promise((ok) => setTimeout(ok, 2000))]);
+  localStorage.removeItem('kk-zuletzt-aktiv');
   await auth.abmelden();
   if (!DEMO_MODUS) {
     // Firestore ist beendet und der Gerätespeicher geleert: neu laden
@@ -25296,6 +25327,7 @@ async function renderJahresuebergabe() {
     erzeuge: async () => (await import('./pdf.js')).tabellePdf({ betrieb, titel: `Jahresunterlagen ${st.jahr}`, untertitel: `Stand ${formatDatum(heute)}`, kopf: ['', 'Bereich', 'Stand', 'Hinweise'], zeilen: check.punkte.map((pt) => [{ ok: 'OK', warn: 'prüfen', fehlt: 'fehlt', entfaellt: '–' }[pt.status], pt.titel, pt.text, pt.details.join('\n')]), spalten: { 0: { cellWidth: 14 } }, hinweis: UEBERGABE_HINWEIS, dateiname: `Jahresunterlagen_${st.jahr}.pdf` }),
   }));
   view.querySelector('#ju-zip').addEventListener('click', async (ev) => {
+    protokoll.schreibe('export', { ziel: 'Jahresübergabe Steuerberater', name: meinName() });
     const btn = ev.currentTarget;
     btn.disabled = true;
     const altText = btn.textContent;
@@ -30307,6 +30339,134 @@ function rechteSheet(k) {
   s.querySelector('#rechte-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const rechte = rechteSauber(RECHTE.map((r) => r.k).filter((x) => e.target[x].checked));
-    try { await teamKonten.aendereKonto(k.uid, { rechte }); toast('Rechte gespeichert', 'ok'); schliesseSheet(); route(); } catch (err) { toast(err.message || String(err), 'fehler'); }
+    try { await teamKonten.aendereKonto(k.uid, { rechte }); protokoll.schreibe('rechte', { ziel: `${k.name || k.email}: ${rechte.length} Rechte`, name: meinName() }); toast('Rechte gespeichert', 'ok'); schliesseSheet(); route(); } catch (err) { toast(err.message || String(err), 'fehler'); }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Sitzungen, automatische Abmeldung, Zugriffsprotokoll (Runde 25d)
+// ---------------------------------------------------------------------------
+const personalGesehen = new Set();
+const AKTIV_KEY = 'kk-zuletzt-aktiv';
+
+/** Anmeldung einmal je Browser-Sitzung protokollieren. */
+function anmeldungProtokollieren() {
+  sessionStorage.removeItem('kk-auto-abgemeldet');
+  if (!eigeneKonten() || !nutzer?.uid) return;
+  const k = `kk-anmeldung-protokolliert:${nutzer.uid}`;
+  if (sessionStorage.getItem(k)) return;
+  sessionStorage.setItem(k, '1');
+  protokoll.schreibe('anmeldung', { name: rolle?.name || nutzer.email || '' });
+}
+
+let autoAbmeldungTimer = null;
+/**
+ * Automatische Abmeldung nach Inaktivität (Einstellung des Betriebs). Zählt
+ * über alle Tabs (localStorage). Gibt true zurück, wenn schon beim Start
+ * abgemeldet wird (Gerät lag zu lange unbenutzt).
+ */
+async function autoAbmeldungStarten(wert) {
+  clearInterval(autoAbmeldungTimer);
+  const minuten = abmeldenMinuten(wert);
+  if (!minuten || DEMO_MODUS) return false;
+  const letzte = () => Number(localStorage.getItem(AKTIV_KEY) || 0);
+  if (letzte() && abmeldenFaellig(letzte(), Date.now(), minuten)) { await autoAbmelden(minuten); return true; }
+  let gemerkt = 0;
+  const merke = () => { const j = Date.now(); if (j - gemerkt > 20000) { gemerkt = j; localStorage.setItem(AKTIV_KEY, String(j)); } };
+  merke();
+  for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(ev, merke, { passive: true });
+  autoAbmeldungTimer = setInterval(() => { if (abmeldenFaellig(letzte(), Date.now(), minuten)) autoAbmelden(minuten); }, 30000);
+  return false;
+}
+
+async function autoAbmelden(minuten) {
+  clearInterval(autoAbmeldungTimer);
+  // Nicht übertragene Änderungen nie verwerfen: dann später erneut versuchen
+  const alles = await store.allesUebertragen(1500).catch(() => false);
+  if (!alles) { toast('Automatische Abmeldung verschoben: Es gibt noch nicht übertragene Änderungen.', 'fehler'); autoAbmeldungTimer = setInterval(() => autoAbmelden(minuten), 60000); return; }
+  await Promise.race([protokoll.schreibe('auto-abmeldung', { ziel: abmeldenText(minuten), name: rolle?.name || nutzer?.email || '' }), new Promise((ok) => setTimeout(ok, 2000))]);
+  localStorage.removeItem(AKTIV_KEY);
+  sessionStorage.setItem('kk-auto-abgemeldet', abmeldenText(minuten));
+  stoppeLive();
+  await auth.abmelden();
+  location.replace(`${location.pathname}${location.search}#/`);
+  location.reload();
+}
+
+function renderZweiFaktorPflicht() {
+  document.body.dataset.seite = 'zweifaktor-pflicht';
+  view.innerHTML = `
+    <div class="login">
+      <div class="login-logo"><img src="icons/icon.svg" alt=""></div>
+      <h1 class="h1" style="margin:12px 0 6px">Zwei-Faktor-Anmeldung erforderlich</h1>
+      <p class="mute">Für <strong>${esc(nutzer?.email || '')}</strong> verlangt dein Betrieb zusätzlich zum Passwort einen Code aus einer Authenticator-App. Ohne ihn gibt der Server keine Betriebsdaten heraus.</p>
+      <div class="stack">
+        <a class="btn block" href="#/sicherheit">Zwei-Faktor-Anmeldung einrichten</a>
+        <button type="button" class="btn sekundaer block" id="zf-neu">Schon eingerichtet – abmelden und mit Code anmelden</button>
+      </div>
+      <p class="mute klein">Probleme? Ein Admin deines Betriebs kann die Pflicht unter Benutzer & Rollen aufheben.</p>
+    </div>`;
+  view.querySelector('#zf-neu').addEventListener('click', () => abmeldenSicher());
+}
+
+/** Zusatzkarten auf der Sicherheitsseite: eigene 2FA-Pflicht, automatische Abmeldung, Protokoll. */
+async function sicherheitZusatz(faktor) {
+  if (!eigeneKonten() || !rolle?.konto) return '';
+  const mitFaktor = await auth.zweiterFaktorAktiv().catch(() => false);
+  const pflicht = !!rolle.konto.mfaPflicht;
+  const min = abmeldenMinuten(betrieb?.sicherheit?.abmeldenNachMinuten);
+  return `
+    <div class="karte" style="padding:16px;margin-top:16px">
+      <h2 class="h2" style="margin-top:0">Pflicht für mein Konto</h2>
+      <p class="mute">Ist die Pflicht an, prüft der Server bei jedem Zugriff, ob du mit dem Code angemeldet bist. Ein gestohlenes Passwort allein reicht dann nicht mehr.</p>
+      ${faktor && mitFaktor ? `<label class="check"><input type="checkbox" id="mfa-eigen" ${pflicht ? 'checked' : ''}> Zwei-Faktor-Anmeldung für mein Konto verlangen</label>`
+        : `<p class="mute klein">${pflicht ? '<span class="marke ok">✓ Pflicht</span> ' : ''}${faktor ? 'Ändern geht nur in einer Sitzung, die mit dem Code angemeldet wurde – einmal ab- und wieder anmelden.' : 'Erst die Zwei-Faktor-Anmeldung einrichten.'}</p>`}
+    </div>
+    ${istAdmin() && !mitarbeiterModus ? `<div class="karte" style="padding:16px;margin-top:16px">
+      <h2 class="h2" style="margin-top:0">Automatisch abmelden</h2>
+      <p class="mute">Für alle Büro- und Admin-Konten des Betriebs: Nach dieser Zeit ohne Bedienung meldet ${esc(CONFIG.appName)} ab und leert den Gerätespeicher. Nicht übertragene Änderungen gehen dabei nie verloren – dann wartet die Abmeldung.</p>
+      <label class="feld"><span>Abmelden</span><select id="auto-ab">${ABMELDEN_STUFEN.map((m) => `<option value="${m}" ${m === min ? 'selected' : ''}>${esc(abmeldenText(m))}</option>`).join('')}</select></label>
+      <a class="btn sekundaer block" href="#/zugriffsprotokoll">Zugriffsprotokoll ansehen</a>
+    </div>` : ''}`;
+}
+
+function sicherheitZusatzBinden() {
+  view.querySelector('#mfa-eigen')?.addEventListener('change', async (e) => {
+    try {
+      await teamKonten.setzeMfaPflicht(nutzer.uid, e.target.checked);
+      rolle.konto = { ...rolle.konto, mfaPflicht: e.target.checked };
+      protokoll.schreibe('zweifaktor', { ziel: `eigenes Konto: Pflicht ${e.target.checked ? 'an' : 'aus'}`, name: rolle?.name || nutzer.email || '' });
+      toast(e.target.checked ? '2FA ist für dein Konto jetzt Pflicht' : '2FA-Pflicht aufgehoben', 'ok');
+    } catch (err) { e.target.checked = !e.target.checked; toast(err.message || String(err), 'fehler'); }
+  });
+  view.querySelector('#auto-ab')?.addEventListener('change', async (e) => {
+    const m = abmeldenMinuten(e.target.value);
+    try { await speichereBetrieb({ sicherheit: { ...(betrieb.sicherheit || {}), abmeldenNachMinuten: m } }); await autoAbmeldungStarten(m); toast(`Automatisch abmelden: ${abmeldenText(m)}`, 'ok'); } catch (err) { toast(err.message || String(err), 'fehler'); }
+  });
+}
+
+let protokollWahl = { art: '', uid: '' };
+async function renderZugriffsprotokoll() {
+  view.innerHTML = `${kopf({ zurueck: '#/sicherheit' })}<h1 class="h1">Zugriffsprotokoll</h1><p class="mute">Lade …</p>`;
+  if (!eigeneKonten() || !istAdmin()) { view.querySelector('.mute').textContent = 'Das Zugriffsprotokoll sehen nur Admins (mit eigenen Konten).'; return; }
+  let liste;
+  try { liste = await protokoll.liste({ max: 500 }); } catch (err) { view.querySelector('.mute').textContent = err.message || String(err); return; }
+  const konten = [...new Map(liste.map((e) => [e.uid, e.name || e.uid])).entries()];
+  const sichtbar = protokollFilter(liste, protokollWahl);
+  const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–');
+  view.innerHTML = `${kopf({ zurueck: '#/sicherheit' })}
+    <h1 class="h1">Zugriffsprotokoll</h1>
+    <p class="mute" style="margin-top:-12px">Anmeldungen, Abmeldungen, Exporte, geöffnete Personalakten sowie Änderungen an Rollen und Zwei-Faktor-Anmeldung. Die Zeit setzt der Server, Einträge lassen sich nicht ändern und frühestens nach 400 Tagen löschen. Gerät ohne Versionsnummer, keine IP-Adresse.</p>
+    <h2 class="h2">Letzte Anmeldungen je Gerät</h2>
+    <div class="liste">${letzteSitzungen(liste).slice(0, 30).map((x) => `<div class="zeile"><strong>${esc(x.name || x.uid)}</strong> <span class="mute">${esc(x.geraet)}</span><span class="rechts">${esc(zeit(x.am))}</span></div>`).join('') || '<p class="mute">Noch keine Anmeldung protokolliert.</p>'}</div>
+    <h2 class="h2">Alle Einträge</h2>
+    <div class="reihe">
+      <label class="feld"><span>Art</span><select id="zp-art"><option value="">alle</option>${Object.entries(PROTOKOLL_ARTEN).map(([k, t]) => `<option value="${k}" ${protokollWahl.art === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <label class="feld"><span>Konto</span><select id="zp-uid"><option value="">alle</option>${konten.map(([u, n]) => `<option value="${esc(u)}" ${protokollWahl.uid === u ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    </div>
+    <table class="tabelle" id="zp-tabelle"><thead><tr><th>Zeit</th><th>Konto</th><th>Was</th><th>Detail</th><th>Gerät</th></tr></thead>
+      <tbody>${sichtbar.map((e) => `<tr><td>${esc(zeit(e.am))}</td><td>${esc(e.name || e.uid)}</td><td>${esc(PROTOKOLL_ARTEN[e.art] || e.art)}</td><td>${esc(e.ziel || '')}</td><td>${esc(e.geraet || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="mute">Keine Einträge.</td></tr>'}</tbody></table>
+    <p class="mute klein">${sichtbar.length} von ${liste.length} geladenen Einträgen (höchstens 500, neueste zuerst).</p>`;
+  view.querySelector('#zp-art').addEventListener('change', (e) => { protokollWahl = { ...protokollWahl, art: e.target.value }; renderZugriffsprotokoll(); });
+  view.querySelector('#zp-uid').addEventListener('change', (e) => { protokollWahl = { ...protokollWahl, uid: e.target.value }; renderZugriffsprotokoll(); });
 }

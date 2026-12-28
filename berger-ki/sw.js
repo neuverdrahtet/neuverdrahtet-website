@@ -2,7 +2,7 @@
 // Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
 // auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
 // Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v115';
+const CACHE = 'kk-v116';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg', './fonts/Manrope.woff2', './fonts/OFL.txt', './img/crafturio-hell.svg', './img/crafturio-dunkel.svg',
@@ -22,7 +22,7 @@ const DATEIEN = [
   './js/zahlungsmoral.js', './js/preisanfrage.js', './js/urlaubskalender.js', './js/bwa.js', './js/fahrzeugkosten.js', './js/leistungsstand.js', './js/firmennachweise.js',
   './js/rechnungscheck.js', './js/kontoauszug.js', './js/lieferantenbewertung.js', './js/abcanalyse.js', './js/fehlzeiten.js', './js/routinen.js', './js/ablaufplaene.js',
   './js/angebotscheck.js', './js/auftragscockpit.js', './js/anlagenqr.js', './js/materialreservierung.js', './js/praemien.js', './js/loeschfristen.js', './js/notfallordner.js',
-  './js/bankmappe.js', './js/preisblatt.js', './js/vertragsrendite.js', './js/fristenkalender.js', './js/packliste.js', './js/arbeitsanleitungen.js', './js/rollen.js', './js/pfand.js', './js/jahresrueckblick.js', './js/buergschaften.js', './js/aushang.js', './js/nichtangetroffen.js', './js/zeitencheck.js', './js/mietgeraete.js', './js/tankkarte.js', './js/werkzeugkosten.js', './js/verpflegung.js',
+  './js/bankmappe.js', './js/preisblatt.js', './js/vertragsrendite.js', './js/fristenkalender.js', './js/packliste.js', './js/arbeitsanleitungen.js', './js/rollen.js', './js/sitzung.js', './js/pfand.js', './js/jahresrueckblick.js', './js/buergschaften.js', './js/aushang.js', './js/nichtangetroffen.js', './js/zeitencheck.js', './js/mietgeraete.js', './js/tankkarte.js', './js/werkzeugkosten.js', './js/verpflegung.js',
   './js/forderung.js', './js/umplanung.js', './js/fuehrerschein.js', './js/dubletten.js', './js/gewerke.js', './js/verbrauch.js', './js/kleinmaterial.js', './js/paragraf14a.js',
   './js/bauabzug.js', './js/abschottung.js', './js/ruecklastschrift.js', './js/vermietung.js', './js/zuladung.js', './js/ersthelfer.js', './js/afa.js', './js/ausweis.js',
   './js/jugendschutz.js', './js/mutterschutz.js', './js/notlicht.js', './js/dsgvo.js', './js/efkbestellung.js', './js/rahmenvertrag.js', './js/efz.js', './js/dienstwagen.js',

@@ -1496,6 +1496,65 @@ await pruefe('R112: Einladung mit Rollenprofil: Konto übernimmt Profil und Rech
   await assertSucceeds(getDoc(doc(bergerDb('neu-dispo'), 'bergerKi', 'gemeinsam', 'projekte', 'pa1')), 'Büro-Daten wie gewohnt');
 });
 
+// ---------------------------------------------------------------------------
+// Crafturio Runde 25d: Zwei-Faktor-Pflicht und Zugriffsprotokoll
+// ---------------------------------------------------------------------------
+const mitFaktor = (uid) => testEnv.authenticatedContext(uid, { firebase: { sign_in_provider: 'password', sign_in_second_factor: 'totp' } }).firestore();
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'bergerKiKonten', 'mfa-buero'), konto('mfa-buero', { rolle: 'buero', quelle: 'einladung', mfaPflicht: true }));
+  await setDoc(doc(db, 'bergerKiKonten', 'mfa-admin'), konto('mfa-admin', { rolle: 'admin', quelle: 'einladung' }));
+  await setDoc(doc(db, 'bergerKiKonten', 'mfa-ma'), konto('mfa-ma', { rolle: 'mitarbeiter', quelle: 'einladung', mitarbeiterId: 'ma-mfa', mfaPflicht: true }));
+  await setDoc(doc(db, 'bergerKi', 'gemeinsam', 'baustellen', 'bs-mfa'), { id: 'bs-mfa', mitarbeiterIds: ['ma-mfa'] });
+  await setDoc(doc(db, 'bergerKi', 'gemeinsam', 'protokoll', 'alt'), { uid: 'admin-1', art: 'anmeldung', am: new Date('2025-01-01T08:00:00Z') });
+  await setDoc(doc(db, 'bergerKi', 'gemeinsam', 'protokoll', 'neu'), { uid: 'admin-1', art: 'anmeldung', am: new Date() });
+});
+
+const { query: q113, where: w113 } = await import('firebase/firestore');
+await pruefe('R113: 2FA-Pflicht: ohne zweiten Faktor keine Betriebsdaten, nur das eigene Konto', async () => {
+  await assertFails(getDoc(doc(bergerDb('mfa-buero'), 'bergerKi', 'gemeinsam', 'projekte', 'pa1')), 'nur Passwort');
+  await assertFails(setDoc(doc(bergerDb('mfa-buero'), 'bergerKi', 'gemeinsam', 'kunden', 'k-mfa'), { id: 'k-mfa' }), 'nur Passwort schreibt nicht');
+  await assertFails(getDocs(q113(collection(bergerDb('mfa-buero'), 'bergerKiKonten'), w113('betrieb', '==', 'gemeinsam'))), 'Kontenliste nicht');
+  await assertSucceeds(getDoc(doc(bergerDb('mfa-buero'), 'bergerKiKonten', 'mfa-buero')), 'eigenes Konto lesbar');
+  await assertSucceeds(getDoc(doc(mitFaktor('mfa-buero'), 'bergerKi', 'gemeinsam', 'projekte', 'pa1')), 'mit zweitem Faktor');
+  await assertFails(getDoc(doc(bergerDb('mfa-ma'), 'bergerKi', 'gemeinsam', 'baustellen', 'bs-mfa')), 'Mitarbeiter nur Passwort');
+  await assertSucceeds(getDoc(doc(mitFaktor('mfa-ma'), 'bergerKi', 'gemeinsam', 'baustellen', 'bs-mfa')), 'Mitarbeiter mit zweitem Faktor');
+  await assertSucceeds(getDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'projekte', 'pa1')), 'ohne Pflicht wie bisher');
+});
+
+await pruefe('R114: 2FA-Pflicht setzen: Admin für andere, selbst nur mit zweitem Faktor', async () => {
+  await assertSucceeds(updateDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'mfa-admin'), { mfaPflicht: true }), 'Admin setzt für anderes Konto');
+  await assertFails(updateDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'mfa-admin'), { mfaPflicht: 'ja' }), 'nur true/false');
+  await assertFails(updateDoc(doc(bergerDb('mfa-buero'), 'bergerKiKonten', 'mfa-buero'), { mfaPflicht: false }), 'nur Passwort: nicht selbst abschalten');
+  await assertFails(updateDoc(doc(mitFaktor('mfa-buero'), 'bergerKiKonten', 'mfa-buero'), { mfaPflicht: false, rolle: 'admin' }), 'nicht nebenbei die Rolle');
+  await assertSucceeds(updateDoc(doc(mitFaktor('mfa-buero'), 'bergerKiKonten', 'mfa-buero'), { mfaPflicht: false }), 'mit zweitem Faktor selbst abschalten');
+  await assertSucceeds(updateDoc(doc(mitFaktor('mfa-buero'), 'bergerKiKonten', 'mfa-buero'), { mfaPflicht: true }), 'und wieder ein');
+  await assertFails(updateDoc(doc(bergerDb('mfa-admin'), 'bergerKiKonten', 'mfa-buero'), { mfaPflicht: false }), 'Admin mit Pflicht ohne zweiten Faktor ist kein Admin');
+  await assertFails(updateDoc(doc(bergerDb('b-admin'), 'bergerKiKonten', 'mfa-buero'), { mfaPflicht: false }), 'fremder Betrieb');
+});
+
+await pruefe('R115: Zugriffsprotokoll: anhängen mit Serverzeit, nur Admins lesen, nie ändern', async () => {
+  const { serverTimestamp } = await import('firebase/firestore');
+  const eintrag = (uid, extra = {}) => ({ uid, name: uid, art: 'anmeldung', am: serverTimestamp(), geraet: 'Chrome · Windows', ziel: '', ...extra });
+  await assertSucceeds(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'protokoll', 'p1'), eintrag('buero-1')));
+  await assertSucceeds(setDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'gemeinsam', 'protokoll', 'p2'), eintrag('mitarbeiter-2')), 'Mitarbeiter-App protokolliert');
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'protokoll', 'p3'), eintrag('admin-1')), 'nicht im Namen anderer');
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'protokoll', 'p3'), eintrag('buero-1', { am: new Date('2026-01-01') })), 'keine selbst gewählte Zeit');
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'protokoll', 'p3'), eintrag('buero-1', { art: 'irgendwas' })), 'nur bekannte Arten');
+  await assertFails(setDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'protokoll', 'p1'), eintrag('buero-1', { art: 'abmeldung' })), 'nicht überschreiben');
+  await assertFails(deleteDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'protokoll', 'p1')), 'Büro löscht nicht');
+  await assertFails(getDocs(collection(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'protokoll')), 'Büro liest nicht');
+  await assertSucceeds(getDocs(collection(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'protokoll')), 'Admin liest');
+  await assertFails(getDocs(collection(bergerDb('b-admin'), 'bergerKi', 'gemeinsam', 'protokoll')), 'fremder Betrieb liest nicht');
+  await assertFails(setDoc(doc(bergerDb('mfa-buero'), 'bergerKi', 'gemeinsam', 'protokoll', 'p4'), eintrag('mfa-buero')), '2FA-Pflicht ohne Faktor');
+});
+
+await pruefe('R116: Zugriffsprotokoll löschen nur nach 400 Tagen und nur durch Admins', async () => {
+  await assertFails(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'protokoll', 'neu')), 'frischer Eintrag bleibt');
+  await assertFails(updateDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'protokoll', 'alt'), { art: 'export' }), 'nie ändern');
+  await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'protokoll', 'alt')), 'alter Eintrag darf weg');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

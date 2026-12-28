@@ -3,11 +3,12 @@
 import { CONFIG, DEMO_MODUS } from './config.js';
 import {
   getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch, runTransaction, query, where, onSnapshot, Timestamp,
-  getDocFromCache, getDocsFromCache, waitForPendingWrites,
+  getDocFromCache, getDocsFromCache, waitForPendingWrites, addDoc, serverTimestamp, orderBy, limit,
 } from '../vendor/firebase/firebase-firestore.js';
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from '../vendor/firebase/firebase-storage.js';
 import { app } from './auth.js';
 import { personalTeilen, personalZusammen } from './rollen.js';
+import { geraetKurz, PROTOKOLL_ARTEN } from './sitzung.js';
 import { schreibeMitFrist, leseMitFrist, online, mitFrist, AUSSTEHEND, OHNE_NETZ } from './offline.js';
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
@@ -414,6 +415,13 @@ export const teamKonten = {
     await deleteDoc(doc(getFirestore(app()), EINLADUNGEN, code));
   },
 
+  /** Eigene Konten: 2FA-Pflicht eines Kontos setzen (Admin für andere, selbst nur mit zweitem Faktor). */
+  async setzeMfaPflicht(uidKonto, wert) {
+    const d = { mfaPflicht: !!wert, geaendertVon: eigeneUid, geaendertAm: new Date().toISOString() };
+    if (DEMO_MODUS) { const g = demoGlobal(KONTEN); const a = g.lies(); a[uidKonto] = { ...a[uidKonto], ...d }; g.schreib(a); return; }
+    await setDoc(doc(getFirestore(app()), KONTEN, uidKonto), d, { merge: true });
+  },
+
   /** Mit diesem Betrieb verknüpfte Konten. */
   async konten() {
     if (DEMO_MODUS) return Object.values(demoGlobal(KONTEN).lies()).filter((k) => k.betrieb === this.betrieb);
@@ -515,3 +523,30 @@ export function uid() {
 }
 
 export { CONFIG };
+
+// ---------------------------------------------------------------------------
+// Zugriffsprotokoll (Runde 25d): <sammlung>/<betrieb>/protokoll. Nur anhängen,
+// Zeit setzt der Server. Schreibfehler blockieren nie die Arbeit.
+// ---------------------------------------------------------------------------
+const PROTOKOLL_DEMO = 'protokoll';
+export const protokoll = {
+  verfuegbar: !!CONFIG.eigeneKonten,
+  schreibe(art, { ziel = '', name = '' } = {}) {
+    if (!this.verfuegbar || !PROTOKOLL_ARTEN[art] || !eigeneUid) return Promise.resolve();
+    const e = { uid: eigeneUid, name: String(name || '').slice(0, 80), art, geraet: geraetKurz(globalThis.navigator?.userAgent).slice(0, 80), ziel: String(ziel || '').slice(0, 160) };
+    if (DEMO_MODUS) {
+      const g = demoGlobal(PROTOKOLL_DEMO); const id = uid();
+      g.schreib({ ...g.lies(), [id]: { id, ...e, am: new Date().toISOString() } });
+      return Promise.resolve();
+    }
+    return addDoc(collection(getFirestore(app()), CONFIG.firestoreSammlung || 'betriebe', aktuellerBetrieb(), 'protokoll'), { ...e, am: serverTimestamp() })
+      .then(() => {}).catch((err) => console.warn('Zugriffsprotokoll:', err?.message || err));
+  },
+  /** Neueste Einträge zuerst (nur Admins dürfen lesen). */
+  async liste({ max = 300 } = {}) {
+    if (DEMO_MODUS) return Object.values(demoGlobal(PROTOKOLL_DEMO).lies()).sort((a, b) => String(b.am).localeCompare(String(a.am))).slice(0, max);
+    const q = query(collection(getFirestore(app()), CONFIG.firestoreSammlung || 'betriebe', aktuellerBetrieb(), 'protokoll'), orderBy('am', 'desc'), limit(max));
+    const s = await getDocs(q);
+    return s.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, am: x.am?.toDate ? x.am.toDate().toISOString() : String(x.am || '') }; });
+  },
+};
