@@ -1,0 +1,72 @@
+# Crafturio – Architektur und Performance (Stand Runde 36)
+
+## Aufbau
+
+Crafturio ist eine Vanilla-JS-PWA ohne Build-Schritt (ES-Module direkt im
+Browser). Kein Framework-Wechsel – die Struktur wird schrittweise verbessert.
+
+| Schicht | Dateien | Verantwortung |
+|---|---|---|
+| Einstieg & Kern | `js/app.js` | Anmeldung, Routing, Navigation, Start-/Projekt-/Kundenseiten, gemeinsame Helfer (`kopf`, `view`, `meinName`, `ladeProjekt` …) |
+| Seiten je Bereich | `js/views/<bereich>.js` | Seiten eines Menübereichs (arbeit, kunden, belege, planung, material, team, finanzen, ablage, einstellungen, weitere) – werden **erst beim ersten Aufruf** geladen |
+| Fachlogik | `js/*.js` (z. B. `logik.js`, `kuendigung.js`, `saas.js`, `chefcockpit.js`) | reine Funktionen ohne DOM, in Node testbar (`tests/*.test.mjs`) |
+| Daten | `js/store.js`, `js/auth.js` | Firestore/Storage bzw. Demo-localStorage, Konten, Rollen |
+| Oberfläche | `js/ui.js`, `js/pdf.js`, `css/app.css` | Sheets, Toasts, PDF-Erzeugung, Stil |
+| Offline | `sw.js` | Service Worker, Cache-Version `kk-vNNN`, alle Module vorab |
+| Server | `worker/` (generisch) bzw. `cloudflare-worker/berger-ki/` (Website) | KI-Aufrufe, Push, Zahlungslinks |
+| Regeln | `firestore.rules` + Emulator-Tests | Mandantentrennung, Rollen, Plattformverwaltung |
+
+### Wie ein Bereichsmodul angebunden ist
+
+In `app.js` bleibt je Seite ein Platzhalter:
+
+```js
+async function renderBwa(...a) { return (await import('./views/finanzen.js')).renderBwa(...a); }
+```
+
+Nach der ersten fertigen Seite werden alle Bereichsmodule im Leerlauf
+(`requestIdleCallback`) vorgeladen, damit spätere Seitenwechsel nicht auf das Netz warten.
+Der Router verhindert außerdem, dass eine ältere, langsamere Seite eine neuere überschreibt.
+
+Das Bereichsmodul importiert die gemeinsamen Helfer aus `../app.js` (ES-Module
+liefern Live-Bindings, auch für `let`-Zustand wie `betrieb`). Verschoben wurden
+nur Seiten, die keinen Zustand von app.js verändern und deren Helfer nur im
+selben Bereich genutzt werden – geprüft vom Werkzeug `tools/auslagern.mjs`
+(kk-Repo). 31 Seiten mit gemeinsam genutztem Zustand (z. B. Inventar-Filter,
+Ansicht-veraltet-Kennung) bleiben vorerst in app.js.
+
+## Messwerte (Demo, lokaler Server, ohne Service Worker, Median aus 5 Läufen)
+
+Gemessen mit `tools/perf-baseline.cjs` (kk-Repo) am 28.12.2026.
+
+| Messgröße | vorher | nachher | Änderung |
+|---|---|---|---|
+| app.js Zeilen | 31.885 | 21.171 | −34 % |
+| app.js Größe | 2.712 KB | 1.640 KB | −40 % |
+| JS-Dateien bis zur ersten Seite | 278 | 250 | −28 Dateien |
+| JS geladen bis zur ersten Seite | 6.197 KB | 4.900 KB | −21 % |
+| Startseite steht nach | 556 ms | 465 ms | −16 % |
+| DOMContentLoaded | 504 ms | 416 ms | −17 % |
+| JS nach Leerlauf (inkl. Vorladen der Bereiche) | 6.197 KB | 6.120 KB | gleich – Bereiche werden nach der ersten Seite im Leerlauf geladen |
+
+Hinweise zur Einordnung: Lokal ohne Netzlatenz fällt der Zeitgewinn klein aus; auf dem Handy über Mobilfunk (Parsen + Laden) ist
+der Gewinn größer. Erster Messversuch war durch den Puffer der Browser-
+Zeitmessung (250 Einträge) gedeckelt – die Zahlen oben sind mit vergrößertem
+Puffer erhoben.
+
+## Bereits vorhanden (nicht neu gebaut)
+
+- Bildkomprimierung beim Hochladen (`bildAlsDataUrl`/`bildAlsBlob`, Größenlimit)
+- Service-Worker-Update mit Cache-Version und Hinweis „Neue Version“
+- Offline-Warteschlange für Fotos, Firestore-Offline-Cache
+- KI-Kosten: Kontingent/Budget je Betrieb (Runde 25e), KI-Protokoll (Runde 32)
+- Protokollierung: Zugriffsprotokoll, Belegjournal, KI-Protokoll
+
+## Offene Schritte (nicht in Runde 36 erledigt)
+
+- Restliche Seiten mit gemeinsamem Zustand auslagern (Zustand in ein eigenes
+  Modul `state.js` mit Setter-Funktionen verschieben)
+- Projekt- und Kundenseiten (Kern, größter Teil von app.js) weiter zerlegen
+- Pagination für sehr große Listen (Kunden, Rechnungen) – siehe Lasttests Runde 37
+- Barrierefreiheits-Prüfung mit Werkzeug (axe) und Korrekturen
+- Firestore-Lesekosten: Abfragen mit `where`/`limit` statt vollständiger Listen

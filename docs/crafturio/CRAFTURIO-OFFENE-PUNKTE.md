@@ -55,3 +55,6 @@
 | 51 | Plattform: Nutzung zählen | Benutzer/KI-Aufrufe/Speicher je Betrieb werden noch nicht automatisch in `nutzung` geschrieben (Worker kennt KI-Zählung je Konto) | offen |
 | 52 | Plattform: Fehler & Status automatisch | Fehlermeldungen der App und Systemstatus werden noch nicht automatisch gesammelt; heute von Hand | offen |
 | 53 | Plattform-Admin einrichten | Eintrag `plattformAdmins/<uid>` in der Firebase-Konsole anlegen; Firestore-Regeln deployen | offen (Deploy) |
+| 54 | Weitere Zerlegung app.js | 31 Seiten mit geteiltem Zustand und der Projekt-/Kundenkern bleiben in app.js; Zustand in eigenes Modul verlagern | offen |
+| 55 | Barrierefreiheit | Systematische Prüfung (axe) und Korrekturen noch nicht erfolgt | offen |
+| 56 | Firestore-Lesekosten | Listen werden vollständig geladen; Abfragen mit where/limit und Pagination für große Bestände | offen |

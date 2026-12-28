@@ -1,5 +1,24 @@
 # Crafturio – Änderungen
 
+## Runde 36 – Codequalität und Performance (erster Schritt)
+
+- **app.js zerlegt**: 149 Seiten aus 10 Menübereichen (arbeit, kunden, belege,
+  planung, material, team, finanzen, ablage, einstellungen, weitere) liegen
+  jetzt in `js/views/<bereich>.js` und werden erst beim ersten Aufruf geladen;
+  app.js schrumpft von 31.885 auf 21.171 Zeilen (−40 % Größe). Kein
+  Framework-Wechsel, keine Funktion entfernt. Verschoben wurde nur, was ein
+  Prüfwerkzeug als gefahrlos erkannt hat (kein geteilter Zustand).
+- **Lazy Loading** von 21 Fachmodulen, die nur auf einzelnen Seiten gebraucht
+  werden; Bereichsmodule werden nach der ersten Seite im Leerlauf vorgeladen.
+- **Router**: eine ältere, langsamere Seite kann eine neuere nicht mehr
+  überschreiben (vorher möglich bei schnellem Wechsel).
+- **Messbar**: JavaScript bis zur ersten Seite 6.197 → 4.900 KB (−21 %),
+  Startseite steht nach 556 → 465 ms (lokal, Median aus 5 Läufen). Details und
+  Messverfahren: `CRAFTURIO-ARCHITEKTUR.md`.
+- Service-Worker-Cache `kk-v131` mit den neuen Modulen (offline verfügbar).
+- Werkzeuge (`tools/` im kk-Repo): Auslagern, Lazy Loading, Import-Aufräumen,
+  Performance-Messung.
+
 ## Runde 35 – Plattformverwaltung (SaaS-Vorbereitung)
 
 **Getrennte Plattformverwaltung** für den Softwarebetreiber (Menü
