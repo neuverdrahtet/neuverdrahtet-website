@@ -65,6 +65,7 @@ export function mandat(e = {}, { kunde = {}, alt = {} } = {}) {
  */
 export function mandatNutzbar(m, heute) {
   if (!m || !m.aktiv) return { ok: false, grund: 'kein aktives Mandat' };
+  if (m.gesperrt) return { ok: false, grund: `nach Rücklastschrift gesperrt${m.gesperrtAm ? ` seit ${m.gesperrtAm.split('-').reverse().join('.')}` : ''}` };
   const letzte = m.letzteNutzung || m.datum;
   const [j, mo, t] = letzte.split('-').map(Number);
   const verfall = new Date(Date.UTC(j, mo - 1 + 36, t)).toISOString().slice(0, 10);

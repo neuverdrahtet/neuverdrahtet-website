@@ -4,6 +4,7 @@
 // Tagebuch, Mängel, Checkliste, Fotos und Notizen; das Büro übernimmt die
 // Meldungen ins Projekt. Reine Logik ohne DOM, in Node testbar.
 import { fsMeldung, fsText } from './fuehrerschein.js';
+import { abschottungMeldung, abschottungText, abschottungUebernehmen } from './abschottung.js';
 import { tagebuchEintrag, mitTagebuch, mangel, checklistePunkte, hakeCheckliste, akteEintrag, kundenName, anzeigeTitel } from './logik.js';
 import { ablaufFuerBaustelle, freieTage } from './bauzeitenplan.js';
 import { regiebericht } from './regie.js';
@@ -197,6 +198,10 @@ export function meldung({ id, projektId, mitarbeiterId, uid, name = '', art, dat
     const r = reservierungAusEingabe(daten.reservierung, { heute: jetzt.slice(0, 10) });
     if (!r.geraetId) throw new Error('Welches Gerät?');
     d = { text: reservierungText(text(daten.geraetName, 80) || 'Gerät', r), reservierung: r };
+  } else if (daten.abschottung) {
+    // Brandschutz-Abschottung: Ort, System, Zulassung, Schild-Nr., Fotos – landet am Projekt
+    const x = abschottungMeldung(daten.abschottung);
+    d = { text: abschottungText(x), abschottung: x };
   } else if (daten.nichtAngetroffen) {
     // Kunde nicht angetroffen: Uhrzeit, Wartezeit, Fotos – das Büro entscheidet über Ausfallrechnung oder neuen Termin
     const x = nichtAngetroffenMeldung(daten.nichtAngetroffen);
@@ -292,6 +297,10 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
       } else if (m.art === 'notiz' && m.daten.entsorgung) {
         p = entsorgungUebernehmen(p, m);
         (m.daten.entsorgung.fotos || []).forEach((f, i) => akte.push(akteEintrag({ id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: `Entsorgungsnachweis ${i + 1}${von}`.slice(0, 120), mime: 'image/jpeg', pfad: f.pfad, url: f.url, jetzt: m.am })));
+      } else if (m.art === 'notiz' && m.daten.abschottung) {
+        p = abschottungUebernehmen(p, m);
+        akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
+        (m.daten.abschottung.fotos || []).forEach((f, i) => akte.push(akteEintrag({ id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: `Abschottung ${m.daten.abschottung.ort} ${i + 1}`.slice(0, 120), mime: 'image/jpeg', pfad: f.pfad, url: f.url, jetzt: m.am })));
       } else if (m.art === 'notiz' && m.daten.nichtAngetroffen) {
         p = nichtAngetroffenUebernehmen(p, m);
         akte.push(akteEintrag({ id: neueId(), art: 'notiz', projektId: p.id, kundeId: p.kundeId || '', text: `${m.daten.text}${von}`, jetzt: m.am }));
