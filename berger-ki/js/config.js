@@ -25,6 +25,9 @@ export const CONFIG = {
   // Alle Admin-/Büro-Konten arbeiten im selben Bestand (bergerKi/gemeinsam),
   // siehe firestore.rules; eigene Altdaten werden beim ersten Start übernommen.
   gemeinsamerBestand: 'gemeinsam',
+  // Personalakte getrennt (personal/{id}, nur mit Recht "personal", siehe
+  // firestore.rules bkRecht/personalFelder)
+  personalGetrennt: true,
   // Öffentliche Angebots-Links (bergerKiLinks/{token}), siehe firestore.rules
   linkSammlung: 'bergerKiLinks',
   // Terminvorschläge per Link (bergerKiTermine/{token}), siehe firestore.rules

@@ -7,6 +7,7 @@ import {
 } from '../vendor/firebase/firebase-firestore.js';
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from '../vendor/firebase/firebase-storage.js';
 import { app } from './auth.js';
+import { personalTeilen, personalZusammen } from './rollen.js';
 import { schreibeMitFrist, leseMitFrist, online, mitFrist, AUSSTEHEND, OHNE_NETZ } from './offline.js';
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
@@ -185,7 +186,7 @@ async function firestoreStore(uid) {
       for (const d of akte.docs) await dateien.loeschen(d.data().pfad);
       const chat = await getDocs(collection(betriebRef, 'chat'));
       for (const d of chat.docs) await dateien.loeschen(d.data().foto?.pfad);
-      for (const samm of [...SAMMLUNGEN, ...TEAM_SAMMLUNGEN]) {
+      for (const samm of [...SAMMLUNGEN, ...TEAM_SAMMLUNGEN, ...(CONFIG.personalGetrennt ? ['personal'] : [])]) {
         if (UNVERAENDERBAR.includes(samm)) continue; // Aufbewahrungspflicht
         const s = await getDocs(collection(betriebRef, samm));
         for (let i = 0; i < s.docs.length; i += 400) {
@@ -263,7 +264,7 @@ export async function uebernimmPersoenlicheDaten(zusammenfuehren) {
     const vorhanden = new Set((await impl.list(samm)).map((o) => o.id));
     for (const obj of await persoenlich.list(samm)) {
       if (!obj?.id || vorhanden.has(obj.id)) continue;
-      await impl.put(samm, obj);
+      await (samm === 'mitarbeiter' ? mitarbeiterStore.put(obj) : impl.put(samm, obj));
       anzahl += 1;
     }
   }
@@ -273,13 +274,75 @@ export async function uebernimmPersoenlicheDaten(zusammenfuehren) {
   return anzahl;
 }
 
+// ---------------------------------------------------------------------------
+// Personalakte getrennt (Runde 25c, CONFIG.personalGetrennt): sensible
+// Felder eines Mitarbeiters liegen in <bestand>/personal/{id}. Die Regeln
+// geben sie nur Konten mit dem Recht "personal". Für den Rest der App
+// bleibt es ein Datensatz: lesen fügt zusammen, speichern teilt.
+// Alte Mitarbeiter-Dokumente mit sensiblen Feldern werden beim Lesen durch
+// ein berechtigtes Konto umgezogen (erst Personalakte schreiben, dann das
+// Mitarbeiter-Dokument ohne diese Felder) – es geht nichts verloren.
+// ---------------------------------------------------------------------------
+const personalAn = () => !!CONFIG.personalGetrennt && !DEMO_MODUS;
+const keinRecht = (e) => e?.code === 'permission-denied' || /permission|insufficient/i.test(String(e?.message || ''));
+async function personalListe() {
+  try { return await impl.list('personal'); } catch (e) { if (keinRecht(e)) return null; throw e; }
+}
+async function personalUmziehen(m, p) {
+  const { oeffentlich, personal } = personalTeilen(m);
+  const zusammen = { ...personal, ...(p || {}), id: m.id, aktualisiertAm: new Date().toISOString() };
+  await impl.put('personal', zusammen);
+  await impl.put('mitarbeiter', oeffentlich);
+  return zusammen;
+}
+const mitarbeiterStore = {
+  async list() {
+    const liste = await impl.list('mitarbeiter');
+    if (!personalAn()) return liste;
+    const p = await personalListe();
+    if (!p) return liste;
+    const nachId = new Map(p.map((x) => [x.id, x]));
+    const ergebnis = [];
+    for (const m of liste) {
+      let pers = nachId.get(m.id) || null;
+      if (personalTeilen(m).hatPersonal) pers = await personalUmziehen(m, pers).catch((e) => { console.warn('Personalakte umziehen:', e?.message || e); return pers; });
+      ergebnis.push(personalZusammen(m, pers));
+    }
+    return ergebnis;
+  },
+  async get(id) {
+    const m = await impl.get('mitarbeiter', id);
+    if (!m || !personalAn()) return m;
+    let pers = null;
+    try { pers = await impl.get('personal', id); } catch (e) { if (keinRecht(e)) return m; throw e; }
+    if (personalTeilen(m).hatPersonal) pers = await personalUmziehen(m, pers).catch(() => pers);
+    return personalZusammen(m, pers);
+  },
+  async put(obj) {
+    if (!personalAn()) return impl.put('mitarbeiter', obj);
+    const { oeffentlich, personal, hatPersonal } = personalTeilen(obj);
+    if (hatPersonal) {
+      try { await impl.put('personal', { ...personal, aktualisiertAm: new Date().toISOString() }); } catch (e) {
+        if (keinRecht(e)) throw new Error('Keine Berechtigung für die Personalakte. Enthält die Akte noch alte Personaldaten, muss ein Konto mit dem Recht „Personalakte“ (z. B. ein Admin) die Mitarbeiter einmal öffnen – dann werden sie geschützt abgelegt und das Speichern klappt.');
+        throw e;
+      }
+    }
+    await impl.put('mitarbeiter', oeffentlich);
+    return obj;
+  },
+  async remove(id) {
+    if (personalAn()) await impl.remove('personal', id).catch((e) => { if (!keinRecht(e)) throw e; });
+    return impl.remove('mitarbeiter', id);
+  },
+};
+
 export const store = {
   getBetrieb: () => impl.getBetrieb(),
   setBetrieb: (d) => impl.setBetrieb(d),
-  list: (s) => impl.list(s),
-  get: (s, id) => impl.get(s, id),
-  put: (s, o) => impl.put(s, o),
-  remove: (s, id) => impl.remove(s, id),
+  list: (s) => (s === 'mitarbeiter' ? mitarbeiterStore.list() : impl.list(s)),
+  get: (s, id) => (s === 'mitarbeiter' ? mitarbeiterStore.get(id) : impl.get(s, id)),
+  put: (s, o) => (s === 'mitarbeiter' ? mitarbeiterStore.put(o) : impl.put(s, o)),
+  remove: (s, id) => (s === 'mitarbeiter' ? mitarbeiterStore.remove(id) : impl.remove(s, id)),
   abfrage: (s, feld, op, wert) => impl.abfrage(s, feld, op, wert),
   /** Live-Änderungen; liefert eine Funktion zum Beenden. */
   beobachte: (s, fn) => (impl.beobachte ? impl.beobachte(s, fn) : () => {}),
@@ -326,9 +389,9 @@ export const teamKonten = {
     return s.exists() ? s.data() : null;
   },
 
-  async einladen({ code, mitarbeiterId = '', name, tage = 14, rolle = 'mitarbeiter' }) {
+  async einladen({ code, mitarbeiterId = '', name, tage = 14, rolle = 'mitarbeiter', profil = '', rechte = null }) {
     const ablauf = new Date(Date.now() + tage * 86400000);
-    const e = { code, betrieb: this.betrieb, mitarbeiterId, name: String(name || '').slice(0, 80), erstelltVon: eigeneUid, erstelltAm: new Date().toISOString(), eingeloestVon: null, ...(EIGENE ? { rolle } : {}) };
+    const e = { code, betrieb: this.betrieb, mitarbeiterId, name: String(name || '').slice(0, 80), erstelltVon: eigeneUid, erstelltAm: new Date().toISOString(), eingeloestVon: null, ...(EIGENE ? { rolle, ...(profil ? { profil } : {}), ...(Array.isArray(rechte) ? { rechte } : {}) } : {}) };
     if (DEMO_MODUS) {
       const g = demoGlobal(EINLADUNGEN);
       g.schreib({ ...g.lies(), [code]: { ...e, ablaufAm: ablauf.toISOString() } });
@@ -377,7 +440,7 @@ export const teamKonten = {
 
   /** Eigene Konten: Rolle/Name eines anderen Kontos ändern (nur Admin). */
   async aendereKonto(uidKonto, aenderung) {
-    const erlaubt = Object.fromEntries(Object.entries(aenderung).filter(([k]) => ['rolle', 'name'].includes(k)));
+    const erlaubt = Object.fromEntries(Object.entries(aenderung).filter(([k]) => ['rolle', 'name', 'profil', 'rechte'].includes(k)));
     const stempel = { ...erlaubt, geaendertVon: eigeneUid, geaendertAm: new Date().toISOString() };
     if (DEMO_MODUS) { const g = demoGlobal(KONTEN); const a = g.lies(); a[uidKonto] = { ...a[uidKonto], ...stempel }; g.schreib(a); return; }
     await setDoc(doc(getFirestore(app()), KONTEN, uidKonto), stempel, { merge: true });
@@ -401,7 +464,7 @@ export const teamKonten = {
   async einloesen(nutzer, code) {
     const jetzt = new Date().toISOString();
     const konto = (e) => ({ uid: nutzer.uid, email: String(nutzer.email || '').slice(0, 120), betrieb: e.betrieb, mitarbeiterId: e.mitarbeiterId || '', name: e.name || '', einladung: code, seit: jetzt,
-      ...(EIGENE ? { rolle: e.rolle || 'mitarbeiter', quelle: 'einladung' } : {}) });
+      ...(EIGENE ? { rolle: e.rolle || 'mitarbeiter', quelle: 'einladung', ...(e.profil ? { profil: e.profil } : {}), ...(Array.isArray(e.rechte) ? { rechte: e.rechte } : {}) } : {}) });
     if (DEMO_MODUS) {
       const g = demoGlobal(EINLADUNGEN);
       const alle = g.lies();

@@ -648,6 +648,18 @@ service cloud.firestore {
     // Öffentliche Links tragen den Betrieb im Feld "mandant" ("betrieb" ist
     // dort die Firmenanschrift für die Kundenseite).
     function imMandant(d) { return betriebVon(d.get('mandant', '')) == bkBetrieb(); }
+    // Rechte (Crafturio Runde 25c): Rollenprofile setzen konto.rechte. Ohne
+    // Liste (alle Konten von vor 25c, Werkora-Konten) gelten alle Rechte der
+    // Grundstufe - so ändert sich für bestehende Konten nichts. Admins haben
+    // immer alle Rechte.
+    function bkRecht(recht) {
+      return bkAdmin() || !('rechte' in bkKonto()) || (bkKonto().rechte is list && recht in bkKonto().rechte);
+    }
+    // Personalakte: diese Felder liegen nur in personal/{id}, nie im
+    // Mitarbeiter-Dokument, das jedes Büro-Konto für die Planung liest.
+    function personalFelder() {
+      return ['steuerId', 'steuerklasse', 'krankenkasse', 'svNummer', 'iban', 'lohn', 'lohnart', 'geburtsdatum', 'strasse', 'plz', 'ort', 'notfallName', 'notfallTelefon', 'notizen', 'schwerbehinderung', 'mutterschutz', 'familienzeiten', 'gespraeche', 'zeugnisse', 'efz'];
+    }
     function bkMitarbeiterId() {
       return bkRolle() == 'mitarbeiter' ? bkKonto().get('mitarbeiterId', '')
         : (werkoraLoginAn() && hasRole(['mitarbeiter', 'techniker']) ? myMitarbeiterId() : '');
@@ -655,13 +667,16 @@ service cloud.firestore {
 
     match /bergerKiKonten/{konto} {
       function kontoOk(d) {
-        return d.keys().hasOnly(['uid', 'email', 'name', 'betrieb', 'rolle', 'mitarbeiterId', 'einladung', 'quelle', 'seit', 'geaendertVon', 'geaendertAm'])
+        return d.keys().hasOnly(['uid', 'email', 'name', 'betrieb', 'rolle', 'mitarbeiterId', 'einladung', 'quelle', 'seit', 'geaendertVon', 'geaendertAm', 'profil', 'rechte'])
           && d.uid == konto
+          && d.get('profil', '') is string && d.get('profil', '').size() <= 40
+          && (!('rechte' in d) || (d.rechte is list && d.rechte.size() <= 20 && d.rechte.toSet().difference(rechteListe().toSet()).size() == 0))
           && d.rolle in ['admin', 'buero', 'mitarbeiter']
           && d.get('mitarbeiterId', '') is string && d.get('mitarbeiterId', '').size() <= 64
           && d.get('name', '') is string && d.get('name', '').size() <= 80
           && d.get('email', '') is string && d.get('email', '').size() <= 120;
       }
+      function rechteListe() { return ['personal', 'einkauf', 'export', 'rechnungen', 'einstellungen', 'kalkulation', 'kunden', 'planung', 'lager', 'auswertungen', 'ki', 'benutzer']; }
       function einladungPfad() { return /databases/$(database)/documents/bergerKiEinladungen/$(request.resource.data.einladung); }
       allow get: if isSignedIn() && (request.auth.uid == konto || (bkBuero() && imBetrieb(resource.data)));
       allow list: if bkBuero() && resource.data.betrieb == bkBetrieb();
@@ -682,10 +697,12 @@ service cloud.firestore {
         && get(einladungPfad()).data.rolle == request.resource.data.rolle
         && get(einladungPfad()).data.get('mitarbeiterId', '') == request.resource.data.get('mitarbeiterId', '')
         && get(einladungPfad()).data.get('betrieb', '') == request.resource.data.get('betrieb', '')
+        && get(einladungPfad()).data.get('profil', '') == request.resource.data.get('profil', '')
+        && get(einladungPfad()).data.get('rechte', null) == request.resource.data.get('rechte', null)
         && getAfter(einladungPfad()).data.eingeloestVon == konto;
       // Admin ändert Rolle/Name anderer Konten (nie das eigene - so bleibt immer ein Admin)
       allow update: if bkAdmin() && konto != request.auth.uid && kontoOk(request.resource.data) && imBetrieb(resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rolle', 'name', 'mitarbeiterId', 'geaendertVon', 'geaendertAm']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rolle', 'name', 'mitarbeiterId', 'geaendertVon', 'geaendertAm', 'profil', 'rechte']);
       allow delete: if isSignedIn() && konto != request.auth.uid && imBetrieb(resource.data)
         && (bkAdmin() || (bkBuero() && resource.data.rolle == 'mitarbeiter'));
     }
@@ -697,7 +714,9 @@ service cloud.firestore {
       allow list: if bkBuero() && resource.data.betrieb == bkBetrieb();
       allow create: if isSignedIn() && code.size() >= 12
         && imBetrieb(request.resource.data)
-        && request.resource.data.keys().hasOnly(['code', 'betrieb', 'rolle', 'mitarbeiterId', 'name', 'erstelltVon', 'erstelltAm', 'ablaufAm', 'eingeloestVon'])
+        && request.resource.data.keys().hasOnly(['code', 'betrieb', 'rolle', 'mitarbeiterId', 'name', 'erstelltVon', 'erstelltAm', 'ablaufAm', 'eingeloestVon', 'profil', 'rechte'])
+        && request.resource.data.get('profil', '') is string && request.resource.data.get('profil', '').size() <= 40
+        && (!('rechte' in request.resource.data) || (request.resource.data.rechte is list && request.resource.data.rechte.size() <= 20))
         && request.resource.data.code == code
         && request.resource.data.erstelltVon == request.auth.uid
         && request.resource.data.rolle in ['admin', 'buero', 'mitarbeiter']
@@ -742,8 +761,18 @@ service cloud.firestore {
         allow read, delete: if bergerKiZugriff()
           && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben', 'unterweisungen', 'quittungen', 'bausteine'];
         allow create, update: if bergerKiZugriff()
+          && (sammlung != 'mitarbeiter' || !request.resource.data.keys().hasAny(personalFelder()))
           && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben', 'unterweisungen', 'quittungen', 'bausteine']
           && request.resource.data.id == id;
+      }
+
+      // Personalakte (Runde 25c): nur Konten mit dem Recht "personal".
+      // Nur die Felder der Personalakte, Dokument-ID = Mitarbeiter-ID.
+      match /personal/{id} {
+        allow read, delete: if bergerKiZugriff() && bkRecht('personal');
+        allow create, update: if bergerKiZugriff() && bkRecht('personal')
+          && request.resource.data.id == id
+          && request.resource.data.keys().hasOnly(personalFelder().concat(['id', 'aktualisiertAm']));
       }
 
       // Kassenbuch (GoBD): Buchungen nur anlegen, nie ändern oder löschen;

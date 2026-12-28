@@ -11,3 +11,8 @@
 | 7 | GoBD, Recht, Datenschutz | nur extern bestätigbar, keine Rechts- oder Steuerberatung | **externe Prüfung** |
 | 8 | 10 Ausbaustufen Arbeitsanleitungen | zurückgestellt bis nach P0 | offen |
 | 9 | Browser-E2E ins Repo und in CI | Runde 37a | offen |
+| 10 | Einkaufspreise serverseitig sperren | EK steht in Artikeln, Preisen und Positionen; braucht getrennte Dokumente | offen |
+| 11 | Export serverseitig sperren | Export läuft im Browser aus lesbaren Daten; braucht Export über den Worker | offen |
+| 12 | Abwesenheitsart „krank“ für alle Büro-Konten sichtbar | Plantafel braucht die Abwesenheit, nicht den Grund | offen |
+| 13 | Benutzer-Seite im Browser-Test | nur mit echten Konten erreichbar, nicht im Demo-Modus | offen |
+

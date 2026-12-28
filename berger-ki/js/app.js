@@ -1,5 +1,6 @@
 // Berger KI Software - App-Start, Routing und alle Ansichten.
 import { CONFIG, DEMO_MODUS } from './config.js';
+import { RECHTE, profil as rollenProfil, profileFuerStufe, profilName, hatRecht, profilAnwenden, rechteSauber } from './rollen.js';
 import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN, eigenerBetrieb, aktuellerBetrieb } from './store.js';
 import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
@@ -386,6 +387,20 @@ async function eigenesTeamKonto() {
 /** Eigene Benutzer und Rollen in Berger KI (CONFIG.eigeneKonten). */
 const eigeneKonten = () => !!CONFIG.eigeneKonten;
 const istAdmin = () => !eigeneKonten() || rolle?.role === 'admin';
+/** Recht des angemeldeten Kontos (Runde 25c, siehe rollen.js). Ohne Kontenverwaltung: alles. */
+const darf = (recht) => !recht || !eigeneKonten() || !rolle || hatRecht(rolle.konto ? { ...rolle.konto, rolle: rolle.role } : { rolle: rolle.role }, recht);
+// Seiten, die ein Recht brauchen. Serverseitig erzwungen ist davon nur
+// "personal" (Personalakte); die übrigen blenden Menü und Seite aus.
+const ROUTE_RECHT = {
+  mutterschutz: 'personal', schwerbehinderung: 'personal', elternzeit: 'personal', zeugnis: 'personal', gespraeche: 'personal', efz: 'personal', bewerbungen: 'personal',
+  rechnungen: 'rechnungen', mahnlauf: 'rechnungen', kasse: 'rechnungen', zahlungen: 'rechnungen', forderungen: 'rechnungen', bank: 'rechnungen', rechnungspruefung: 'rechnungen', ust: 'rechnungen', zahlungsmoral: 'rechnungen', kreditlimit: 'rechnungen', buergschaften: 'rechnungen',
+  datev: 'export', jahresuebergabe: 'export', gobd: 'export',
+  auswertung: 'auswertungen', liquiditaet: 'auswertungen', bwa: 'auswertungen', produktiv: 'auswertungen', wochenbericht: 'auswertungen', abcanalyse: 'auswertungen', jahresrueckblick: 'auswertungen', fahrzeugkosten: 'auswertungen', vertragsrendite: 'auswertungen',
+  bestellungen: 'einkauf', grosshandel: 'einkauf', lieferantenbewertung: 'einkauf', bonus: 'einkauf', retouren: 'einkauf', bausteinpreise: 'einkauf',
+  firma: 'einstellungen', felder: 'einstellungen', texte: 'einstellungen', automatik: 'einstellungen', csvimport: 'einstellungen', import: 'einstellungen', kalender: 'einstellungen',
+  stundensatz: 'kalkulation', bausteine: 'kalkulation', vorlagen: 'kalkulation', preisblatt: 'kalkulation',
+  inventar: 'lager',
+};
 
 /** Mitarbeiter-Login per Einladung (ohne Werkora oder mit eigenen Konten; nicht in der Claude-Variante). */
 const eigenerTeamLogin = () => (eigeneKonten() || !werkora.verfuegbar) && teamKonten.verfuegbar;
@@ -703,6 +718,10 @@ function route({ scroll = 0 } = {}) {
     return;
   } else {
     [render, tab] = routen[teile[0] || ''] || routen[''];
+  }
+  if (!darf(ROUTE_RECHT[teile[0]])) {
+    const name = RECHTE.find((x) => x.k === ROUTE_RECHT[teile[0]])?.name || '';
+    render = () => { view.innerHTML = `${kopf({ zurueck: '#/menue' })}<h1 class="h1">Keine Berechtigung</h1><p class="mute">Für diese Seite fehlt deinem Konto das Recht „${esc(name)}“. Ein Admin kann es unter Benutzer & Rollen freigeben.</p>`; };
   }
   baueNavigation();
   postfachZaehler();
@@ -1307,7 +1326,7 @@ function menue() {
       { route: 'csvimport', icon: '📥', titel: 'CSV-Import', sub: 'Kunden und Artikel/Leistungen aus Excel oder anderer Software übernehmen, mit Dublettenprüfung' },
       (werkora.verfuegbar || lexware.verfuegbar) && { route: 'import', icon: '⇄', titel: 'Daten übernehmen', sub: 'Kunden, Artikel, Angebote und Rechnungen aus Werkora oder Lexware' },
     ] },
-  ].map((g) => ({ ...g, eintraege: g.eintraege.filter(Boolean) }));
+  ].map((g) => ({ ...g, eintraege: g.eintraege.filter((e) => e && darf(ROUTE_RECHT[e.route])) }));
 }
 
 function menuePunkt(route) {
@@ -15765,12 +15784,12 @@ async function renderBenutzer() {
   const admins = konten.filter((k) => k.rolle === 'admin').length;
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Benutzer & Rollen</h1>
-    <p class="mute" style="margin-top:-12px">Wer ${esc(CONFIG.appName)} nutzen darf, steht hier – unabhängig von Werkora. <strong>Admin</strong>: alles inkl. Benutzer und Verbindungen. <strong>Büro</strong>: alles außer Benutzer und Verbindungen. <strong>Mitarbeiter</strong>: nur zugeteilte Baustellen, Termine und eigene Zeiten (Einladung unter Mitarbeiter › Name › App-Zugang).</p>
+    <p class="mute" style="margin-top:-12px">Wer ${esc(CONFIG.appName)} nutzen darf, steht hier – unabhängig von Werkora. Jede Rolle hat eine Grundstufe: <strong>Admin</strong> (alles inkl. Benutzer und Verbindungen), <strong>Büro</strong> (mit einstellbaren Rechten) oder <strong>Mitarbeiter</strong> (nur zugeteilte Baustellen, Termine und eigene Zeiten; Einladung unter Mitarbeiter › Name › App-Zugang). Die Personalakte (Steuer-ID, Lohn, Gesundheitsdaten …) sehen nur Konten mit dem Recht „Personalakte“ – das prüft auch der Server.</p>
     <div class="karte">${sortiert.map((k) => `
       <div class="zeile">
         <span class="zeile-main"><span class="zeile-titel">${esc(k.name || k.email || k.uid)}${k.uid === ich ? ' <small class="mute">(du)</small>' : ''}</span>
           <span class="zeile-sub">${esc([k.name ? k.email : '', k.quelle === 'werkora' ? 'aus Werkora übernommen' : 'per Einladung', `seit ${formatDatum(String(k.seit || '').slice(0, 10))}`].filter(Boolean).join(' · '))}</span></span>
-        ${k.rolle === 'mitarbeiter' || k.uid === ich ? `<span class="chip">${esc(KONTO_ROLLEN[k.rolle] || k.rolle)}</span>` : `<select data-rolle="${esc(k.uid)}" aria-label="Rolle von ${esc(k.name || k.email)}">${['admin', 'buero'].map((r) => `<option value="${r}" ${k.rolle === r ? 'selected' : ''}>${KONTO_ROLLEN[r]}</option>`).join('')}</select>`}
+        ${k.rolle === 'mitarbeiter' || k.uid === ich ? `<span class="chip">${esc(profilName(k, KONTO_ROLLEN))}</span>` : `<select data-rolle="${esc(k.uid)}" aria-label="Rolle von ${esc(k.name || k.email)}">${profilOptionen(k)}</select>${k.rolle === 'buero' ? `<button type="button" class="btn klein sekundaer" data-rechte="${esc(k.uid)}">Rechte${Array.isArray(k.rechte) ? ` (${k.rechte.length})` : ''}</button>` : ''}`}
         ${k.uid === ich ? '' : `<button type="button" class="rund" data-konto-weg="${esc(k.uid)}" aria-label="Zugang von ${esc(k.name || k.email)} entfernen">✕</button>`}
       </div>`).join('') || '<p class="mute" style="padding:14px 0">Noch keine Konten.</p>'}</div>
 
@@ -15780,7 +15799,7 @@ async function renderBenutzer() {
     <form id="einl-form" class="karte" style="padding:14px">
       <div class="reihe">
         <label class="feld"><span>Name</span><input name="name" required maxlength="80" placeholder="z. B. Sabine (Büro)"></label>
-        <label class="feld"><span>Rolle</span><select name="rolle"><option value="buero">Büro</option><option value="admin">Admin</option></select></label>
+        <label class="feld"><span>Rolle</span><select name="profil">${[...profileFuerStufe('buero'), ...profileFuerStufe('admin')].map((p) => `<option value="${p.k}">${esc(p.name)}</option>`).join('')}</select></label>
       </div>
       <button class="btn block" type="submit">✉ Einladung erstellen</button>
       <p class="mute klein" style="margin-bottom:0">Die Person öffnet den Link, legt mit ihrer E-Mail ein Konto an (oder meldet sich an) und ist freigeschaltet. Der Code gilt ${EINLADUNG_TAGE} Tage und nur einmal.</p>
@@ -15809,9 +15828,11 @@ async function renderBenutzer() {
   const fehler = (err) => toast(err.message || String(err), 'fehler');
   view.querySelectorAll('[data-rolle]').forEach((sel) => sel.addEventListener('change', async () => {
     const k = konten.find((x) => x.uid === sel.dataset.rolle);
-    if (k.rolle === 'admin' && sel.value !== 'admin' && admins <= 1) { toast('Es muss mindestens einen Admin geben.', 'fehler'); sel.value = 'admin'; return; }
-    try { await teamKonten.aendereKonto(k.uid, { rolle: sel.value }); toast(`${k.name || k.email} ist jetzt ${KONTO_ROLLEN[sel.value]}`, 'ok'); route(); } catch (err) { fehler(err); route(); }
+    const aenderung = profilAnwenden(sel.value);
+    if (k.rolle === 'admin' && aenderung.rolle !== 'admin' && admins <= 1) { toast('Es muss mindestens einen Admin geben.', 'fehler'); route(); return; }
+    try { await teamKonten.aendereKonto(k.uid, aenderung); toast(`${k.name || k.email} ist jetzt ${rollenProfil(sel.value).name}`, 'ok'); route(); } catch (err) { fehler(err); route(); }
   }));
+  view.querySelectorAll('[data-rechte]').forEach((b) => b.addEventListener('click', () => rechteSheet(konten.find((x) => x.uid === b.dataset.rechte))));
   view.querySelectorAll('[data-konto-weg]').forEach((b) => b.addEventListener('click', async () => {
     const k = konten.find((x) => x.uid === b.dataset.kontoWeg);
     const hinweis = werkoraAn && k.quelle === 'werkora' ? ' Solange die Anmeldung über Werkora an ist, wird das Konto beim nächsten Login wieder übernommen – dafür in Werkora die Rolle entziehen oder die Werkora-Anmeldung ausschalten.' : '';
@@ -15830,11 +15851,12 @@ async function renderBenutzer() {
   }));
   view.querySelector('#einl-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { name, rolle: r } = formularDaten(e.target);
+    const { name, profil: pk } = formularDaten(e.target);
+    const vorgabe = profilAnwenden(pk);
     e.target.querySelector('button').disabled = true;
     try {
       const code = einladungsCode();
-      await teamKonten.einladen({ code, name, rolle: r, tage: EINLADUNG_TAGE });
+      await teamKonten.einladen({ code, name, rolle: vorgabe.rolle, profil: vorgabe.profil, rechte: vorgabe.rolle === 'buero' ? vorgabe.rechte : null, tage: EINLADUNG_TAGE });
       await teilen(code, name);
       route();
     } catch (err) { fehler(err); e.target.querySelector('button').disabled = false; }
@@ -30264,4 +30286,27 @@ async function betriebImToken(betrieb) {
   if ((await auth.tokenBetrieb()) === betrieb) return;
   const r = await ki.betriebAbgleichen();
   if (r?.geaendert) await auth.tokenBetrieb({ neu: true });
+}
+
+/** Auswahl der Rollenprofile für ein Admin-/Büro-Konto (Benutzer & Rollen). */
+function profilOptionen(k) {
+  const liste = [...profileFuerStufe('admin'), ...profileFuerStufe('buero')];
+  const aktuell = rollenProfil(k.profil)?.k || '';
+  const alt = !aktuell ? `<option value="" selected disabled>${esc(KONTO_ROLLEN[k.rolle] || k.rolle)}${k.rolle === 'buero' ? ' (alle Rechte)' : ''}</option>` : '';
+  return alt + liste.map((p) => `<option value="${p.k}" ${p.k === aktuell ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+}
+
+/** Rechte eines Büro-Kontos einzeln anpassen. */
+function rechteSheet(k) {
+  if (!k) return;
+  const hat = (r) => !Array.isArray(k.rechte) || k.rechte.includes(r);
+  const s = sheet(`<h3>Rechte · ${esc(k.name || k.email)}</h3>
+    <p class="mute klein">${esc(profilName(k, KONTO_ROLLEN))}. Häkchen = darf. „Personalakte“ prüft auch der Server; die übrigen Rechte blenden Menüpunkte und Seiten aus.</p>
+    <form id="rechte-form">${RECHTE.map((r) => `<label class="check"><input type="checkbox" name="${r.k}" ${hat(r.k) ? 'checked' : ''}> <span><strong>${esc(r.name)}</strong>${r.server ? ' 🔒' : ''}<br><small class="mute">${esc(r.text)}</small></span></label>`).join('')}
+      <button class="btn block" type="submit">Speichern</button></form>`);
+  s.querySelector('#rechte-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const rechte = rechteSauber(RECHTE.map((r) => r.k).filter((x) => e.target[x].checked));
+    try { await teamKonten.aendereKonto(k.uid, { rechte }); toast('Rechte gespeichert', 'ok'); schliesseSheet(); route(); } catch (err) { toast(err.message || String(err), 'fehler'); }
+  });
 }
