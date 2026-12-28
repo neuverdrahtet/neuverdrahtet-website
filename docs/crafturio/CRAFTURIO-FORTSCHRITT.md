@@ -34,4 +34,5 @@ weiterlesen.
 | 25e Rate-Limits, KI-Kostenlimits, Exportschutz | erledigt (KI-Grenzen im Worker, Budget-Regel serverseitig; Exportschutz in der App) | G1–G7, B14, R117, Browser-Test Runde 25 |
 | 26a Rechnungen serverseitig festschreiben | erledigt (Journal mit Prüfsumme, Sperre in den Datenbankregeln, Prüfansicht) | R118–R121, 14 kk-Regeltests, `festschreibung.test.mjs`, Browser-Test Runde 26 |
 | 26b Belegjournal | erledigt (alle Belegereignisse, nur anlegen, Ansicht und CSV) | R122–R123, 7 kk-Regeltests, `journal.test.mjs`, Browser-Test Runde 26b |
+| 26c Geldrundung prüfen | erledigt (Grenzfall- und Eigenschaftstests, ein Fehler in den offenen Posten behoben) | `geldrundung.test.mjs` |
 | alle weiteren | offen | Reihenfolge laut Roadmap |

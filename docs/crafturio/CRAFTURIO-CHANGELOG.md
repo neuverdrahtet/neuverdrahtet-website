@@ -1,5 +1,23 @@
 # Crafturio – Änderungen
 
+## Runde 26c – Geldrundung prüfen
+
+- Neue Testdatei `geldrundung.test.mjs` (11 Tests, mehrere tausend
+  reproduzierbare Zufallsfälle, alles in Cent geprüft):
+  - `rundeCent`: kaufmännisch, symmetrisch für negative Beträge, keine −0.
+  - Summen mit Rabatt und Nachlass: Brutto = Netto + Steuer; die Steuer
+    kommt aus der Nettosumme, nicht je Position.
+  - Storno ergibt exakt die Gegenbeträge.
+  - Abschläge + Schlussrechnung ergeben zusammen genau den Gesamtbetrag.
+  - Skonto: Abzug + Zahlbetrag = Basis.
+  - Teilzahlungen: Summe aller Zahlungen = offener Betrag, kein Cent-Rest.
+- Behoben: Eine Schlussrechnung, die die Abschläge schon ganz decken
+  (Rest 0 €), stand weiter in den offenen Posten und damit im Mahnlauf.
+- Bekannter Grenzfall, jetzt getestet und dokumentiert: Die Steuer jedes
+  Abschlags wird einzeln gerundet. Decken Abschläge 100 % des Nettos, kann
+  die Schlussrechnung deshalb −0,01 € ausweisen (bereits gestellte
+  Abschläge bleiben unverändert). Sie steht nicht in den offenen Posten.
+
 ## Runde 26b – Belegjournal
 
 - Neues Belegjournal `bergerKi/{betrieb}/journal/{id}` (Modul `journal.js`).

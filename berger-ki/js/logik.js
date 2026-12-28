@@ -1075,7 +1075,9 @@ export function offenePosten(projekte, heute = isoDatum(new Date())) {
     // Teilzahlungen mindern den offenen Betrag
     const gezahlt = teilzahlungsSumme(o.beleg);
     return { ...o, betrag: rundeCent(belegBetraege(o.beleg).zahlbetrag - gutschrift - gezahlt), gutschrift, gezahlt, ueberfaellig, letzteMahnung: letzte, mahnstufe: letzte?.stufe || 0 };
-  }).filter((o) => !(o.gutschrift > 0 || o.gezahlt > 0) || o.betrag > 0).sort((a, b) => b.ueberfaellig - a.ueberfaellig);
+  // Nichts mehr offen (auch: Schlussrechnung, die die Abschläge schon ganz decken – bis auf
+  // Cent-Rundung der einzeln gerechneten Abschlagssteuer, Runde 26c)
+  }).filter((o) => o.betrag > 0.004).sort((a, b) => b.ueberfaellig - a.ueberfaellig);
 }
 
 /** Zinssatz p. a. nach § 288 BGB: Basiszins + 5 (Verbraucher) bzw. + 9 Prozentpunkte (Unternehmen). */

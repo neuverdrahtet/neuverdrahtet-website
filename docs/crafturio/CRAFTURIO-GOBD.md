@@ -42,9 +42,14 @@ GoBD → „Festschreibung prüfen“ → „… Belege nachträglich festschrei
 Der Eintrag bekommt den Vermerk `nachgetragen: true`. Er belegt den Stand
 zum Zeitpunkt des Nachtragens, nicht den Stand beim Erstellen.
 
+## Rundung (Runde 26c)
+
+Kaufmännisch auf Cent (`rundeCent`), je Position einmal, die Steuer aus der
+Nettosumme des Belegs. Geprüft in `geldrundung.test.mjs`. Grenzfall: Die
+Steuer jedes Abschlags ist einzeln gerundet. Decken Abschläge das ganze
+Netto, kann die Schlussrechnung −0,01 € ausweisen.
+
 ## Noch offen (Roadmap)
 
-- 26c Geldrundung prüfen (Grenzfälle Rabatt, Skonto, Abschlag, Schluss,
-  Teilzahlung).
 - 26d E-Rechnung validieren (KoSIT-Validator).
 - 27b Betriebsexport und -wiederherstellung.
