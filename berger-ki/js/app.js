@@ -11,6 +11,7 @@ import { sync, online, fotoWarteschlange, idbSpeicher } from './offline.js';
 import { ibanGueltig, qrMatrix } from './girocode.js';
 import { schluesselGruppen } from './zweifaktor.js';
 import { ki, kiServerBasis, setzeKiProtokoll } from './ki.js';
+import { CC_HINWEIS, CC_ARTEN, kennzahlen as ccKennzahlen, SIM_FRAGEN, simuliere, VW_ARTEN, verlustWarnungen, fertigstellungsPrognose } from './chefcockpit.js';
 import { PREIS_HERKUNFT, preisHerkunft, herkunftUebersicht, herkunftText, schaetzungenBestaetigen, FREIGABE_AKTIONEN, KI_AKTIONEN, protokollEintrag, protokollAbgelaufen, protokollAuswertung, bueroPruefung, PRUEF_ARTEN } from './kiassistent.js';
 import { SAMMLUNG as FEST_SAMMLUNG, ART_NAME as FEST_ART, journalPruefen, eintragFuer as festEintrag } from './festschreibung.js';
 import { SAMMLUNG as JOURNAL_SAMMLUNG, EREIGNISSE as JOURNAL_EREIGNISSE, journalZeile, journalCsv } from './journal.js';
@@ -62,7 +63,7 @@ import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora,
 import { THEMEN, themaLesen, themaSetzen, themaStart } from './thema.js';
 import { ANFORDERUNG_STATUS, anforderungen, mitStatus, bestellPositionen, passendeArtikel, offeneReste, mitRestStatus } from './materialanforderung.js';
 import { hausakten, hausakte, adresseSchluessel, projektSchluessel, hauspassDaten, faelligImHaus, nachEmpfaenger, pruefAngebotMail, sanierungImHaus, sanierungMail, SANIERUNG_PAUSE } from './hausakte.js';
-import { stundenBudgets, stundenBudget, budgetText, budgetWaechter, sollStunden } from './budget.js';
+import { stundenBudgets, stundenBudget, budgetText, budgetWaechter, sollStunden, laufendeAuftraege } from './budget.js';
 import { wochenbericht, wochenPush, vorwoche } from './wochenbericht.js';
 import { produktivAuswertung, zielAusBetrieb, ZEIT_ARTEN, zeitArt, stundenAus } from './produktiv.js';
 import { liesERechnung, belegVorlageAusERechnung, xmlAusPdf, istXmlDatei } from './erechnung-lesen.js';
@@ -413,7 +414,7 @@ const ROUTE_RECHT = {
   auswertung: 'auswertungen', liquiditaet: 'auswertungen', bwa: 'auswertungen', produktiv: 'auswertungen', wochenbericht: 'auswertungen', abcanalyse: 'auswertungen', jahresrueckblick: 'auswertungen', fahrzeugkosten: 'auswertungen', vertragsrendite: 'auswertungen',
   bestellungen: 'einkauf', grosshandel: 'einkauf', lieferantenbewertung: 'einkauf', bonus: 'einkauf', retouren: 'einkauf', bausteinpreise: 'einkauf',
   firma: 'einstellungen', felder: 'einstellungen', texte: 'einstellungen', automatik: 'einstellungen', csvimport: 'einstellungen', import: 'einstellungen', kalender: 'einstellungen',
-  kiassistent: 'ki',
+  kiassistent: 'ki', chefcockpit: 'auswertungen',
   stundensatz: 'kalkulation', bausteine: 'kalkulation', vorlagen: 'kalkulation', preisblatt: 'kalkulation',
   inventar: 'lager',
 };
@@ -626,6 +627,7 @@ function route({ scroll = 0 } = {}) {
     kapazitaet: [renderKapazitaet, ''],
     wochenbericht: [renderWochenbericht, ''],
     kiassistent: [renderKiAssistent, ''],
+    chefcockpit: [renderChefCockpit, ''],
     hausakten: [renderHausakten, ''],
     materialanforderungen: [renderMaterialanforderungen, 'bestellungen'],
     produktiv: [renderProduktiv, ''],
@@ -1341,6 +1343,7 @@ function menueRoh() {
       { route: 'liquiditaet', icon: '📈', titel: 'Liquiditätsvorschau', kurz: 'Liquidität', sub: 'Kontostand der nächsten Wochen aus offenen Rechnungen, Eingangsrechnungen, Verträgen und festen Kosten' },
       !mitarbeiterModus && { route: 'ust', icon: '📊', titel: 'Umsatzsteuer-Vorschau', kurz: 'USt-Vorschau', sub: 'Zahllast je Monat oder Quartal nach 19 %, 7 %, 0 % und § 13b – mit Prüfhinweisen und PDF' },
       { route: 'betriebsvertraege', icon: '📑', titel: 'Verträge & Versicherungen', kurz: 'Betriebsverträge', sub: 'Beiträge, Laufzeiten, Kündigungsfristen mit Erinnerung, Fixkosten' },
+      !mitarbeiterModus && { route: 'chefcockpit', icon: '🎯', titel: 'Chef-Cockpit', kurz: 'Cockpit', sub: 'Kennzahlen mit Rechenweg, Unternehmenssimulator (Mitarbeiter, Stundensatz, Fahrzeug …) und Verlustwarnungen je Auftrag' },
       !mitarbeiterModus && { route: 'kiassistent', icon: '🧭', titel: 'Büro-Assistent', kurz: 'Assistent', sub: 'Prüfliste: vergessene Rechnungen, offene Stunden, Doppelte, Überfälliges, fehlende Freigaben – dazu KI-Protokoll und was nur du freigibst' },
       { route: 'wochenbericht', icon: '📰', titel: 'Wochenbericht', sub: 'Die letzte Woche auf einen Blick: Umsatz, Eingang, Angebote, offene Rechnungen, Stunden' },
       { route: 'auswertung', icon: '📊', titel: 'Auswertung', sub: 'Umsatz, Angebotsquote, Anfragen nach Herkunft, Kalkulation vs. Ist' },
@@ -4285,12 +4288,16 @@ async function zeichneBudget(box, p) {
   const zeiten = werkoraTeam() ? [] : await zeitQuelle.liste().catch(() => []);
   const b = stundenBudget(p, zeiten);
   if (!box.isConnected || !b) return;
+  const vw = verlustWarnungen(p, { teamZeiten: zeiten, betrieb });
+  const prog = fertigstellungsPrognose(p, { teamZeiten: zeiten, betrieb, leistungsstandProzent: p.leistungsstand ? leistungsstand(p, betrieb).prozent : null });
   const breite = Math.min(100, b.prozent);
   box.innerHTML = `<div class="karte budget-karte budget-${b.stufe || 'ok'}">
     <div class="budget-kopf"><span class="label" style="margin:0">⏱ Stundenbudget</span><b>${b.prozent} %</b></div>
     <div class="budget-balken" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${breite}" aria-label="Stunden verbraucht"><span style="width:${breite}%"></span>${b.prozent >= 80 ? '' : '<i style="left:80%" title="80 %"></i>'}</div>
     <p class="budget-text">${esc(budgetText(b))}</p>
     ${b.stufe === 'ueber' ? '<p class="mute klein">Mehrarbeit? Mit „Nachtrag“ dem Kunden anbieten – oder in der Nachkalkulation festhalten, woran es lag.</p>' : b.stufe ? '<p class="mute klein">Noch im Plan, aber knapp – rechtzeitig mit dem Team sprechen.</p>' : ''}
+  ${vw.length ? `<ul class="vw-liste" id="vw-liste">${vw.map((w) => `<li data-vw="${esc(w.art)}"><b>⚠ ${esc(w.titel)}</b> – ${esc(w.text)}<br><small class="mute">${esc(w.formel)}</small></li>`).join('')}</ul>` : ''}
+    ${prog ? `<details class="vw-prognose" id="vw-prognose"><summary>Fertigstellungsprognose: ${prog.fortschritt} % · ${prog.ende ? `voraussichtlich ${esc(formatDatum(prog.ende))}` : 'Enddatum offen (keine Zeiten in den letzten 14 Tagen)'}${prog.margePrognose !== null ? ` · Marge ${esc(formatMenge(prog.margePrognose))} %` : ''}</summary><p class="mute klein">${esc(prog.formel)}</p><p class="klein">Hochgerechnet ${esc(formatMenge(prog.prognoseStd))} Std., noch ${esc(formatMenge(prog.rest))} Std. · Ergebnis voraussichtlich ${esc(formatEuro(prog.ergebnisPrognose))}</p></details>` : ''}
   </div>`;
 }
 
@@ -9296,6 +9303,120 @@ async function vertragsregelnVorschau(projekt) {
 }
 
 /** Partneraufträge importieren: Dokument → erkannte Daten → prüfen → Auftrag → Tourenvorschlag. */
+// ---------------------------------------------------------------------------
+// Runde 33 – Chef-Cockpit: Kennzahlen mit Rechenweg, Simulator, Verlustwarnungen
+// ---------------------------------------------------------------------------
+const CC_ZEITRAEUME = [['monat', 'Dieser Monat'], ['vormonat', 'Letzter Monat'], ['quartal', 'Quartal'], ['jahr', 'Dieses Jahr']];
+const SIM_FELDER = {
+  mitarbeiter: [['lohn', 'Stundenlohn (€)', 18], ['wochenstunden', 'Wochenstunden', 40], ['lohnnebenkosten', 'Lohnnebenkosten (%)', 25], ['produktiv', 'Produktivquote (%)', 75], ['auslastung', 'Auslastung (%)', 80], ['zusatzkosten', 'Zusatzkosten je Jahr (€, z. B. Werkzeug)', 0]],
+  stundensatz: [['fixkosten', 'Gemeinkosten je Jahr (€)', 'fixkostenJahr'], ['personalkosten', 'Personalkosten je Jahr (€)', 'personalkostenJahr'], ['zielgewinn', 'Zielgewinn je Jahr (€)', 0], ['produktivStunden', 'Produktive Stunden je Jahr', 'produktivStundenJahr']],
+  auftraege: [['mindestumsatz', 'Mindestumsatz je Monat (€)', 'mindestumsatz'], ['umsatzJeAuftrag', 'Ø Umsatz je Auftrag (€)', 'umsatzJeAuftrag']],
+  gehalt: [['lohnsumme', 'Personalkosten je Jahr (€)', 'personalkostenJahr'], ['erhoehung', 'Erhöhung (%)', 3], ['produktivStunden', 'Produktive Stunden je Jahr', 'produktivStundenJahr']],
+  fahrzeug: [['leasing', 'Leasing/Finanzierung je Monat (€)', 450], ['versicherung', 'Versicherung je Jahr (€)', 1200], ['steuer', 'Kfz-Steuer je Jahr (€)', 300], ['kmJahr', 'km je Jahr', 20000], ['kmKosten', 'Laufende Kosten je km (€)', 0.25], ['dbQuote', 'Deckungsbeitragsquote (%)', 'dbQuoteProzent']],
+  klein_gross: [['grenze', 'Grenze Klein/Groß (€ netto)', 1500]],
+  auftraggeber: [],
+  material: [['materialeinsatz', 'Materialeinsatz je Jahr (€)', 'materialJahr'], ['anstieg', 'Preisanstieg (%)', 10], ['weitergabe', 'Davon an Kunden weitergegeben (%)', 0]],
+};
+
+function ccVonBis(art, heute) {
+  const j = Number(heute.slice(0, 4)), m = Number(heute.slice(5, 7));
+  const iso = (y, mo, d) => `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const letzter = (y, mo) => new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  if (art === 'vormonat') { const y = m === 1 ? j - 1 : j, mo = m === 1 ? 12 : m - 1; return { von: iso(y, mo, 1), bis: iso(y, mo, letzter(y, mo)), monate: 1 }; }
+  if (art === 'quartal') { const q = Math.floor((m - 1) / 3) * 3 + 1; return { von: iso(j, q, 1), bis: heute, monate: m - q + 1 }; }
+  if (art === 'jahr') return { von: iso(j, 1, 1), bis: heute, monate: m };
+  return { von: iso(j, m, 1), bis: heute, monate: 1 };
+}
+
+async function renderChefCockpit() {
+  const heute = heuteIso();
+  const st = renderChefCockpit.stand ||= { zeitraum: 'jahr', frage: 'mitarbeiter' };
+  const { von, bis } = ccVonBis(st.zeitraum, heute);
+  const [projekte, belege, kasse, fahrten, inventar, kunden, zeiten, ma] = await Promise.all([
+    store.list('projekte'), store.list('belege').catch(() => []), store.list('kasse').catch(() => []), store.list('fahrten').catch(() => []),
+    store.list('inventar').catch(() => []), store.list('kunden').catch(() => []),
+    werkoraTeam() ? Promise.resolve([]) : zeitQuelle.liste().catch(() => []), tafel.mitarbeiter().catch(() => []),
+  ]);
+  const jahr = Number(heute.slice(0, 4));
+  const b = bwa({ projekte, belege, kasse, fix: betrieb.bwaFix || [], jahr, heute });
+  const ziel = zielAusBetrieb(betrieb);
+  const prod = produktivAuswertung({ zeiten, mitarbeiter: ma, von, bis, zielProduktiv: ziel });
+  let vs = null;
+  try { if (betrieb.kalkulationsgrundlage) vs = verrechnungssatz(betrieb.kalkulationsgrundlage); } catch { vs = null; }
+  // Liquidität wie in der Liquiditätsvorschau
+  let liq = null;
+  const e = liqEinst();
+  if (e.kontostand !== undefined && e.kontostand !== '' && e.kontostand !== null) {
+    const vertraege = await store.list('vertraege').catch(() => []);
+    const lbis = plusTageIso(wochenStart(heute), LIQ_WOCHEN * 7 - 1);
+    const { posten } = liquiditaetsPosten({ projekte, belege, vertraege, kunden, betrieb, heute, bis: lbis, verzug: 0, fest: [...(e.fest || []), ...bvFesteKosten(betrieb.betriebsvertraege || [], heute)] });
+    const anfang = Math.round(((Number(e.kontostand) || 0) + (e.kasse && kasse.length ? kassenBestand(kasse) : 0)) * 100) / 100;
+    const f = liquiditaetsFazit(liquiditaetsWochen(posten, { heute, anfang }), { puffer: Number(e.puffer) || 0 });
+    liq = { tiefster: f.tiefst ? f.tiefst.ende : null, text: f.minus ? `Ab KW ${f.minus.kw} im Minus.` : '' };
+  }
+  inventarAlle = inventar.filter((x) => !x._geloescht);
+  const fz = fahrzeugVergleich(fahrzeugeAktiv(), { belege, kasse, fahrten, von, bis }).map((x) => ({ kosten: x.summe, km: x.km }));
+  const aktiveMa = ma.filter((m) => !m._geloescht && m.aktiv !== false && !m.austrittsdatum);
+  const laufend = laufendeAuftraege(projekte);
+  const offenStd = laufend.reduce((s, p) => { const x = stundenBudget(p, zeiten); return s + (x ? Math.max(0, x.rest) : 0); }, 0);
+  const proWoche = aktiveMa.reduce((s, m) => s + (Number(m.wochenstunden) || 40), 0) * ziel / 100;
+  const k = ccKennzahlen({ projekte, betrieb, von, bis, heute, bwa: b, produktiv: prod, liq, vs, kapazitaet: proWoche > 0 ? { offenStunden: offenStd, stundenProWoche: proWoche } : null, fahrzeuge: fz, mitarbeiterAnzahl: aktiveMa.length, monate: Number(heute.slice(5, 7)) });
+  const w = (id) => k.find((x) => x.id === id)?.wert ?? null;
+  const basis = {
+    stundensatz: Number(betrieb.stundensatz) || 0, fixkostenJahr: Math.round((w('fixkosten') || 0) - (w('personal') || 0)), personalkostenJahr: Math.round(w('personal') || 0),
+    produktivStundenJahr: vs?.ok ? vs.produktiv : '', mindestumsatz: Math.round(w('mindestumsatz') || 0), umsatzJeAuftrag: Math.round(w('umsatz_auftrag') || 0),
+    dbQuoteProzent: w('db_quote') ?? 30, materialJahr: Math.round(b.summe.kosten.material || 0),
+    projekte, betrieb, kundeName: (id) => kundenName(kunden.find((x) => x.id === id)) || 'Unbekannter Kunde',
+  };
+  const fmt = (x) => (x.wert === null ? '–' : x.einheit === '€' ? formatEuro(x.wert) : x.einheit === '%' ? `${formatMenge(x.wert)} %` : `${formatMenge(x.wert)} ${x.einheit}`);
+  const gruppen = Object.entries(CC_ARTEN).map(([art, titel]) => [art, titel, k.filter((x) => x.art === art)]).filter(([, , l]) => l.length);
+  const warnungen = laufend.map((p) => ({ p, w: verlustWarnungen(p, { teamZeiten: zeiten, betrieb }) })).filter((x) => x.w.length);
+  const felder = SIM_FELDER[st.frage];
+  const startwert = (d) => (typeof d === 'string' ? (basis[d] ?? '') : d);
+  view.innerHTML = `${kopf({ zurueck: '#/auswertung' })}
+    <h1 class="h1">🎯 Chef-Cockpit</h1>
+    <p class="mute">${esc(CC_HINWEIS)} Tippe auf eine Kennzahl für Rechenweg und Datenquelle.</p>
+    <div class="chips" style="margin:10px 0 14px">${CC_ZEITRAEUME.map(([z, t]) => `<button type="button" class="chip ${z === st.zeitraum ? 'aktiv' : ''}" data-cc-z="${z}">${t}</button>`).join('')}</div>
+    <p class="mute klein">Zeitraum ${esc(formatDatum(von))} – ${esc(formatDatum(bis))}. Kosten, Ergebnis und Steuerreserve beziehen sich immer auf das laufende Jahr bis heute.</p>
+    <div id="cc-kennzahlen">${gruppen.map(([art, titel, l]) => `<h2 class="h2">${esc(titel)}</h2><div class="karte cc-gruppe" data-cc-art="${art}">${l.map((x) => `<details class="cc-kz" data-cc="${esc(x.id)}"><summary><span>${esc(x.titel)}</span><b>${esc(fmt(x))}</b></summary><p class="klein"><b>Rechenweg:</b> ${esc(x.formel)}</p><p class="klein mute"><b>Quelle:</b> ${esc(x.quelle)}</p>${x.hinweis ? `<p class="klein">${esc(x.hinweis)}</p>` : ''}</details>`).join('')}</div>`).join('')}</div>
+    <h2 class="h2">⚠ Verlustwarnungen laufender Aufträge</h2>
+    <div class="karte" id="cc-warnungen">${warnungen.length ? warnungen.map(({ p, w: l }) => `<a class="zeile" href="#/p/${esc(p.id)}"><span class="zeile-text"><b>${esc(anzeigeTitel(p))}</b><span class="zeile-sub">${esc(l.map((x) => `${x.titel}: ${x.text}`).join(' · '))}</span></span></a>`).join('') : '<p class="mute" style="padding:12px">Keine Warnungen – alle laufenden Aufträge im Rahmen.</p>'}</div>
+    <details class="karte" style="padding:10px 14px;margin-top:8px" id="cc-grenzen"><summary>Grenzwerte für Warnungen und Steuerreserve</summary>
+      <div class="form-grid">
+        <label>Zielmarge (%)<input type="number" id="cc-g-marge" value="${esc(betrieb.verlustGrenzen?.zielMarge ?? 15)}"></label>
+        <label>Material über Kalkulation ab (%)<input type="number" id="cc-g-material" value="${esc(betrieb.verlustGrenzen?.materialPlus ?? 10)}"></label>
+        <label>Fahrtanteil ab (%)<input type="number" id="cc-g-fahrt" value="${esc(betrieb.verlustGrenzen?.fahrtAnteil ?? 20)}"></label>
+        <label>Steuerreserve (% vom Ergebnis, Planungswert)<input type="number" id="cc-g-steuer" value="${esc(betrieb.steuerreserveProzent ?? 30)}"></label>
+      </div>
+      <button type="button" class="btn sekundaer" id="cc-g-speichern">Speichern</button>
+    </details>
+    <h2 class="h2">🧮 Unternehmenssimulator</h2>
+    <div class="karte" style="padding:12px 14px" id="cc-sim">
+      <label>Frage<select id="cc-frage">${Object.entries(SIM_FRAGEN).map(([f, t]) => `<option value="${f}" ${f === st.frage ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <div class="form-grid">${felder.map(([f, t, d]) => `<label>${esc(t)}<input type="number" step="any" data-sim="${f}" value="${esc(startwert(d))}"></label>`).join('')}</div>
+      ${st.frage === 'mitarbeiter' ? `<p class="mute klein">Stundensatz aus den Einstellungen: ${esc(formatEuro(basis.stundensatz))}</p>` : ''}
+      <button type="button" class="btn block" id="cc-rechnen">Rechnen</button>
+      <div id="cc-ergebnis" aria-live="polite"></div>
+      <p class="mute klein">Nur eine Rechnung – es wird nichts gespeichert oder geändert. Vorbelegt mit Werten aus deinen Daten, soweit vorhanden.</p>
+    </div>`;
+  view.querySelectorAll('[data-cc-z]').forEach((x) => x.addEventListener('click', () => { st.zeitraum = x.dataset.ccZ; route(); }));
+  view.querySelector('#cc-frage').addEventListener('change', (ev) => { st.frage = ev.target.value; route({ scroll: window.scrollY }); });
+  view.querySelector('#cc-rechnen').addEventListener('click', () => {
+    const eingabe = Object.fromEntries([...view.querySelectorAll('[data-sim]')].map((i) => [i.dataset.sim, i.value]));
+    const box = view.querySelector('#cc-ergebnis');
+    try {
+      const r = simuliere(st.frage, eingabe, basis);
+      box.innerHTML = `<div class="cc-ergebnis"><p><b>${esc(r.ergebnis)}</b></p>${r.zahlen.length ? `<table class="ba-tabelle">${r.zahlen.map(([a, v]) => `<tr><td>${esc(a)}</td><td>${esc(String(v))}</td></tr>`).join('')}</table>` : ''}<p class="klein"><b>Rechenweg:</b> ${esc(r.formel)}</p>${r.annahmen.length ? `<ul class="klein mute">${r.annahmen.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}</div>`;
+    } catch (err) { box.innerHTML = `<p class="hinweis-band">${esc(err.message)}</p>`; }
+  });
+  view.querySelector('#cc-g-speichern').addEventListener('click', async () => {
+    const z = (id, d) => { const v = Number(view.querySelector(id).value); return Number.isFinite(v) && v >= 0 && v <= 100 ? v : d; };
+    await speichereBetrieb({ verlustGrenzen: { zielMarge: z('#cc-g-marge', 15), materialPlus: z('#cc-g-material', 10), fahrtAnteil: z('#cc-g-fahrt', 20) }, steuerreserveProzent: z('#cc-g-steuer', 30) });
+    toast('Grenzwerte gespeichert', 'ok');
+    route({ scroll: window.scrollY });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Runde 32 – Büro-Assistent: Preisherkunft, KI-Protokoll, Prüfliste, Freigaben
 // ---------------------------------------------------------------------------

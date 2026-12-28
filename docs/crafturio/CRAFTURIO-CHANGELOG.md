@@ -1,5 +1,41 @@
 # Crafturio – Änderungen
 
+## Runde 33 – Chef-Cockpit, Unternehmenssimulator, Verlustwarnungen
+
+**Chef-Cockpit** (Auswertung › Chef-Cockpit, Recht „Auswertungen“): 26 Kennzahlen
+– Nettoumsatz, Material- und Arbeitsumsatz, Zahlungseingang, Deckungsbeitrag
+(gesamt, Quote, je Auftrag, je Mitarbeiter), Fix-, variable, Personal- und
+Fahrzeugkosten, Kosten je km, Betriebsergebnis (Vorschau), abrechenbare und
+produktive Stunden, effektiver Stundensatz, Mindeststundensatz, Angebotsquote,
+Auftragsbestand, offene und überfällige Forderungen, nicht abgerechnete
+Leistungen, Liquidität (tiefster Stand der 13-Wochen-Vorschau), Steuerreserve
+(Planungswert), monatlicher Mindestumsatz, Auslastungsprognose.
+- Jede Zahl lässt sich aufklappen: **Rechenweg** und **Datenquelle**.
+- Getrennte Blöcke: Umsatz (gestellte Rechnungen), Zahlungseingang (Geld auf dem
+  Konto), Deckungsbeitrag, Ergebnis, Liquidität, Auftragswert, Forderungen,
+  Planungswerte.
+- Fehlen Daten, steht „–“ mit Hinweis, was fehlt – keine geschätzten Werte.
+- Rechnet mit den vorhandenen Modulen (Einnahmen & Ausgaben, Liquiditätsvorschau,
+  Produktive Stunden, Stundensatz-Rechner, Fahrzeugkosten, Nachkalkulation).
+
+**Unternehmenssimulator** mit acht Fragen: weiterer Mitarbeiter, nötiger
+Stundensatz, Aufträge je Monat, Gehaltserhöhung, weiteres Fahrzeug, Klein- vs.
+Großaufträge (DB je Stunde aus abgerechneten Aufträgen), wirtschaftlichster
+Auftraggeber, steigende Materialkosten. Vorbelegt mit eigenen Zahlen, jedes
+Ergebnis mit Rechenweg und Annahmen; gespeichert wird nichts.
+
+**Verlustwarnungen** je laufendem Auftrag (im Auftrag unter dem Stundenbudget und
+gesammelt im Cockpit): Stundenbudget überschritten, Material-Einkauf über
+Kalkulation, Zielmarge unterschritten (mit Prognose), offene Zusatzarbeiten,
+nicht beauftragte Nachträge, hoher Fahrtanteil, fehlende Materialbuchungen.
+Grenzwerte einstellbar (Standard 15 % Marge, +10 % Material, 20 % Fahrt).
+
+**Fertigstellungsprognose**: Fortschritt aus dem Leistungsstand (falls
+gepflegt), sonst aus den Stunden; hochgerechnete Gesamtstunden, Enddatum aus dem
+Arbeitstempo der letzten 14 Tage, voraussichtliches Ergebnis und Marge.
+
+- Tests: `chefcockpit.test.mjs` (5), E2E `e2e-runde33` (21). SW-Cache kk-v128.
+
 ## Runde 32 – Crafturio AI: Preisherkunft, Freigaben, Protokoll, Prüfliste
 
 **Preisherkunft je Position**: Jede Position zeigt, woher der Preis kommt –

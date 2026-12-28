@@ -45,7 +45,7 @@ export const ROUTE_BEREICH = {
   // Team
   notdienst: 'team', zuladung: 'team',
   // Auswertung
-  wochenbericht: 'auswertung', kiassistent: 'auswertung', auswertung: 'auswertung', bwa: 'auswertung', jahresrueckblick: 'auswertung', produktiv: 'auswertung',
+  wochenbericht: 'auswertung', kiassistent: 'auswertung', chefcockpit: 'auswertung', auswertung: 'auswertung', bwa: 'auswertung', jahresrueckblick: 'auswertung', produktiv: 'auswertung',
   fehlzeiten: 'auswertung', abcanalyse: 'auswertung', verbrauch: 'auswertung', vertragsrendite: 'auswertung', lieferantenbewertung: 'auswertung',
 };
 

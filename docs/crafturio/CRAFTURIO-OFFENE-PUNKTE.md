@@ -45,3 +45,5 @@
 | 41 | Weitere KI-Funktionen (Runde 32) | KI-Posteingang, KI-Chefbericht, KI-Aufgaben, KI-Tourenplanung, KI-Folgeaufträge als eigene KI-Abläufe: erst nach Abnahme der Prüfliste und mit Protokoll/Freigabe wie in Runde 32 | offen |
 | 42 | Deploy Regeln + Worker (Runde 32) | `kiprotokoll`-Regeln und Sicherheitshinweis im Worker sind erst nach Deploy aktiv | offen |
 | 43 | Historische Preise | Herkunft „vergleichbarer Auftrag“ wird erkannt (Feld `ausAuftrag`), aber noch nicht automatisch vorgeschlagen | offen |
+| 44 | Cockpit: Kosten aus Buchhaltung | Fix-/Personalkosten stammen aus den in der App erfassten Belegen; ein DATEV-/Lexware-Import der Buchhaltung würde das Ergebnis vervollständigen | offen |
+| 45 | Simulator: Annahmen | Anwesenheit 83 % der bezahlten Stunden ist eine Faustregel; besser aus Stundensatz-Rechner übernehmen | offen |

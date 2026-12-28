@@ -1946,3 +1946,16 @@ html.dunkel .marke.gruen { background: #14532d; color: #bbf7d0; }
 .ba-liste li { margin: 3px 0; }
 .ba-tabelle td, .ba-tabelle th { padding: 4px 6px; vertical-align: top; }
 .ba-fehler td { color: #b3261e; }
+
+/* Runde 33 – Chef-Cockpit */
+.cc-gruppe { padding: 4px 12px; margin-bottom: 12px; }
+.cc-kz { border-bottom: 1px solid var(--linie, #e3e7ee); padding: 8px 0; }
+.cc-kz:last-child { border-bottom: 0; }
+.cc-kz summary { display: flex; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+.cc-kz summary::-webkit-details-marker { display: none; }
+.cc-kz p { margin: 6px 0 0; }
+.cc-ergebnis { margin-top: 12px; padding: 10px 12px; border-left: 3px solid #00CEC6; background: rgba(0, 206, 198, .07); border-radius: 6px; }
+.vw-liste { margin: 10px 0 0; padding-left: 0; list-style: none; }
+.vw-liste li { padding: 6px 8px; margin-top: 6px; border-left: 3px solid #d9822b; background: rgba(217, 130, 43, .08); border-radius: 4px; font-size: 14px; }
+.vw-prognose { margin-top: 10px; font-size: 14px; }
+.vw-prognose summary { cursor: pointer; }
