@@ -1377,5 +1377,35 @@ service cloud.firestore {
         (isSharedCollection(collectionId) && isAnyRole())
       );
     }
+
+    // Runde 35 – Plattformverwaltung des Softwarebetreibers. Getrennt von den
+    // Betrieben: Plattform-Admins (Eintrag plattformAdmins/<uid>, nur über die
+    // Konsole setzbar) lesen und schreiben plattform/daten/**, aber KEINE
+    // Betriebsdaten. Ein Betrieb darf nur seinen eigenen Registrierungseintrag
+    // anlegen (Stammdaten, Status registriert/bestätigt) und lesen.
+    function istPlattformAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/plattformAdmins/$(request.auth.uid));
+    }
+    match /plattformAdmins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+    match /plattform/daten/betriebe/{betriebId} {
+      allow get: if istPlattformAdmin() || (request.auth != null && request.auth.uid == betriebId);
+      allow list, update, delete: if istPlattformAdmin();
+      allow create: if istPlattformAdmin() || (request.auth != null && request.auth.uid == betriebId
+        && request.resource.data.keys().hasOnly(['id', 'firmenname', 'email', 'tarif', 'status', 'registriertAm', 'zahlung', 'verlauf'])
+        && request.resource.data.id == betriebId
+        && request.resource.data.status in ['registriert', 'bestaetigt']
+        && request.resource.data.tarif == 'solo'
+        && request.resource.data.zahlung == 'keine'
+        && request.resource.data.firmenname is string && request.resource.data.firmenname.size() <= 120
+        && request.resource.data.verlauf is list && request.resource.data.verlauf.size() <= 1);
+    }
+    match /plattform/daten/{sammlung}/{id} {
+      allow read, write: if istPlattformAdmin()
+        && sammlung in ['einstellungen', 'tickets', 'supportzugriffe', 'wartung', 'versionen', 'fehler', 'rechnungen'];
+    }
   }
 }

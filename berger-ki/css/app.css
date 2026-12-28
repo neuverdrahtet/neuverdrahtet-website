@@ -1963,4 +1963,8 @@ html.dunkel .marke.gruen { background: #14532d; color: #bbf7d0; }
 /* Runde 34 – Kündigungsakte */
 .kd-block { margin-bottom: 10px; }
 .kd-block.kd-warn { border-left: 3px solid #d9822b; }
+.pf-tarif { border: 1px solid var(--rand, #d6dbe6); border-radius: 8px; padding: 8px; margin-bottom: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.pf-warn { color: #b26a00; }
+.pf-ueber, li.pf-ueber { color: #c0392b; font-weight: 600; }
+#pf-betriebe tr.aktiv { background: rgba(0, 206, 198, .12); }
 .ph-bs { background: rgba(0, 206, 198, .12); color: #091B40; }

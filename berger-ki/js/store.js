@@ -598,3 +598,48 @@ export const protokoll = {
     return s.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, am: x.am?.toDate ? x.am.toDate().toISOString() : String(x.am || '') }; });
   },
 };
+
+// ---------------------------------------------------------------------------
+// Runde 35 – Plattformverwaltung (Softwarebetreiber), getrennt von den Betrieben:
+// Firestore plattform/daten/<sammlung>/<id>; Zugriff nur für Konten mit
+// Eintrag in plattformAdmins/<uid> (wird in der Firebase-Konsole gesetzt).
+// Betriebe dürfen nur ihren eigenen Registrierungseintrag anlegen und lesen.
+// ---------------------------------------------------------------------------
+export const PLATTFORM_SAMMLUNGEN = ['betriebe', 'einstellungen', 'tickets', 'supportzugriffe', 'wartung', 'versionen', 'fehler', 'rechnungen'];
+const plattformDemo = (s) => demoGlobal(`plattform:${s}`);
+export const plattformDaten = {
+  async istAdmin() {
+    if (DEMO_MODUS) return true;
+    if (!eigeneUid) return false;
+    const s = await getDoc(doc(getFirestore(app()), 'plattformAdmins', eigeneUid)).catch(() => null);
+    return !!s?.exists();
+  },
+  async liste(samm) {
+    if (!PLATTFORM_SAMMLUNGEN.includes(samm)) throw new Error('Unbekannte Sammlung.');
+    if (DEMO_MODUS) return Object.values(plattformDemo(samm).lies());
+    const s = await getDocs(collection(getFirestore(app()), 'plattform', 'daten', samm));
+    return s.docs.map((d) => ({ id: d.id, ...d.data() }));
+  },
+  async lies(samm, id) {
+    if (DEMO_MODUS) return plattformDemo(samm).lies()[id] || null;
+    const s = await getDoc(doc(getFirestore(app()), 'plattform', 'daten', samm, id));
+    return s.exists() ? { id: s.id, ...s.data() } : null;
+  },
+  async put(samm, eintrag) {
+    if (!PLATTFORM_SAMMLUNGEN.includes(samm) || !eintrag?.id) throw new Error('Ungültiger Eintrag.');
+    const sauber = JSON.parse(JSON.stringify(eintrag));
+    if (DEMO_MODUS) { const g = plattformDemo(samm); g.schreib({ ...g.lies(), [eintrag.id]: sauber }); return sauber; }
+    await setDoc(doc(getFirestore(app()), 'plattform', 'daten', samm, eintrag.id), sauber);
+    return sauber;
+  },
+  /** Ein Betrieb meldet sich einmalig an (nur eigener Eintrag, nur Stammdaten). */
+  async betriebMelden({ betriebId, firmenname, email, emailBestaetigt = false, jetzt = new Date().toISOString() }) {
+    const e = { id: betriebId, firmenname: String(firmenname || '').slice(0, 120), email: String(email || '').slice(0, 120).toLowerCase(), tarif: 'solo', status: emailBestaetigt ? 'bestaetigt' : 'registriert', registriertAm: jetzt, zahlung: 'keine', verlauf: [{ am: jetzt, aktion: 'registriert' }] };
+    if (DEMO_MODUS) { const g = plattformDemo('betriebe'); if (!g.lies()[betriebId]) g.schreib({ ...g.lies(), [betriebId]: e }); return e; }
+    const r = doc(getFirestore(app()), 'plattform', 'daten', 'betriebe', betriebId);
+    const s = await getDoc(r).catch(() => null);
+    if (s?.exists()) return s.data();
+    await setDoc(r, e);
+    return e;
+  },
+};

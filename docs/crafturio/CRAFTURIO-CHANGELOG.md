@@ -1,5 +1,43 @@
 # Crafturio – Änderungen
 
+## Runde 35 – Plattformverwaltung (SaaS-Vorbereitung)
+
+**Getrennte Plattformverwaltung** für den Softwarebetreiber (Menü
+„Einstellungen › Plattformverwaltung“, nur sichtbar für Konten mit Eintrag
+`plattformAdmins/<uid>`, der ausschließlich in der Firebase-Konsole gesetzt
+wird). Daten liegen getrennt unter `plattform/daten/**`; Plattform-Admins sehen
+**keine Betriebsdaten**.
+- **Tarife zentral**: Crafturio Solo, Team, Business, Enterprise mit Preis
+  Monat/Jahr, Benutzer-, KI- und Speichergrenzen, Testtagen und Funktionsliste.
+  Preise sind **nicht festgelegt** (leer), bis der Betreiber sie einträgt;
+  unsinnige Werte (Jahrespreis > 12 Monate, 0 Benutzer) werden abgewiesen.
+- **Betriebe**: Registrierung (auch automatisch nach der Einrichtung eines
+  neuen Betriebs, nur Stammdaten, Tarif Solo, Zahlung „keine“), E-Mail-
+  Bestätigung → Testphase, Lizenz aktivieren, sperren (mit Grund), Tarifwechsel
+  (Herabstufung nur, wenn Benutzer/KI/Speicher in die neuen Grenzen passen),
+  Zahlungsstatus von Hand, Verlauf je Betrieb.
+- **Kontingente** Benutzer, KI-Aufrufe/Monat, Speicher mit Warnung ab 80 %.
+- **Kostenkontrolle**: Kosten je Betrieb aus Kostensätzen des Betreibers
+  gegen den Tarifpreis.
+- **Rechnungen an Softwarekunden nur als Entwurf**; Versand und Einzug erst
+  nach gesonderter Freigabe. **Keine echten Abonnements, keine Zahlungen.**
+- **Kündigung** zum Monatsende, **Datenexport** vermerken, **kontrollierte
+  Löschung**: nur nach Vertragsende und Export, Frist 30 Tage, Freigabe durch
+  eine zweite Person (die Ausführung der Löschung erfolgt serverseitig und ist
+  noch nicht automatisiert).
+- **Support-Tickets** mit Antworten und Status; **dokumentierte
+  Supportzugriffe** nur mit Grund und Zustimmung des Betriebs (oder als
+  begründeter Notfall), zeitlich begrenzt.
+- **Systemstatus** je Komponente (von Hand gepflegt), **Wartungsmeldungen**,
+  **Versionen**, **Fehlermeldungen** gruppiert, **Wiederherstellung**: Prüfung
+  einer Datensicherung gegen den Betrieb mit Ablaufplan.
+- Firestore-Regeln: `plattform/daten/**` nur für Plattform-Admins; ein Betrieb
+  darf nur seinen eigenen Registrierungseintrag (Status registriert/bestätigt,
+  Tarif Solo, Zahlung keine) anlegen und lesen. 16 Emulator-Tests (kk),
+  R125 (Website).
+- Nebenbei (#48): Positionen mit Kundenbeistellung werden nicht bestellt und in
+  der Materialliste gekennzeichnet.
+
 ## Runde 34 – Gekündigte oder abgebrochene Aufträge, Beweissicherung
 
 **Kündigungsakte** (im Auftrag unter „Schreiben an den Auftraggeber“ › „Auftrag

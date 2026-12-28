@@ -50,3 +50,8 @@
 | 46 | Beweissicherung Fotos | SHA-256 der Originaldatei beim Hochladen speichern (heute nur Name/Liste im Export); Originale liegen im Storage | offen |
 | 47 | Kündigungsakte: Anwalts-Freigabe | Texte zu § 648/§ 648a BGB und § 8 VOB/B sollten von einem Fachanwalt gegengelesen werden | offen |
 | 48 | Beistellung in Bestellvorschlägen | erledigt: Bestellvorschlag aus der Materialliste lässt Beistellungen aus, Materialliste kennzeichnet sie | erledigt |
+| 49 | Plattform: echte Abrechnung | Stripe-Abos/Rechnungsversand bewusst nicht aktiviert – braucht gesonderte Freigabe, Preise, AGB, Widerrufsbelehrung | offen (gesperrt) |
+| 50 | Plattform: Löschung ausführen | Freigegebene Löschung wird vermerkt; das serverseitige Löschen aller Daten (Firestore + Storage) eines Betriebs fehlt noch (Cloud Function/Worker mit Admin-Rechten) | offen |
+| 51 | Plattform: Nutzung zählen | Benutzer/KI-Aufrufe/Speicher je Betrieb werden noch nicht automatisch in `nutzung` geschrieben (Worker kennt KI-Zählung je Konto) | offen |
+| 52 | Plattform: Fehler & Status automatisch | Fehlermeldungen der App und Systemstatus werden noch nicht automatisch gesammelt; heute von Hand | offen |
+| 53 | Plattform-Admin einrichten | Eintrag `plattformAdmins/<uid>` in der Firebase-Konsole anlegen; Firestore-Regeln deployen | offen (Deploy) |

@@ -1683,6 +1683,24 @@ await pruefe('R124: KI-Protokoll (Runde 32): nur Metadaten, nur Büro/Admin, nie
   await assertFails(getDoc(doc(bergerDb('b-admin'), 'bergerKi', 'gemeinsam', 'kiprotokoll', 'k1')), 'fremder Betrieb liest nicht');
 });
 
+await pruefe('R125: Plattformverwaltung (Runde 35): nur Plattform-Admins, Betrieb meldet sich nur selbst an', async () => {
+  await testEnv.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'plattformAdmins', 'padmin'), { seit: '2026-12-28' }));
+  const B = (uid, id) => doc(bergerDb(uid), 'plattform', 'daten', 'betriebe', id);
+  const m = (id, extra = {}) => ({ id, firmenname: 'Neu GmbH', email: 'a@b.de', tarif: 'solo', status: 'registriert', registriertAm: '2026-12-28', zahlung: 'keine', verlauf: [{ am: '2026-12-28', aktion: 'registriert' }], ...extra });
+  await assertSucceeds(setDoc(B('neu-1', 'neu-1'), m('neu-1')), 'eigene Anmeldung');
+  await assertSucceeds(getDoc(B('neu-1', 'neu-1')), 'eigenen Eintrag lesen');
+  await assertFails(setDoc(B('neu-2', 'neu-x'), m('neu-x')), 'kein fremder Eintrag');
+  await assertFails(setDoc(B('neu-3', 'neu-3'), m('neu-3', { status: 'aktiv' })), 'nicht selbst aktivieren');
+  await assertFails(updateDoc(B('neu-1', 'neu-1'), { tarif: 'enterprise' }), 'nicht selbst ändern');
+  await assertFails(getDocs(collection(bergerDb('neu-1'), 'plattform', 'daten', 'betriebe')), 'keine Liste');
+  await assertSucceeds(getDocs(collection(bergerDb('padmin'), 'plattform', 'daten', 'betriebe')), 'Admin liest Liste');
+  await assertSucceeds(setDoc(doc(bergerDb('padmin'), 'plattform', 'daten', 'einstellungen', 'tarife'), { werte: {} }), 'Admin pflegt Tarife');
+  await assertFails(getDoc(doc(bergerDb('admin-1'), 'plattform', 'daten', 'einstellungen', 'tarife')), 'Betriebs-Admin liest keine Plattformdaten');
+  await assertFails(setDoc(doc(bergerDb('padmin'), 'plattform', 'daten', 'geheim', 'x'), { a: 1 }), 'unbekannte Sammlung');
+  await assertFails(getDoc(doc(bergerDb('padmin'), 'bergerKi', 'gemeinsam', 'kiprotokoll', 'k1')), 'Plattform-Admin liest keine Betriebsdaten');
+  await assertFails(setDoc(doc(bergerDb('neu-1'), 'plattformAdmins', 'neu-1'), { seit: 'x' }), 'kein Selbst-Ernennen');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

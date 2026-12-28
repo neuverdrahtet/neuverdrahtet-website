@@ -1,7 +1,8 @@
 // Berger KI Software - App-Start, Routing und alle Ansichten.
 import { CONFIG, DEMO_MODUS } from './config.js';
 import { RECHTE, profil as rollenProfil, profileFuerStufe, profilName, hatRecht, profilAnwenden, rechteSauber } from './rollen.js';
-import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN, eigenerBetrieb, aktuellerBetrieb, protokoll } from './store.js';
+import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, KONTO_ROLLEN, eigenerBetrieb, aktuellerBetrieb, protokoll, plattformDaten, PLATTFORM_SAMMLUNGEN } from './store.js';
+import * as SAAS from './saas.js';
 import { PROTOKOLL_ARTEN, ABMELDEN_STUFEN, abmeldenText, abmeldenMinuten, abmeldenFaellig, letzteSitzungen, protokollFilter, exportArt, kiStandText } from './sitzung.js';
 import { VERBINDUNG_FELDER, setzeVerbindungen, verbindungenAusWerkora, verbindungenAusFormular } from './verbindungen.js';
 import * as auth from './auth.js';
@@ -345,6 +346,7 @@ let nutzer = null;
 let betrieb = null;
 // Werkora-Rolle des Kontos; Mitarbeiter bekommen nur das Baustellen-Team-Modul
 let rolle = null;
+let plattformAdmin = false;
 let mitarbeiterModus = false;
 const laufendeKi = new Set();
 
@@ -471,6 +473,8 @@ async function ladeBetrieb() {
   await initStore(nutzer.uid, { bestand: rolle?.eigen ? rolle.betrieb : (eigeneKonten() ? eigenerBetrieb(rolle?.betrieb) : null) });
   setzeLinkBetrieb(aktuellerBetrieb());
   anmeldungProtokollieren();
+  // Runde 35: Plattformverwaltung nur für eingetragene Plattform-Admins sichtbar
+  plattformDaten.istAdmin().then((v) => { plattformAdmin = v; }).catch(() => {});
   // Dateiablage je Betrieb: storage.rules prüfen den Betrieb im Anmelde-Token
   if (eigeneKonten() && eigenerBetrieb(rolle?.betrieb)) betriebImToken(rolle.betrieb).catch((e) => console.warn('Betriebszuordnung:', e?.message || e));
   starteOffline();
@@ -630,6 +634,7 @@ function route({ scroll = 0 } = {}) {
     wochenbericht: [renderWochenbericht, ''],
     kiassistent: [renderKiAssistent, ''],
     chefcockpit: [renderChefCockpit, ''],
+    plattform: [renderPlattform, ''],
     hausakten: [renderHausakten, ''],
     materialanforderungen: [renderMaterialanforderungen, 'bestellungen'],
     produktiv: [renderProduktiv, ''],
@@ -1371,6 +1376,7 @@ function menueRoh() {
     { id: 'einstellungen', icon: '⚙', titel: 'Einstellungen', eintraege: [
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
       !mitarbeiterModus && { route: 'module', icon: '🧩', titel: 'Module', sub: 'Bereiche ein- und ausblenden, die dein Betrieb nicht braucht – Daten bleiben erhalten' },
+      plattformAdmin && !mitarbeiterModus && { route: 'plattform', icon: '🛰', titel: 'Plattformverwaltung', kurz: 'Plattform', sub: 'Nur Softwarebetreiber: Betriebe, Tarife, Kontingente, Support, Systemstatus – ohne echte Zahlungen' },
       { route: 'sicherheit', icon: '🔐', titel: 'Sicherheit', sub: 'Zwei-Faktor-Anmeldung, Pflicht je Konto, automatisch abmelden, Zugriffsprotokoll' },
       eigeneKonten() && rolle?.role === 'admin' && { route: 'benutzer', icon: '🔑', titel: 'Benutzer & Rollen', kurz: 'Benutzer', sub: 'Wer Crafturio nutzen darf, Einladungen, Verbindungen' },
       { route: 'kalender', icon: '🗓', titel: 'Google Kalender', sub: 'Projekttermine automatisch in deinen Google-Kalender' },
@@ -1697,6 +1703,8 @@ function renderEinrichten() {
     const moduleAus = [...form.querySelectorAll('[name=modul]')].filter((c) => !c.checked).map((c) => c.value);
     daten.mitarbeiterAnzahl = daten.mitarbeiterAnzahl === '' ? null : Math.max(0, Math.min(500, Math.round(Number(daten.mitarbeiterAnzahl) || 0)));
     await speichereBetrieb({ ...daten, moduleAus, gewerke: leseGewerke(form), eingerichtet: true });
+    // Runde 35: eigener Bestand meldet sich einmalig bei der Plattformverwaltung (nur Stammdaten, Tarif Solo, ohne Zahlung)
+    if (nutzer?.uid && aktuellerBetrieb() === nutzer.uid) plattformDaten.betriebMelden({ betriebId: nutzer.uid, firmenname: daten.firmenname, email: nutzer.email, emailBestaetigt: !!nutzer.verifiziert }).catch(() => {});
     toast('Betrieb eingerichtet', 'ok');
     geheZu('#/');
   });
@@ -31695,4 +31703,183 @@ async function renderZugriffsprotokoll() {
     <p class="mute klein">${sichtbar.length} von ${liste.length} geladenen Einträgen (höchstens 500, neueste zuerst).</p>`;
   view.querySelector('#zp-art').addEventListener('change', (e) => { protokollWahl = { ...protokollWahl, art: e.target.value }; renderZugriffsprotokoll(); });
   view.querySelector('#zp-uid').addEventListener('change', (e) => { protokollWahl = { ...protokollWahl, uid: e.target.value }; renderZugriffsprotokoll(); });
+}
+
+// ---------------------------------------------------------------------------
+// Runde 35 – Plattformverwaltung (Softwarebetreiber). Getrennt von den
+// Betriebsdaten (plattform/daten/**, nur Plattform-Admins). Keine echten
+// Abonnements, keine Zahlungen: Rechnungen sind Entwürfe.
+// ---------------------------------------------------------------------------
+async function renderPlattform() {
+  if (!(await plattformDaten.istAdmin().catch(() => false))) {
+    view.innerHTML = `${kopf({ zurueck: '#/menue' })}<h1>Plattformverwaltung</h1><div class="card"><p>Nur für Plattform-Admins des Softwarebetreibers. Die Freischaltung erfolgt über einen Eintrag <code>plattformAdmins/&lt;uid&gt;</code> in der Firebase-Konsole.</p></div>`;
+    return;
+  }
+  const st = renderPlattform.stand ||= { tab: 'betriebe', wahl: '' };
+  const jetzt = new Date();
+  const heute = heuteIso();
+  const ich = meinName() || 'Plattform-Admin';
+  const [betriebeRoh, einst, tickets, zugriffe, wartung, versionen, fehler, rechnungen] = await Promise.all(PLATTFORM_SAMMLUNGEN.map((s) => plattformDaten.liste(s).catch(() => [])));
+  const einstellungen = Object.fromEntries(einst.map((e) => [e.id, e]));
+  let cfg;
+  try { cfg = SAAS.tarife(einstellungen.tarife?.werte || {}); } catch (e) { cfg = SAAS.tarife(); toast(`Tarifkonfiguration fehlerhaft: ${e.message}`); }
+  const betriebe = betriebeRoh.map((b) => SAAS.statusHeute(b, { heute })).sort((a, b) => String(a.firmenname).localeCompare(String(b.firmenname)));
+  const sys = SAAS.systemZustand(einstellungen.system?.komponenten || {});
+  const kostenSaetze = einstellungen.kosten || { kostenJeKi: 0, kostenJeGb: 0 };
+  const euroOderOffen = (n) => (n === null || n === undefined ? '–' : esc(formatEuro(n)));
+  const grenzeText = (g, e = '') => (SAAS.unbegrenzt(g) ? 'unbegrenzt' : `${g}${e ? ` ${e}` : ''}`);
+  const speichereBetrieb = async (b) => { const { statusHinweis, ...rest } = b; await plattformDaten.put('betriebe', rest); };
+  const tabs = { betriebe: `Betriebe (${betriebe.length})`, tarife: 'Tarife', kosten: 'Kosten & Rechnungen', support: `Support (${tickets.filter((t) => t.status !== 'geschlossen').length})`, system: 'System' };
+
+  let inhalt = '';
+  if (st.tab === 'betriebe') {
+    const b = betriebe.find((x) => x.id === st.wahl);
+    inhalt = `<div class="card"><h2>Betriebe</h2>
+      <table class="tabelle" id="pf-betriebe"><thead><tr><th>Betrieb</th><th>Tarif</th><th>Status</th><th>Zahlung</th><th>Hinweis</th></tr></thead><tbody>
+      ${betriebe.map((x) => `<tr data-pf-b="${esc(x.id)}" class="${x.id === st.wahl ? 'aktiv' : ''}" style="cursor:pointer"><td>${esc(x.firmenname)}<br><span class="mute klein">${esc(x.email)}</span></td><td>${esc(cfg[x.tarif]?.name || x.tarif)}</td><td>${esc(SAAS.BETRIEB_STATUS[x.status] || x.status)}</td><td>${esc(SAAS.ZAHLUNG_STATUS[x.zahlung] || '')}</td><td class="klein">${esc(x.statusHinweis)}</td></tr>`).join('') || '<tr><td colspan="5" class="mute">Noch keine Betriebe registriert.</td></tr>'}
+      </tbody></table>
+      <details style="margin-top:10px"><summary>➕ Betrieb von Hand anlegen</summary>
+        <form id="pf-neu" class="formular"><label>Betriebskennung<input name="betriebId" required placeholder="b-…"></label><label>Firmenname<input name="firmenname"></label><label>E-Mail<input name="email" type="email" required></label>
+        <label>Tarif<select name="tarif">${SAAS.TARIF_REIHENFOLGE.map((k) => `<option value="${k}">${esc(cfg[k].name)}</option>`).join('')}</select></label><button class="btn" type="submit">Anlegen</button></form></details></div>
+      ${b ? `<div class="card" id="pf-detail"><h2>${esc(b.firmenname)}</h2>
+        <p>${esc(SAAS.BETRIEB_STATUS[b.status] || b.status)} · ${esc(cfg[b.tarif]?.name || b.tarif)}${b.testBis ? ` · Test bis ${esc(b.testBis)}` : ''}${b.kuendigungZum ? ` · gekündigt zum ${esc(b.kuendigungZum)}` : ''}${b.loeschungFruehestens ? ` · Löschung frühestens ${esc(b.loeschungFruehestens)}` : ''}</p>
+        <h3>Kontingente</h3><ul id="pf-kontingente">${SAAS.kontingente(b, cfg).map((k) => `<li class="pf-${k.stufe}">${esc(k.titel)}: ${esc(String(k.ist))}${k.einheit ? ` ${esc(k.einheit)}` : ''} von ${esc(grenzeText(k.grenze, k.einheit))}${k.prozent !== null ? ` (${k.prozent} %)` : ''}</li>`).join('')}</ul>
+        <div class="knopfreihe">
+          ${b.status === 'registriert' ? '<button class="btn sekundaer" data-pf-akt="bestaetigt">✉ E-Mail bestätigt → Testphase</button>' : ''}
+          ${['test', 'bestaetigt', 'ueberfaellig', 'gesperrt'].includes(b.status) ? '<button class="btn sekundaer" data-pf-akt="aktivieren">✅ Lizenz aktivieren</button>' : ''}
+          ${!['gekuendigt', 'loeschung', 'geloescht'].includes(b.status) ? '<button class="btn sekundaer" data-pf-akt="sperren">⛔ Sperren</button><button class="btn sekundaer" data-pf-akt="kuendigen">✖ Kündigen</button>' : ''}
+          ${b.status === 'gekuendigt' ? '<button class="btn sekundaer" data-pf-akt="export">📦 Datenexport bereitgestellt</button><button class="btn sekundaer" data-pf-akt="loeschung">🗑 Löschung anfordern</button>' : ''}
+          ${b.status === 'loeschung' ? '<button class="btn gefahr" data-pf-akt="freigeben">🗑 Löschung freigeben (zweite Person)</button>' : ''}
+        </div>
+        <label>Tarif wechseln<select id="pf-tarif">${SAAS.TARIF_REIHENFOLGE.map((k) => `<option value="${k}" ${k === b.tarif ? 'selected' : ''}>${esc(cfg[k].name)}</option>`).join('')}</select></label>
+        <label>Zahlungsstatus (von Hand)<select id="pf-zahlung">${Object.entries(SAAS.ZAHLUNG_STATUS).map(([k, v]) => `<option value="${k}" ${k === b.zahlung ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+        <details><summary>♻ Wiederherstellung aus Datensicherung prüfen</summary><input type="file" id="pf-sicherung" accept="application/json"><div id="pf-plan"></div></details>
+        <h3>Verlauf</h3><ul class="klein" id="pf-verlauf">${(b.verlauf || []).slice().reverse().map((v) => `<li>${esc(String(v.am).slice(0, 16).replace('T', ' '))} – ${esc(v.aktion)}${v.von ? ` (${esc(v.von)})` : ''}${v.grund ? ` – ${esc(v.grund)}` : ''}</li>`).join('')}</ul>
+      </div>` : ''}`;
+  } else if (st.tab === 'tarife') {
+    inhalt = `<div class="card"><h2>Tarife (zentral)</h2><p class="mute klein">Preise sind netto je Monat. Leer = noch nicht festgelegt; Grenzen leer = unbegrenzt. Änderungen gelten sofort für Kontingentprüfung und Rechnungsentwürfe – nicht für bereits erstellte Entwürfe.</p>
+      <form id="pf-tarife">${SAAS.TARIF_REIHENFOLGE.map((k) => { const t = cfg[k]; return `<fieldset class="pf-tarif"><legend>${esc(t.name)}</legend>
+        <label>Name<input name="${k}.name" value="${esc(t.name)}"></label>
+        <label>Preis Monat (€)<input name="${k}.preisMonat" inputmode="decimal" value="${t.preisMonat ?? ''}"></label>
+        <label>Preis Jahr (€)<input name="${k}.preisJahr" inputmode="decimal" value="${t.preisJahr ?? ''}"></label>
+        <label>Benutzer<input name="${k}.benutzer" inputmode="numeric" value="${t.benutzer ?? ''}"></label>
+        <label>KI-Aufrufe/Monat<input name="${k}.kiMonat" inputmode="numeric" value="${t.kiMonat ?? ''}"></label>
+        <label>Speicher (GB)<input name="${k}.speicherGb" inputmode="numeric" value="${t.speicherGb ?? ''}"></label>
+        <label>Testtage<input name="${k}.testTage" inputmode="numeric" value="${t.testTage}"></label>
+        <label>Funktionen (Komma)<input name="${k}.funktionen" value="${esc(t.funktionen.join(', '))}"></label></fieldset>`; }).join('')}
+      <button class="btn" type="submit" id="pf-tarife-speichern">Tarife speichern</button></form></div>`;
+  } else if (st.tab === 'kosten') {
+    const kk = SAAS.kostenkontrolle(betriebe, cfg, kostenSaetze);
+    inhalt = `<div class="card"><h2>Kostenkontrolle</h2>
+      <div class="zeile2"><label>Kosten je KI-Aufruf (€)<input id="pf-k-ki" inputmode="decimal" value="${kostenSaetze.kostenJeKi || 0}"></label><label>Kosten je GB Speicher/Monat (€)<input id="pf-k-gb" inputmode="decimal" value="${kostenSaetze.kostenJeGb || 0}"></label></div>
+      <button class="btn sekundaer" id="pf-k-speichern">Kostensätze speichern</button>
+      <table class="tabelle" id="pf-kosten"><thead><tr><th>Betrieb</th><th>Kosten</th><th>Erlös</th><th>Marge</th></tr></thead><tbody>
+      ${kk.map((x) => `<tr class="${x.marge !== null && x.marge < 0 ? 'pf-ueber' : ''}"><td>${esc(x.firmenname)}</td><td>${euroOderOffen(x.kosten)}</td><td>${euroOderOffen(x.erloes)}</td><td>${euroOderOffen(x.marge)}</td></tr>`).join('') || '<tr><td colspan="4" class="mute">Keine Betriebe.</td></tr>'}</tbody></table></div>
+      <div class="card"><h2>Rechnungen an Softwarekunden (Entwürfe)</h2><p class="mute klein">${esc(SAAS.SAAS_HINWEIS)}</p>
+      <label>Monat<input id="pf-monat" type="month" value="${heute.slice(0, 7)}"></label><button class="btn sekundaer" id="pf-entwuerfe">Entwürfe für aktive Betriebe erzeugen</button>
+      <table class="tabelle" id="pf-rechnungen"><thead><tr><th>Monat</th><th>Betrieb</th><th>Netto</th><th>Brutto</th><th>Status</th></tr></thead><tbody>
+      ${rechnungen.sort((a, b) => b.monat.localeCompare(a.monat)).map((r) => `<tr><td>${esc(r.monat)}</td><td>${esc(betriebe.find((x) => x.id === r.betriebId)?.firmenname || r.betriebId)}</td><td>${euroOderOffen(r.netto)}</td><td>${euroOderOffen(r.brutto)}</td><td>${esc(r.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="mute">Noch keine Entwürfe.</td></tr>'}</tbody></table></div>`;
+  } else if (st.tab === 'support') {
+    inhalt = `<div class="card"><h2>Support-Tickets</h2>
+      <form id="pf-ticket" class="formular"><label>Betrieb<select name="betriebId"><option value="">–</option>${betriebe.map((x) => `<option value="${esc(x.id)}">${esc(x.firmenname)}</option>`).join('')}</select></label>
+      <label>Betreff<input name="betreff" required></label><label>Text<textarea name="text" rows="2"></textarea></label>
+      <label>Priorität<select name="prio">${Object.entries(SAAS.TICKET_PRIO).map(([k, v]) => `<option value="${k}" ${k === 'normal' ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label><button class="btn" type="submit">Ticket anlegen</button></form>
+      <ul class="liste" id="pf-tickets">${tickets.sort((a, b) => String(b.erstelltAm).localeCompare(String(a.erstelltAm))).map((t) => `<li data-pf-t="${esc(t.id)}"><b>${esc(t.betreff)}</b> · ${esc(SAAS.TICKET_STATUS[t.status])} · ${esc(SAAS.TICKET_PRIO[t.prio])}<br><span class="mute klein">${esc(betriebe.find((x) => x.id === t.betriebId)?.firmenname || '')} · ${(t.antworten || []).length} Antworten</span>
+        <div class="knopfreihe"><button class="btn sekundaer klein" data-pf-antwort="${esc(t.id)}">Antworten / Status</button></div></li>`).join('') || '<li class="mute">Keine Tickets.</li>'}</ul></div>
+      <div class="card"><h2>Dokumentierte Supportzugriffe</h2><p class="mute klein">Zugriff auf Betriebsdaten nur mit Grund und Zustimmung des Betriebs (oder als begründeter Notfall), zeitlich begrenzt. Diese Liste dokumentiert den Zugriff; sie öffnet selbst keine Daten.</p>
+      <form id="pf-zugriff" class="formular"><label>Betrieb<select name="betriebId" required><option value="">–</option>${betriebe.map((x) => `<option value="${esc(x.id)}">${esc(x.firmenname)}</option>`).join('')}</select></label>
+      <label>Grund<input name="grund" required></label><label>Zustimmung (wer, wann, wie)<input name="zustimmung"></label><label><input type="checkbox" name="notfall"> Notfall ohne Zustimmung (Begründung im Grund)</label>
+      <label>Dauer (Minuten)<input name="minuten" inputmode="numeric" value="60"></label><button class="btn" type="submit">Zugriff dokumentieren</button></form>
+      <ul class="liste klein" id="pf-zugriffe">${zugriffe.sort((a, b) => String(b.beginn).localeCompare(String(a.beginn))).map((z) => `<li>${esc(z.beginn.slice(0, 16).replace('T', ' '))}–${esc(z.ende.slice(11, 16))} · ${esc(betriebe.find((x) => x.id === z.betriebId)?.firmenname || z.betriebId)} · ${esc(z.von)} · ${esc(z.grund)}${z.notfall ? ' · ⚠ Notfall' : ` · Zustimmung: ${esc(z.zustimmung)}`}${SAAS.zugriffAktiv(z, jetzt) ? ' · <b>aktiv</b>' : ''}</li>`).join('') || '<li class="mute">Keine Zugriffe.</li>'}</ul></div>`;
+  } else {
+    const fg = SAAS.fehlerGruppen(fehler);
+    inhalt = `<div class="card"><h2>Systemstatus: ${esc(SAAS.KOMPONENTEN_STATUS[sys.gesamt])}</h2>
+      <table class="tabelle" id="pf-system"><tbody>${sys.liste.map((x) => `<tr><td>${esc(x.titel)}</td><td><select data-pf-sys="${x.k}">${Object.entries(SAAS.KOMPONENTEN_STATUS).map(([k, v]) => `<option value="${k}" ${k === x.status ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>
+      <p class="mute klein">Status wird von Hand gepflegt (keine automatische Überwachung angebunden).</p></div>
+      <div class="card"><h2>Wartungsmeldungen</h2><form id="pf-wartung" class="formular"><label>Beginn<input type="datetime-local" name="von" required></label><label>Ende<input type="datetime-local" name="bis" required></label><label>Text<input name="text" required></label><button class="btn" type="submit">Meldung anlegen</button></form>
+      <ul class="liste klein" id="pf-wartungen">${wartung.sort((a, b) => String(b.von).localeCompare(String(a.von))).map((w) => `<li>${esc(String(w.von).replace('T', ' ').slice(0, 16))} – ${esc(String(w.bis).replace('T', ' ').slice(0, 16))}: ${esc(w.text)}</li>`).join('') || '<li class="mute">Keine Meldungen.</li>'}</ul></div>
+      <div class="card"><h2>Versionen</h2><form id="pf-version" class="formular"><label>Nummer<input name="nummer" placeholder="1.2.3" required></label><label>Cache-Stand<input name="cache" placeholder="kk-v130"></label><label>Änderungen<input name="text"></label>
+      <label>Status<select name="status"><option value="geplant">geplant</option><option value="ausgerollt">ausgerollt</option><option value="zurueckgezogen">zurückgezogen</option></select></label><button class="btn" type="submit">Version speichern</button></form>
+      <ul class="liste klein" id="pf-versionen">${versionen.sort((a, b) => b.nummer.localeCompare(a.nummer, undefined, { numeric: true })).map((v) => `<li><b>${esc(v.nummer)}</b> (${esc(v.datum)}, ${esc(v.status)}) ${esc(v.cache)} – ${esc(v.text)}</li>`).join('') || '<li class="mute">Keine Versionen.</li>'}</ul></div>
+      <div class="card"><h2>Fehlermeldungen</h2><ul class="liste klein" id="pf-fehler">${fg.map((g) => `<li><b>${g.anzahl}×</b> ${esc(g.meldung)} (Version ${esc(g.version || '?')}, ${g.betriebe} Betriebe, zuletzt ${esc(String(g.zuletzt).slice(0, 16))})</li>`).join('') || '<li class="mute">Keine Fehlermeldungen gesammelt.</li>'}</ul></div>`;
+  }
+
+  view.innerHTML = `${kopf({ zurueck: '#/menue' })}<h1>🛰 Plattformverwaltung</h1>
+    <p class="hinweis klein" id="pf-hinweis">${esc(SAAS.SAAS_HINWEIS)}</p>
+    <div class="chips" id="pf-tabs">${Object.entries(tabs).map(([k, v]) => `<button type="button" class="chip ${k === st.tab ? 'aktiv' : ''}" data-pf-tab="${k}">${esc(v)}</button>`).join('')}</div>
+    ${inhalt}`;
+
+  const neu = () => renderPlattform();
+  const fehlerToast = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message || String(e)); } };
+  view.querySelectorAll('[data-pf-tab]').forEach((el) => el.addEventListener('click', () => { st.tab = el.dataset.pfTab; neu(); }));
+  view.querySelectorAll('[data-pf-b]').forEach((el) => el.addEventListener('click', () => { st.wahl = el.dataset.pfB; neu(); }));
+  view.querySelector('#pf-neu')?.addEventListener('submit', fehlerToast(async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    if (betriebe.some((x) => x.id === d.betriebId)) throw new Error('Diese Betriebskennung gibt es schon.');
+    await plattformDaten.put('betriebe', SAAS.betriebRegistrieren(d, { jetzt }));
+    st.wahl = d.betriebId; toast('Betrieb angelegt'); neu();
+  }));
+  const b = betriebe.find((x) => x.id === st.wahl);
+  if (b) {
+    view.querySelectorAll('[data-pf-akt]').forEach((el) => el.addEventListener('click', fehlerToast(async () => {
+      const a = el.dataset.pfAkt;
+      let n;
+      if (a === 'bestaetigt') n = SAAS.emailBestaetigt(b, cfg, { jetzt });
+      else if (a === 'aktivieren') n = SAAS.lizenzAktivieren(b, { jetzt, von: ich, abrechnungFreigegeben: false });
+      else if (a === 'sperren') {
+        const s = sheet(`<h2>${esc(b.firmenname)} sperren</h2><form id="pf-sperre" class="formular"><label>Grund<input name="grund" required></label><button class="btn gefahr" type="submit">Sperren</button></form>`);
+        s.querySelector('#pf-sperre').addEventListener('submit', fehlerToast(async (e2) => { e2.preventDefault(); await speichereBetrieb(SAAS.sperren(b, formularDaten(e2.target).grund, { jetzt, von: ich })); schliesseSheet(); toast('Gesperrt'); neu(); }));
+        return;
+      }
+      else if (a === 'kuendigen') { if (!(await bestaetigen(`${b.firmenname} zum Monatsende kündigen?`))) return; n = SAAS.kuendigen(b, { jetzt, von: ich }); }
+      else if (a === 'export') n = SAAS.exportBereitgestellt(b, { jetzt, von: ich });
+      else if (a === 'loeschung') { if (!(await bestaetigen(`Löschung für ${b.firmenname} anfordern? Ausführung frühestens nach ${SAAS.LOESCH_FRIST_TAGE} Tagen und nur mit Freigabe einer zweiten Person.`))) return; n = SAAS.loeschungAnfordern(b, { jetzt, von: ich }); }
+      else if (a === 'freigeben') { if (!(await bestaetigen(`Löschung von ${b.firmenname} endgültig freigeben? Die Daten werden serverseitig gelöscht.`))) return; n = SAAS.loeschungFreigeben(b, { jetzt, von: ich }); }
+      if (n) { await speichereBetrieb(n); toast('Gespeichert'); neu(); }
+    })));
+    view.querySelector('#pf-tarif')?.addEventListener('change', fehlerToast(async (ev) => { try { await speichereBetrieb(SAAS.tarifWechseln(b, ev.target.value, cfg, { jetzt, von: ich })); toast('Tarif gewechselt'); } finally { neu(); } }));
+    view.querySelector('#pf-zahlung')?.addEventListener('change', fehlerToast(async (ev) => { await speichereBetrieb(SAAS.zahlungSetzen(b, ev.target.value, { jetzt, von: ich })); toast('Zahlungsstatus gespeichert'); neu(); }));
+    view.querySelector('#pf-sicherung')?.addEventListener('change', fehlerToast(async (ev) => {
+      const f = ev.target.files?.[0]; if (!f) return;
+      const plan = SAAS.wiederherstellungsPlan(JSON.parse(await f.text()), b.id);
+      view.querySelector('#pf-plan').innerHTML = `<p>Sicherung vom ${esc(plan.erstellt || '?')}</p><ul>${plan.zeilen.map((z) => `<li>${esc(z.sammlung)}: ${z.anzahl}</li>`).join('')}</ul><ol>${plan.schritte.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`;
+    }));
+  }
+  view.querySelector('#pf-tarife')?.addEventListener('submit', fehlerToast(async (ev) => {
+    ev.preventDefault();
+    const werte = {};
+    for (const [k, v] of new FormData(ev.target)) { const [t, f] = k.split('.'); (werte[t] ||= {})[f] = v; }
+    SAAS.tarife(werte); // prüft, wirft bei Fehlern
+    await plattformDaten.put('einstellungen', { id: 'tarife', werte, geaendertAm: jetzt.toISOString(), geaendertVon: ich });
+    toast('Tarife gespeichert'); neu();
+  }));
+  view.querySelector('#pf-k-speichern')?.addEventListener('click', fehlerToast(async () => {
+    const z = (id) => Math.max(0, Number(String(view.querySelector(id).value).replace(',', '.')) || 0);
+    await plattformDaten.put('einstellungen', { id: 'kosten', kostenJeKi: z('#pf-k-ki'), kostenJeGb: z('#pf-k-gb') });
+    toast('Kostensätze gespeichert'); neu();
+  }));
+  view.querySelector('#pf-entwuerfe')?.addEventListener('click', fehlerToast(async () => {
+    const monat = view.querySelector('#pf-monat').value;
+    let n = 0; const probleme = [];
+    for (const x of betriebe.filter((y) => y.status === 'aktiv')) {
+      if (rechnungen.some((r) => r.betriebId === x.id && r.monat === monat)) continue;
+      try { await plattformDaten.put('rechnungen', SAAS.rechnungsEntwurf(x, cfg, { monat })); n++; } catch (e) { probleme.push(`${x.firmenname}: ${e.message}`); }
+    }
+    toast(`${n} Entwürfe erzeugt${probleme.length ? ` – ${probleme.join('; ')}` : ''}`); neu();
+  }));
+  view.querySelector('#pf-ticket')?.addEventListener('submit', fehlerToast(async (ev) => { ev.preventDefault(); await plattformDaten.put('tickets', SAAS.ticket(formularDaten(ev.target), { jetzt, von: ich })); toast('Ticket angelegt'); neu(); }));
+  view.querySelectorAll('[data-pf-antwort]').forEach((el) => el.addEventListener('click', () => {
+    const t = tickets.find((x) => x.id === el.dataset.pfAntwort);
+    const s = sheet(`<h2>${esc(t.betreff)}</h2><p class="klein">${esc(t.text)}</p><ul class="klein">${(t.antworten || []).map((a) => `<li>${esc(a.am.slice(0, 16).replace('T', ' '))} ${esc(a.von)}: ${esc(a.text)}</li>`).join('')}</ul>
+      <form id="pf-ant" class="formular"><label>Antwort<textarea name="text" rows="3"></textarea></label><label>Status<select name="status">${Object.entries(SAAS.TICKET_STATUS).map(([k, v]) => `<option value="${k}" ${k === t.status ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label><button class="btn" type="submit">Speichern</button></form>`);
+    s.querySelector('#pf-ant').addEventListener('submit', fehlerToast(async (ev) => { ev.preventDefault(); await plattformDaten.put('tickets', SAAS.ticketAntwort(t, { ...formularDaten(ev.target), von: ich, jetzt: new Date() })); schliesseSheet(); neu(); }));
+  }));
+  view.querySelector('#pf-zugriff')?.addEventListener('submit', fehlerToast(async (ev) => { ev.preventDefault(); await plattformDaten.put('supportzugriffe', SAAS.supportZugriff(formularDaten(ev.target), { jetzt, von: ich })); toast('Zugriff dokumentiert'); neu(); }));
+  view.querySelectorAll('[data-pf-sys]').forEach((el) => el.addEventListener('change', fehlerToast(async () => {
+    const komp = { ...(einstellungen.system?.komponenten || {}), [el.dataset.pfSys]: { status: el.value, seit: jetzt.toISOString() } };
+    await plattformDaten.put('einstellungen', { id: 'system', komponenten: komp }); toast('Status gespeichert'); neu();
+  })));
+  view.querySelector('#pf-wartung')?.addEventListener('submit', fehlerToast(async (ev) => { ev.preventDefault(); const d = formularDaten(ev.target); await plattformDaten.put('wartung', SAAS.wartungsmeldung({ ...d, von: new Date(d.von).toISOString(), bis: new Date(d.bis).toISOString() })); toast('Wartungsmeldung angelegt'); neu(); }));
+  view.querySelector('#pf-version')?.addEventListener('submit', fehlerToast(async (ev) => { ev.preventDefault(); const v = SAAS.version({ ...formularDaten(ev.target), datum: heute }); await plattformDaten.put('versionen', { id: v.nummer, ...v }); toast('Version gespeichert'); neu(); }));
 }
