@@ -1429,6 +1429,73 @@ await pruefe('R108: Öffentliche Links und Portale: Büro sieht und löscht nur 
   await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiPortale', tokAlt), stand({ mandant: B })), 'A verschiebt Portal nicht nach B');
 });
 
+// ---------------------------------------------------------------------------
+// Crafturio Runde 25c: Rollen und Rechte. Synthetische Konten im
+// Ursprungsbetrieb: dispo (Büro ohne Personalakte), lohnbuero (Büro mit
+// Personalakte); buero-1/admin-1 ohne Rechteliste (Altbestand).
+// ---------------------------------------------------------------------------
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'bergerKiKonten', 'dispo'), konto('dispo', { rolle: 'buero', quelle: 'einladung', profil: 'disposition', rechte: ['kunden', 'planung', 'lager', 'benutzer'] }));
+  await setDoc(doc(db, 'bergerKiKonten', 'lohnbuero'), konto('lohnbuero', { rolle: 'buero', quelle: 'einladung', profil: 'personal', rechte: ['personal', 'planung', 'export', 'benutzer'] }));
+  await setDoc(doc(db, 'bergerKi', 'gemeinsam', 'personal', 'ma-7'), { id: 'ma-7', steuerId: '12345678901', lohn: 18.5 });
+  await setDoc(doc(db, 'bergerKi', 'gemeinsam', 'personal', 'ma-7b'), { id: 'ma-7b', iban: 'DE00 TEST' });
+  await setDoc(doc(db, 'bergerKi', B, 'personal', 'ma-b1'), { id: 'ma-b1', svNummer: 'TEST' });
+});
+
+await pruefe('R109: Personalakte nur mit Recht "personal"; Altkonten ohne Rechteliste behalten den Zugriff', async () => {
+  await assertFails(getDoc(doc(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'personal', 'ma-7')), 'Disposition liest die Personalakte nicht');
+  await assertFails(getDocs(collection(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'personal')), 'Disposition listet nicht');
+  await assertFails(setDoc(doc(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'personal', 'ma-7'), { id: 'ma-7', lohn: 30 }), 'Disposition schreibt nicht');
+  await assertFails(deleteDoc(doc(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'personal', 'ma-7b')), 'Disposition löscht nicht');
+  await assertSucceeds(getDoc(doc(bergerDb('lohnbuero'), 'bergerKi', 'gemeinsam', 'personal', 'ma-7')));
+  await assertSucceeds(setDoc(doc(bergerDb('lohnbuero'), 'bergerKi', 'gemeinsam', 'personal', 'ma-7'), { id: 'ma-7', steuerId: '12345678901', lohn: 19, aktualisiertAm: '2026-12-28' }));
+  await assertSucceeds(getDoc(doc(bergerDb('buero-1'), 'bergerKi', 'gemeinsam', 'personal', 'ma-7')), 'Altkonto Büro');
+  await assertSucceeds(getDocs(collection(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'personal')), 'Admin');
+  await assertSucceeds(getDoc(doc(bergerDb('admin-2'), 'bergerKi', 'gemeinsam', 'personal', 'ma-7')), 'Werkora-Admin ohne Konto');
+  await assertFails(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'gemeinsam', 'personal', 'ma-2')), 'Mitarbeiter nie');
+  await assertFails(getDoc(doc(bergerDb('lohnbuero'), 'bergerKi', B, 'personal', 'ma-b1')), 'nie über Betriebsgrenzen');
+  await assertFails(setDoc(doc(bergerDb('lohnbuero'), 'bergerKi', 'gemeinsam', 'personal', 'ma-8'), { id: 'ma-8', name: 'Kein Personalfeld' }), 'nur Felder der Personalakte');
+  await assertFails(setDoc(doc(bergerDb('lohnbuero'), 'bergerKi', 'gemeinsam', 'personal', 'ma-8'), { id: 'ma-9', lohn: 1 }), 'ID muss passen');
+});
+
+await pruefe('R110: Mitarbeiter-Dokument ohne Felder der Personalakte; Planung bleibt für alle Büro-Konten', async () => {
+  const m = { id: 'ma-7', name: 'Max', farbe: '#00CEC6', abwesenheiten: [] };
+  await assertSucceeds(setDoc(doc(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'mitarbeiter', 'ma-7'), m));
+  await assertSucceeds(getDoc(doc(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'mitarbeiter', 'ma-7')));
+  await assertFails(setDoc(doc(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'mitarbeiter', 'ma-7'), { ...m, lohn: 18 }), 'Lohn nicht im Mitarbeiter-Dokument');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'mitarbeiter', 'ma-7'), { ...m, steuerId: '1' }), 'auch nicht für Admins');
+  await assertFails(updateDoc(doc(bergerDb('lohnbuero'), 'bergerKi', 'gemeinsam', 'mitarbeiter', 'ma-7'), { mutterschutz: { aktiv: true } }), 'Gesundheitsdaten nicht im Mitarbeiter-Dokument');
+});
+
+await pruefe('R111: Rollenprofil und Rechte setzt nur ein Admin, nur im eigenen Betrieb, nie für sich selbst', async () => {
+  await assertSucceeds(updateDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'dispo'), { rechte: ['kunden', 'planung'], profil: 'disposition' }));
+  await assertFails(updateDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'dispo'), { rechte: ['kunden', 'allesErlaubt'] }), 'nur bekannte Rechte');
+  await assertFails(updateDoc(doc(bergerDb('dispo'), 'bergerKiKonten', 'dispo'), { rechte: ['personal'] }), 'nicht selbst erweitern');
+  await assertFails(updateDoc(doc(bergerDb('lohnbuero'), 'bergerKiKonten', 'dispo'), { rechte: ['personal'] }), 'Büro setzt keine Rechte');
+  await assertFails(updateDoc(doc(bergerDb('b-admin'), 'bergerKiKonten', 'dispo'), { rechte: ['personal'] }), 'fremder Betrieb');
+  const { deleteField } = await import('firebase/firestore');
+  await assertFails(updateDoc(doc(bergerDb('dispo'), 'bergerKiKonten', 'dispo'), { rechte: deleteField() }), 'Rechteliste nicht selbst entfernen');
+});
+
+await pruefe('R112: Einladung mit Rollenprofil: Konto übernimmt Profil und Rechte unverändert', async () => {
+  const { writeBatch } = await import('firebase/firestore');
+  const e = { code: 'CODEPROFIL01', betrieb: 'gemeinsam', rolle: 'buero', mitarbeiterId: '', name: 'Dispo neu', erstelltVon: 'admin-1', erstelltAm: '2026-12-28', ablaufAm: ab(7), eingeloestVon: null, profil: 'disposition', rechte: ['kunden', 'planung'] };
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiEinladungen', 'CODEPROFIL01'), e));
+  const einloesen = (rechte) => {
+    const db = bergerDb('neu-dispo');
+    const b = writeBatch(db);
+    b.set(doc(db, 'bergerKiKonten', 'neu-dispo'), konto('neu-dispo', { rolle: 'buero', quelle: 'einladung', einladung: 'CODEPROFIL01', profil: 'disposition', ...(rechte ? { rechte } : {}) }));
+    b.update(doc(db, 'bergerKiEinladungen', 'CODEPROFIL01'), { eingeloestVon: 'neu-dispo', eingeloestAm: '2026-12-28' });
+    return b.commit();
+  };
+  await assertFails(einloesen(null), 'ohne Rechteliste wären es alle Rechte');
+  await assertFails(einloesen(['kunden', 'planung', 'personal']), 'keine zusätzlichen Rechte');
+  await assertSucceeds(einloesen(['kunden', 'planung']));
+  await assertFails(getDoc(doc(bergerDb('neu-dispo'), 'bergerKi', 'gemeinsam', 'personal', 'ma-7')), 'neues Konto ohne Personalakte');
+  await assertSucceeds(getDoc(doc(bergerDb('neu-dispo'), 'bergerKi', 'gemeinsam', 'projekte', 'pa1')), 'Büro-Daten wie gewohnt');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);

@@ -28,6 +28,14 @@ Die Regel `betriebVon()` in `firestore.rules` und `eigenerBetrieb()` in
 | Öffentliche Links (Angebot, Rechnung, Termin, Umfrage, Portal) | Büro sieht, ändert und löscht nur Links des eigenen Betriebs (Feld `mandant`). Kunden sehen sie wie bisher über das geheime Token bis zum Ablauf. | R108 |
 | Werkora-Übernahme | erzeugt nur Konten im Ursprungsbetrieb | R80 |
 
+## Rollen und Personalakte (Runde 25c)
+
+Details in `CRAFTURIO-ROLLEN.md`. Serverseitig: `bkRecht('personal')` für
+`bergerKi/{betrieb}/personal/{id}` (R109). Die Felder der Personalakte sind
+im Mitarbeiter-Dokument verboten (R110). Rechte setzt nur ein Admin des
+Betriebs, nie das Konto selbst (R111). Einladungen übernehmen Profil und
+Rechte unverändert (R112).
+
 ## Dateiablage (Storage, Runde 25b)
 
 Storage-Regeln können ohne Cross-Service-Zugriff kein Firestore-Konto

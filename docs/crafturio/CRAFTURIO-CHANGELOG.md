@@ -1,5 +1,16 @@
 # Crafturio – Änderungen
 
+## Runde 25c – Rollen und Rechte
+
+- 15 Rollenprofile über den drei Grundstufen, Rechte je Büro-Konto
+  einstellbar (Benutzer & Rollen). Einladungen tragen Profil und Rechte.
+- Personalakte serverseitig getrennt: `personal/{id}` nur mit Recht
+  „Personalakte“. Diese Felder sind im Mitarbeiter-Dokument verboten.
+  Altdaten zieht die App beim Öffnen durch ein berechtigtes Konto um.
+- Menü und Seiten blenden sich nach Rechten aus. Ohne Recht erscheint
+  „Keine Berechtigung“.
+- Tests: R109–R112 (Emulator), `rollen.test.mjs` (5).
+
 ## Runde 25b – Dateiablage je Betrieb
 
 - `storage.rules`: `bergerKi/b-…` nur für Konten dieses Betriebs,
