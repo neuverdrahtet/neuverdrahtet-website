@@ -1,5 +1,54 @@
 # Crafturio – Änderungen
 
+## Runde 27b – Betriebsexport und -wiederherstellung
+
+- **Verschlüsselte Sicherung**:
+  - „Alle Daten exportieren“ fragt jetzt nach einem Passwort (mindestens 10
+    Zeichen, zweimal eingeben).
+  - Verfahren: AES-256-GCM, Schlüssel per PBKDF2-SHA-256 mit 310 000 Runden,
+    eigenes Salz und eigener IV je Sicherung (`sicherung-krypto.js`).
+  - Das Passwort wird nirgends gespeichert. Eine veränderte Datei oder ein
+    falsches Passwort wird abgewiesen.
+  - Ohne Verschlüsselung speichern bleibt möglich, im bisherigen Format.
+- **Einzelne Einträge wiederherstellen**:
+  - „Daten aus Sicherung übernehmen“ erkennt verschlüsselte Dateien und
+    fragt nach dem Passwort.
+  - Danach lässt sich alles übernehmen oder eine Auswahl einzelner Einträge
+    (mit Suche; Firmendaten nur auf Wunsch).
+  - Nicht gewählte Einträge bleiben unverändert. Festgeschriebene Rechnungen
+    werden wie bisher nicht überschrieben.
+- **Datenexport für die Betriebsprüfung** (GoBD-Seite):
+  - ZIP für einen Zeitraum mit `index.xml` nach dem GDPdU-Beschreibungsstandard.
+  - Tabellen: Rechnungsausgang, Positionen, Eingang, Kasse, Belegjournal und
+    Festschreibung, dazu eine LIESMICH-Datei (`betriebspruefung.js`).
+  - Der Hinweis „Keine Steuerberatung“ steht dabei.
+- Tests:
+  - `sicherung.test.mjs` (5) und `betriebspruefung.test.mjs` (5);
+  - E2E: verschlüsselt exportieren, falsches Passwort, einen Kunden einzeln
+    wiederherstellen, ZIP für die Betriebsprüfung mit wohlgeformter index.xml.
+- SW-Cache kk-v122.
+
+## Runde 27a – Tägliche Sicherung (vorbereitet, Aktivierung extern)
+
+- Der Worker exportiert jetzt täglich statt wöchentlich
+  (`BACKUP_INTERVALL = "taeglich"`). Der Schalter `BACKUP_EXPORT_AKTIV` bleibt
+  **aus**.
+- Fehlerwarnung für den asynchronen Export bei Google:
+  - Der Job speichert die Operation.
+  - Der nächste Lauf fragt das Ergebnis ab (erfolgreich, fehlgeschlagen oder
+    läuft).
+  - Einen Fehlschlag meldet er als kritischen Fehler mit Aufgabe in der
+    Verwaltung.
+- Ablauf für einen Wiederherstellungstest in einem separaten Test-Projekt in
+  `docs/backup-restore.md`.
+- Tests `test_jarvis_backup.mjs` B6–B10 (10/10).
+- **Blockiert (extern):**
+  - GCS-Bucket anlegen;
+  - IAM-Rolle `roles/datastore.importExportAdmin` vergeben;
+  - Schalter einschalten;
+  - ersten Wiederherstellungstest durchführen.
+  Dafür braucht es Zugang zur Google-Cloud-Konsole.
+
 ## Runde 26d – E-Rechnung validieren
 
 - Neuer CI-Ablauf „E-Rechnung validieren (KoSIT)“

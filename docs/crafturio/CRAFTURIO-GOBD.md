@@ -56,6 +56,16 @@ KoSIT-Validator angenommen (CI). Der Prüfbericht in der App prüft je
 Rechnung eine Teilmenge der Regeln und sagt das auch so. Offen: PDF/A-3b
 mit veraPDF prüfen.
 
+## Datensicherung und Datenzugriff (Runde 27)
+
+- Die tägliche Gesamtsicherung (Firestore-Export) ist vorbereitet, aber noch
+  aus. Die Aktivierung braucht den Zugang zu Google Cloud.
+- Die Betriebssicherung je Betrieb ist mit Passwort verschlüsselt, einzelne
+  Einträge lassen sich wiederherstellen.
+- Für den Datenzugriff der Finanzverwaltung (Z3, Datenträgerüberlassung) gibt
+  es einen Export mit Beschreibungsdatei nach GDPdU. Ob er für eine konkrete
+  Prüfung genügt, klärt das Steuerbüro. Keine Steuerberatung.
+
 ## Noch offen (Roadmap)
 
 - 27b Betriebsexport und -wiederherstellung.

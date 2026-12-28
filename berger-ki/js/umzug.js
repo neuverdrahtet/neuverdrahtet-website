@@ -104,3 +104,34 @@ export function werkoraTeamUebernahme({ mitarbeiter = [], termine = [], zeiten =
     zeiten: zeiten.filter((z) => !z?._geloescht && !zDa.has(z?.id)).map((z) => zeitFuerUmzug(z, wochenStart)).filter(Boolean),
   };
 }
+
+/**
+ * Einträge einer geprüften Sicherung für die Auswahl einzelner Dokumente
+ * (Runde 27b): [{ schluessel: 'samm/id', samm, id, titel }].
+ */
+export function sicherungEintraege(p) {
+  const titel = (samm, d) => String(
+    (samm === 'kunden' && ([d.firma, [d.vorname, d.nachname].filter(Boolean).join(' ')].filter(Boolean).join(' – ')))
+    || (samm === 'projekte' && [d.titel, d.rechnung?.nummer || d.angebot?.nummer].filter(Boolean).join(' · '))
+    || d.titel || d.name || d.bezeichnung || d.nummer || d.lieferant || d.betreff || d.datum || d.id,
+  ).slice(0, 120);
+  const liste = [];
+  for (const [samm, docs] of Object.entries(p?.sammlungen || {})) for (const d of docs) liste.push({ schluessel: `${samm}/${d.id}`, samm, id: d.id, titel: titel(samm, d) });
+  return liste;
+}
+
+/**
+ * Nur die gewählten Einträge (Menge von 'samm/id') und optional die
+ * Firmendaten aus einer geprüften Sicherung – gleiche Form wie sicherungPruefen.
+ */
+export function sicherungAuswahl(p, auswahl, { betrieb = false } = {}) {
+  const gewaehlt = auswahl instanceof Set ? auswahl : new Set(auswahl || []);
+  const sammlungen = {};
+  const anzahl = {};
+  for (const [samm, docs] of Object.entries(p?.sammlungen || {})) {
+    const liste = docs.filter((d) => gewaehlt.has(`${samm}/${d.id}`));
+    if (liste.length) { sammlungen[samm] = liste; anzahl[samm] = liste.length; }
+  }
+  const gesamt = Object.values(anzahl).reduce((s, n) => s + n, 0);
+  return { ...p, betrieb: betrieb ? p.betrieb : null, sammlungen, anzahl, gesamt };
+}

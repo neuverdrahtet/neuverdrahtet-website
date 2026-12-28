@@ -91,7 +91,9 @@ reproduzierbar noch in CI. → Aufgabe in Runde 37.
 
 | Anforderung | Status | Befund |
 |---|---|---|
-| Automatische tägliche Sicherung | **GELB** | Der verwaltete Firestore-Export nach Google Cloud Storage ist **gebaut, aber aus** (`BACKUP_EXPORT_AKTIV = "false"`, Bucket als Platzhalter, `docs/backup-restore.md`). PITR ist laut Doku aktiv (7 Tage). Er umfasst die ganze Datenbank, also auch `bergerKi/`. |
+| Automatische tägliche Sicherung | **GELB** | Seit 27a ist der verwaltete Firestore-Export täglich eingestellt und meldet auch Fehlschläge des asynchronen Exports. Er ist aber weiter **aus** (`BACKUP_EXPORT_AKTIV = "false"`, Bucket als Platzhalter), weil Bucket und IAM extern eingerichtet werden müssen. PITR ist laut Doku aktiv (7 Tage). Ein Wiederherstellungstest ist beschrieben, aber noch nicht durchgeführt. |
+| Betriebssicherung je Betrieb | **GRÜN** (seit 27b) | Verschlüsselter Export (AES-256-GCM, PBKDF2) und Wiederherstellung einzelner Einträge in der App, mit Unit-Tests und E2E. Die Sicherung startet der Betrieb selbst; es gibt keinen Zeitplan. |
+| Datenexport Betriebsprüfung | **GELB** (seit 27b) | Ein ZIP mit index.xml (GDPdU-Beschreibungsstandard) und 6 Tabellen ist vorhanden und getestet. Nicht mit Prüfsoftware (IDEA) gegengeprüft. Daten aus anderen Systemen (Buchhaltung, Lohn) sind nicht enthalten. |
 | Betriebsbezogene Wiederherstellung | **ROT** | Nur manueller JSON-Export und -Import in der App (Einstellungen → „Alle Daten exportieren“) |
 | Offline-Status, Anzahl offener Änderungen | **GRÜN** | `offline.js`, `syncStatus()`, getestet |
 | Foto-Warteschlange offline | **GRÜN** | IndexedDB-Warteschlange, getestet |

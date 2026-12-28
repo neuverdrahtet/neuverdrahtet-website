@@ -36,4 +36,6 @@ weiterlesen.
 | 26b Belegjournal | erledigt (alle Belegereignisse, nur anlegen, Ansicht und CSV) | R122–R123, 7 kk-Regeltests, `journal.test.mjs`, Browser-Test Runde 26b |
 | 26c Geldrundung prüfen | erledigt (Grenzfall- und Eigenschaftstests, ein Fehler in den offenen Posten behoben) | `geldrundung.test.mjs` |
 | 26d E-Rechnung validieren | erledigt (KoSIT in CI: 22/22 angenommen; Prüfbericht in der App) | Workflow „E-Rechnung validieren (KoSIT)“, `erechnung-pruefen.test.mjs` |
+| 27a Tägliche Sicherung | vorbereitet (täglich, Nachprüfung, Testablauf); Aktivierung **blockiert**: Google-Cloud-Zugang | `test_jarvis_backup.mjs` 10/10 |
+| 27b Betriebsexport/-wiederherstellung | erledigt (verschlüsselt, Einzelwiederherstellung, Betriebsprüfungs-Export) | `sicherung.test.mjs`, `betriebspruefung.test.mjs`, E2E |
 | alle weiteren | offen | Reihenfolge laut Roadmap |

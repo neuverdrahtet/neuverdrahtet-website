@@ -110,10 +110,41 @@ Eingriff - absichtlich NICHT in der App automatisiert. Vorgehen:
    Verwaltungs-Oberfläche prüfen, insbesondere `rechnungen`/`mahnungen`
    (GoBD-relevant) und `users` (Rollen/Zugriff).
 
+## Ergänzung Crafturio Runde 27a (28.12.2026)
+
+- **Täglich statt wöchentlich**: Der Export läuft jetzt jeden Tag im
+  05:00-Trigger mit (`BACKUP_INTERVALL = "taeglich"` in `wrangler.toml`;
+  `"woechentlich"` stellt das alte Verhalten wieder her). Wirkt weiterhin nur
+  mit `BACKUP_EXPORT_AKTIV = "true"` – Standard bleibt aus.
+- **Fehlerwarnung auch für den asynchronen Teil**: Der Job speichert den
+  Namen der Google-Operation. Der nächste Lauf fragt deren Ergebnis ab
+  (`exportErgebnis`: erfolgreich / fehlgeschlagen / laeuft) und meldet einen
+  Fehlschlag als kritischen Fehler: Eintrag in `ai_action_log` und Aufgabe
+  „⚠️ JARVIS: Automatisierung fehlgeschlagen (firestore-backup)“ in der
+  Verwaltung. Tests: `cloudflare-worker/jarvis-tests/test_jarvis_backup.mjs`
+  (B6–B10).
+- **Wiederherstellungstest (vierteljährlich, manuell)** – nie in das
+  Produktivprojekt importieren:
+  1. Separates Test-Firebase-Projekt anlegen (z. B. `neuverdrahtet-restore-test`),
+     Firestore im Native-Modus aktivieren.
+  2. Dem eigenen Konto im Test-Projekt `roles/datastore.importExportAdmin`
+     geben und Lesezugriff auf den Backup-Bucket.
+  3. `gcloud firestore import gs://<GCS-BUCKET-NAME>/firestore-backups/<DATUM> --project neuverdrahtet-restore-test`
+  4. Prüfen: Anzahl Dokumente in `bergerKi/<betrieb>/projekte`, eine
+     festgeschriebene Rechnung (`festschreibung/<nummer>`: Prüfsumme in
+     Crafturio unter GoBD → Festschreibung prüfen nachrechnen), `belege`,
+     `journal`. Ergebnis mit Datum in `docs/crafturio/CRAFTURIO-OFFENE-PUNKTE.md`
+     notieren.
+  5. Test-Projekt danach löschen (enthält Kundendaten).
+- **Einzelne Dokumente/Betriebe**: Für die Wiederherstellung einzelner
+  Einträge eines Betriebs gibt es seit Runde 27b in Crafturio die
+  verschlüsselte Betriebssicherung mit Auswahl einzelner Einträge
+  (Konto → „Alle Daten exportieren“ / „Daten aus Sicherung übernehmen“).
+
 ## Nicht Teil dieser Maßnahme
 
-- Kein automatisiertes Restore-Testing (z. B. monatlicher Testimport in eine
-  Staging-Umgebung) - manuell nachzuholen, falls gewünscht.
+- Kein automatisiertes Restore-Testing – manueller Ablauf siehe oben
+  (Ergänzung Runde 27a); er braucht ein separates Test-Projekt.
 - Keine formalen RTO-/RPO-Ziele festgelegt.
 - Storage-Bucket-Zugriffskontrolle (wer darf die Export-Dateien lesen) liegt
   vollständig in der GCP-IAM-Konfiguration, nicht im Repo.

@@ -113,6 +113,7 @@ import { istReservierbar, reservierungAusEingabe, konflikte, reservieren, storni
 import { BV_ARTEN, BV_NAME, BV_ICON, BV_INTERVALL_NAME, BV_HINWEIS, plusMonate as plusMonateBv, bvAusEingabe, bvTitel, aktuellesEnde, bvFristen, bvUebersicht, bvFesteKosten, versicherungFuerSchaden, kuendigungText } from './betriebsvertraege.js';
 import { INVENTUR_HINWEIS, neueInventur, zaehlListe, zaehlen, inventurStand, inventurAbschliessen, inventurCsv, inventurZumJahr, inventurSpiegel, inventurAusMeldung } from './inventur.js';
 import { zipStore } from './zip.js';
+import { betriebspruefungDateien } from './betriebspruefung.js';
 import { MORAL_AMPEL, kundenMoral, zahlungsmoralListe, anzahlungVorschlag } from './zahlungsmoral.js';
 import { anfragePositionen, preisanfrageNeu, preisanfrageMail, alsGesendet, antwortErfassen, preisanfrageVergleich, preiseUebernehmen, ANFRAGE_STATUS } from './preisanfrage.js';
 import { KAL_ARTEN, MB_QUALIS, MB_HINWEIS, urlaubskalender, mbRegel, regelAktiv, besetzungsLuecken, antragsLuecken, lueckenText } from './urlaubskalender.js';
@@ -282,7 +283,8 @@ import {
   naechsteInventarNr, fruehereGeraetepruefungen, faelligeGeraetepruefungen, geraeteCsv,
 } from './geraete.js';
 import { vorlage as protokollVorlage, vorlageVon, vorlagenFuer, setzeEigeneVorlagen, editorAusVorlage, vorlageAusEditor, ABSCHNITT_ARTEN, VORLAGEN as PROTOKOLL_VORLAGEN, eigeneVorlagen, neuesProtokoll, bewerteProtokoll, fotosGeordnet, fotoBezugText, WIEDERHOLUNGEN, naechsterProtokollTermin, faelligeProtokolle, vertragsIntervall, maengelUebernehmen, offeneUebernahme, protokollMaengel } from './protokolle.js';
-import { UMZUG_SAMMLUNGEN, SICHERUNG_FORMAT, sicherungPruefen, betriebFuerUmzug, mitarbeiterFuerUmzug, sicherungText, werkoraTeamUebernahme } from './umzug.js';
+import { UMZUG_SAMMLUNGEN, SICHERUNG_FORMAT, sicherungPruefen, betriebFuerUmzug, mitarbeiterFuerUmzug, sicherungText, werkoraTeamUebernahme, sicherungEintraege, sicherungAuswahl } from './umzug.js';
+import { verschluesseln, entschluesseln, istVerschluesselt, passwortProblem, MIN_PASSWORT } from './sicherung-krypto.js';
 import { rechnungPruefen, passendeBestellungen, gleicherLieferant, pruefungVermerken, reklamationMail, ungepruefteRechnungen, PRUEF_ART_TEXT } from './rechnungspruefung.js';
 import { zahlungsvorschlag, ZAHL_GRUPPEN, zahlungAusEingabe, ueberweisungXml, alsBezahlt, skontoSetzen } from './zahlungsvorschlag.js';
 import { ustJahr, ustZeilen, ustCsv, UST_HINWEIS, UST_ZEITRAUM, VERSTEUERUNG } from './ustvorschau.js';
@@ -16969,7 +16971,12 @@ async function renderProfil() {
       daten.zeiten = [...daten.zeiten, ...zeiten.filter((z) => !daten.zeiten.some((e) => e.id === z.id))];
     }
     try {
-      await plattform.speichere(new Blob([JSON.stringify(daten, null, 2)], { type: 'application/json' }), `berger-ki-export-${new Date().toISOString().slice(0, 10)}.json`);
+      // Runde 27b: auf Wunsch mit Passwort verschlüsselt (AES-256-GCM, Passwort bleibt im Gerät)
+      const wahl = await sicherungsPasswortFragen();
+      if (!wahl) return;
+      const inhalt = wahl.passwort ? await verschluesseln(daten, wahl.passwort) : daten;
+      await plattform.speichere(new Blob([JSON.stringify(inhalt, null, 2)], { type: 'application/json' }), `berger-ki-export-${new Date().toISOString().slice(0, 10)}${wahl.passwort ? '.verschluesselt' : ''}.json`);
+      if (wahl.passwort) toast('Verschlüsselte Sicherung gespeichert – ohne das Passwort lässt sie sich nicht öffnen.', 'ok');
     } catch (err) { if (err.code !== 'declined') toast(err.message || 'Export fehlgeschlagen', 'fehler'); }
   });
   view.querySelector('#import')?.addEventListener('change', async (e) => {
@@ -16977,7 +16984,20 @@ async function renderProfil() {
     e.target.value = '';
     if (!datei) return;
     let p;
-    try { p = sicherungPruefen(JSON.parse(await datei.text())); } catch (err) { toast(err instanceof SyntaxError ? 'Die Datei ist kein gültiges JSON.' : err.message, 'fehler'); return; }
+    try {
+      let roh = JSON.parse(await datei.text());
+      if (istVerschluesselt(roh)) {
+        const pw = await sicherungsPasswortEingeben();
+        if (!pw) return;
+        roh = await entschluesseln(roh, pw);
+      }
+      p = sicherungPruefen(roh);
+    } catch (err) { toast(err instanceof SyntaxError ? 'Die Datei ist kein gültiges JSON.' : err.message, 'fehler'); return; }
+    // Runde 27b: alles oder nur einzelne Einträge wiederherstellen
+    const umfang = await sicherungsUmfangWaehlen(p);
+    if (!umfang) return;
+    if (umfang.auswahl) p = sicherungAuswahl(p, umfang.auswahl, { betrieb: umfang.betrieb });
+    if (!p.gesamt && !p.betrieb) { toast('Nichts ausgewählt.', 'fehler'); return; }
     const ok = await bestaetigen(`Aus der Sicherung übernehmen: ${sicherungText(p)}. Einträge mit gleicher ID werden überschrieben, alles andere bleibt. Nummernkreise laufen weiter, nie rückwärts.${p.quelle === 'werkora' && werkoraTeam() ? ' Hinweis: Diese Installation ist mit Werkora verbunden – Mitarbeiter, Termine und Zeiten werden erst genutzt, wenn Werkora aus ist.' : ''}`, { ja: 'Übernehmen', gefahr: false });
     if (!ok) return;
     try {
@@ -18706,6 +18726,74 @@ async function renderFestschreibung() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Sicherung: Passwort und Auswahl einzelner Einträge (Runde 27b)
+// ---------------------------------------------------------------------------
+function sicherungsPasswortFragen() {
+  return new Promise((resolve) => {
+    let fertig = false;
+    const ende = (w) => { if (fertig) return; fertig = true; beiSheetZu(null); schliesseSheet(); resolve(w); };
+    const s = sheet(`<h3>Sicherung speichern</h3>
+      <p class="mute" style="margin-top:-4px">Empfohlen: mit Passwort verschlüsseln (AES-256). Das Passwort wird nirgends gespeichert – geht es verloren, ist die Sicherung nicht mehr lesbar.</p>
+      <form id="sp-form" class="stack" autocomplete="off">
+        <input type="password" name="pw" placeholder="Passwort (mind. ${MIN_PASSWORT} Zeichen)" autocomplete="new-password">
+        <input type="password" name="pw2" placeholder="Passwort wiederholen" autocomplete="new-password">
+        <p class="fehler klein" id="sp-fehler" hidden></p>
+        <button type="submit" class="btn block">Verschlüsselt speichern</button>
+        <button type="button" class="btn sekundaer block" id="sp-offen">Ohne Verschlüsselung speichern</button>
+      </form>`);
+    beiSheetZu(() => ende(null));
+    s.querySelector('#sp-offen').addEventListener('click', () => ende({ passwort: '' }));
+    s.querySelector('#sp-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const problem = passwortProblem(f.pw.value, f.pw2.value);
+      if (problem) { const el = s.querySelector('#sp-fehler'); el.textContent = problem; el.hidden = false; return; }
+      ende({ passwort: f.pw.value });
+    });
+  });
+}
+
+function sicherungsPasswortEingeben() {
+  return new Promise((resolve) => {
+    let fertig = false;
+    const ende = (w) => { if (fertig) return; fertig = true; beiSheetZu(null); schliesseSheet(); resolve(w); };
+    const s = sheet(`<h3>Verschlüsselte Sicherung</h3>
+      <form id="se-form" class="stack" autocomplete="off">
+        <input type="password" name="pw" placeholder="Passwort der Sicherung" autocomplete="current-password">
+        <button type="submit" class="btn block">Öffnen</button>
+      </form>`);
+    beiSheetZu(() => ende(null));
+    s.querySelector('#se-form').addEventListener('submit', (e) => { e.preventDefault(); ende(e.target.pw.value || null); });
+  });
+}
+
+function sicherungsUmfangWaehlen(p) {
+  return new Promise((resolve) => {
+    let fertig = false;
+    const ende = (w) => { if (fertig) return; fertig = true; beiSheetZu(null); schliesseSheet(); resolve(w); };
+    const eintraege = sicherungEintraege(p);
+    const namen = { kunden: 'Kunden', projekte: 'Projekte', preise: 'Preise', vorlagen: 'Vorlagen', vertraege: 'Verträge', lieferanten: 'Lieferanten', akte: 'Akte', mitarbeiter: 'Mitarbeiter', termine: 'Termine', zeiten: 'Zeiten', belege: 'Eingangsrechnungen', kasse: 'Kasse' };
+    const s = sheet(`<h3>Was wiederherstellen?</h3>
+      <p class="mute" style="margin-top:-4px">Sicherung mit ${esc(sicherungText(p))}.</p>
+      <div class="stack">
+        <button type="button" class="btn block" id="su-alle">Alles übernehmen</button>
+        <button type="button" class="btn sekundaer block" id="su-einzeln">Einzelne Einträge wählen …</button>
+      </div>
+      <div id="su-liste" hidden>
+        <input type="search" id="su-suche" placeholder="Suchen" style="margin:10px 0">
+        ${p.betrieb ? '<label class="check"><input type="checkbox" id="su-betrieb"> <span>Firmendaten</span></label>' : ''}
+        <div class="karte" style="max-height:50vh;overflow:auto">${eintraege.map((x) => `<label class="check" data-text="${esc(`${namen[x.samm] || x.samm} ${x.titel}`.toLowerCase())}"><input type="checkbox" value="${esc(x.schluessel)}"> <span>${esc(x.titel)} <span class="mute klein">· ${esc(namen[x.samm] || x.samm)}</span></span></label>`).join('')}</div>
+        <button type="button" class="btn block" id="su-los" style="margin-top:10px">Ausgewählte übernehmen</button>
+      </div>`);
+    beiSheetZu(() => ende(null));
+    s.querySelector('#su-alle').addEventListener('click', () => ende({ auswahl: null }));
+    s.querySelector('#su-einzeln').addEventListener('click', () => { s.querySelector('#su-liste').hidden = false; s.querySelector('#su-einzeln').hidden = true; });
+    s.querySelector('#su-suche').addEventListener('input', (e) => { const q = e.target.value.trim().toLowerCase(); s.querySelectorAll('#su-liste [data-text]').forEach((l) => { l.hidden = !!q && !l.dataset.text.includes(q); }); });
+    s.querySelector('#su-los').addEventListener('click', () => ende({ auswahl: new Set([...s.querySelectorAll('#su-liste input[type=checkbox][value]:checked')].map((c) => c.value)), betrieb: !!s.querySelector('#su-betrieb')?.checked }));
+  });
+}
+
 // Belegjournal (Runde 26b): alle Belegereignisse, nur anlegen
 async function renderBelegjournal() {
   view.innerHTML = `${kopf({ zurueck: '#/gobd' })}<h1 class="h1">Belegjournal</h1><p class="mute">Lade …</p>`;
@@ -18740,6 +18828,12 @@ function renderGobd() {
     <h1 class="h1">GoBD-Verfahrensdokumentation</h1>
     <a class="zeile karte" href="#/festschreibung" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">🔒</span><span class="zeile-main"><span class="zeile-titel">Festschreibung prüfen</span><span class="zeile-sub">Journal aller Rechnungsbelege mit Prüfsumme, Abweichungen, ältere Belege nachtragen</span></span><span class="pfeil">›</span></a>
     <a class="zeile karte" href="#/belegjournal" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">📒</span><span class="zeile-main"><span class="zeile-titel">Belegjournal</span><span class="zeile-sub">Alle Ereignisse an Belegen mit Zeit und Konto, als CSV</span></span><span class="pfeil">›</span></a>
+    <div class="karte" style="margin-bottom:14px;padding:12px">
+      <div class="zeile-titel">Datenexport für die Betriebsprüfung</div>
+      <p class="mute klein" style="margin:4px 0 8px">Tabellen (Rechnungsausgang, Positionen, Eingang, Kasse, Belegjournal, Festschreibung) mit Beschreibung index.xml nach GDPdU-Standard, als ZIP. Keine Steuerberatung – vor der Übergabe mit dem Steuerbüro abstimmen.</p>
+      <div class="reihe"><label class="feld"><span>Von</span><input type="date" id="bp-von" value="${new Date().getFullYear() - 1}-01-01"></label><label class="feld"><span>Bis</span><input type="date" id="bp-bis" value="${new Date().getFullYear() - 1}-12-31"></label></div>
+      <button type="button" class="btn sekundaer block" id="bp-export">Datenexport erstellen (ZIP)</button>
+    </div>
     <p class="mute">Das Finanzamt verlangt eine Beschreibung, wie Belege entstehen, nummeriert, festgeschrieben und aufbewahrt werden. Den Teil zu dieser Software erzeugen wir automatisch; trage hier deine betrieblichen Angaben ein und gib das PDF deinem Steuerbüro.</p>
     <form id="gf">
       ${GOBD_FELDER.map(([name, label, ph]) => (String(a[name] || '').length > 70 || ['datensicherung', 'zugriff', 'kasse', 'scan'].includes(name)
@@ -18750,6 +18844,22 @@ function renderGobd() {
       </div>
     </form>
     <p class="mute klein">Stand ${esc(formatDatum(betrieb.gobdStand || heuteIso()))}. Bei Änderungen (neues Programm, neue Abläufe) neu erzeugen und die alte Fassung 10 Jahre aufbewahren. Die Vorlage ersetzt keine steuerliche Beratung.</p>`;
+  view.querySelector('#bp-export').addEventListener('click', async (e) => {
+    const von = view.querySelector('#bp-von').value;
+    const bis = view.querySelector('#bp-bis').value;
+    if (!von || !bis || von > bis) { toast('Bitte einen gültigen Zeitraum wählen.', 'fehler'); return; }
+    e.target.disabled = true;
+    try {
+      toast('Datenexport wird erstellt …');
+      const [projekte, belege, kunden, kasse, journal, festschreibung] = await Promise.all([
+        store.list('projekte').then((l) => Promise.all(l.map((p) => store.get('projekte', p.id)))),
+        store.list('belege').catch(() => []), store.list('kunden').catch(() => []), store.list('kasse').catch(() => []),
+        store.list(JOURNAL_SAMMLUNG).catch(() => []), store.list(FEST_SAMMLUNG).catch(() => []),
+      ]);
+      const dateien = betriebspruefungDateien({ projekte: projekte.filter(Boolean), belege, kunden, kasse, journal, festschreibung, betrieb, von, bis });
+      await plattform.speichere(new Blob([zipStore(dateien)], { type: 'application/zip' }), `Datenexport_Betriebspruefung_${von}_${bis}.zip`);
+    } catch (err) { if (err.code !== 'declined') toast(err.message || 'Export fehlgeschlagen', 'fehler'); } finally { e.target.disabled = false; }
+  });
   view.querySelector('#gf').addEventListener('submit', async (e) => {
     e.preventDefault();
     const stand = heuteIso();
