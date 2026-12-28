@@ -80,10 +80,10 @@ reproduzierbar noch in CI. → Aufgabe in Runde 37.
 | Nummernkreis je Betrieb | **GELB** | Der Zähler liegt im Betriebsdokument und ist damit je Bestand getrennt. Das trägt aber nur, wenn die Mandantentrennung (3.1) umgesetzt ist. |
 | Unveränderbarkeit festgeschriebener Rechnungen | **GRÜN** (seit 26a) | Früher: Sperre nur in der Oberfläche. Seit Runde 26a sperren die Datenbankregeln die Kernfelder der Rechnung im Projekt. Eine neue Rechnungsnummer braucht einen Eintrag im Festschreibungs-Journal, das sich nur anlegen lässt. Ersetzen geht nur per Storno. Grenzen: `CRAFTURIO-GOBD.md`. |
 | Storno und Korrektur | **GELB** | Stornorechnungen und Gutschrift sind vorhanden (55 Stellen in `app.js`), Änderungsgrund und vollständige Historie fehlen. |
-| Belegjournal | **GELB** (seit 26a teilweise) | Kassenbuch: serverseitig nur anlegen (GRÜN). Seit 26a gibt es ein Journal aller Rechnungsbelege mit SHA-256-Prüfsumme, nur anlegen. Es fehlen noch ein Journal für Angebote und Eingangsbelege sowie ein Export des Journals (Runde 26c/27). |
-| Geldbeträge | **GELB** | Gleitkommazahlen mit `rundeCent()` an den Summen. Eine Cent-Ganzzahl-Arithmetik fehlt. Eine systematische Prüfung mit Grenzfällen steht aus. |
+| Belegjournal | **GRÜN** (seit 26b) | Journal aller Rechnungsbelege mit SHA-256-Prüfsumme (26a) und Belegjournal aller Ereignisse an Angeboten, Rechnungen und Eingangsrechnungen (26b). Beides nur anlegen, serverseitig erzwungen (R118, R122). Kassenbuch: nur anlegen. |
+| Geldbeträge | **GRÜN** (seit 26c, geprüft) | Gleitkommazahlen mit `rundeCent()` (kaufmännisch, Glättung vor dem Runden) an jeder Position und Summe. Seit 26c systematisch geprüft: Grenzfälle und Eigenschaften über tausende Fälle in Cent (`geldrundung.test.mjs`). Eine Umstellung auf Cent-Ganzzahlen ist nicht nötig, solange diese Tests grün sind. |
 | Verfahrensdokumentation | **GELB** | Generator nach BMF-Schreiben vom 28.11.2019 (`gobd.js`). Betriebsangaben trägt der Betrieb ein. Keine Konformitätsbehauptung. |
-| XRechnung 3.0 (UBL), ZUGFeRD/Factur-X, PDF/A-3b | **GELB** | Erzeugung vorhanden und unitgetestet (`erechnung.js`, `zugferd.js`). **Keine KoSIT-Validierung** – der Validator (Java und Szenarien) ist hier nicht eingebunden. → GRAU, bis der Validator in CI läuft. |
+| XRechnung 3.0 (UBL), ZUGFeRD/Factur-X, PDF/A-3b | **GRÜN** für XML (seit 26d), PDF/A-3b GELB | Die CI validiert 11 Beispielrechnungen aus dem App-Code mit dem offiziellen KoSIT-Validator, je als XRechnung (UBL) und als ZUGFeRD-XML (CII, EN 16931): 22/22 angenommen. Geprüft sind die Beispielfälle, nicht jede einzelne Rechnung im Betrieb. Die PDF/A-3b-Hülle der ZUGFeRD-Datei ist nicht mit veraPDF geprüft. |
 | E-Rechnung empfangen | **GRÜN** | UBL, CII und ZUGFeRD lesen (`erechnung-lesen.js`), getestet |
 | DATEV- und Lexware-Export | **GELB** | Vorhanden (`datev.js`, Lexware-Entwürfe). Realistische Testbuchungen für Storno, Skonto und Abschlag fehlen. Gegenprüfung in DATEV oder Lexware ist hier nicht möglich (GRAU). |
 
@@ -91,7 +91,9 @@ reproduzierbar noch in CI. → Aufgabe in Runde 37.
 
 | Anforderung | Status | Befund |
 |---|---|---|
-| Automatische tägliche Sicherung | **GELB** | Der verwaltete Firestore-Export nach Google Cloud Storage ist **gebaut, aber aus** (`BACKUP_EXPORT_AKTIV = "false"`, Bucket als Platzhalter, `docs/backup-restore.md`). PITR ist laut Doku aktiv (7 Tage). Er umfasst die ganze Datenbank, also auch `bergerKi/`. |
+| Automatische tägliche Sicherung | **GELB** | Seit 27a ist der verwaltete Firestore-Export täglich eingestellt und meldet auch Fehlschläge des asynchronen Exports. Er ist aber weiter **aus** (`BACKUP_EXPORT_AKTIV = "false"`, Bucket als Platzhalter), weil Bucket und IAM extern eingerichtet werden müssen. PITR ist laut Doku aktiv (7 Tage). Ein Wiederherstellungstest ist beschrieben, aber noch nicht durchgeführt. |
+| Betriebssicherung je Betrieb | **GRÜN** (seit 27b) | Verschlüsselter Export (AES-256-GCM, PBKDF2) und Wiederherstellung einzelner Einträge in der App, mit Unit-Tests und E2E. Die Sicherung startet der Betrieb selbst; es gibt keinen Zeitplan. |
+| Datenexport Betriebsprüfung | **GELB** (seit 27b) | Ein ZIP mit index.xml (GDPdU-Beschreibungsstandard) und 6 Tabellen ist vorhanden und getestet. Nicht mit Prüfsoftware (IDEA) gegengeprüft. Daten aus anderen Systemen (Buchhaltung, Lohn) sind nicht enthalten. |
 | Betriebsbezogene Wiederherstellung | **ROT** | Nur manueller JSON-Export und -Import in der App (Einstellungen → „Alle Daten exportieren“) |
 | Offline-Status, Anzahl offener Änderungen | **GRÜN** | `offline.js`, `syncStatus()`, getestet |
 | Foto-Warteschlange offline | **GRÜN** | IndexedDB-Warteschlange, getestet |
@@ -137,3 +139,11 @@ reproduzierbar noch in CI. → Aufgabe in Runde 37.
 
 Die priorisierte Gesamtliste steht in `CRAFTURIO-ROADMAP.md`, der Arbeitsstand in
 `CRAFTURIO-FORTSCHRITT.md`.
+
+## Nachtrag Runde 28 (28.12.2026)
+
+| Bereich | Status | Begründung |
+|---|---|---|
+| Zentrales Rechtsregelwerk | **GRÜN** | `rechtsregeln.js` mit Quelle, Gültigkeit und Prüfdatum; ein Test stellt sicher, dass es mit den Modulen übereinstimmt. Die Werte selbst sind nicht unabhängig juristisch geprüft. |
+| Basiszinssatz aktuell | **GELB** | Die Tabelle endet mit 01.07.2025. Neue Werte lassen sich in den Einstellungen nachtragen; der Rechtsstand meldet die Prüfung als fällig. |
+| Drittanbieter-/AV-Register | **GRÜN** (Register) / **GRAU** (Verträge) | Das Register ist in App und Doku. Ob die Verträge abgeschlossen sind, ist nicht belegt. |

@@ -496,6 +496,12 @@ a.chip { text-decoration: none; }
 .reiter { display: flex; gap: 6px; overflow-x: auto; margin: 4px 0 16px; padding-bottom: 2px; }
 .reiter a { flex: none; padding: 9px 14px; border-radius: 99px; background: var(--karte); border: 1px solid var(--linie); color: var(--text); text-decoration: none; font-weight: 600; font-size: 14px; }
 .reiter a.aktiv { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+/* Mitarbeiter-App: fünf Hauptbereiche als gleich breite, große Flächen (Bedienung mit einer Hand) */
+.reiter-ma { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; overflow: visible; }
+.reiter-ma a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; padding: 6px 2px; border-radius: 12px; font-size: 12px; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+.reiter-ma a span { font-size: 20px; line-height: 1; }
+.reiter-unter { margin-top: -8px; }
+.reiter-unter a { padding: 7px 12px; font-size: 13px; }
 .ma-punkt { width: 12px; height: 12px; border-radius: 50%; flex: none; display: inline-block; }
 .ma-wahl .check-zeile { gap: 10px; }
 .woche-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; text-align: center; }
@@ -1919,3 +1925,46 @@ html.dunkel .marke.gruen { background: #14532d; color: #bbf7d0; }
 .an-balken { margin: 4px 0 10px; }
 .an-warn > span, .an-warn .zeile-main > span:first-child { color: var(--rot); font-weight: 600; }
 .an-phase summary b { color: var(--mute); font-weight: 600; }
+
+/* Runde 31: Partnerimport und Vertragsregeln */
+.pi-zwei { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; margin-top: 8px; }
+@media (max-width: 760px) { .pi-zwei { grid-template-columns: 1fr; } }
+.pi-pre { white-space: pre-wrap; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--flaeche-2, #f3f5f8); border-radius: 8px; padding: 10px; max-height: 420px; overflow: auto; margin: 0; }
+.pi-unsicher input, .pi-unsicher textarea { border-color: #e0a100; background: #fff8e6; }
+.pi-unsicher > span { color: #8a5a00; font-weight: 600; }
+.pi-kopf { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pi-kopf .link-btn { margin-left: auto; }
+.vr-partner { border-top: 1px solid var(--linie, #e3e7ee); margin-top: 8px; padding-top: 6px; }
+
+/* Runde 32 – Preisherkunft und Büro-Assistent */
+.ph { white-space: nowrap; }
+.ph-schaetzung { color: #9a5b00; font-weight: 600; }
+.ph-lieferant, .ph-preisliste { color: #0a7d77; }
+.ph-box p { margin: 0 0 6px; }
+.ph-box.ph-warn { border-left: 4px solid #e0a100; }
+.ba-liste { margin: 6px 0 8px; padding-left: 18px; }
+.ba-liste li { margin: 3px 0; }
+.ba-tabelle td, .ba-tabelle th { padding: 4px 6px; vertical-align: top; }
+.ba-fehler td { color: #b3261e; }
+
+/* Runde 33 – Chef-Cockpit */
+.cc-gruppe { padding: 4px 12px; margin-bottom: 12px; }
+.cc-kz { border-bottom: 1px solid var(--linie, #e3e7ee); padding: 8px 0; }
+.cc-kz:last-child { border-bottom: 0; }
+.cc-kz summary { display: flex; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+.cc-kz summary::-webkit-details-marker { display: none; }
+.cc-kz p { margin: 6px 0 0; }
+.cc-ergebnis { margin-top: 12px; padding: 10px 12px; border-left: 3px solid #00CEC6; background: rgba(0, 206, 198, .07); border-radius: 6px; }
+.vw-liste { margin: 10px 0 0; padding-left: 0; list-style: none; }
+.vw-liste li { padding: 6px 8px; margin-top: 6px; border-left: 3px solid #d9822b; background: rgba(217, 130, 43, .08); border-radius: 4px; font-size: 14px; }
+.vw-prognose { margin-top: 10px; font-size: 14px; }
+.vw-prognose summary { cursor: pointer; }
+
+/* Runde 34 – Kündigungsakte */
+.kd-block { margin-bottom: 10px; }
+.kd-block.kd-warn { border-left: 3px solid #d9822b; }
+.pf-tarif { border: 1px solid var(--rand, #d6dbe6); border-radius: 8px; padding: 8px; margin-bottom: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.pf-warn { color: #b26a00; }
+.pf-ueber, li.pf-ueber { color: #c0392b; font-weight: 600; }
+#pf-betriebe tr.aktiv { background: rgba(0, 206, 198, .12); }
+.ph-bs { background: rgba(0, 206, 198, .12); color: #091B40; }

@@ -21,6 +21,8 @@ function naechsteUpdateTime() { return `t${++updateTimeCounter}`; }
 let exportAufrufe;
 let letzterExportBody;
 let exportSollFehlschlagen;
+let operationAntwort;
+let operationAbfragen;
 
 function jsonResponse(status, data) {
   return { ok: status >= 200 && status < 300, status, json: async () => data, text: async () => JSON.stringify(data) };
@@ -31,6 +33,11 @@ global.fetch = async (url, init = {}) => {
   const method = init.method || 'GET';
 
   if (u.href === 'https://oauth2.googleapis.com/token') return jsonResponse(200, { access_token: 'fake-access-token' });
+
+  if (u.hostname === 'firestore.googleapis.com' && u.pathname.includes('/operations/')) {
+    operationAbfragen++;
+    return jsonResponse(200, operationAntwort);
+  }
 
   if (u.hostname === 'firestore.googleapis.com' && u.pathname.endsWith(':exportDocuments')) {
     exportAufrufe++;
@@ -103,6 +110,8 @@ function reset() {
   exportAufrufe = 0;
   letzterExportBody = null;
   exportSollFehlschlagen = false;
+  operationAntwort = { done: true };
+  operationAbfragen = 0;
 }
 
 const baseEnv = { FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(serviceAccount), BACKUP_EXPORT_AKTIV: 'true', BACKUP_GCS_BUCKET: 'test-bucket' };
@@ -154,6 +163,54 @@ await pruefe('B5: zweiter Aufruf am selben Tag -> kein zweiter Export (Job berei
   assert(exportAufrufe === 1);
   await W.runFirestoreBackup(baseEnv);
   assert(exportAufrufe === 1, `Export lief ein zweites Mal am selben Tag (Aufrufe: ${exportAufrufe})`);
+});
+
+// Crafturio Runde 27a: täglich + Nachprüfung des letzten Exports
+const gestern = () => new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+async function legeGesternAn(felder) {
+  await W.firestoreSetDoc({ serviceAccount, collection: 'jarvisJobs', id: `firestore-backup-${gestern()}`, data: { typ: 'firestore-backup', status: 'done', ...felder } });
+}
+
+await pruefe('B6: täglich fällig, "woechentlich" nur sonntags', async () => {
+  assert(W.firestoreBackupFaellig({}, 'Monday') === true, 'Standard muss täglich sein');
+  assert(W.firestoreBackupFaellig({ BACKUP_INTERVALL: 'woechentlich' }, 'Monday') === false);
+  assert(W.firestoreBackupFaellig({ BACKUP_INTERVALL: 'woechentlich' }, 'Sunday') === true);
+});
+
+await pruefe('B7: Job speichert den Operation-Namen für die Nachprüfung', async () => {
+  await W.runFirestoreBackup(baseEnv);
+  const job = firestoreDb.get(`jarvisJobs/firestore-backup-${new Date().toISOString().slice(0, 10)}`);
+  assert(/operations\/op-1$/.test(job.fields.operation.stringValue), 'operation fehlt');
+});
+
+await pruefe('B8: fehlgeschlagener Export von gestern -> kritischer Fehler, Job markiert', async () => {
+  await legeGesternAn({ operation: `projects/${serviceAccount.project_id}/databases/(default)/operations/op-alt` });
+  operationAntwort = { done: true, error: { code: 7, message: 'PERMISSION_DENIED' } };
+  await W.runFirestoreBackup(baseEnv);
+  const alt = firestoreDb.get(`jarvisJobs/firestore-backup-${gestern()}`);
+  assert(alt.fields.exportErgebnis.stringValue === 'fehlgeschlagen', 'exportErgebnis nicht gesetzt');
+  assert([...firestoreDb.keys()].some((k) => k.startsWith('ai_action_log/')), 'kein Fehler protokolliert');
+  assert(exportAufrufe === 1, 'heutiger Export muss trotzdem laufen');
+});
+
+await pruefe('B9: erfolgreicher Export von gestern -> kein Fehler, nur einmal abgefragt', async () => {
+  await legeGesternAn({ operation: `projects/${serviceAccount.project_id}/databases/(default)/operations/op-alt` });
+  await W.pruefeLetztesFirestoreBackup({ serviceAccount, heute: new Date().toISOString().slice(0, 10) });
+  await W.pruefeLetztesFirestoreBackup({ serviceAccount, heute: new Date().toISOString().slice(0, 10) });
+  const alt = firestoreDb.get(`jarvisJobs/firestore-backup-${gestern()}`);
+  assert(alt.fields.exportErgebnis.stringValue === 'erfolgreich');
+  assert(operationAbfragen === 1, `Operation ${operationAbfragen}x abgefragt`);
+  assert(![...firestoreDb.keys()].some((k) => k.startsWith('ai_action_log/')), 'unnötiger Fehlereintrag');
+});
+
+await pruefe('B10: laufender Export -> "laeuft", beim nächsten Mal erneut geprüft', async () => {
+  await legeGesternAn({ operation: `projects/${serviceAccount.project_id}/databases/(default)/operations/op-alt` });
+  operationAntwort = { done: false };
+  await W.pruefeLetztesFirestoreBackup({ serviceAccount, heute: new Date().toISOString().slice(0, 10) });
+  operationAntwort = { done: true };
+  await W.pruefeLetztesFirestoreBackup({ serviceAccount, heute: new Date().toISOString().slice(0, 10) });
+  assert(firestoreDb.get(`jarvisJobs/firestore-backup-${gestern()}`).fields.exportErgebnis.stringValue === 'erfolgreich');
+  assert(operationAbfragen === 2);
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

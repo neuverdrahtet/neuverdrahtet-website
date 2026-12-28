@@ -6662,8 +6662,9 @@ const KATALOG_AKTUALISIERUNG_BATCH_SIZE = 25;
  * UNABHÄNGIGE Kopie in Cloud Storage - nutzt dieselbe native Firestore-
  * Admin-Export-API, die auch "gcloud firestore export" verwendet.
  *
- * Läuft wöchentlich (nicht täglich) statt über einen eigenen Cron-Trigger
- * im bestehenden täglichen 05:00-Trigger mit (siehe scheduled() unten) -
+ * Läuft seit Crafturio Runde 27a täglich (BACKUP_INTERVALL = "woechentlich"
+ * stellt das alte Verhalten wieder her), nicht über einen eigenen Cron-Trigger,
+ * sondern im bestehenden täglichen 05:00-Trigger mit (siehe scheduled() unten) -
  * Cloudflare Workers Free begrenzt Cron-Trigger auf 5 PRO ACCOUNT, ein
  * zusätzlicher Trigger würde den Deploy scheitern lassen (exakt dasselbe
  * Muster wie bei runKatalogAktualisierung unten).
@@ -6709,6 +6710,9 @@ async function runFirestoreBackup(env) {
   }
 
   const heute = new Date().toISOString().slice(0, 10);
+  // Crafturio Runde 27a: Ergebnis des letzten Exports nachprüfen (der Export läuft
+  // asynchron bei Google) und einen Fehlschlag als kritischen Fehler melden.
+  await pruefeLetztesFirestoreBackup({ serviceAccount, heute }).catch((err) => console.warn('Backup-Nachprüfung fehlgeschlagen:', err.message));
   const jobId = `firestore-backup-${heute}`;
   const job = await beanspracheTagesJob({ serviceAccount, jobId, typ: 'firestore-backup' });
   if (!job) return;
@@ -6728,12 +6732,48 @@ async function runFirestoreBackup(env) {
     const operation = await res.json();
     await firestoreMergeFelder({
       serviceAccount, collection: 'jarvisJobs', id: jobId,
-      felder: { status: 'done', abgeschlossenAm: new Date().toISOString(), ergebnisZusammenfassung: `Export gestartet nach ${outputUriPrefix} (Operation: ${operation.name || 'unbekannt'}). Läuft asynchron auf Google-Seite weiter, kein Polling hier.` },
+      felder: { status: 'done', abgeschlossenAm: new Date().toISOString(), operation: operation.name || '', ziel: outputUriPrefix, ergebnisZusammenfassung: `Export gestartet nach ${outputUriPrefix} (Operation: ${operation.name || 'unbekannt'}). Läuft asynchron auf Google-Seite weiter; das Ergebnis prüft der nächste Lauf.` },
     });
   } catch (err) {
     await firestoreMergeFelder({ serviceAccount, collection: 'jarvisJobs', id: jobId, felder: { status: 'failed', fehler: err.message } });
     await protokolliereJarvisFehler({ serviceAccount, quelle: 'firestore-backup', fehler: err, kontext: { jobId }, kritisch: true });
   }
+}
+
+/**
+ * Crafturio Runde 27a: Ob das Backup heute fällig ist. Standard täglich;
+ * BACKUP_INTERVALL = "woechentlich" nur sonntags (bisheriges Verhalten).
+ */
+function firestoreBackupFaellig(env, wochentag) {
+  return env.BACKUP_INTERVALL === 'woechentlich' ? wochentag === 'Sunday' : true;
+}
+
+/**
+ * Crafturio Runde 27a: Sucht den letzten Backup-Job der vergangenen 8 Tage
+ * und fragt bei Google den Stand der Export-Operation ab (einmal je Job).
+ * Ergebnis landet im Job als exportErgebnis: erfolgreich | fehlgeschlagen |
+ * laeuft. Ein Fehlschlag wird als kritischer Fehler protokolliert (wie ein
+ * Fehler beim Start), damit die bestehende Fehlerwarnung greift.
+ */
+async function pruefeLetztesFirestoreBackup({ serviceAccount, heute }) {
+  for (let t = 1; t <= 8; t++) {
+    const tag = new Date(Date.parse(`${heute}T12:00:00Z`) - t * 86400000).toISOString().slice(0, 10);
+    const jobId = `firestore-backup-${tag}`;
+    const job = await firestoreGetDoc({ serviceAccount, collection: 'jarvisJobs', id: jobId });
+    if (!job) continue;
+    if (!job.operation || job.exportErgebnis === 'erfolgreich' || job.exportErgebnis === 'fehlgeschlagen') return job;
+    const accessToken = await getGoogleAccessToken(serviceAccount, 'https://www.googleapis.com/auth/datastore');
+    const res = await fetch(`https://firestore.googleapis.com/v1/${job.operation}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!res.ok) throw new Error(`Operation-Abfrage fehlgeschlagen (${res.status})`);
+    const op = await res.json();
+    const exportErgebnis = !op.done ? 'laeuft' : op.error ? 'fehlgeschlagen' : 'erfolgreich';
+    await firestoreMergeFelder({ serviceAccount, collection: 'jarvisJobs', id: jobId, felder: { exportErgebnis, exportGeprueftAm: new Date().toISOString(), ...(op.error ? { fehler: String(op.error.message || 'Export fehlgeschlagen').slice(0, 300) } : {}) } });
+    if (op.error) {
+      await protokolliereJarvisFehler({ serviceAccount, quelle: 'firestore-backup', kritisch: true, fehler: new Error(`Firestore-Export vom ${tag} ist fehlgeschlagen: ${String(op.error.message || '').slice(0, 300)}`), kontext: { jobId } });
+    }
+    return { ...job, exportErgebnis };
+  }
+  return null;
 }
 
 /**
@@ -7078,8 +7118,8 @@ export default {
     if (heuteWochentag === 'Monday') {
       ctx.waitUntil(runKatalogAktualisierung(env));
     }
-    if (heuteWochentag === 'Sunday') {
-      ctx.waitUntil(runFirestoreBackup(env)); // Maßnahme 3 (Backup/Restore) - Flag BACKUP_EXPORT_AKTIV, Standard aus
+    if (firestoreBackupFaellig(env, heuteWochentag)) {
+      ctx.waitUntil(runFirestoreBackup(env)); // Maßnahme 3 / Crafturio 27a - täglich (BACKUP_INTERVALL), Flag BACKUP_EXPORT_AKTIV, Standard aus
     }
     // JARVIS autonome Hintergrund-Checks - laufen im selben Trigger mit,
     // täglich (nicht nur montags). Jeder Check hat einen EIGENEN
@@ -8202,7 +8242,7 @@ export const __test__ = {
   fuehrePartnerImportUebernahmeAus, fuehrePartnerImportVerwerfAus, callClaudePartnerImportAnalyse,
   PARTNER_QUELLEN, PARTNERIMPORT_FELDER,
   // P0 Phase 1, Maßnahme 3 - Backup/Restore (wöchentlicher Firestore-Export)
-  runFirestoreBackup,
+  runFirestoreBackup, pruefeLetztesFirestoreBackup, firestoreBackupFaellig,
   // Zentraler Erreichbarkeits-Check für die anderen 9 Worker (13.11.2026)
   runJarvisWorkerHealthCheck, pingWorker, WORKER_HEALTHCHECK_URLS,
 };

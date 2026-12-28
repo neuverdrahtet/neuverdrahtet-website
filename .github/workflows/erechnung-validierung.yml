@@ -1,0 +1,74 @@
+# Crafturio Runde 26d: Die E-Rechnungen (XRechnung 3.0, UBL), die die App
+# erzeugt, mit dem offiziellen KoSIT-Validator und der aktuellen
+# XRechnung-Konfiguration prüfen. Die Beispielrechnungen entstehen aus dem
+# echten App-Code (berger-ki/js/erechnung.js, logik.js) – Standard, 7 %,
+# Kleinunternehmer, § 13b, Photovoltaik 0 %, Rabatt/Nachlass, Skonto, Storno,
+# Leitweg-ID, Abschlag, Schlussrechnung. Reine Testdaten.
+name: E-Rechnung validieren (KoSIT)
+
+on:
+  push:
+    paths:
+      - 'berger-ki/js/erechnung.js'
+      - 'berger-ki/js/logik.js'
+      - 'scripts/erechnung-*.mjs'
+      - '.github/workflows/erechnung-validierung.yml'
+  pull_request:
+    paths:
+      - 'berger-ki/js/erechnung.js'
+      - 'berger-ki/js/logik.js'
+      - 'scripts/erechnung-*.mjs'
+      - '.github/workflows/erechnung-validierung.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  kosit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: KoSIT-Validator und XRechnung-Konfiguration laden
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p kosit/validator kosit/konfig
+          gh release download -R itplr-kosit/validator --pattern '*.zip' --dir kosit/validator
+          gh release download -R itplr-kosit/validator-configuration-xrechnung --pattern '*.zip' --dir kosit/konfig
+          (cd kosit/validator && for z in *.zip; do unzip -q -o "$z"; done)
+          (cd kosit/konfig && for z in *.zip; do unzip -q -o "$z"; done)
+          ls kosit/validator kosit/konfig
+          # bis 1.5: validationtool-…-standalone.jar, ab 1.6: validator-….jar (mit libs/)
+          JAR=$(find kosit/validator -maxdepth 2 -name '*.jar' \( -name '*standalone*' -o -name 'validator-*.jar' \) ! -name '*sources*' ! -name '*javadoc*' | head -1)
+          SZ=$(find kosit/konfig -name 'scenarios.xml' | head -1)
+          if [ -z "$JAR" ] || [ -z "$SZ" ]; then echo "Validator oder Szenarien nicht gefunden"; exit 1; fi
+          echo "Validator: $JAR  Szenarien: $SZ"
+          echo "JAR=$JAR" >> "$GITHUB_ENV"
+          echo "SZENARIEN=$SZ" >> "$GITHUB_ENV"
+          echo "REPO=$(dirname "$SZ")" >> "$GITHUB_ENV"
+      - name: Beispielrechnungen aus dem App-Code erzeugen
+        run: node scripts/erechnung-beispiele.mjs erechnung-beispiele
+      - name: Validieren
+        run: |
+          mkdir -p kosit-berichte
+          # ab 1.6 ohne Main-Manifest: über den Klassenpfad (Jar + libs/) starten
+          KP="$JAR:$(dirname "$JAR")/libs/*"
+          java -cp "$KP" de.kosit.validationtool.cmd.CommandLineApplication -s "$SZENARIEN" -r "$REPO" -o kosit-berichte -h erechnung-beispiele/*.xml || true
+          node scripts/erechnung-kosit-auswerten.mjs kosit-berichte "$(ls erechnung-beispiele/*.xml | wc -l)"
+      - name: Berichte aufbewahren
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kosit-berichte
+          path: |
+            kosit-berichte
+            erechnung-beispiele
+          retention-days: 30

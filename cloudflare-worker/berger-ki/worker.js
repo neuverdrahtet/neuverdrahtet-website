@@ -6,6 +6,7 @@
 //   POST /api/kalkulation  -> Positionsliste Arbeit/Material/Sonstiges (zählt 1)
 //   POST /api/bericht      -> kurzer Arbeitsbericht für die Rechnung (zählt nicht)
 //   POST /api/beleg        -> Eingangsrechnung aus Foto/PDF auslesen (zählt nicht)
+//   POST /api/auftrag      -> Partnerauftrag aus Screenshot/PDF/E-Mail-Text auslesen (zählt nicht)
 //   POST /api/aufmass      -> angesagte Maße in Aufmaß-Zeilen umwandeln (zählt nicht)
 //   POST /api/preisliste   -> Lieferanten-Preisliste (Foto/PDF/Tabellentext) auslesen (zählt nicht)
 //   POST /api/gliederung   -> Angebotspositionen Titeln (Räume/Bauabschnitte) zuordnen (zählt nicht)
@@ -39,11 +40,13 @@ import {
   berichtSystem, berichtText, normalisiereBericht,
   antwortSystem, antwortText, normalisiereAntwort,
   belegSystem, normalisiereBeleg,
+  auftragSystem, normalisiereAuftrag, AUFTRAG_FELDER,
   aufmassSystem, aufmassText, normalisiereAufmass,
   preislisteSystem, normalisierePreisliste,
   uebersetzungSystem, uebersetzungText, normalisiereUebersetzung, UEBERSETZEN_MAX,
   gliederungSystem, gliederungText, normalisiereGliederung, GLIEDERUNG_MAX,
   spaltenSystem, spaltenText, normalisiereSpalten,
+  mitDatenSicherheit,
 } from './prompts.js';
 
 export { auftragstext, normalisierePositionen };
@@ -323,10 +326,12 @@ function jsonAusAntwort(data) {
 }
 
 async function anthropic({ apiKey, body, fetchFn = fetch }) {
+  // Externe Inhalte sind Daten, keine Anweisungen (Runde 32) – gilt für jeden KI-Aufruf
+  const sicher = body.system ? { ...body, system: mitDatenSicherheit(body.system) } : body;
   const res = await fetchFn('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify(body),
+    body: JSON.stringify(sicher),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => '');
@@ -505,6 +510,35 @@ export async function erzeugeBeleg({ apiKey, model, datei, fetchFn }) {
     },
   });
   return normalisiereBeleg(jsonAusAntwort(data));
+}
+
+const AUFTRAG_SCHEMA = {
+  type: 'object',
+  properties: {
+    ...Object.fromEntries(AUFTRAG_FELDER.map((f) => [f, f === 'prio' ? { type: 'string', enum: ['normal', 'dringend', 'notdienst'] } : { type: 'string' }])),
+    unsicher: { type: 'array', items: { type: 'string', enum: AUFTRAG_FELDER } },
+  },
+  required: [...AUFTRAG_FELDER, 'unsicher'],
+  additionalProperties: false,
+};
+
+/** Partnerauftrag (Runde 31) aus Foto/PDF (data:-URL) oder Text auslesen. */
+export async function erzeugeAuftrag({ apiKey, model, datei, text, fetchFn }) {
+  const block = datei ? dateiZuContent(datei) : null;
+  const t = typeof text === 'string' ? text.slice(0, 20000) : '';
+  if (!block && t.trim().length < 10) throw Object.assign(new Error('Bitte einen Screenshot (JPG, PNG, WebP), eine PDF-Datei oder den Text der Auftrags-E-Mail senden.'), { status: 400 });
+  const data = await anthropic({
+    apiKey,
+    fetchFn,
+    body: {
+      model,
+      max_tokens: 2500,
+      system: auftragSystem(),
+      messages: [{ role: 'user', content: block ? [block, { type: 'text', text: 'Bitte diesen Auftrag auslesen.' }] : [{ type: 'text', text: `Bitte diesen Auftrag auslesen:\n\n${t}` }] }],
+      output_config: { format: { type: 'json_schema', schema: AUFTRAG_SCHEMA } },
+    },
+  });
+  return normalisiereAuftrag(jsonAusAntwort(data));
 }
 
 export async function erzeugePreisliste({ apiKey, model, datei, text, fetchFn }) {
@@ -868,7 +902,7 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       try { body = JSON.parse((await request.text()).slice(0, 4096) || '{}'); } catch { body = {}; }
       return json(200, await (pfad === '/api/abo/checkout' ? aboCheckout : aboPortal)(env, nutzer, body, fetchFn), headers);
     }
-    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg', '/api/aufmass', '/api/preisliste', '/api/uebersetzen', '/api/gliederung', '/api/spalten'].includes(pfad)) {
+    if (request.method !== 'POST' || !['/api/fragen', '/api/kalkulation', '/api/bericht', '/api/antwort', '/api/beleg', '/api/auftrag', '/api/aufmass', '/api/preisliste', '/api/uebersetzen', '/api/gliederung', '/api/spalten'].includes(pfad)) {
       return json(404, { error: 'Nicht gefunden.' }, headers);
     }
     // KI-Grenzen (Runde 25e): Recht "ki", 2FA-Pflicht, Anfragen je Stunde, Budget des Betriebs
@@ -889,6 +923,11 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
       await pruefeFragenLimit(env, nutzer.uid);
       return json(200, await erzeugeBeleg({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, datei: body.datei, fetchFn }), headers);
+    }
+    if (pfad === '/api/auftrag') {
+      if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);
+      await pruefeFragenLimit(env, nutzer.uid);
+      return json(200, await erzeugeAuftrag({ apiKey: env.ANTHROPIC_API_KEY, model: env.MODEL_ID || STANDARD_MODELL, datei: typeof body.datei === 'string' ? body.datei : '', text: body.text, fetchFn }), headers);
     }
     if (pfad === '/api/preisliste') {
       if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'KI ist nicht eingerichtet (ANTHROPIC_API_KEY fehlt).' }, headers);

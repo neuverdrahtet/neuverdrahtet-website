@@ -1,4 +1,4 @@
-# Crafturio – GoBD (Stand Runde 26a)
+# Crafturio – GoBD (Stand Runde 26b)
 
 > Technischer Stand der Software, **keine Steuerberatung** und **keine
 > Zertifizierung**. Ob das Verfahren insgesamt den GoBD genügt, bestätigt nur
@@ -14,6 +14,7 @@
 | Keine Löschung von Belegen | Projekte mit Rechnung, Archiv, Abschlag oder Gutschrift nicht löschbar. Journal nie löschbar | R120, R121 |
 | Kassenbuch unveränderbar | `kasse/{id}`: nur anlegen | bestehende Tests |
 | Zeitpunkt und Urheber | Journal: `am` = Serverzeit, `uid` = angemeldetes Konto | R118 |
+| Protokoll der Belegereignisse | Belegjournal `journal/{id}`: erstellt, angenommen, versendet, Teilzahlung, bezahlt, gemahnt, übergeben, Eingangsrechnung gelöscht. Nur anlegen, löschen erst nach 11 Jahren | R122, R123 |
 
 ## Was nur die App prüft (nicht erzwungen)
 
@@ -41,8 +42,30 @@ GoBD → „Festschreibung prüfen“ → „… Belege nachträglich festschrei
 Der Eintrag bekommt den Vermerk `nachgetragen: true`. Er belegt den Stand
 zum Zeitpunkt des Nachtragens, nicht den Stand beim Erstellen.
 
+## Rundung (Runde 26c)
+
+Kaufmännisch auf Cent (`rundeCent`), je Position einmal, die Steuer aus der
+Nettosumme des Belegs. Geprüft in `geldrundung.test.mjs`. Grenzfall: Die
+Steuer jedes Abschlags ist einzeln gerundet. Decken Abschläge das ganze
+Netto, kann die Schlussrechnung −0,01 € ausweisen.
+
+## E-Rechnung (Runde 26d)
+
+Die XML-Daten (XRechnung UBL, ZUGFeRD CII) sind für 11 typische Fälle vom
+KoSIT-Validator angenommen (CI). Der Prüfbericht in der App prüft je
+Rechnung eine Teilmenge der Regeln und sagt das auch so. Offen: PDF/A-3b
+mit veraPDF prüfen.
+
+## Datensicherung und Datenzugriff (Runde 27)
+
+- Die tägliche Gesamtsicherung (Firestore-Export) ist vorbereitet, aber noch
+  aus. Die Aktivierung braucht den Zugang zu Google Cloud.
+- Die Betriebssicherung je Betrieb ist mit Passwort verschlüsselt, einzelne
+  Einträge lassen sich wiederherstellen.
+- Für den Datenzugriff der Finanzverwaltung (Z3, Datenträgerüberlassung) gibt
+  es einen Export mit Beschreibungsdatei nach GDPdU. Ob er für eine konkrete
+  Prüfung genügt, klärt das Steuerbüro. Keine Steuerberatung.
+
 ## Noch offen (Roadmap)
 
-- 26b Prüfung der E-Rechnung (XRechnung/ZUGFeRD).
-- 26c Datenexport für die Betriebsprüfung, Journal in Export und Sicherung.
-- 26d Geldbeträge in Cent.
+- 27b Betriebsexport und -wiederherstellung.

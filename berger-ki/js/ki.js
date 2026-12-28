@@ -18,9 +18,29 @@ async function basisUrl() {
   return apiUrl;
 }
 
-async function anfrage(pfad, { method = 'GET', body } = {}) {
+// KI-Protokoll (Runde 32): die App meldet hier jeden Aufruf; was protokolliert
+// wird (nur Metadaten), entscheidet kiassistent.js. Fehler im Protokoll
+// stören den Aufruf nie.
+let protokollFn = null;
+export function setzeKiProtokoll(fn) { protokollFn = typeof fn === 'function' ? fn : null; }
+function melde(x) { try { protokollFn?.(x); } catch { /* egal */ } }
+
+async function anfrage(pfad, opts = {}) {
+  const start = Date.now();
+  try {
+    const ergebnis = await anfrageRoh(pfad, opts);
+    if (opts.method === 'POST') melde({ pfad, body: opts.body || {}, ergebnis, dauerMs: Date.now() - start });
+    return ergebnis;
+  } catch (fehler) {
+    // Nicht gesendet (z. B. kein KI-Server eingerichtet): nichts zu protokollieren
+    if (opts.method === 'POST' && !fehler.lokal) melde({ pfad, body: opts.body || {}, fehler, dauerMs: Date.now() - start });
+    throw fehler;
+  }
+}
+
+async function anfrageRoh(pfad, { method = 'GET', body } = {}) {
   const basis = await basisUrl();
-  if (!basis) throw new Error('KI-Server ist nicht eingerichtet (Worker-Adresse fehlt).');
+  if (!basis) throw Object.assign(new Error('KI-Server ist nicht eingerichtet (Worker-Adresse fehlt).'), { lokal: true });
   const token = await idToken();
   let res;
   try {
@@ -82,6 +102,8 @@ export const ki = {
   antwort: ({ beschreibung, stichworte, gewerke, betrieb }) => anfrage('/api/antwort', { method: 'POST', body: { beschreibung, stichworte, gewerke, betrieb } }),
   /** Eingangsrechnung (Foto als JPEG/PNG/WebP oder PDF, jeweils als data:-URL) auslesen; zählt nicht zum Kontingent. */
   beleg: ({ datei }) => anfrage('/api/beleg', { method: 'POST', body: { datei } }),
+  /** Partnerauftrag (Screenshot/PDF als data:-URL oder E-Mail-Text) auslesen; zählt nicht zum Kontingent. */
+  auftrag: ({ datei, text }) => anfrage('/api/auftrag', { method: 'POST', body: datei ? { datei } : { text } }),
   /** Angesagte Maße in Aufmaß-Zeilen umwandeln (zählt nicht zum Kontingent). */
   aufmass: ({ text, einheit, bezeichnung }) => anfrage('/api/aufmass', { method: 'POST', body: { text, einheit, bezeichnung } }),
   /** Belegtexte ins Englische übersetzen (Liste rein, gleich lange Liste raus; zählt nicht zum Kontingent). */

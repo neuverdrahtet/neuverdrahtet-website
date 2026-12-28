@@ -1,5 +1,437 @@
 # Crafturio – Änderungen
 
+## Runde 36 – Codequalität und Performance (erster Schritt)
+
+- **app.js zerlegt**: 149 Seiten aus 10 Menübereichen (arbeit, kunden, belege,
+  planung, material, team, finanzen, ablage, einstellungen, weitere) liegen
+  jetzt in `js/views/<bereich>.js` und werden erst beim ersten Aufruf geladen;
+  app.js schrumpft von 31.885 auf 21.171 Zeilen (−40 % Größe). Kein
+  Framework-Wechsel, keine Funktion entfernt. Verschoben wurde nur, was ein
+  Prüfwerkzeug als gefahrlos erkannt hat (kein geteilter Zustand).
+- **Lazy Loading** von 21 Fachmodulen, die nur auf einzelnen Seiten gebraucht
+  werden; Bereichsmodule werden nach der ersten Seite im Leerlauf vorgeladen.
+- **Router**: eine ältere, langsamere Seite kann eine neuere nicht mehr
+  überschreiben (vorher möglich bei schnellem Wechsel).
+- **Messbar**: JavaScript bis zur ersten Seite 6.197 → 4.900 KB (−21 %),
+  Startseite steht nach 556 → 465 ms (lokal, Median aus 5 Läufen). Details und
+  Messverfahren: `CRAFTURIO-ARCHITEKTUR.md`.
+- Service-Worker-Cache `kk-v131` mit den neuen Modulen (offline verfügbar).
+- Werkzeuge (`tools/` im kk-Repo): Auslagern, Lazy Loading, Import-Aufräumen,
+  Performance-Messung.
+
+## Runde 35 – Plattformverwaltung (SaaS-Vorbereitung)
+
+**Getrennte Plattformverwaltung** für den Softwarebetreiber (Menü
+„Einstellungen › Plattformverwaltung“, nur sichtbar für Konten mit Eintrag
+`plattformAdmins/<uid>`, der ausschließlich in der Firebase-Konsole gesetzt
+wird). Daten liegen getrennt unter `plattform/daten/**`; Plattform-Admins sehen
+**keine Betriebsdaten**.
+- **Tarife zentral**: Crafturio Solo, Team, Business, Enterprise mit Preis
+  Monat/Jahr, Benutzer-, KI- und Speichergrenzen, Testtagen und Funktionsliste.
+  Preise sind **nicht festgelegt** (leer), bis der Betreiber sie einträgt;
+  unsinnige Werte (Jahrespreis > 12 Monate, 0 Benutzer) werden abgewiesen.
+- **Betriebe**: Registrierung (auch automatisch nach der Einrichtung eines
+  neuen Betriebs, nur Stammdaten, Tarif Solo, Zahlung „keine“), E-Mail-
+  Bestätigung → Testphase, Lizenz aktivieren, sperren (mit Grund), Tarifwechsel
+  (Herabstufung nur, wenn Benutzer/KI/Speicher in die neuen Grenzen passen),
+  Zahlungsstatus von Hand, Verlauf je Betrieb.
+- **Kontingente** Benutzer, KI-Aufrufe/Monat, Speicher mit Warnung ab 80 %.
+- **Kostenkontrolle**: Kosten je Betrieb aus Kostensätzen des Betreibers
+  gegen den Tarifpreis.
+- **Rechnungen an Softwarekunden nur als Entwurf**; Versand und Einzug erst
+  nach gesonderter Freigabe. **Keine echten Abonnements, keine Zahlungen.**
+- **Kündigung** zum Monatsende, **Datenexport** vermerken, **kontrollierte
+  Löschung**: nur nach Vertragsende und Export, Frist 30 Tage, Freigabe durch
+  eine zweite Person (die Ausführung der Löschung erfolgt serverseitig und ist
+  noch nicht automatisiert).
+- **Support-Tickets** mit Antworten und Status; **dokumentierte
+  Supportzugriffe** nur mit Grund und Zustimmung des Betriebs (oder als
+  begründeter Notfall), zeitlich begrenzt.
+- **Systemstatus** je Komponente (von Hand gepflegt), **Wartungsmeldungen**,
+  **Versionen**, **Fehlermeldungen** gruppiert, **Wiederherstellung**: Prüfung
+  einer Datensicherung gegen den Betrieb mit Ablaufplan.
+- Firestore-Regeln: `plattform/daten/**` nur für Plattform-Admins; ein Betrieb
+  darf nur seinen eigenen Registrierungseintrag (Status registriert/bestätigt,
+  Tarif Solo, Zahlung keine) anlegen und lesen. 16 Emulator-Tests (kk),
+  R125 (Website).
+- Nebenbei (#48): Positionen mit Kundenbeistellung werden nicht bestellt und in
+  der Materialliste gekennzeichnet.
+
+## Runde 34 – Gekündigte oder abgebrochene Aufträge, Beweissicherung
+
+**Kündigungsakte** (im Auftrag unter „Schreiben an den Auftraggeber“ › „Auftrag
+gekündigt / abgebrochen“, Recht „Rechnungen“):
+- Erfasst Vertragsgrundlage, Vertragsdokument, Auftragsdatum, ursprünglichen
+  Auftragswert, Kündigungsdatum, Zugang (Datum und Weg), kündigende Partei,
+  dokumentierten Grund mit Beleg, Planungsleistungen, Baustellenzustand,
+  gemeinsames Aufmaß, Schlüsselübergabe und Herausgabe von Unterlagen.
+- Aus dem Auftrag übernommen: Leistungsstand je Position (ausgeführt / nicht
+  ausgeführt), Arbeitsstunden, freigegebene und offene Nachträge, Abschläge,
+  Fotos, Schriftverkehr, Dokumente.
+- **Materialliste** mit Status bestellt / geliefert / eingebaut / zurückgegeben /
+  Beistellung, rückgabefähig und Rücknahmegebühr – vorbelegt aus Bestellungen
+  und Material-Einkäufen am Auftrag.
+- **Abrechnungsvorschlag in drei getrennten Blöcken**: 1. dokumentierte Kosten,
+  2. Vergütung für erbrachte Leistungen (vereinbarte Preise × Leistungsstand,
+  abzüglich Abschläge), 3. rechtlich zu prüfen (nicht erbrachte Leistungen mit
+  Hinweis auf § 648 / § 648a BGB bzw. § 8 VOB/B, nicht freigegebene Nachträge,
+  geliefertes Material). **Keine Einstufung** einer Kündigung als wirksam oder
+  unwirksam – Hinweis „keine Rechtsberatung“.
+- **Chronologische Projektakte** aus Anfrage, Angebot, Auftragsbestätigung,
+  Terminen, Arbeitszeiten, Nachträgen, Abschlägen, Bestellungen, Lieferungen,
+  Schreiben, Behinderungen, Kündigung, Aufmaß und Übergabe.
+- **Änderungshistorie**: jede Änderung mit Zeit, Person, Feld, alt → neu; die
+  Historie wird nie gekürzt. Abgeschlossene Akten nehmen nur noch Notizen an.
+- **Export**: PDF „Kündigungsakte“ (alle Übersichten, Fotoliste, Historie) und
+  JSON-Paket für Steuerberater oder Rechtsanwalt mit SHA-256-Prüfsumme.
+- Der Auftrag, seine Rechnungen und Abschläge bleiben unverändert; gekündigte
+  Aufträge erscheinen nicht mehr in den Verlustwarnungen.
+
+**Behinderungstagebuch** je Auftrag: Zeitraum, Ursache, Beschreibung, Folgen,
+Ausfallstunden, Personen und Verknüpfung zur Behinderungsanzeige.
+
+**Kundenbeistellung**: Materialpositionen lassen sich als „Material stellt der
+Kunde“ kennzeichnen (Hinweis in der Positionszeile, Übernahme in die
+Materialliste der Kündigungsakte).
+
+Bereits vorhanden und nur verknüpft: digitale Auftragsbestätigung,
+Nachtragsfreigabe per Link mit Online-Unterschrift, Teilabnahme
+(Abnahmeprotokoll), Subunternehmerverwaltung.
+
+- Tests: `kuendigung.test.mjs` (6), E2E `e2e-runde34` (21). SW-Cache kk-v129.
+
+## Runde 33 – Chef-Cockpit, Unternehmenssimulator, Verlustwarnungen
+
+**Chef-Cockpit** (Auswertung › Chef-Cockpit, Recht „Auswertungen“): 26 Kennzahlen
+– Nettoumsatz, Material- und Arbeitsumsatz, Zahlungseingang, Deckungsbeitrag
+(gesamt, Quote, je Auftrag, je Mitarbeiter), Fix-, variable, Personal- und
+Fahrzeugkosten, Kosten je km, Betriebsergebnis (Vorschau), abrechenbare und
+produktive Stunden, effektiver Stundensatz, Mindeststundensatz, Angebotsquote,
+Auftragsbestand, offene und überfällige Forderungen, nicht abgerechnete
+Leistungen, Liquidität (tiefster Stand der 13-Wochen-Vorschau), Steuerreserve
+(Planungswert), monatlicher Mindestumsatz, Auslastungsprognose.
+- Jede Zahl lässt sich aufklappen: **Rechenweg** und **Datenquelle**.
+- Getrennte Blöcke: Umsatz (gestellte Rechnungen), Zahlungseingang (Geld auf dem
+  Konto), Deckungsbeitrag, Ergebnis, Liquidität, Auftragswert, Forderungen,
+  Planungswerte.
+- Fehlen Daten, steht „–“ mit Hinweis, was fehlt – keine geschätzten Werte.
+- Rechnet mit den vorhandenen Modulen (Einnahmen & Ausgaben, Liquiditätsvorschau,
+  Produktive Stunden, Stundensatz-Rechner, Fahrzeugkosten, Nachkalkulation).
+
+**Unternehmenssimulator** mit acht Fragen: weiterer Mitarbeiter, nötiger
+Stundensatz, Aufträge je Monat, Gehaltserhöhung, weiteres Fahrzeug, Klein- vs.
+Großaufträge (DB je Stunde aus abgerechneten Aufträgen), wirtschaftlichster
+Auftraggeber, steigende Materialkosten. Vorbelegt mit eigenen Zahlen, jedes
+Ergebnis mit Rechenweg und Annahmen; gespeichert wird nichts.
+
+**Verlustwarnungen** je laufendem Auftrag (im Auftrag unter dem Stundenbudget und
+gesammelt im Cockpit): Stundenbudget überschritten, Material-Einkauf über
+Kalkulation, Zielmarge unterschritten (mit Prognose), offene Zusatzarbeiten,
+nicht beauftragte Nachträge, hoher Fahrtanteil, fehlende Materialbuchungen.
+Grenzwerte einstellbar (Standard 15 % Marge, +10 % Material, 20 % Fahrt).
+
+**Fertigstellungsprognose**: Fortschritt aus dem Leistungsstand (falls
+gepflegt), sonst aus den Stunden; hochgerechnete Gesamtstunden, Enddatum aus dem
+Arbeitstempo der letzten 14 Tage, voraussichtliches Ergebnis und Marge.
+
+- Tests: `chefcockpit.test.mjs` (5), E2E `e2e-runde33` (21). SW-Cache kk-v128.
+
+## Runde 32 – Crafturio AI: Preisherkunft, Freigaben, Protokoll, Prüfliste
+
+**Preisherkunft je Position**: Jede Position zeigt, woher der Preis kommt –
+Eigene Preisliste, Lieferantenpreis (nur aus eingelesenem Katalog),
+Leistungsbaustein, vergleichbarer Auftrag, manuell hinterlegt oder
+**KI-Schätzung**. Was die KI liefert, bleibt eine Schätzung, auch wenn sie eine
+Quelle nennt (z. B. „Richtwert Fachhandel“ oder eine Websuche). Über dem
+Angebot steht die Übersicht mit der Summe der Schätzungen; „✓ Schätzpreise
+geprüft“ markiert sie als vom Menschen geprüft (Preis bleibt gleich). Wer eine
+Position bearbeitet und speichert, hat sie ebenfalls geprüft. Der
+Angebots-Check warnt vor ungeprüften Schätzungen.
+
+**Büro-Assistent** (Auswertung › Büro-Assistent, Recht „KI-Funktionen“):
+- Prüfliste **ohne KI** (keine Kosten, keine Datenweitergabe): vergessene
+  Rechnungen, nicht abgerechnete Regieberichte, Lieferungen nach der Rechnung,
+  mögliche doppelte Rechnungen und Aufträge, überfällige Forderungen,
+  Stundenbudget überschritten, fehlende Dokumentation und Freigaben laut
+  Vertragsregeln, fällige Wartungen, negativer Deckungsbeitrag, ungeprüfte
+  KI-Schätzpreise. Jeder Hinweis führt zum Auftrag; geändert wird nichts.
+- Liste der zehn Aktionen, die die KI nie selbst auslöst (Angebotsversand,
+  Festschreibung, Zahlungen, Lastschriften, Mahnungen, Kündigungen, Löschungen,
+  Bankverbindungen, Personalentscheidungen, rechtlich relevante Erklärungen).
+- **KI-Protokoll**: je Aufruf nur Aktion, Art und Menge der übergebenen Daten
+  („2 Fotos“, „Text (812 Zeichen)“), Ergebnis, Dauer, Rolle und Zeit – keine
+  Texte, Fotos oder Kundendaten. Einträge älter als 12 Monate werden gelöscht.
+  Firestore-Regeln: nur anlegen mit festen Feldern, nie ändern.
+
+**Schutz vor eingeschleusten Anweisungen**: Der Worker hängt an jede
+KI-Anweisung den Hinweis an, dass E-Mails, Dokumente, Fotos und Dateien nur
+Daten sind und darin enthaltene Anweisungen nicht befolgt werden. Die KI
+liefert weiterhin nur JSON-Entwürfe; die App führt nichts davon automatisch aus.
+
+→ **Worker-Deploy nötig** (Sicherheitshinweis) und **Regel-Deploy nötig**
+(`kiprotokoll`).
+
+Bewusst nicht neu gebaut: eigene KI-Funktionen für Posteingang, Chefbericht,
+Aufgaben, Tourenplanung, Folgeaufträge. Dafür gibt es schon Eingangsbelege,
+Wochenbericht, Aufgaben, Tourenplanung und Rückgewinnung; eine weitere KI-Schicht
+darüber wäre ohne Abnahme nicht prüfbar. Siehe OFFENE-PUNKTE #41.
+
+- Tests: `kiassistent.test.mjs` (7), `worker.test.mjs` (Sicherheitshinweis),
+  Website `test_berger_ki` B15, Regeltests (Website R124, kk 5 neue),
+  E2E `e2e-runde32` (14). SW-Cache kk-v127.
+
+## Runde 31 – Wartung, Partnerimport, vertragsbasierte Abrechnung
+
+**Vertragsregeln je Auftraggeber** (Kundenakte › „Vertragsregeln als Auftraggeber“):
+Pauschalen (Preis, enthaltene Minuten, Anfahrt enthalten), Zusatzkosten
+(erlaubt / nur mit Freigabe / nicht erlaubt), Materialabrechnung, maximaler
+Materialaufschlag, Freigabegrenze, Bedingungen und Zuschläge für
+Störungseinsätze, Dokumentationspflichten (Fotos, Unterschrift,
+Mess-/Prüfprotokoll, Arbeitsbericht, Auftragsnummer), vorgeschriebene Nachweise,
+Zahlungsziel.
+
+**Abweichungsprüfung vor der Rechnung**: Im Dialog „Rechnung erstellen“ und im
+Rechnungs-Sheet erklärt die App jede mögliche Abweichung in einem Satz, z. B.
+„Die Anfahrt ist laut hinterlegter Kleine Wartung bereits enthalten. Bitte
+prüfen Sie die zusätzliche Abrechnung.“ Die Prüfung ändert keine Rechnung und
+sperrt nichts. Freigaben des Auftraggebers werden am Auftrag vermerkt.
+
+**Partnerimport** (Service › „Partneraufträge importieren“):
+1. E-Mail-Text einfügen oder CSV wählen (ohne KI) – Screenshot/PDF über die KI.
+2. Erkannte Felder neben dem Original, unsichere Felder gelb markiert.
+3. Dublettenprüfung: gleiche Auftragsnummer, bekannter Endkunde (Name,
+   Adresse, Telefon, E-Mail).
+4. Auftraggeber (zahlt) und Endkunde (vor Ort) getrennt; Vertragsregeln des
+   Auftraggebers werden angezeigt.
+5. Angelegt wird erst nach „Geprüft – Auftrag anlegen“ (Kundendienstauftrag).
+6. Tourenvorschlag: Qualifikation, Termine am Tag, Entfernung, Tagesgrenzen.
+
+**Tourenplanung**: maximale Kilometer und Termine je Tag einstellbar, mit
+Warnung bei Überschreitung.
+
+**Worker**: neuer Endpunkt `POST /api/auftrag` (nur Admin/Büro, zählt nicht
+zum Kontingent, KI darf nichts erfinden, unsichere Felder werden gemeldet).
+→ **Worker-Deploy nötig**, sonst funktioniert nur der Import ohne KI.
+
+Nicht umgesetzt: direkte Partner-Schnittstellen (keine dokumentierte,
+zulässige API vorhanden – keine erfundene Anbindung), Excel-Dateien direkt
+(.xlsx; bitte als CSV speichern), Fehlercodes/Ersatzteile/Betriebsstunden als
+eigene Felder der Anlagenakte.
+
+- Tests: `vertragsregeln.test.mjs` (4), `partnerimport.test.mjs` (6),
+  `worker.test.mjs` (+1), Website `test_berger_ki` B12c, E2E `e2e-runde31` (23).
+- SW-Cache kk-v126.
+
+## Runde 30 – Prüftechnik (Geräteprüfung)
+
+Aufbauend auf der vorhandenen Geräteprüfung (DGUV V3, DIN EN 50699 / VDE 0702,
+DIN EN 50678 / VDE 0701) mit Grenzwerten, Prüfplaketten, Protokoll-PDF,
+Unterschrift und Abrechnung nach Stückzahl.
+
+Ablauf für z. B. 264 Betriebsmittel:
+
+1. **Prüfkosten kalkulieren** (Geräteprüfung › „Prüfkosten kalkulieren“):
+   Minuten je Gerät × Stundensatz, Plaketten, Einrichten, Anfahrt → Angebot.
+2. **Geräteliste importieren** (CSV): Inventar-Nr., Bezeichnung, Hersteller,
+   Typ, Serien-Nr., Standort, Schutzklasse. Vorhandene Geräte werden nur
+   ergänzt.
+3. **Geräte-Etiketten mit QR** vor der Prüfung (Inventar-Nr. als QR, lesbar
+   für Scanner am Prüfgerät).
+4. **Messwerte importieren** (CSV aus der Prüfgeräte-Software): Zuordnung
+   über Inventar- oder Serien-Nr., Einheiten werden umgerechnet (mΩ, kΩ, µA …).
+   Unbekannte Geräte und unlesbare Werte werden gemeldet, **nichts wird
+   geschätzt**. Der Import setzt **kein Urteil** und schließt nicht ab.
+5. **Fachliche Prüfung und Abschluss** durch die Elektrofachkraft wie bisher
+   (Unterschrift). Neu: Rückfrage, wenn die Kalibrierung des Messgeräts
+   fehlt oder am Prüfdatum abgelaufen ist.
+6. **Mängelliste → Reparaturangebot**: je Gerät mit Mangel eine Position mit
+   Befund; Reparaturpreise bleiben offen, dazu die Prüfung nach
+   Instandsetzung.
+7. Rechnung nach Stückzahl und Wiederholungsprüfung (Fälligkeiten) wie bisher.
+
+Herstellerimporte (Metrel, Gossen Metrawatt, Fluke, Benning, HT Instruments,
+Beha-Amprobe): Es gibt **keine** direkte Anbindung und keine erfundene
+Schnittstelle. Der Import ist ein generischer CSV-Import über Spaltennamen;
+die Exportformate der Hersteller-Software sind nicht hinterlegt und nicht mit
+Originaldateien getestet (siehe Offene Punkte).
+
+- Tests: `geraeteimport.test.mjs` (6), E2E `e2e-runde30` (15 Prüfungen).
+- SW-Cache kk-v125.
+
+## Runde 29 – Onboarding, Navigation, Mitarbeiter-App
+
+- **29a** Die Ersteinrichtung fragt zusätzlich nach Unternehmensform,
+  Mitarbeiterzahl, Einsatzgebiet und den benötigten Modulen.
+  - Sieben abschaltbare Module: Elektroplanung & Rechner, Service & Wartung,
+    Lager & Einkauf, Team & Personal, Fuhrpark, Marketing & Kundenbindung,
+    Auswertungen.
+  - Vorschlag nach Gewerk und Größe (z. B. Maler ohne Mitarbeiter: ohne
+    Elektro, Service, Team, Fuhrpark). Gespeichert in `betrieb.moduleAus`.
+  - Ausgeblendete Module fehlen nur in Menü und Seitenleiste. Seiten bleiben
+    über Suche und Links erreichbar, Daten bleiben erhalten. Wieder
+    einschalten unter Einstellungen › Module.
+- **29b** Navigation nach der vorgegebenen Struktur: Heute, Kunden,
+  Vertrieb, Aufträge, Planung, Service, Material, Finanzen, Team,
+  Auswertung, Einstellungen (`navigation.js`).
+  - Alle bisherigen Einträge sind zugeordnet, keiner wurde entfernt; ein Test
+    liest die Einträge aus `app.js` und prüft das.
+  - Alte Links `#/profil/arbeit`, `#/profil/belege`, `#/profil/ablage` führen
+    in den passenden neuen Bereich.
+- **29c** Mitarbeiter-App mit fünf Hauptbereichen: Heute, Zeit, Auftrag,
+  Dokumentation, Mein Bereich.
+  - Große, gleich breite Flächen (mind. 48 px hoch), kein seitliches Scrollen
+    auf dem Handy, in allen acht App-Sprachen.
+  - Alle bisherigen Funktionen sind weiter da; Wochenplan als Unterreiter von
+    „Auftrag“, Urlaub unter „Mein Bereich“.
+- Tests: `navigation.test.mjs` (6), Übersetzungstest erweitert; E2E
+  `e2e-runde29` (24 Prüfungen). Vier ältere E2E-Skripte auf die neuen
+  Bereichsnamen umgestellt (gleiche Prüfungen, nur neue Fundstelle).
+- SW-Cache kk-v124.
+
+## Runde 28a/28b – Rechtsregelwerk und Dienstleister-Register
+
+- **28a** `rechtsregeln.js` ist das zentrale Regelwerk.
+  - Es enthält 16 gesetzliche Werte, die die App nutzt (Basiszins,
+    Verzugszinsen, Verzugspauschale, PV 0 %, § 13b, § 19, E-Rechnung, GWG,
+    Sammelposten, Aufbewahrung 8/6 Jahre, Verpflegung, § 35a,
+    Bauabzugsteuer, Dienstwagen E-Auto).
+  - Zu jedem Wert stehen Quelle, Gültigkeit, Prüfdatum und das Modul, das
+    ihn nutzt.
+  - Die Werte kommen aus den Fachmodulen, es gibt keine zweite Kopie. Ein Test
+    prüft, dass Regelwerk und Module übereinstimmen.
+  - Neue Seite „Rechtsstand“, verlinkt von der GoBD-Seite. Sie zeigt fällige
+    Prüfungen; aktuell ist der **Basiszinssatz** fällig, weil die Tabelle mit
+    01.07.2025 endet.
+- **28b** `dienstleister.js` ist das Register der externen Dienste.
+  - Erfasst sind Firebase, Cloudflare, Anthropic, Stripe, Push, Lexware,
+    Gmail, OpenStreetMap und Links, jeweils mit Zweck, Daten, Bedingung,
+    Rolle und Region.
+  - Neue Seite „Dienstleister und Auftragsverarbeitung“ (unter Datenschutz):
+    AV-Verträge mit Datum festhalten, offene werden angezeigt.
+  - Doku dazu: `CRAFTURIO-DRITTANBIETER.md`.
+- Tests:
+  - `rechtsregeln.test.mjs` (4) und `dienstleister.test.mjs` (4);
+  - E2E `e2e-runde28` (11 Prüfungen).
+- SW-Cache kk-v123.
+
+## Runde 27b – Betriebsexport und -wiederherstellung
+
+- **Verschlüsselte Sicherung**:
+  - „Alle Daten exportieren“ fragt jetzt nach einem Passwort (mindestens 10
+    Zeichen, zweimal eingeben).
+  - Verfahren: AES-256-GCM, Schlüssel per PBKDF2-SHA-256 mit 310 000 Runden,
+    eigenes Salz und eigener IV je Sicherung (`sicherung-krypto.js`).
+  - Das Passwort wird nirgends gespeichert. Eine veränderte Datei oder ein
+    falsches Passwort wird abgewiesen.
+  - Ohne Verschlüsselung speichern bleibt möglich, im bisherigen Format.
+- **Einzelne Einträge wiederherstellen**:
+  - „Daten aus Sicherung übernehmen“ erkennt verschlüsselte Dateien und
+    fragt nach dem Passwort.
+  - Danach lässt sich alles übernehmen oder eine Auswahl einzelner Einträge
+    (mit Suche; Firmendaten nur auf Wunsch).
+  - Nicht gewählte Einträge bleiben unverändert. Festgeschriebene Rechnungen
+    werden wie bisher nicht überschrieben.
+- **Datenexport für die Betriebsprüfung** (GoBD-Seite):
+  - ZIP für einen Zeitraum mit `index.xml` nach dem GDPdU-Beschreibungsstandard.
+  - Tabellen: Rechnungsausgang, Positionen, Eingang, Kasse, Belegjournal und
+    Festschreibung, dazu eine LIESMICH-Datei (`betriebspruefung.js`).
+  - Der Hinweis „Keine Steuerberatung“ steht dabei.
+- Tests:
+  - `sicherung.test.mjs` (5) und `betriebspruefung.test.mjs` (5);
+  - E2E: verschlüsselt exportieren, falsches Passwort, einen Kunden einzeln
+    wiederherstellen, ZIP für die Betriebsprüfung mit wohlgeformter index.xml.
+- SW-Cache kk-v122.
+
+## Runde 27a – Tägliche Sicherung (vorbereitet, Aktivierung extern)
+
+- Der Worker exportiert jetzt täglich statt wöchentlich
+  (`BACKUP_INTERVALL = "taeglich"`). Der Schalter `BACKUP_EXPORT_AKTIV` bleibt
+  **aus**.
+- Fehlerwarnung für den asynchronen Export bei Google:
+  - Der Job speichert die Operation.
+  - Der nächste Lauf fragt das Ergebnis ab (erfolgreich, fehlgeschlagen oder
+    läuft).
+  - Einen Fehlschlag meldet er als kritischen Fehler mit Aufgabe in der
+    Verwaltung.
+- Ablauf für einen Wiederherstellungstest in einem separaten Test-Projekt in
+  `docs/backup-restore.md`.
+- Tests `test_jarvis_backup.mjs` B6–B10 (10/10).
+- **Blockiert (extern):**
+  - GCS-Bucket anlegen;
+  - IAM-Rolle `roles/datastore.importExportAdmin` vergeben;
+  - Schalter einschalten;
+  - ersten Wiederherstellungstest durchführen.
+  Dafür braucht es Zugang zur Google-Cloud-Konsole.
+
+## Runde 26d – E-Rechnung validieren
+
+- Neuer CI-Ablauf „E-Rechnung validieren (KoSIT)“
+  (`.github/workflows/erechnung-validierung.yml`):
+  - Er lädt den offiziellen KoSIT-Validator und die aktuelle
+    XRechnung-Konfiguration aus deren GitHub-Releases.
+  - `scripts/erechnung-beispiele.mjs` erzeugt 11 Beispielrechnungen aus dem
+    echten App-Code, jede als XRechnung (UBL) und als ZUGFeRD-Daten (CII):
+    19 %, 7 %, Kleinunternehmer, § 13b, Photovoltaik 0 %, Rabatt und
+    Nachlass, Skonto, Storno, Leitweg-ID, Abschlag, Schlussrechnung.
+  - Der Lauf bricht ab, sobald eine Datei abgelehnt wird. Die Berichte
+    bleiben 30 Tage als Artefakt.
+  - Er läuft bei jeder Änderung an `erechnung.js`, `logik.js` und den
+    Skripten.
+- Erster Lauf (Validator 1.6.3, Konfiguration XRechnung 3.0.2 vom
+  02.09.2026): **22 von 22 Dateien angenommen, 0 abgelehnt.** Ein Hinweis
+  (keine Ablehnung): Die Abschlagsrechnung hat kein Leistungsdatum
+  (BR-DE-TMP-32).
+- App: neuer Button „E-Rechnung prüfen (Prüfbericht)“ im Beleg. Er prüft eine
+  Teilmenge der Regeln (Pflichtangaben, Rechenregeln BR-CO-10/13/14/15/16,
+  Steuerkategorien, IBAN, Skonto-Format) direkt im Gerät. Hinweis in der
+  App: „Keine offizielle Validierung – die Rechnung gilt dadurch nicht als
+  gültig.“
+- Tests: `erechnung-pruefen.test.mjs` (alle Beispiele ohne Befund,
+  manipulierte Summen, Steuer und IBAN werden erkannt). SW-Cache kk-v120.
+
+## Runde 26c – Geldrundung prüfen
+
+- Neue Testdatei `geldrundung.test.mjs` (11 Tests, mehrere tausend
+  reproduzierbare Zufallsfälle, alles in Cent geprüft):
+  - `rundeCent`: kaufmännisch, symmetrisch für negative Beträge, keine −0.
+  - Summen mit Rabatt und Nachlass: Brutto = Netto + Steuer; die Steuer
+    kommt aus der Nettosumme, nicht je Position.
+  - Storno ergibt exakt die Gegenbeträge.
+  - Abschläge + Schlussrechnung ergeben zusammen genau den Gesamtbetrag.
+  - Skonto: Abzug + Zahlbetrag = Basis.
+  - Teilzahlungen: Summe aller Zahlungen = offener Betrag, kein Cent-Rest.
+- Behoben: Eine Schlussrechnung, die die Abschläge schon ganz decken
+  (Rest 0 €), stand weiter in den offenen Posten und damit im Mahnlauf.
+- Bekannter Grenzfall, jetzt getestet und dokumentiert: Die Steuer jedes
+  Abschlags wird einzeln gerundet. Decken Abschläge 100 % des Nettos, kann
+  die Schlussrechnung deshalb −0,01 € ausweisen (bereits gestellte
+  Abschläge bleiben unverändert). Sie steht nicht in den offenen Posten.
+
+## Runde 26b – Belegjournal
+
+- Neues Belegjournal `bergerKi/{betrieb}/journal/{id}` (Modul `journal.js`).
+  Es hält jedes Ereignis an einem Beleg fest, mit Serverzeit und Konto:
+  - Angebote und alle Rechnungsbelege: erstellt, vom Kunden angenommen,
+    versendet, Teilzahlung gebucht, als bezahlt gebucht, gemahnt, an die
+    Buchhaltung (Lexware) übergeben.
+  - Eingangsrechnungen: erfasst, bezahlt, gelöscht.
+- Die Ereignisse leitet die Speicherschicht beim Speichern aus dem Vorher-
+  und Nachher-Stand ab. Keine Stelle der App muss daran denken. In
+  Transaktionen (Rechnung erstellen, Storno, Vertragsabrechnung) steht der
+  Eintrag in derselben Transaktion.
+- Datenbankregeln: Einträge nur anlegen, mit eigenem Konto und Serverzeit,
+  nur bekannte Ereignisse, keine Zusatzfelder; nie ändern. Löschen darf ein
+  Admin erst nach Ablauf der Aufbewahrungsfrist (11 Jahre).
+- Keine Kundendaten im Journal: keine Namen aus Unterschriften, keine
+  E-Mail-Adressen (das Journal ist nicht löschbar).
+- Neue Seite „Belegjournal“ (über die GoBD-Seite): Suche, Filter nach
+  Ereignis, CSV-Export (`Belegjournal_…csv`, zählt als Export von
+  Rechnungsdaten und braucht das Recht dazu).
+- Die JSON-Sicherung enthält jetzt auch Festschreibung und Belegjournal
+  (nur zum Mitnehmen; beim Einspielen werden sie nicht übernommen).
+- Tests: R122, R123, 7 kk-Regeltests, `journal.test.mjs` (10), Browser-Test
+  Runde 26b; SW-Cache kk-v119.
+
 ## Runde 26a – Rechnungen festschreiben
 
 - Neues Festschreibungs-Journal `bergerKi/{betrieb}/festschreibung/{nummer}`

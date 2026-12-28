@@ -787,6 +787,19 @@ service cloud.firestore {
           && request.resource.data.id == id;
       }
 
+      // KI-Protokoll (Crafturio Runde 32): nur Metadaten eines KI-Aufrufs (Aktion,
+      // Art und Menge der Daten, Ergebnis, Dauer) – keine Inhalte. Anlegen nur
+      // Büro/Admin mit eigener ID, nie ändern; löschen nur Admin (Aufbewahrung).
+      match /kiprotokoll/{id} {
+        allow read: if bergerKiZugriff();
+        allow create: if bergerKiZugriff()
+          && request.resource.data.id == id
+          && request.resource.data.keys().hasOnly(['id', 'am', 'aktion', 'pfad', 'quellen', 'erfolg', 'fehler', 'ergebnis', 'kontingent', 'dauerMs', 'rolle', 'von', 'entwurf'])
+          && request.resource.data.aktion is string && request.resource.data.aktion.size() <= 80
+          && request.resource.data.quellen is list && request.resource.data.quellen.size() <= 20;
+        allow delete: if bergerKiZugriff() && bkAdmin();
+      }
+
       // Festschreibung (Runde 26a, GoBD): Journal aller Rechnungsbelege.
       // Ein Eintrag je Belegnummer (ID = Nummer, "/" als "_"), mit Inhalt und
       // SHA-256-Prüfsumme. Nur anlegen – ändern und löschen kann niemand.
@@ -800,6 +813,33 @@ service cloud.firestore {
       function festArten() {
         return ['rechnung', 'schlussrechnung', 'sammelrechnung', 'abschlag', 'storno', 'gutschrift'];
       }
+      // Belegjournal (Runde 26b, GoBD): jedes Ereignis an einem Beleg
+      // (erstellt, angenommen, versendet, Teilzahlung, bezahlt, gemahnt,
+      // übergeben; Eingangsrechnungen auch gelöscht). Nur anlegen, mit eigenem Konto und Serverzeit; löschen
+      // erst nach Ablauf der Aufbewahrungsfrist (11 Jahre).
+      function journalEreignisse() {
+        return ['erstellt', 'angenommen', 'versendet', 'teilzahlung', 'bezahlt', 'mahnung', 'export', 'geloescht'];
+      }
+      match /journal/{jid} {
+        allow read: if bergerKiZugriff();
+        allow create: if bergerKiZugriff()
+          && request.resource.data.keys().hasOnly(['id', 'ereignis', 'nummer', 'belegArt', 'projektId', 'kundeId', 'betrag', 'text', 'name', 'uid', 'am'])
+          && request.resource.data.keys().hasAll(['id', 'ereignis', 'nummer', 'belegArt', 'uid', 'am'])
+          && request.resource.data.id == jid
+          && request.resource.data.ereignis in journalEreignisse()
+          && request.resource.data.nummer is string && request.resource.data.nummer.size() > 0 && request.resource.data.nummer.size() <= 60
+          && request.resource.data.belegArt is string && request.resource.data.belegArt.size() <= 30
+          && request.resource.data.get('projektId', '') is string && request.resource.data.get('projektId', '').size() <= 64
+          && request.resource.data.get('kundeId', '') is string && request.resource.data.get('kundeId', '').size() <= 64
+          && (request.resource.data.get('betrag', null) == null || request.resource.data.get('betrag', null) is number)
+          && request.resource.data.get('text', '') is string && request.resource.data.get('text', '').size() <= 200
+          && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 80
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.am == request.time;
+        allow update: if false;
+        allow delete: if bergerKiZugriff() && bkAdmin() && request.time > resource.data.am + duration.value(4018, 'd');
+      }
+
       match /festschreibung/{nr} {
         allow read: if bergerKiZugriff();
         allow create: if bergerKiZugriff()
@@ -1336,6 +1376,36 @@ service cloud.firestore {
         (isSensitiveCollection(collectionId) && isAdminOrBuero()) ||
         (isSharedCollection(collectionId) && isAnyRole())
       );
+    }
+
+    // Runde 35 – Plattformverwaltung des Softwarebetreibers. Getrennt von den
+    // Betrieben: Plattform-Admins (Eintrag plattformAdmins/<uid>, nur über die
+    // Konsole setzbar) lesen und schreiben plattform/daten/**, aber KEINE
+    // Betriebsdaten. Ein Betrieb darf nur seinen eigenen Registrierungseintrag
+    // anlegen (Stammdaten, Status registriert/bestätigt) und lesen.
+    function istPlattformAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/plattformAdmins/$(request.auth.uid));
+    }
+    match /plattformAdmins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+    match /plattform/daten/betriebe/{betriebId} {
+      allow get: if istPlattformAdmin() || (request.auth != null && request.auth.uid == betriebId);
+      allow list, update, delete: if istPlattformAdmin();
+      allow create: if istPlattformAdmin() || (request.auth != null && request.auth.uid == betriebId
+        && request.resource.data.keys().hasOnly(['id', 'firmenname', 'email', 'tarif', 'status', 'registriertAm', 'zahlung', 'verlauf'])
+        && request.resource.data.id == betriebId
+        && request.resource.data.status in ['registriert', 'bestaetigt']
+        && request.resource.data.tarif == 'solo'
+        && request.resource.data.zahlung == 'keine'
+        && request.resource.data.firmenname is string && request.resource.data.firmenname.size() <= 120
+        && request.resource.data.verlauf is list && request.resource.data.verlauf.size() <= 1);
+    }
+    match /plattform/daten/{sammlung}/{id} {
+      allow read, write: if istPlattformAdmin()
+        && sammlung in ['einstellungen', 'tickets', 'supportzugriffe', 'wartung', 'versionen', 'fehler', 'rechnungen'];
     }
   }
 }

@@ -10,6 +10,14 @@ import { app } from './auth.js';
 import { personalTeilen, personalZusammen } from './rollen.js';
 import { geraetKurz, PROTOKOLL_ARTEN } from './sitzung.js';
 import { festschreibungen, SAMMLUNG as FEST } from './festschreibung.js';
+import { belegEreignisse, eingangEreignisse, SAMMLUNG as JOURNAL } from './journal.js';
+
+// Nur anlegen, Konto und Zeit setzt der Speicher (Regeln prüfen beides)
+const MIT_SERVERZEIT = new Set([FEST, JOURNAL]);
+/** Belegjournal-Einträge zu einem gespeicherten Projekt (Runde 26b). */
+function journalEintraege(vorher, nachher, samm = 'projekte') {
+  return (samm === 'belege' ? eingangEreignisse : belegEreignisse)(vorher, nachher).map((e) => ({ id: uid(), ...e, name: String(nachher?.geaendertVon || '').slice(0, 80) }));
+}
 import { schreibeMitFrist, leseMitFrist, online, mitFrist, AUSSTEHEND, OHNE_NETZ } from './offline.js';
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
@@ -44,7 +52,7 @@ function demoStore(uid) {
     async get(samm, id) { return (lies(samm) || {})[id] || null; },
     async put(samm, obj) {
       const alle = lies(samm) || {};
-      alle[obj.id] = obj;
+      alle[obj.id] = MIT_SERVERZEIT.has(samm) ? { ...obj, uid: eigeneUid || 'demo', am: new Date().toISOString() } : obj;
       try { schreib(samm, alle); } catch { throw new Error('Speicher dieses Browsers ist voll (Demo-Modus).'); }
       return obj;
     },
@@ -72,10 +80,10 @@ function demoStore(uid) {
       // Journal nur anlegen, nie überschreiben (wie die Regeln)
       for (const [samm, obj] of schreiben) if (samm === FEST && (lies(FEST) || {})[obj.id]) throw new Error(`Beleg ${obj.nummer} ist schon festgeschrieben.`);
       if (betrieb) schreib('betrieb', { ...(lies('betrieb') || {}), ...betrieb });
-      for (const [samm, obj] of schreiben) { const alle = lies(samm) || {}; alle[obj.id] = samm === FEST ? { ...obj, uid: eigeneUid || 'demo', am: new Date().toISOString() } : obj; schreib(samm, alle); }
+      for (const [samm, obj] of schreiben) { const alle = lies(samm) || {}; alle[obj.id] = MIT_SERVERZEIT.has(samm) ? { ...obj, uid: eigeneUid || 'demo', am: new Date().toISOString() } : obj; schreib(samm, alle); }
       return wert;
     },
-    async loescheAlles() { ['betrieb', ...SAMMLUNGEN, ...TEAM_SAMMLUNGEN].forEach((n) => localStorage.removeItem(key(n))); },
+    async loescheAlles() { ['betrieb', ...SAMMLUNGEN, ...TEAM_SAMMLUNGEN, 'kiprotokoll'].forEach((n) => localStorage.removeItem(key(n))); },
     // Dateien liegen im Demo-Modus direkt im Eintrag (Data-URL).
     dateien: inlineDateien(400 * 1024),
   };
@@ -146,7 +154,7 @@ async function firestoreStore(uid) {
     async setBetrieb(d) { await schreibeMitFrist(setDoc(betriebRef, sauber(d), { merge: true })); },
     async list(samm) { return mehrere(collection(betriebRef, samm)); },
     async get(samm, id) { return einzeln(doc(betriebRef, samm, id)); },
-    async put(samm, obj) { await schreibeMitFrist(setDoc(doc(betriebRef, samm, obj.id), sauber(obj))); return obj; },
+    async put(samm, obj) { await schreibeMitFrist(setDoc(doc(betriebRef, samm, obj.id), MIT_SERVERZEIT.has(samm) ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj))); return obj; },
     async remove(samm, id) { await schreibeMitFrist(deleteDoc(doc(betriebRef, samm, id))); },
     /** Ob alle Änderungen beim Server sind (wartet höchstens ms). */
     async allesUebertragen(ms = 1500) { return (await mitFrist(waitForPendingWrites(db), ms)).fertig; },
@@ -181,7 +189,7 @@ async function firestoreStore(uid) {
         const { betrieb, schreiben = [], wert } = await fn(b.exists() ? b.data() : {}, docs);
         if (betrieb) tx.set(betriebRef, sauber(betrieb), { merge: true });
         // Journal (Festschreibung): Konto und Zeit setzt der Server (Regel prüft beides)
-        for (const [samm, obj] of schreiben) tx.set(doc(betriebRef, samm, obj.id), samm === FEST ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj));
+        for (const [samm, obj] of schreiben) tx.set(doc(betriebRef, samm, obj.id), MIT_SERVERZEIT.has(samm) ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj));
         return wert;
       });
     },
@@ -348,7 +356,18 @@ export const store = {
   setBetrieb: (d) => impl.setBetrieb(d),
   list: (s) => (s === 'mitarbeiter' ? mitarbeiterStore.list() : impl.list(s)),
   get: (s, id) => (s === 'mitarbeiter' ? mitarbeiterStore.get(id) : impl.get(s, id)),
-  put: (s, o) => (s === 'mitarbeiter' ? mitarbeiterStore.put(o) : impl.put(s, o)),
+  put: async (s, o) => {
+    if (s === 'mitarbeiter') return mitarbeiterStore.put(o);
+    if (s !== 'projekte' && s !== 'belege') return impl.put(s, o);
+    // Belegjournal (Runde 26b): Ereignisse aus Vorher/Nachher ableiten
+    const vorher = await impl.get(s, o.id).catch(() => null);
+    const r = await impl.put(s, o);
+    const eintraege = journalEintraege(vorher, o, s);
+    if (eintraege.length) {
+      await Promise.all(eintraege.map((e) => impl.put(JOURNAL, e))).catch((err) => console.warn('Belegjournal:', err?.message || err));
+    }
+    return r;
+  },
   remove: (s, id) => (s === 'mitarbeiter' ? mitarbeiterStore.remove(id) : impl.remove(s, id)),
   abfrage: (s, feld, op, wert) => impl.abfrage(s, feld, op, wert),
   /** Live-Änderungen; liefert eine Funktion zum Beenden. */
@@ -362,8 +381,12 @@ export const store = {
     const r = await fn(b, docs);
     if (!r?.schreiben?.length) return r;
     const vorher = new Map(lesen.map(([samm, id], i) => [`${samm}/${id}`, docs[i]]));
-    const journal = await festschreibungen(r.schreiben, (id) => vorher.get(`projekte/${id}`) || null);
-    return journal.length ? { ...r, schreiben: [...r.schreiben, ...journal.map((e) => [FEST, e])] } : r;
+    const vorherVon = (id) => vorher.get(`projekte/${id}`) || null;
+    const fest = await festschreibungen(r.schreiben, vorherVon);
+    // Belegjournal in derselben Transaktion (Runde 26b)
+    const ereignisse = r.schreiben.filter(([samm, obj]) => samm === 'projekte' && obj).flatMap(([, obj]) => journalEintraege(vorherVon(obj.id), obj));
+    if (!fest.length && !ereignisse.length) return r;
+    return { ...r, schreiben: [...r.schreiben, ...fest.map((e) => [FEST, e]), ...ereignisse.map((e) => [JOURNAL, e])] };
   }),
   /** Journal-Einträge nachtragen (Belege von vor Runde 26a); vorhandene bleiben unberührt. */
   async festschreibenNach(eintraege = []) {
@@ -573,5 +596,50 @@ export const protokoll = {
     const q = query(collection(getFirestore(app()), CONFIG.firestoreSammlung || 'betriebe', aktuellerBetrieb(), 'protokoll'), orderBy('am', 'desc'), limit(max));
     const s = await getDocs(q);
     return s.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, am: x.am?.toDate ? x.am.toDate().toISOString() : String(x.am || '') }; });
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Runde 35 – Plattformverwaltung (Softwarebetreiber), getrennt von den Betrieben:
+// Firestore plattform/daten/<sammlung>/<id>; Zugriff nur für Konten mit
+// Eintrag in plattformAdmins/<uid> (wird in der Firebase-Konsole gesetzt).
+// Betriebe dürfen nur ihren eigenen Registrierungseintrag anlegen und lesen.
+// ---------------------------------------------------------------------------
+export const PLATTFORM_SAMMLUNGEN = ['betriebe', 'einstellungen', 'tickets', 'supportzugriffe', 'wartung', 'versionen', 'fehler', 'rechnungen'];
+const plattformDemo = (s) => demoGlobal(`plattform:${s}`);
+export const plattformDaten = {
+  async istAdmin() {
+    if (DEMO_MODUS) return true;
+    if (!eigeneUid) return false;
+    const s = await getDoc(doc(getFirestore(app()), 'plattformAdmins', eigeneUid)).catch(() => null);
+    return !!s?.exists();
+  },
+  async liste(samm) {
+    if (!PLATTFORM_SAMMLUNGEN.includes(samm)) throw new Error('Unbekannte Sammlung.');
+    if (DEMO_MODUS) return Object.values(plattformDemo(samm).lies());
+    const s = await getDocs(collection(getFirestore(app()), 'plattform', 'daten', samm));
+    return s.docs.map((d) => ({ id: d.id, ...d.data() }));
+  },
+  async lies(samm, id) {
+    if (DEMO_MODUS) return plattformDemo(samm).lies()[id] || null;
+    const s = await getDoc(doc(getFirestore(app()), 'plattform', 'daten', samm, id));
+    return s.exists() ? { id: s.id, ...s.data() } : null;
+  },
+  async put(samm, eintrag) {
+    if (!PLATTFORM_SAMMLUNGEN.includes(samm) || !eintrag?.id) throw new Error('Ungültiger Eintrag.');
+    const sauber = JSON.parse(JSON.stringify(eintrag));
+    if (DEMO_MODUS) { const g = plattformDemo(samm); g.schreib({ ...g.lies(), [eintrag.id]: sauber }); return sauber; }
+    await setDoc(doc(getFirestore(app()), 'plattform', 'daten', samm, eintrag.id), sauber);
+    return sauber;
+  },
+  /** Ein Betrieb meldet sich einmalig an (nur eigener Eintrag, nur Stammdaten). */
+  async betriebMelden({ betriebId, firmenname, email, emailBestaetigt = false, jetzt = new Date().toISOString() }) {
+    const e = { id: betriebId, firmenname: String(firmenname || '').slice(0, 120), email: String(email || '').slice(0, 120).toLowerCase(), tarif: 'solo', status: emailBestaetigt ? 'bestaetigt' : 'registriert', registriertAm: jetzt, zahlung: 'keine', verlauf: [{ am: jetzt, aktion: 'registriert' }] };
+    if (DEMO_MODUS) { const g = plattformDemo('betriebe'); if (!g.lies()[betriebId]) g.schreib({ ...g.lies(), [betriebId]: e }); return e; }
+    const r = doc(getFirestore(app()), 'plattform', 'daten', 'betriebe', betriebId);
+    const s = await getDoc(r).catch(() => null);
+    if (s?.exists()) return s.data();
+    await setDoc(r, e);
+    return e;
   },
 };

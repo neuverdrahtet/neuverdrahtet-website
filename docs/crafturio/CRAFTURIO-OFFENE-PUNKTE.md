@@ -24,6 +24,37 @@
 | 20 | Zähler-Dokumente aufräumen | `bergerKiIntern/kiRate-…` entsteht je Konto und Stunde; braucht eine TTL-Regel in der Firestore-Konsole oder einen Aufräumlauf | offen, extern |
 | 21 | Inhalt älterer Abschläge und Gutschriften serverseitig | Die Regeln prüfen nur das jeweils neu angehängte Element und die Länge der Listen. Änderungen an früheren Einträgen zeigt die Prüfansicht als Abweichung, verhindert sie aber nicht (Regeln kennen keine Schleifen) | bekannt |
 | 22 | Neues Projekt mit Archiv oder Abschlägen (Sicherung, Übernahme) | Beim Anlegen prüft die Regel nur `rechnung`. Die App legt die Einträge für alle Belege an, die Regel erzwingt das aber nicht | bekannt |
-| 23 | Journal im Export und in der Sicherung | Das Journal steht noch nicht in der JSON-Sicherung und nicht im Datenexport für die Betriebsprüfung | offen (Runde 26c/27) |
+| 23 | Journal im Export und in der Sicherung | Seit 26b stehen Festschreibung und Belegjournal in der JSON-Sicherung, das Belegjournal zusätzlich als CSV. Seit 27b gibt es auf der GoBD-Seite einen Datenexport für die Betriebsprüfung (index.xml nach GDPdU plus CSV). Er ist nicht mit Prüfsoftware gegengeprüft | weitgehend erledigt (27b) |
 | 24 | Bestehende Rechnungen im Live-Bestand | Sie haben noch keinen Journal-Eintrag. Ihre Kernfelder sind trotzdem schon gesperrt. Festschreiben unter GoBD → „Festschreibung prüfen“ → „nachträglich festschreiben“, einmal durch das Büro | offen, Bedienung |
-
+| 25 | Belegjournal vor Runde 26b | Ereignisse vor dem Livegang von 26b sind nicht im Journal; nachtragen lässt sich nichts Verlässliches | bekannt |
+| 26 | Belegjournal außerhalb einer Transaktion | Beim normalen Speichern eines Projekts entsteht der Eintrag direkt nach dem Speichern. Fällt die Verbindung genau dazwischen aus, fehlt er. Rechnung erstellen, Storno und Vertragsabrechnung laufen in einer Transaktion | bekannt |
+| 27 | PDF/A-3b der ZUGFeRD-Datei | Die XML-Daten sind mit KoSIT validiert, die PDF/A-3b-Hülle nicht (veraPDF ist nicht eingebunden) | offen |
+| 28 | Leistungsdatum der Abschlagsrechnung | KoSIT-Hinweis BR-DE-TMP-32 (Warnung, keine Ablehnung): Die Abschlagsrechnung hat keinen Leistungszeitraum. Bei Anzahlungen ist die Leistung meist noch nicht erbracht | bekannt |
+| 29 | Tägliche Sicherung einschalten | GCS-Bucket, IAM-Rolle, `BACKUP_EXPORT_AKTIV = "true"`, erster Wiederherstellungstest (Ablauf in `docs/backup-restore.md`) | **blockiert: Google-Cloud-Zugang** |
+| 30 | Passwort der Betriebssicherung | Geht das Passwort verloren, ist die verschlüsselte Sicherung nicht lesbar – so gewollt. Die App weist beim Export darauf hin | bekannt |
+| 31 | Betriebsprüfungs-Export gegenprüfen | Einmal mit IDEA oder durch das Steuerbüro einlesen lassen | offen |
+| 32 | AV-Verträge des Betreibers | Für Firebase, Cloudflare und Anthropic ist im Repo nicht belegt, ob AV-Verträge bzw. DPA angenommen sind. In der App unter Datenschutz → Dienstleister festhalten | offen, Betreiber |
+| 33 | Basiszinssatz ab 2026 | Die feste Tabelle endet mit 01.07.2025. Der Rechtsstand meldet ihn als fällig. Aktuelle Werte der Bundesbank in den Einstellungen nachtragen oder in `forderung.js` ergänzen (nicht aus dem Gedächtnis eingetragen) | offen |
+| 34 | Prüfgeräte-Exporte mit Originaldateien testen | Je eine echte CSV-Exportdatei aus der Software der eingesetzten Prüfgeräte (z. B. Metrel, Gossen Metrawatt, Fluke, Benning) einlesen und die Spaltenerkennung bestätigen oder ergänzen. Keine Herstellerdatei im Repo | offen |
+| 35 | Normbezeichnungen gegenprüfen | Bezeichnungen in der App: DIN VDE 0100-600 (Erstprüfung), DIN VDE 0105-100 (Wiederholungsprüfung Anlagen), DIN EN 50699 / VDE 0702 (Wiederholungsprüfung Geräte), DIN EN 50678 / VDE 0701 (nach Instandsetzung). Gegen die aktuell gültigen Ausgaben durch eine Elektrofachkraft prüfen lassen | offen |
+| 36 | Prüfung elektrischer Anlagen: Messwertimport | Der CSV-Import gilt für ortsveränderliche Geräte. Für Anlagenprotokolle (Stromkreise) gibt es noch keinen Import | offen |
+| 37 | Worker-Deploy für /api/auftrag | Partnerimport aus Screenshot/PDF und „Text mit KI auslesen“ brauchen den neuen Endpunkt im Cloudflare-Worker (berger-ki/worker.js, prompts.js). Ohne Deploy funktionieren Text- und CSV-Import ohne KI | offen |
+| 38 | Partner-Schnittstellen | Direkte Anbindung an Serviceplattformen/Hersteller erst, wenn eine dokumentierte und vertraglich zulässige Schnittstelle vorliegt | offen |
+| 39 | Anlagenakte erweitern | Fehlercodes, Ersatzteile, Betriebsstunden, erforderliche Qualifikationen als eigene Felder je Anlage (bisher im Freitext bzw. am Auftrag) | offen |
+| 40 | Excel (.xlsx) direkt | Partnerimport liest CSV; .xlsx bitte als CSV speichern | offen |
+| 41 | Weitere KI-Funktionen (Runde 32) | KI-Posteingang, KI-Chefbericht, KI-Aufgaben, KI-Tourenplanung, KI-Folgeaufträge als eigene KI-Abläufe: erst nach Abnahme der Prüfliste und mit Protokoll/Freigabe wie in Runde 32 | offen |
+| 42 | Deploy Regeln + Worker (Runde 32) | `kiprotokoll`-Regeln und Sicherheitshinweis im Worker sind erst nach Deploy aktiv | offen |
+| 43 | Historische Preise | Herkunft „vergleichbarer Auftrag“ wird erkannt (Feld `ausAuftrag`), aber noch nicht automatisch vorgeschlagen | offen |
+| 44 | Cockpit: Kosten aus Buchhaltung | Fix-/Personalkosten stammen aus den in der App erfassten Belegen; ein DATEV-/Lexware-Import der Buchhaltung würde das Ergebnis vervollständigen | offen |
+| 45 | Simulator: Annahmen | Anwesenheit 83 % der bezahlten Stunden ist eine Faustregel; besser aus Stundensatz-Rechner übernehmen | offen |
+| 46 | Beweissicherung Fotos | SHA-256 der Originaldatei beim Hochladen speichern (heute nur Name/Liste im Export); Originale liegen im Storage | offen |
+| 47 | Kündigungsakte: Anwalts-Freigabe | Texte zu § 648/§ 648a BGB und § 8 VOB/B sollten von einem Fachanwalt gegengelesen werden | offen |
+| 48 | Beistellung in Bestellvorschlägen | erledigt: Bestellvorschlag aus der Materialliste lässt Beistellungen aus, Materialliste kennzeichnet sie | erledigt |
+| 49 | Plattform: echte Abrechnung | Stripe-Abos/Rechnungsversand bewusst nicht aktiviert – braucht gesonderte Freigabe, Preise, AGB, Widerrufsbelehrung | offen (gesperrt) |
+| 50 | Plattform: Löschung ausführen | Freigegebene Löschung wird vermerkt; das serverseitige Löschen aller Daten (Firestore + Storage) eines Betriebs fehlt noch (Cloud Function/Worker mit Admin-Rechten) | offen |
+| 51 | Plattform: Nutzung zählen | Benutzer/KI-Aufrufe/Speicher je Betrieb werden noch nicht automatisch in `nutzung` geschrieben (Worker kennt KI-Zählung je Konto) | offen |
+| 52 | Plattform: Fehler & Status automatisch | Fehlermeldungen der App und Systemstatus werden noch nicht automatisch gesammelt; heute von Hand | offen |
+| 53 | Plattform-Admin einrichten | Eintrag `plattformAdmins/<uid>` in der Firebase-Konsole anlegen; Firestore-Regeln deployen | offen (Deploy) |
+| 54 | Weitere Zerlegung app.js | 31 Seiten mit geteiltem Zustand und der Projekt-/Kundenkern bleiben in app.js; Zustand in eigenes Modul verlagern | offen |
+| 55 | Barrierefreiheit | Systematische Prüfung (axe) und Korrekturen noch nicht erfolgt | offen |
+| 56 | Firestore-Lesekosten | Listen werden vollständig geladen; Abfragen mit where/limit und Pagination für große Bestände | offen |

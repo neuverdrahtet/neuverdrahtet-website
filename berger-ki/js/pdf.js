@@ -2,7 +2,7 @@
 import { abnahmePunkte } from './zusatzabnahme.js';
 import {
   dauerMinuten, zeitStunden,
-  gruppiere, summen, formatEuro, formatDatum, formatMenge, positionsBetrag,
+  gruppiere, summen, formatEuro, formatDatum, formatMenge, positionsBetrag, kundenName,
   kundenAnschrift, briefAnrede, anzeigeTitel,
   logoHoehe, belegBetraege, zeitBestaetigungGueltig, heuteIso,
   aufmassPositionen, aufmassFormel, aufmassWert, aufmassMenge,
@@ -1743,6 +1743,33 @@ export async function pruefplakettenPdf({ gp, betrieb, start = 1 }) {
     feld++;
   }
   return { blob: doc.output('blob'), dateiname: `Pruefplaketten_${dateiTeil(gp.bereich || 'Geraete').slice(0, 40)}_${gp.datum}.pdf` };
+}
+
+/**
+ * Geräte-Etiketten vor der Prüfung (Runde 30): je Gerät Inventar-Nr. groß und
+ * als QR-Code (nur die Nummer, damit Scanner am Prüfgerät sie lesen), dazu
+ * Bezeichnung und Standort. Ausgemusterte Geräte und Geräte ohne Nummer fehlen.
+ */
+export async function geraeteEtikettenPdf({ gp, betrieb, kunde = null, start = 1 }) {
+  const geraete = (gp.geraete || []).filter((g) => g.urteil !== 'fehlt' && String(g.nr || '').trim());
+  if (!geraete.length) throw new Error('Keine Geräte mit Inventar-Nr. – bitte zuerst Nummern vergeben.');
+  const JsPDF = await jsPdf();
+  const doc = new JsPDF({ unit: 'mm', format: 'a4' });
+  await mitEingebettetenSchriften(doc);
+  let feld = Math.max(0, Math.min(23, start - 1));
+  for (const g of geraete) {
+    if (feld === 24) { doc.addPage(); feld = 0; }
+    const x = (feld % 3) * 70;
+    const y = 0.5 + Math.floor(feld / 3) * 37;
+    doc.setDrawColor(225).setLineWidth(0.1).rect(x + 0.5, y + 0.5, 69, 36);
+    zeichneQr(doc, String(g.nr).trim(), { x: x + 2, y: y + 3, mm: 30, ruhe: 1 });
+    doc.setTextColor(0).setFont('helvetica', 'bold').setFontSize(13).text(doc.splitTextToSize(String(g.nr).trim(), 34)[0], x + 34, y + 11);
+    doc.setFont('helvetica', 'normal').setFontSize(8).text(doc.splitTextToSize(g.bezeichnung || '', 34).slice(0, 2), x + 34, y + 17);
+    doc.setFontSize(7).setTextColor(90).text(doc.splitTextToSize([g.standort, kunde ? kundenName(kunde) : ''].filter(Boolean).join(' · '), 34).slice(0, 2), x + 34, y + 25);
+    doc.setFontSize(6).text(doc.splitTextToSize(betrieb.firmenname || '', 34)[0] || '', x + 34, y + 33);
+    feld++;
+  }
+  return { blob: doc.output('blob'), dateiname: `Geraete-Etiketten_${dateiTeil(gp.bereich || 'Geraete').slice(0, 40)}_${gp.datum}.pdf` };
 }
 
 /** Protokoll nach Vorlage (protokolle.js): Felder, Prüfpunkte, Tabellen, Ergebnis, zwei Unterschriften. */
