@@ -58,6 +58,16 @@ brauchen den KV-Speicher `NUTZUNG`. Den gibt der eingebettete Worker
 Grenzen laufen über Firestore und gelten auch dort.
 Grenzen: Offene Punkte 11 (Export liest der Browser selbst), 18, 19.
 
+## Belegjournal (Runde 26b)
+
+| Maßnahme | Erzwungen | Nachweis |
+|---|---|---|
+| Einträge nur anlegen, mit eigenem Konto und Serverzeit; nur bekannte Ereignisse; keine Zusatzfelder; nie ändern | Regel `match /journal/{jid}` | R122 |
+| Löschen erst nach Ablauf der Aufbewahrungsfrist (11 Jahre), nur Admin | Regel (`request.time > am + 4018 Tage`) | R122 |
+| Eintrag in derselben Transaktion wie die Rechnung | Speicherschicht (`store.transaktion`) | R123, Browser-Test Runde 26b |
+| Keine Kundendaten im Journal (Name, E-Mail) | App (`journal.js`) | `journal.test.mjs` |
+| CSV-Export nur mit Recht für Rechnungsdaten, protokolliert | App (Exportschutz, Runde 25e) | `sitzung.js`-Muster |
+
 ## Festschreibung der Rechnungen (Runde 26a)
 
 | Maßnahme | Erzwungen | Nachweis |

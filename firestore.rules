@@ -800,6 +800,33 @@ service cloud.firestore {
       function festArten() {
         return ['rechnung', 'schlussrechnung', 'sammelrechnung', 'abschlag', 'storno', 'gutschrift'];
       }
+      // Belegjournal (Runde 26b, GoBD): jedes Ereignis an einem Beleg
+      // (erstellt, angenommen, versendet, Teilzahlung, bezahlt, gemahnt,
+      // übergeben; Eingangsrechnungen auch gelöscht). Nur anlegen, mit eigenem Konto und Serverzeit; löschen
+      // erst nach Ablauf der Aufbewahrungsfrist (11 Jahre).
+      function journalEreignisse() {
+        return ['erstellt', 'angenommen', 'versendet', 'teilzahlung', 'bezahlt', 'mahnung', 'export', 'geloescht'];
+      }
+      match /journal/{jid} {
+        allow read: if bergerKiZugriff();
+        allow create: if bergerKiZugriff()
+          && request.resource.data.keys().hasOnly(['id', 'ereignis', 'nummer', 'belegArt', 'projektId', 'kundeId', 'betrag', 'text', 'name', 'uid', 'am'])
+          && request.resource.data.keys().hasAll(['id', 'ereignis', 'nummer', 'belegArt', 'uid', 'am'])
+          && request.resource.data.id == jid
+          && request.resource.data.ereignis in journalEreignisse()
+          && request.resource.data.nummer is string && request.resource.data.nummer.size() > 0 && request.resource.data.nummer.size() <= 60
+          && request.resource.data.belegArt is string && request.resource.data.belegArt.size() <= 30
+          && request.resource.data.get('projektId', '') is string && request.resource.data.get('projektId', '').size() <= 64
+          && request.resource.data.get('kundeId', '') is string && request.resource.data.get('kundeId', '').size() <= 64
+          && (request.resource.data.get('betrag', null) == null || request.resource.data.get('betrag', null) is number)
+          && request.resource.data.get('text', '') is string && request.resource.data.get('text', '').size() <= 200
+          && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 80
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.am == request.time;
+        allow update: if false;
+        allow delete: if bergerKiZugriff() && bkAdmin() && request.time > resource.data.am + duration.value(4018, 'd');
+      }
+
       match /festschreibung/{nr} {
         allow read: if bergerKiZugriff();
         allow create: if bergerKiZugriff()

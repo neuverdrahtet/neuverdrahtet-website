@@ -1,4 +1,4 @@
-# Crafturio – GoBD (Stand Runde 26a)
+# Crafturio – GoBD (Stand Runde 26b)
 
 > Technischer Stand der Software, **keine Steuerberatung** und **keine
 > Zertifizierung**. Ob das Verfahren insgesamt den GoBD genügt, bestätigt nur
@@ -14,6 +14,7 @@
 | Keine Löschung von Belegen | Projekte mit Rechnung, Archiv, Abschlag oder Gutschrift nicht löschbar. Journal nie löschbar | R120, R121 |
 | Kassenbuch unveränderbar | `kasse/{id}`: nur anlegen | bestehende Tests |
 | Zeitpunkt und Urheber | Journal: `am` = Serverzeit, `uid` = angemeldetes Konto | R118 |
+| Protokoll der Belegereignisse | Belegjournal `journal/{id}`: erstellt, angenommen, versendet, Teilzahlung, bezahlt, gemahnt, übergeben, Eingangsrechnung gelöscht. Nur anlegen, löschen erst nach 11 Jahren | R122, R123 |
 
 ## Was nur die App prüft (nicht erzwungen)
 
@@ -43,6 +44,7 @@ zum Zeitpunkt des Nachtragens, nicht den Stand beim Erstellen.
 
 ## Noch offen (Roadmap)
 
-- 26b Prüfung der E-Rechnung (XRechnung/ZUGFeRD).
-- 26c Datenexport für die Betriebsprüfung, Journal in Export und Sicherung.
-- 26d Geldbeträge in Cent.
+- 26c Geldrundung prüfen (Grenzfälle Rabatt, Skonto, Abschlag, Schluss,
+  Teilzahlung).
+- 26d E-Rechnung validieren (KoSIT-Validator).
+- 27b Betriebsexport und -wiederherstellung.

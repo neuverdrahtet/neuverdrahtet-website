@@ -12,6 +12,7 @@ import { ibanGueltig, qrMatrix } from './girocode.js';
 import { schluesselGruppen } from './zweifaktor.js';
 import { ki, kiServerBasis } from './ki.js';
 import { SAMMLUNG as FEST_SAMMLUNG, ART_NAME as FEST_ART, journalPruefen, eintragFuer as festEintrag } from './festschreibung.js';
+import { SAMMLUNG as JOURNAL_SAMMLUNG, EREIGNISSE as JOURNAL_EREIGNISSE, journalZeile, journalCsv } from './journal.js';
 import { aufmassAusAnsage } from './aufmass-sprache.js';
 import { xlsxText, textFuerKi, inEigenePreise, inKatalog } from './preisliste.js';
 import {
@@ -399,7 +400,7 @@ const darf = (recht) => !recht || !eigeneKonten() || !rolle || hatRecht(rolle.ko
 const ROUTE_RECHT = {
   mutterschutz: 'personal', schwerbehinderung: 'personal', elternzeit: 'personal', zeugnis: 'personal', gespraeche: 'personal', efz: 'personal', bewerbungen: 'personal',
   rechnungen: 'rechnungen', mahnlauf: 'rechnungen', kasse: 'rechnungen', zahlungen: 'rechnungen', forderungen: 'rechnungen', bank: 'rechnungen', rechnungspruefung: 'rechnungen', ust: 'rechnungen', zahlungsmoral: 'rechnungen', kreditlimit: 'rechnungen', buergschaften: 'rechnungen',
-  datev: 'export', jahresuebergabe: 'export', gobd: 'export', festschreibung: 'rechnungen',
+  datev: 'export', jahresuebergabe: 'export', gobd: 'export', festschreibung: 'rechnungen', belegjournal: 'rechnungen',
   auswertung: 'auswertungen', liquiditaet: 'auswertungen', bwa: 'auswertungen', produktiv: 'auswertungen', wochenbericht: 'auswertungen', abcanalyse: 'auswertungen', jahresrueckblick: 'auswertungen', fahrzeugkosten: 'auswertungen', vertragsrendite: 'auswertungen',
   bestellungen: 'einkauf', grosshandel: 'einkauf', lieferantenbewertung: 'einkauf', bonus: 'einkauf', retouren: 'einkauf', bausteinpreise: 'einkauf',
   firma: 'einstellungen', felder: 'einstellungen', texte: 'einstellungen', automatik: 'einstellungen', csvimport: 'einstellungen', import: 'einstellungen', kalender: 'einstellungen',
@@ -582,6 +583,7 @@ function route({ scroll = 0 } = {}) {
     mitarbeiter: [renderMitarbeiter, ''],
     gobd: [renderGobd, ''],
     festschreibung: [renderFestschreibung, ''],
+    belegjournal: [renderBelegjournal, ''],
     felder: [renderFelder, ''],
     texte: [renderTexte, ''],
     textbausteine: [renderTextbausteine, ''],
@@ -16940,6 +16942,10 @@ async function renderProfil() {
     const daten = { format: SICHERUNG_FORMAT, app: CONFIG.appName, quelle: werkoraTeam() ? 'werkora' : 'eigen', exportiertAm: new Date().toISOString(), betrieb: await store.getBetrieb() };
     for (const s of UMZUG_SAMMLUNGEN.filter((x) => x !== 'projekte')) daten[s] = await store.list(s).catch(() => []);
     daten.projekte = await Promise.all((await store.list('projekte')).map((p) => store.get('projekte', p.id)));
+    // Nachweise (Runde 26b): Festschreibung und Belegjournal – nur zum Mitnehmen, beim Einspielen
+    // nicht übernommen (die Datenbank legt sie selbst an)
+    daten.festschreibung = await store.list(FEST_SAMMLUNG).catch(() => []);
+    daten.journal = await store.list(JOURNAL_SAMMLUNG).catch(() => []);
     if (werkoraTeam()) {
       // Team aus Werkora mitnehmen, damit eine eigenständige Installation es übernehmen kann
       const [oeff, voll, termine, zeiten] = await Promise.all([werkora.listeOderLeer('mitarbeiterOeffentlich'), werkora.listeOderLeer('mitarbeiter'), werkora.listeOderLeer('termine'), werkora.listeOderLeer('zeiterfassung')]);
@@ -18686,11 +18692,40 @@ async function renderFestschreibung() {
   });
 }
 
+// Belegjournal (Runde 26b): alle Belegereignisse, nur anlegen
+async function renderBelegjournal() {
+  view.innerHTML = `${kopf({ zurueck: '#/gobd' })}<h1 class="h1">Belegjournal</h1><p class="mute">Lade …</p>`;
+  let liste;
+  try { liste = await store.list(JOURNAL_SAMMLUNG); } catch (err) { view.querySelector('.mute').textContent = err.message || String(err); return; }
+  const zeit = (am) => (am && typeof am.toDate === 'function' ? am.toDate().toISOString() : String(am || ''));
+  liste = [...liste].sort((a, b) => zeit(b.am).localeCompare(zeit(a.am)));
+  const zeichne = () => {
+    const q = String(view.querySelector('#bj-suche')?.value || '').trim().toLowerCase();
+    const art = view.querySelector('#bj-art')?.value || '';
+    const treffer = liste.filter((e) => (!art || e.ereignis === art) && (!q || `${e.nummer} ${e.text} ${e.name}`.toLowerCase().includes(q)));
+    view.querySelector('#bj-liste').innerHTML = treffer.slice(0, 300).map((e) => `<a class="zeile" href="#/p/${esc(e.projektId)}"><span class="zeile-main"><span class="zeile-titel">${esc(journalZeile(e))}</span><span class="zeile-sub">${esc(formatDatum(zeit(e.am).slice(0, 10)))} ${esc(zeit(e.am).slice(11, 16))}${e.betrag != null ? ` · ${esc(formatEuro(e.betrag))}` : ''}${e.text ? ` · ${esc(e.text)}` : ''}${e.name ? ` · ${esc(e.name)}` : ''}</span></span></a>`).join('') || '<p class="mute" style="padding:12px">Keine Einträge.</p>';
+    view.querySelector('#bj-zahl').textContent = `${treffer.length} von ${liste.length} Einträgen${treffer.length > 300 ? ' (die neuesten 300 angezeigt)' : ''}`;
+  };
+  view.innerHTML = `${kopf({ zurueck: '#/gobd' })}
+    <h1 class="h1">Belegjournal</h1>
+    <p class="mute">Jedes Ereignis an einem Beleg – erstellt, angenommen, versendet, Teilzahlung, bezahlt, gemahnt, an die Buchhaltung übergeben – steht hier mit Zeit (Server) und Konto. Einträge lassen sich nur anlegen, nicht ändern oder löschen; erst nach Ablauf der Aufbewahrungsfrist (11 Jahre) darf ein Admin sie entfernen.</p>
+    <div class="stack" style="margin-bottom:10px"><input id="bj-suche" type="search" placeholder="Nummer, Text oder Name suchen"><select id="bj-art"><option value="">Alle Ereignisse</option>${Object.entries(JOURNAL_EREIGNISSE).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>
+    <p class="mute klein" id="bj-zahl"></p>
+    <div class="karte" id="bj-liste"></div>
+    <button type="button" class="btn sekundaer block" id="bj-csv" style="margin-top:12px">Belegjournal als CSV</button>
+    <p class="mute klein" style="margin-top:12px">Ereignisse vor Runde 26b sind nicht enthalten. Keine Steuerberatung.</p>`;
+  view.querySelector('#bj-suche').addEventListener('input', zeichne);
+  view.querySelector('#bj-art').addEventListener('change', zeichne);
+  view.querySelector('#bj-csv').addEventListener('click', () => plattform.speichere(new Blob([`\ufeff${journalCsv(liste)}`], { type: 'text/csv;charset=utf-8' }), `Belegjournal_${heuteIso()}.csv`));
+  zeichne();
+}
+
 function renderGobd() {
   const a = { ...GOBD_STANDARD, ...(betrieb.gobd || {}) };
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">GoBD-Verfahrensdokumentation</h1>
     <a class="zeile karte" href="#/festschreibung" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">🔒</span><span class="zeile-main"><span class="zeile-titel">Festschreibung prüfen</span><span class="zeile-sub">Journal aller Rechnungsbelege mit Prüfsumme, Abweichungen, ältere Belege nachtragen</span></span><span class="pfeil">›</span></a>
+    <a class="zeile karte" href="#/belegjournal" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">📒</span><span class="zeile-main"><span class="zeile-titel">Belegjournal</span><span class="zeile-sub">Alle Ereignisse an Belegen mit Zeit und Konto, als CSV</span></span><span class="pfeil">›</span></a>
     <p class="mute">Das Finanzamt verlangt eine Beschreibung, wie Belege entstehen, nummeriert, festgeschrieben und aufbewahrt werden. Den Teil zu dieser Software erzeugen wir automatisch; trage hier deine betrieblichen Angaben ein und gib das PDF deinem Steuerbüro.</p>
     <form id="gf">
       ${GOBD_FELDER.map(([name, label, ph]) => (String(a[name] || '').length > 70 || ['datensicherung', 'zugriff', 'kasse', 'scan'].includes(name)

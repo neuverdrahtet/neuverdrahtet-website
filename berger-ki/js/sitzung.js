@@ -68,7 +68,7 @@ export function protokollFilter(eintraege, { art = '', uid = '' } = {}) {
 const EXPORT_MUSTER = [
   [/^berger-ki-export-/i, 'Gesamtsicherung'],
   [/^Kunden_/, 'Kundenliste'],
-  [/^(Ausgangsrechnungen|Eingangsrechnungen|Einnahmen_Ausgaben|USt-Vorschau)_/, 'Rechnungsdaten'],
+  [/^(Ausgangsrechnungen|Eingangsrechnungen|Einnahmen_Ausgaben|USt-Vorschau|Belegjournal|Festschreibung)_/, 'Rechnungsdaten'],
   [/^(Kassenbuch|Ueberweisungen)_/, 'Zahlungsdaten'],
   [/^(Lohn_|LODAS_|Stundenzettel_|Fehlzeiten_|Praemien_|Verpflegung_|Dienstwagen-)/, 'Lohn- und Personaldaten'],
   [/^(Jahresunterlagen_|Anlagenverzeichnis-)/, 'Jahresunterlagen'],

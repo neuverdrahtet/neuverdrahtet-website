@@ -16,6 +16,12 @@ Website in `berger-ki/js/config.js`.
 `betrieb` in den Link-Dokumenten ist die Firmenanschrift für die
 Kundenseite. Deshalb heißt das Mandantenfeld dort `mandant`.
 
+## Runde 26b
+
+| Pfad | Inhalt | Regeln |
+|---|---|---|
+| `bergerKi/{betrieb}/journal/{id}` | `id, ereignis (erstellt, angenommen, versendet, teilzahlung, bezahlt, mahnung, export, geloescht), nummer, belegArt, projektId, kundeId, betrag, text (≤ 200), name, uid, am (Serverzeit)` | lesen wie Bestand; nur anlegen (eigenes Konto, Serverzeit, bekannte Ereignisse, keine Zusatzfelder); nie ändern; löschen nur Admin nach 11 Jahren |
+
 ## Runde 26a
 
 | Pfad | Inhalt | Regeln |

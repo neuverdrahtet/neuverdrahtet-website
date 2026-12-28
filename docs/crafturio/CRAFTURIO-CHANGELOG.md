@@ -1,5 +1,30 @@
 # Crafturio – Änderungen
 
+## Runde 26b – Belegjournal
+
+- Neues Belegjournal `bergerKi/{betrieb}/journal/{id}` (Modul `journal.js`).
+  Es hält jedes Ereignis an einem Beleg fest, mit Serverzeit und Konto:
+  - Angebote und alle Rechnungsbelege: erstellt, vom Kunden angenommen,
+    versendet, Teilzahlung gebucht, als bezahlt gebucht, gemahnt, an die
+    Buchhaltung (Lexware) übergeben.
+  - Eingangsrechnungen: erfasst, bezahlt, gelöscht.
+- Die Ereignisse leitet die Speicherschicht beim Speichern aus dem Vorher-
+  und Nachher-Stand ab. Keine Stelle der App muss daran denken. In
+  Transaktionen (Rechnung erstellen, Storno, Vertragsabrechnung) steht der
+  Eintrag in derselben Transaktion.
+- Datenbankregeln: Einträge nur anlegen, mit eigenem Konto und Serverzeit,
+  nur bekannte Ereignisse, keine Zusatzfelder; nie ändern. Löschen darf ein
+  Admin erst nach Ablauf der Aufbewahrungsfrist (11 Jahre).
+- Keine Kundendaten im Journal: keine Namen aus Unterschriften, keine
+  E-Mail-Adressen (das Journal ist nicht löschbar).
+- Neue Seite „Belegjournal“ (über die GoBD-Seite): Suche, Filter nach
+  Ereignis, CSV-Export (`Belegjournal_…csv`, zählt als Export von
+  Rechnungsdaten und braucht das Recht dazu).
+- Die JSON-Sicherung enthält jetzt auch Festschreibung und Belegjournal
+  (nur zum Mitnehmen; beim Einspielen werden sie nicht übernommen).
+- Tests: R122, R123, 7 kk-Regeltests, `journal.test.mjs` (10), Browser-Test
+  Runde 26b; SW-Cache kk-v119.
+
 ## Runde 26a – Rechnungen festschreiben
 
 - Neues Festschreibungs-Journal `bergerKi/{betrieb}/festschreibung/{nummer}`

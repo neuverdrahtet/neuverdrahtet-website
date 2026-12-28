@@ -1637,6 +1637,37 @@ await pruefe('R121: Abschläge und Gutschriften wachsen nur, neue mit Journal-Ei
   await assertSucceeds(updateDoc(P, { abschlaege: [{ ...reBeleg('AB-F-0001'), bezahlt: true }] }), 'Abschlag als bezahlt markieren');
 });
 
+const jEintrag = (uid, id, extra = {}) => ({ id, ereignis: 'versendet', nummer: 'RE-J-0001', belegArt: 'rechnung', projektId: 'pj', kundeId: 'k1', betrag: null, text: 'per E-Mail', name: 'Büro', uid, am: serverTimestamp(), ...extra });
+
+await pruefe('R122: Belegjournal: nur anlegen mit eigenem Konto und Serverzeit, nicht ändern, löschen erst nach Frist', async () => {
+  const db = bergerDb('buero-1');
+  const J = (id) => doc(db, 'bergerKi', 'gemeinsam', 'journal', id);
+  await assertSucceeds(setDoc(J('j1'), jEintrag('buero-1', 'j1')), 'Büro legt an');
+  await assertSucceeds(getDoc(J('j1')), 'Büro liest');
+  await assertFails(updateDoc(J('j1'), { text: 'anders' }), 'nicht ändern');
+  await assertFails(setDoc(J('j1'), jEintrag('buero-1', 'j1', { text: 'neu' })), 'nicht überschreiben');
+  await assertFails(deleteDoc(J('j1')), 'Büro löscht nicht');
+  await assertFails(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'journal', 'j1')), 'Admin löscht nicht vor Ablauf der Frist');
+  await assertFails(setDoc(J('j2'), jEintrag('admin-1', 'j2')), 'nicht im Namen anderer');
+  await assertFails(setDoc(J('j2'), jEintrag('buero-1', 'j2', { am: new Date('2026-01-01') })), 'keine selbst gewählte Zeit');
+  await assertFails(setDoc(J('j2'), jEintrag('buero-1', 'j2', { ereignis: 'veraendert' })), 'nur bekannte Ereignisse');
+  await assertFails(setDoc(J('j2'), jEintrag('buero-1', 'j2', { extra: 1 })), 'keine Zusatzfelder');
+  await assertFails(setDoc(J('j2'), jEintrag('buero-1', 'j3')), 'ID passt zum Dokument');
+  await assertFails(setDoc(J('j2'), jEintrag('buero-1', 'j2', { text: 'x'.repeat(201) })), 'Text höchstens 200 Zeichen');
+  await assertSucceeds(setDoc(J('j4'), jEintrag('buero-1', 'j4', { ereignis: 'teilzahlung', betrag: 120.5 })), 'Teilzahlung mit Betrag');
+  await assertFails(getDoc(doc(bergerDb('b-admin'), 'bergerKi', 'gemeinsam', 'journal', 'j1')), 'fremder Betrieb liest nicht');
+  await assertFails(setDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKi', 'gemeinsam', 'journal', 'j5'), jEintrag('mitarbeiter-2', 'j5')), 'Mitarbeiter nicht');
+});
+
+await pruefe('R123: Belegjournal in derselben Transaktion wie die Rechnung', async () => {
+  const db = bergerDb('buero-1');
+  const b = writeBatch(db);
+  b.set(doc(db, 'bergerKi', 'gemeinsam', 'projekte', 'pj9'), { id: 'pj9', titel: 'Küche', rechnung: reBeleg('RE-J-0009') });
+  b.set(doc(db, 'bergerKi', 'gemeinsam', 'festschreibung', 'RE-J-0009'), festEintrag('buero-1', 'RE-J-0009', 'pj9'));
+  b.set(doc(db, 'bergerKi', 'gemeinsam', 'journal', 'j9'), jEintrag('buero-1', 'j9', { ereignis: 'erstellt', nummer: 'RE-J-0009', projektId: 'pj9' }));
+  await assertSucceeds(b.commit(), 'Projekt, Festschreibung und Journal zusammen');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 await testEnv.cleanup();
 process.exit(fehlgeschlagen > 0 ? 1 : 0);
