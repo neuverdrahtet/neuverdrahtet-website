@@ -1,5 +1,17 @@
 # Crafturio – Änderungen
 
+## Runde 25b – Dateiablage je Betrieb
+
+- `storage.rules`: `bergerKi/b-…` nur für Konten dieses Betriebs,
+  `bergerKi/gemeinsam` nie für Konten neuer Betriebe. Prüfung über den
+  Custom Claim `betrieb`.
+- Worker: Endpunkt `/api/konto/betrieb` setzt den Claim aus dem Konto.
+  Push- und Zahlungsaufrufe nutzen den Bestand des Kontos statt immer
+  `gemeinsam`.
+- App: gleicht den Claim nach dem Login ab (nur Konten neuer Betriebe).
+- Tests: S17, S18 (Storage-Emulator), M1–M6 (Worker). Storage-Test zählt
+  jetzt alle 18 Fälle (die Ergebnis-Zeile stand vorher vor S12–S16).
+
 ## Runde 25a – Mandantentrennung serverseitig
 
 - Firestore-Regeln: Jeder Zugriff auf Bestand, Konten, Einladungen, globale

@@ -435,6 +435,8 @@ async function ladeBetrieb() {
   // dessen Bestand; alle anderen wie bisher im gemeinsamen bzw. eigenen.
   await initStore(nutzer.uid, { bestand: rolle?.eigen ? rolle.betrieb : (eigeneKonten() ? eigenerBetrieb(rolle?.betrieb) : null) });
   setzeLinkBetrieb(aktuellerBetrieb());
+  // Dateiablage je Betrieb: storage.rules prüfen den Betrieb im Anmelde-Token
+  if (eigeneKonten() && eigenerBetrieb(rolle?.betrieb)) betriebImToken(rolle.betrieb).catch((e) => console.warn('Betriebszuordnung:', e?.message || e));
   starteOffline();
   pushEmpfang();
   if (mitarbeiterModus) { betrieb = null; return; }
@@ -30251,4 +30253,15 @@ function anleitungVorlageSheet(schluessel) {
     if (!(await bestaetigen(standard ? 'Diese Anleitung ausblenden? Du kannst sie später wieder einblenden.' : 'Diese eigene Anleitung löschen?'))) return;
     fertig(anleitungVorlageZuruecksetzen(betrieb, schluessel, { ausblenden: !!standard }), standard ? 'Ausgeblendet' : 'Gelöscht');
   });
+}
+
+/**
+ * Mandantentrennung (Runde 25b): Für Konten eines neuen Betriebs muss der
+ * Betrieb im Anmelde-Token stehen, sonst lehnt die Dateiablage Fotos und
+ * Dokumente ab. Der Server übernimmt ihn aus dem Konto; danach Token neu.
+ */
+async function betriebImToken(betrieb) {
+  if ((await auth.tokenBetrieb()) === betrieb) return;
+  const r = await ki.betriebAbgleichen();
+  if (r?.geaendert) await auth.tokenBetrieb({ neu: true });
 }

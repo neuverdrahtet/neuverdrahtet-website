@@ -32,6 +32,7 @@
 //   FIREBASE_SERVICE_ACCOUNT_JSON (Secret, optional) Push-Benachrichtigungen: Abos/Schlüssel in Firestore (siehe push.js)
 //   PUSH_SAMMLUNG, PUSH_KONTAKT, KONTEN_SAMMLUNG, LINK_SAMMLUNG, TERMIN_SAMMLUNG, RECHNUNG_SAMMLUNG (optional, siehe README)
 
+import { betriebAbgleichen } from './mandant.js';
 import {
   auftragstext, fragenSystem, normalisiereFragen, katalogText, kalkulationsSystem, normalisierePositionen,
   berichtSystem, berichtText, normalisiereBericht,
@@ -104,7 +105,7 @@ export async function pruefeIdToken(idToken, projectId, { fetchFn = fetch, jetzt
   if (!payload.sub) throw fehler('Token ohne Benutzer.');
   if (typeof payload.exp !== 'number' || payload.exp + 60 < now) throw fehler('Sitzung abgelaufen - bitte neu laden.');
   if (typeof payload.iat !== 'number' || payload.iat - 60 > now) throw fehler('Token noch nicht gültig.');
-  return { uid: payload.sub, email: payload.email || '' };
+  return { uid: payload.sub, email: payload.email || '', betrieb: typeof payload.betrieb === 'string' ? payload.betrieb : null };
 }
 
 // ---------------------------------------------------------------------------
@@ -749,7 +750,7 @@ async function leseJson(request, max = 8192) {
   try { return JSON.parse((await request.text()).slice(0, max) || '{}'); } catch { return {}; }
 }
 
-export async function handle(request, env, { fetchFn = fetch, pruefeZugang = null, praefix = '', pushKonto = null } = {}) {
+export async function handle(request, env, { fetchFn = fetch, pruefeZugang = null, praefix = '', pushKonto = null, kontoLeser = null } = {}) {
   const url = new URL(request.url);
   // Eingebettet in einen anderen Worker (z. B. unter /berger-ki): Präfix abschneiden
   const pfad = praefix && url.pathname.startsWith(praefix) ? url.pathname.slice(praefix.length) : url.pathname;
@@ -800,6 +801,20 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       const status = err.status || 500;
       if (status >= 500) console.error(err);
       return json(status, { error: status >= 500 ? 'Benachrichtigung fehlgeschlagen.' : err.message }, headers);
+    }
+  }
+
+  // Betrieb des Kontos als Claim ins Token (Storage-Trennung, siehe mandant.js)
+  if (pfad === '/api/konto/betrieb' && request.method === 'POST') {
+    try {
+      if (!kontoLeser) return json(501, { error: 'Betriebszuordnung ist nicht eingerichtet.' }, headers);
+      const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+      const nutzer = await pruefeIdToken(token, env.FIREBASE_PROJECT_ID, { fetchFn });
+      return json(200, await betriebAbgleichen(env, nutzer, { leseKonto: kontoLeser, fetchFn }), headers);
+    } catch (err) {
+      const status = err.status || 500;
+      if (status >= 500) console.error(err);
+      return json(status, { error: status >= 500 ? 'Betriebszuordnung fehlgeschlagen.' : err.message }, headers);
     }
   }
 

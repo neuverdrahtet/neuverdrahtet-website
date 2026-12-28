@@ -27,5 +27,6 @@ weiterlesen.
 | Bestandsaufnahme | erledigt | `CRAFTURIO-AUDIT.md` |
 | Roadmap | erledigt | `CRAFTURIO-ROADMAP.md` |
 | 25a Mandantentrennung serverseitig | erledigt, Emulator-Tests grün | `CRAFTURIO-SICHERHEIT.md`, R104–R108 |
-| 25b Storage je Betrieb | nächster Schritt | |
+| 25b Storage je Betrieb | erledigt, Emulator- und Worker-Tests grün | S17/S18, M1–M6 |
+| 25c Rollen und Rechte | nächster Schritt | |
 | alle weiteren | offen | Reihenfolge laut Roadmap |
