@@ -776,12 +776,100 @@ service cloud.firestore {
       allow update: if bergerKiZugriff() && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['kiGrenze']) || bkAdmin());
 
       match /{sammlung}/{id} {
-        allow read, delete: if bergerKiZugriff()
+        allow read: if bergerKiZugriff()
           && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben', 'unterweisungen', 'quittungen', 'bausteine'];
+        // projekte: eigene Regeln unten (Festschreibung der Rechnungen)
+        allow delete: if bergerKiZugriff()
+          && sammlung in ['kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben', 'unterweisungen', 'quittungen', 'bausteine'];
         allow create, update: if bergerKiZugriff()
           && (sammlung != 'mitarbeiter' || !request.resource.data.keys().hasAny(personalFelder()))
-          && sammlung in ['projekte', 'kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben', 'unterweisungen', 'quittungen', 'bausteine']
+          && sammlung in ['kunden', 'preise', 'akte', 'vorlagen', 'freigaben', 'vertraege', 'mitarbeiter', 'termine', 'zeiten', 'lieferanten', 'katalog', 'baustellen', 'meldungen', 'belege', 'anfragen', 'inventar', 'chat', 'fahrten', 'urlaubsantraege', 'urlaubskonten', 'subunternehmer', 'bestellungen', 'aufgaben', 'unterweisungen', 'quittungen', 'bausteine']
           && request.resource.data.id == id;
+      }
+
+      // Festschreibung (Runde 26a, GoBD): Journal aller Rechnungsbelege.
+      // Ein Eintrag je Belegnummer (ID = Nummer, "/" als "_"), mit Inhalt und
+      // SHA-256-Prüfsumme. Nur anlegen – ändern und löschen kann niemand.
+      function festPfad(nr) {
+        return /databases/$(database)/documents/bergerKi/$(uid)/festschreibung/$(nr.replace('/', '_'));
+      }
+      // Neue Belegnummer im Projekt: Journal-Eintrag in derselben Transaktion, zu diesem Projekt
+      function festNeu(nr, pid) {
+        return nr is string && nr.size() > 0 && existsAfter(festPfad(nr)) && getAfter(festPfad(nr)).data.projektId == pid;
+      }
+      function festArten() {
+        return ['rechnung', 'schlussrechnung', 'sammelrechnung', 'abschlag', 'storno', 'gutschrift'];
+      }
+      match /festschreibung/{nr} {
+        allow read: if bergerKiZugriff();
+        allow create: if bergerKiZugriff()
+          && request.resource.data.keys().hasOnly(['id', 'nummer', 'art', 'projektId', 'kundeId', 'datum', 'inhalt', 'pruefsumme', 'nachgetragen', 'version', 'uid', 'am'])
+          && request.resource.data.keys().hasAll(['id', 'nummer', 'art', 'projektId', 'inhalt', 'pruefsumme', 'uid', 'am'])
+          && request.resource.data.id == nr
+          && request.resource.data.nummer is string && request.resource.data.nummer.replace('/', '_') == nr
+          && request.resource.data.art in festArten()
+          && request.resource.data.projektId is string && request.resource.data.projektId.size() > 0 && request.resource.data.projektId.size() <= 64
+          && request.resource.data.get('kundeId', '') is string && request.resource.data.get('kundeId', '').size() <= 64
+          && request.resource.data.get('datum', '') is string && request.resource.data.get('datum', '').size() <= 40
+          && request.resource.data.inhalt is string && request.resource.data.inhalt.size() <= 400000
+          && request.resource.data.pruefsumme is string && request.resource.data.pruefsumme.matches('[0-9a-f]{64}')
+          && request.resource.data.get('nachgetragen', false) is bool
+          && request.resource.data.get('version', 1) is int
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.am == request.time;
+      }
+
+      // Projekte: Rechnungen sind festgeschrieben. Eine neue Rechnungs-
+      // nummer braucht ihren Journal-Eintrag; die Kernfelder der laufenden
+      // Rechnung bleiben unverändert; ersetzen nur per Storno (Archiv mit der
+      // alten Rechnung und einer festgeschriebenen Stornorechnung).
+      // Archiv, Abschläge und Gutschriften wachsen nur.
+      match /projekte/{id} {
+        function kern() {
+          return ['nummer', 'datum', 'leistungVon', 'leistungBis', 'positionen', 'steuersatz', 'kleinunternehmer', 'steuerart', 'abschlaege', 'betreff'];
+        }
+        function nrVon(r) {
+          return r is map ? r.get('nummer', '') : '';
+        }
+        function liste(d, feld) {
+          return d.get(feld, []) is list ? d.get(feld, []) : [];
+        }
+        // neues letztes Element einer gewachsenen Liste ist festgeschrieben
+        function neuFest(alt, neu, feld) {
+          return liste(neu, feld).size() <= liste(alt, feld).size()
+            || festNeu(nrVon(liste(neu, feld)[liste(neu, feld).size() - 1]), id);
+        }
+        function rechnungOk(alt, neu) {
+          let a = nrVon(alt.get('rechnung', null));
+          let n = nrVon(neu.get('rechnung', null));
+          let archivAlt = liste(alt, 'archiv');
+          let archivNeu = liste(neu, 'archiv');
+          return archivNeu.size() >= archivAlt.size()
+            && liste(neu, 'abschlaege').size() >= liste(alt, 'abschlaege').size()
+            && liste(neu, 'gutschriften').size() >= liste(alt, 'gutschriften').size()
+            && neuFest(alt, neu, 'abschlaege')
+            && neuFest(alt, neu, 'gutschriften')
+            && (a == ''
+              ? (n == '' || festNeu(n, id))
+              : (a == n
+                ? !neu.rechnung.diff(alt.rechnung).affectedKeys().hasAny(kern())
+                : (archivNeu.size() > archivAlt.size()
+                  && archivNeu[archivNeu.size() - 1].rechnung.nummer == a
+                  && !archivNeu[archivNeu.size() - 1].rechnung.diff(alt.rechnung).affectedKeys().hasAny(kern())
+                  && festNeu(nrVon(archivNeu[archivNeu.size() - 1].get('storno', null)), id)
+                  && (n == '' || festNeu(n, id)))));
+        }
+        function ohneBelege(d) {
+          return nrVon(d.get('rechnung', null)) == '' && liste(d, 'archiv').size() == 0
+            && liste(d, 'abschlaege').size() == 0 && liste(d, 'gutschriften').size() == 0;
+        }
+        allow create: if bergerKiZugriff()
+          && request.resource.data.id == id
+          && (nrVon(request.resource.data.get('rechnung', null)) == '' || festNeu(nrVon(request.resource.data.rechnung), id));
+        allow update: if bergerKiZugriff()
+          && request.resource.data.id == id
+          && rechnungOk(resource.data, request.resource.data);
+        allow delete: if bergerKiZugriff() && ohneBelege(resource.data);
       }
 
       // Personalakte (Runde 25c): nur Konten mit dem Recht "personal".

@@ -9,6 +9,7 @@ import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from '../v
 import { app } from './auth.js';
 import { personalTeilen, personalZusammen } from './rollen.js';
 import { geraetKurz, PROTOKOLL_ARTEN } from './sitzung.js';
+import { festschreibungen, SAMMLUNG as FEST } from './festschreibung.js';
 import { schreibeMitFrist, leseMitFrist, online, mitFrist, AUSSTEHEND, OHNE_NETZ } from './offline.js';
 
 // akte: Fotos, Dokumente und Notizen zu Kunden und Projekten (nur die
@@ -67,9 +68,11 @@ function demoStore(uid) {
     },
     async transaktion(lesen, fn) {
       const docs = lesen.map(([samm, id]) => (lies(samm) || {})[id] || null);
-      const { betrieb, schreiben = [], wert } = fn(lies('betrieb') || {}, docs);
+      const { betrieb, schreiben = [], wert } = await fn(lies('betrieb') || {}, docs);
+      // Journal nur anlegen, nie überschreiben (wie die Regeln)
+      for (const [samm, obj] of schreiben) if (samm === FEST && (lies(FEST) || {})[obj.id]) throw new Error(`Beleg ${obj.nummer} ist schon festgeschrieben.`);
       if (betrieb) schreib('betrieb', { ...(lies('betrieb') || {}), ...betrieb });
-      for (const [samm, obj] of schreiben) { const alle = lies(samm) || {}; alle[obj.id] = obj; schreib(samm, alle); }
+      for (const [samm, obj] of schreiben) { const alle = lies(samm) || {}; alle[obj.id] = samm === FEST ? { ...obj, uid: eigeneUid || 'demo', am: new Date().toISOString() } : obj; schreib(samm, alle); }
       return wert;
     },
     async loescheAlles() { ['betrieb', ...SAMMLUNGEN, ...TEAM_SAMMLUNGEN].forEach((n) => localStorage.removeItem(key(n))); },
@@ -175,9 +178,10 @@ async function firestoreStore(uid) {
         const b = await tx.get(betriebRef);
         const docs = [];
         for (const [samm, id] of lesen) { const d = await tx.get(doc(betriebRef, samm, id)); docs.push(d.exists() ? d.data() : null); }
-        const { betrieb, schreiben = [], wert } = fn(b.exists() ? b.data() : {}, docs);
+        const { betrieb, schreiben = [], wert } = await fn(b.exists() ? b.data() : {}, docs);
         if (betrieb) tx.set(betriebRef, sauber(betrieb), { merge: true });
-        for (const [samm, obj] of schreiben) tx.set(doc(betriebRef, samm, obj.id), sauber(obj));
+        // Journal (Festschreibung): Konto und Zeit setzt der Server (Regel prüft beides)
+        for (const [samm, obj] of schreiben) tx.set(doc(betriebRef, samm, obj.id), samm === FEST ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj));
         return wert;
       });
     },
@@ -265,7 +269,9 @@ export async function uebernimmPersoenlicheDaten(zusammenfuehren) {
     const vorhanden = new Set((await impl.list(samm)).map((o) => o.id));
     for (const obj of await persoenlich.list(samm)) {
       if (!obj?.id || vorhanden.has(obj.id)) continue;
-      await (samm === 'mitarbeiter' ? mitarbeiterStore.put(obj) : impl.put(samm, obj));
+      // Projekte mit Rechnung über eine Transaktion: deren Belege kommen ins Festschreibungs-Journal des Ziels
+      if (samm === 'projekte') await store.transaktion([[samm, obj.id]], () => ({ schreiben: [[samm, obj]] }));
+      else await (samm === 'mitarbeiter' ? mitarbeiterStore.put(obj) : impl.put(samm, obj));
       anzahl += 1;
     }
   }
@@ -347,7 +353,26 @@ export const store = {
   abfrage: (s, feld, op, wert) => impl.abfrage(s, feld, op, wert),
   /** Live-Änderungen; liefert eine Funktion zum Beenden. */
   beobachte: (s, fn) => (impl.beobachte ? impl.beobachte(s, fn) : () => {}),
-  transaktion: (lesen, fn) => impl.transaktion(lesen, fn),
+  /**
+   * Atomar lesen und schreiben. Bekommt ein Projekt dabei eine neue
+   * Rechnungsnummer (Rechnung, Abschlag, Storno, Gutschrift …), kommt der
+   * Eintrag ins Festschreibungs-Journal in dieselbe Transaktion (Runde 26a).
+   */
+  transaktion: (lesen, fn) => impl.transaktion(lesen, async (b, docs) => {
+    const r = await fn(b, docs);
+    if (!r?.schreiben?.length) return r;
+    const vorher = new Map(lesen.map(([samm, id], i) => [`${samm}/${id}`, docs[i]]));
+    const journal = await festschreibungen(r.schreiben, (id) => vorher.get(`projekte/${id}`) || null);
+    return journal.length ? { ...r, schreiben: [...r.schreiben, ...journal.map((e) => [FEST, e])] } : r;
+  }),
+  /** Journal-Einträge nachtragen (Belege von vor Runde 26a); vorhandene bleiben unberührt. */
+  async festschreibenNach(eintraege = []) {
+    let n = 0;
+    for (const e of eintraege) {
+      await impl.transaktion([[FEST, e.id]], (_b, [da]) => (da ? { wert: 0 } : { schreiben: [[FEST, e]], wert: 1 })).then((x) => { n += x || 0; });
+    }
+    return n;
+  },
   loescheAlles: () => impl.loescheAlles(),
   /** Ob alle Änderungen beim Server sind (Demo: immer). */
   allesUebertragen: (ms) => (impl?.allesUebertragen ? impl.allesUebertragen(ms) : Promise.resolve(true)),

@@ -58,6 +58,18 @@ brauchen den KV-Speicher `NUTZUNG`. Den gibt der eingebettete Worker
 Grenzen laufen über Firestore und gelten auch dort.
 Grenzen: Offene Punkte 11 (Export liest der Browser selbst), 18, 19.
 
+## Festschreibung der Rechnungen (Runde 26a)
+
+| Maßnahme | Erzwungen | Nachweis |
+|---|---|---|
+| Journal-Einträge nur anlegen, mit eigenem Konto und Serverzeit; nie ändern oder löschen | Regel `match /festschreibung/{nr}` | R118 |
+| Neue Rechnungsnummer im Projekt (`rechnung`, neuer Abschlag, neue Gutschrift, Storno) nur mit Journal-Eintrag zu diesem Projekt in derselben Transaktion | Regel `rechnungOk()` mit `existsAfter`/`getAfter` | R119, R121 |
+| Kernfelder der laufenden Rechnung gesperrt; ersetzen nur per Storno mit unveränderter Rechnung im Archiv | Regel `rechnungOk()` | R120 |
+| Archiv, Abschläge, Gutschriften wachsen nur; Projekt mit Belegen nicht löschbar | Regeln | R120, R121 |
+| Abweichung Beleg ↔ Journal sichtbar | App: Seite „Festschreibung prüfen“ | `festschreibung.test.mjs`, Browser-Test Runde 26 |
+
+Grenzen: Siehe `CRAFTURIO-GOBD.md` und Offene Punkte 21–24.
+
 ## Rollen und Personalakte (Runde 25c)
 
 Details in `CRAFTURIO-ROLLEN.md`. Serverseitig: `bkRecht('personal')` für
