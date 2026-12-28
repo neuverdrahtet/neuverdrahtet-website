@@ -189,6 +189,14 @@ import { MIET_VORSCHLAEGE, mietgeraetAusEingabe, mietKosten, mietErinnerungen, m
 import { tankCsvLesen, tankbuchungenUebernehmen, tankSumme, tankPlausibel } from './tankkarte.js';
 import { WK_ARTEN, werkzeugKostenEintrag, werkzeugKostenBuchen, werkzeugBilanz, reparierenOderErsetzen, werkzeugRangliste } from './werkzeugkosten.js';
 import { VP_HINWEIS, vpEinstellungen, verpflegungMonat, dreiMonatsGrenze, vpEingabeSetzen, verpflegungCsv } from './verpflegung.js';
+import { FORDERUNG_HINWEIS, VERZUG_ARTEN, forderungsaufstellung, mahnantragDaten, forderungPdfAbschnitte } from './forderung.js';
+import { vertretungen, kundenInfo } from './umplanung.js';
+import { FS_HINWEIS, fsEinstellungen, fsKontrolle, fsStand, fsUebersicht, fsUebernehmen, fsBestaetigen, fsKontrolleSpeichern, fsPflichtig } from './fuehrerschein.js';
+import { DUB_SAMMLUNGEN, dublettenFinden, kundenZusammenfuehren, verweisUmhaengen, verweiseZaehlen } from './dubletten.js';
+import { GEWERKE, VORLEISTUNG_VORSCHLAEGE, gewerkAusEingabe, gewerkStatus, gewerkeSpeichern, gewerkeLoeschen, gewerkErledigt, gewerkeUebersicht, gewerkMail, behinderungVorgabe } from './gewerke.js';
+import { VB_HINWEIS, verbrauchCsvLesen, verbrauchAnalyse, verbrauchVorschlaege, analyseSpeichern } from './verbrauch.js';
+import { KLEIN_HINWEIS, kleinmaterialCheck } from './kleinmaterial.js';
+import { P14A_HINWEIS, P14A_ARTEN, P14A_MODULE, P14A_CHECKS, p14aVorschlag, p14aRelevant, p14aAusEingabe, p14aStand, p14aKundenblatt } from './paragraf14a.js';
 import { BAUSTEIN_ORTE, PLATZHALTER as TB_PLATZHALTER, textbaustein, mitTextbaustein, ohneTextbaustein, bausteineFuer, mitPlatzhaltern, textEinfuegen } from './textbausteine.js';
 import { geocode, geoGemerkt, vergiss as geoVergiss } from './geo.js';
 import { ortPruefung, ortKurz, ORTUNG_RADIUS } from './ortung.js';
@@ -604,6 +612,14 @@ function route({ scroll = 0 } = {}) {
     tankkarte: [renderTankkarte, ''],
     werkzeugkosten: [renderWerkzeugkosten, ''],
     verpflegung: [renderVerpflegung, ''],
+    forderungen: [renderForderungen, ''],
+    umplanung: [renderUmplanung, ''],
+    fuehrerschein: [renderFuehrerschein, ''],
+    dubletten: [renderDubletten, ''],
+    gewerke: [renderGewerke, ''],
+    verbrauch: [renderVerbrauch, ''],
+    kleinmaterial: [renderKleinmaterial, ''],
+    paragraf14a: [renderParagraf14a, ''],
     ids: [renderIdsRueckweg, ''],
   };
   let render;
@@ -1075,6 +1091,8 @@ function menue() {
       !mitarbeiterModus && { route: 'cockpit', icon: '🎛', titel: 'Auftrags-Cockpit', kurz: 'Cockpit', sub: 'Laufende Aufträge Soll/Ist: Stunden, Material, Fremdleistung – mit Hochrechnung aufs Ergebnis und Ampel' },
       { route: 'kundendienst', icon: '🚨', titel: 'Kundendienst & Störungen', kurz: 'Kundendienst', sub: 'Störung aufnehmen, Einsatz planen, Bericht mit Unterschrift, Rechnung vor Ort' },
       !mitarbeiterModus && { route: 'nichtangetroffen', icon: '🚪', titel: 'Kunde nicht angetroffen', kurz: 'Nicht angetroffen', sub: 'Meldungen der Monteure mit Uhrzeit und Foto: Ausfallrechnung aus dem Preisblatt oder Mail für einen neuen Termin' },
+      !mitarbeiterModus && { route: 'gewerke', icon: '🤝', titel: 'Abstimmung mit anderen Gewerken', kurz: 'Gewerke', sub: 'Wer ist wann auf der Baustelle, Vorleistungen, Erinnerung oder Behinderungsanzeige' },
+      !mitarbeiterModus && { route: 'umplanung', icon: '🔄', titel: 'Umplanen bei Ausfall', kurz: 'Umplanen', sub: 'Krank oder kurzfristig weg: Vertretung nach freier Zeit und Qualifikation, Kunde informieren' },
       !mitarbeiterModus && { route: 'aushang', icon: '⚡', titel: 'Aushang „Strom wird abgeschaltet“', kurz: 'Abschalt-Aushang', sub: 'Aushang fürs Treppenhaus mit Datum, Uhrzeit, Bereichen und Hinweisen – mehrsprachig, mit Mail an die Hausverwaltung' },
       { route: 'plantafel', icon: '🗓', titel: 'Plantafel', sub: 'Wer ist wann wo – Woche je Mitarbeiter, Termine verschieben' },
       !mitarbeiterModus && { route: 'aufgaben', icon: '✅', titel: 'Aufgaben & Wiedervorlagen', kurz: 'Aufgaben', sub: 'To-dos mit Fälligkeit, Zuständigem und Bezug zu Kunde oder Projekt' },
@@ -1094,6 +1112,8 @@ function menue() {
     { id: 'kunden', icon: '👥', titel: 'Kunden & Post', eintraege: [
       { route: 'kunden', icon: '👤', titel: 'Kunden', sub: 'Kundenakte mit Projekten, Belegen, Fotos und Dokumenten' },
       { route: 'hausakten', icon: '🏠', titel: 'Hausakten', sub: 'Alles je Adresse: Aufträge, Anlagen, Prüfprotokolle, Fotos, Pläne – auch nach Eigentümerwechsel' },
+      !mitarbeiterModus && { route: 'dubletten', icon: '👥', titel: 'Doppelte Kunden', kurz: 'Dubletten', sub: 'Gleiche Kunden finden und zusammenführen – Aufträge, Rechnungen, Anlagen ziehen mit um' },
+      !mitarbeiterModus && { route: 'verbrauch', icon: '📈', titel: 'Verbrauchsanalyse', kurz: 'Verbrauch', sub: 'Zähler-CSV: Grundlast, Spitzen, Tagesprofil → Vorschläge fürs Angebot' },
       { route: 'anlagen', icon: '🔌', titel: 'Anlagen', sub: 'Zählerschrank, Wallbox, PV, Wärmepumpe … je Kunde mit Prüf- und Wartungsfristen' },
       { route: 'schluessel', icon: '🔑', titel: 'Schlüssel', sub: 'Kundenschlüssel und Transponder: wer hat welchen seit wann, Ausgabe mit Unterschrift' },
       mail.verfuegbar && { route: 'postfach', icon: '📥', titel: 'Postfach', sub: 'Gmail: Anfragen lesen, beantworten, Kunden und Projekten zuordnen' },
@@ -1110,6 +1130,7 @@ function menue() {
       { route: 'rechnungen', icon: '📤', titel: 'Rechnungen', sub: 'Alle Rechnungen und Abschläge: offen, überfällig, bezahlt – mit Summen und CSV', zaehler: 'rechnungen' },
       !mitarbeiterModus && { route: 'freigaben', icon: '👀', titel: 'Vier-Augen-Freigabe', kurz: 'Freigaben', sub: 'Große oder knappe Angebote gibt der Chef frei, bevor sie rausgehen' },
       { route: 'mahnlauf', icon: '⚠️', titel: 'Mahnlauf', sub: 'Fällige Zahlungserinnerungen und Mahnungen prüfen und senden' },
+      !mitarbeiterModus && { route: 'forderungen', icon: '⚖️', titel: 'Verzugszinsen & Mahnbescheid', kurz: 'Verzugszinsen', sub: 'Tagesgenaue Zinsen, 40-€-Pauschale, Forderungsaufstellung, Angaben für den Online-Mahnantrag' },
       { route: 'gutscheine', icon: '🎁', titel: 'Gutscheine', sub: 'Wertgutscheine mit Code als PDF, Einlösung auf Rechnungen, Restwert' },
       { route: 'vorlagen', icon: '★', titel: 'Angebotsvorlagen', kurz: 'Vorlagen', sub: 'Häufige Aufträge in Sekunden als Angebot' },
       { route: 'textbausteine', icon: '🧩', titel: 'Textbausteine', sub: 'Langtexte für Positionen und den Text vor den Positionen – mit einem Tipp einfügen' },
@@ -1119,12 +1140,14 @@ function menue() {
     { id: 'planung', icon: '📐', titel: 'Elektroplanung', eintraege: [
       { route: 'elektroplanung', icon: '📐', titel: 'Planung zum Projekt', kurz: 'Planer', sub: 'Leitungsbedarf, Verteiler, Beleuchtung, Wärmepumpe, KNX, Erdung, Begehung … für ein Projekt' },
       { route: 'pv', icon: '☀️', titel: 'PV- und Speicher-Rechner', kurz: 'PV & Speicher', sub: 'Ertrag, Eigenverbrauch, Autarkie und Amortisation – als Seite im Angebot' },
+      !mitarbeiterModus && { route: 'paragraf14a', icon: '🎚', titel: 'Steuerbare Geräte (§ 14a EnWG)', kurz: '§ 14a', sub: 'Wallbox, Wärmepumpe, Klima, Speicher: Checkliste und Kunden-Infoblatt zu den Modulen' },
       { route: 'leitungsbedarf', icon: '🧵', titel: 'Leitungsbedarf nach Aufmaß', kurz: 'Leitungsbedarf', sub: 'Räume, Verbraucher, Zählerschrank, Verteiler, Wallbox → Meter je Leitung, Querschnitte, Stromkreise' },
       { route: 'spannungsfall', icon: '⚡', titel: 'Spannungsfall-Rechner', kurz: 'Spannungsfall', sub: 'Querschnitt aus Länge, Strom bzw. Leistung und zulässigem Spannungsfall' },
     ] },
     { id: 'material', icon: '📦', titel: 'Material & Leistungen', eintraege: [
       { route: 'artikel', icon: '🔩', titel: 'Material & Leistungen', kurz: 'Artikel & Leistungen', sub: 'Eigener Artikelstamm: Einkauf, Aufschlag, Verkaufspreis, Leistungen mit Zeit' },
       { route: 'bausteine', icon: '🧱', titel: 'Leistungsbausteine', kurz: 'Bausteine', sub: 'z. B. Steckdose komplett: Material + Arbeitszeit mit einem Tipp ins Angebot' },
+      !mitarbeiterModus && { route: 'kleinmaterial', icon: '🔩', titel: 'Kleinmaterial-Check', kurz: 'Kleinmaterial', sub: 'Kalkulierter Zuschlag gegen tatsächlichen Verbrauch je Arbeitsstunde' },
       { route: 'grosshandel', icon: '🏬', titel: 'Großhandel (Datanorm, IDS)', kurz: 'Großhandel', sub: 'Artikel und Einkaufspreise, Bestellung im Shop per IDS-Connect' },
       { route: 'inventar', icon: '📦', titel: 'Lager, Werkzeug & Fahrzeuge', kurz: 'Lager & Fahrzeuge', sub: 'Bestand, Entnahmen fürs Projekt, wer hat welches Gerät, Prüfungen, HU' },
       { route: 'inventur', icon: '📋', titel: 'Inventur zum Stichtag', kurz: 'Inventur', sub: 'Lager und Fahrzeuge zählen (auch in der Mitarbeiter-App), Differenzen buchen, Inventurliste mit Wert' },
@@ -1163,6 +1186,7 @@ function menue() {
       { route: 'fahrtenbuch', icon: '🚗', titel: 'Fahrtenbuch', sub: 'Fahrten je Fahrzeug fürs Finanzamt: km, Ziel, Zweck, Prüfung auf Lücken, PDF' },
       !mitarbeiterModus && { route: 'fahrzeugkosten', icon: '🚐', titel: 'Fahrzeugkosten je km', kurz: 'Fahrzeugkosten', sub: 'Belege je Fahrzeug durch Fahrtenbuch-km, Fahrzeuge vergleichen, km-Satz in den Bausteinrechner' },
       !mitarbeiterModus && { route: 'tankkarte', icon: '⛽', titel: 'Tank- und Ladekarten-Import', kurz: 'Tankkarte', sub: 'CSV der Tankkarte einlesen, Fahrzeug über das Kennzeichen, Abgleich mit dem Fahrtenbuch, fließt in die Kosten je km' },
+      !mitarbeiterModus && { route: 'fuehrerschein', icon: '🪪', titel: 'Führerscheinkontrolle', kurz: 'Führerschein', sub: 'Halbjährliche Kontrolle der Fahrer, Foto aus der Mitarbeiter-App, Erinnerung' },
     ] },
     { id: 'finanzen', icon: '💶', titel: 'Finanzen', eintraege: [
       !mitarbeiterModus && { route: 'routinen', icon: '✅', titel: 'Büro-Routinen', sub: 'Checklisten für Monats-, Quartals- und Jahresabschluss – mit automatischer Prüfung und Erinnerung' },
@@ -1722,6 +1746,15 @@ async function renderProjekte(modus = startModus) {
           if (ernst.length) spaeteAufgaben.push({ art: 'zeitencheck', projekt: { id: '' }, titel: `Zeiten-Check: ${ernst.length} Fehler in den Stempelzeiten`, sub: [zc.jeArt.ueberschneidung ? `${zc.jeArt.ueberschneidung} Überschneidung${zc.jeArt.ueberschneidung === 1 ? '' : 'en'}` : '', zc.jeArt.ausstempeln ? `${zc.jeArt.ausstempeln}× Ausstempeln vergessen` : ''].filter(Boolean).join(', '), kopf: 'Team', href: '#/zeitencheck' });
         }
       } catch { /* ohne Runde-20-Hinweise */ }
+      // Runde 21: Vorleistungen anderer Gewerke überfällig, Führerscheinkontrolle
+      try {
+        const h = heuteIso();
+        const gu = gewerkeUebersicht(projekte, h);
+        for (const z of gu.ueberfaellig.slice(0, 3)) spaeteAufgaben.push({ art: 'gewerk', projekt: z.p, titel: `Vorleistung überfällig: ${z.g.gewerk}`, sub: `${anzeigeTitel(z.p)} · ${z.g.vorleistung || ''} seit ${formatDatum(z.g.faelligAm)}`, kopf: 'Arbeit', href: '#/gewerke', warn: true });
+        const fu = fsUebersicht(await alleMitarbeiterR16(), (await store.list('inventar').catch(() => [])).filter((x) => x.art === 'fahrzeug' && !x._geloescht && !x.ausgemustert), { heute: h, einst: fsEinstellungen(betrieb) });
+        if (fu.eingereicht.length) spaeteAufgaben.push({ art: 'fuehrerschein', projekt: { id: '' }, titel: `Führerschein-Fotos prüfen (${fu.eingereicht.length})`, sub: fu.eingereicht.map((z) => z.m.name).join(', '), kopf: 'Team', href: '#/fuehrerschein', warn: true });
+        else if (fu.faellig.length) spaeteAufgaben.push({ art: 'fuehrerschein', projekt: { id: '' }, titel: `Führerscheinkontrolle fällig (${fu.faellig.length})`, sub: fu.faellig.map((z) => z.m.name).join(', '), kopf: 'Team', href: '#/fuehrerschein', warn: true });
+      } catch { /* ohne Runde-21-Hinweise */ }
     }
     const buBald = naechsterBetriebsurlaub(betrieb.betriebsurlaub || [], heuteIso());
     if (buBald && buBald.von > heuteIso() && buBald.von <= plusTageIso(heuteIso(), 21)) aufgaben.push({ art: 'betriebsurlaub', projekt: { id: '' }, titel: `${buBald.titel || 'Betriebsurlaub'} ab ${formatDatum(buBald.von)}`, sub: 'Kunden informieren: Hinweistexte für Mail, Website und Abwesenheitsnotiz', kopf: 'Team', href: '#/betriebsurlaub' });
@@ -1821,7 +1854,7 @@ async function renderProjekte(modus = startModus) {
   setTimeout(() => zeichneAnfragen(view.querySelector('#anfragen'), kunden.filter((k) => !k._geloescht)).catch((err) => console.warn('Anfragen:', err.message)), 0);
   setTimeout(() => zeichneWebAnfragen(view.querySelector('#web-anfragen'), kunden).catch((err) => console.warn('Website-Anfragen:', err.message)), 0);
   setTimeout(() => holeMeldungen().then((n) => { if (n && !plattform.pfad().replace(/^#\/?/, '') && !document.getElementById('sheet-bg')) route(); }), 0);
-  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡', leih: '🔌', vertrag: '📑', gespraech: '🗣', referenz: '🖼', entsorgung: '♻️', freigabe: '👀', inventur: '📋', steuer: '🗂', bonus: '🏷', schulung: '🎓', reparatur: '🛠', rechnungspruefung: '🔎', skonto: '💸', wochenzettel: '✍️', betriebsurlaub: '🏖', firmennachweis: '📁', zahlungsmoral: '💳', preisanfrage: '📨', fortschritt: '📐', besetzung: '👥', routine: '✅', bem: '🤝', reservierung: '📦', cockpit: '🎛', loeschen: '🗑', pfand: '🧵', miete: '🏗', buergschaft: '📜', nichtda: '🚪', zeitencheck: '🔍' };
+  const AUFGABE_ICON = { krank: '🤒', werkzeug: '🧰', messwerte: '📏', ab: '📄', preisalarm: '📉', mahnen: '⚠', termin: '📅', nachfassen: '📞', nachtrag: '➕', rechnung: '🧾', einbehalt: '🔓', kalkulieren: '✎', mangel: '🔧', pruefung: '🔌', geraete: '🏷', wartung: '🔁', bewertung: '⭐', umfrage: '📝', kritik: '💬', erinnerung: '🔔', reklamation: '🛡', gewaehr: '🛡', netz: '⚡', vob: '📨', begehung: '🏚️', still: '💤', budget: '⏱', material: '📦', zusatz: '➕', materialbedarf: '🚚', registrierung: '📝', garantie: '🛡', quali: '🎓', berichtsheft: '📒', fotobericht: '📸', auslage: '🧾', notdienst: '🚨', sicherheit: '🦺', retoure: '↩', schluessel: '🔑', psa: '🦺', schaden: '💥', einarbeitung: '🧭', idee: '💡', leih: '🔌', vertrag: '📑', gespraech: '🗣', referenz: '🖼', entsorgung: '♻️', freigabe: '👀', inventur: '📋', steuer: '🗂', bonus: '🏷', schulung: '🎓', reparatur: '🛠', rechnungspruefung: '🔎', skonto: '💸', wochenzettel: '✍️', betriebsurlaub: '🏖', firmennachweis: '📁', zahlungsmoral: '💳', preisanfrage: '📨', fortschritt: '📐', besetzung: '👥', routine: '✅', bem: '🤝', reservierung: '📦', cockpit: '🎛', loeschen: '🗑', pfand: '🧵', miete: '🏗', buergschaft: '📜', nichtda: '🚪', zeitencheck: '🔍', gewerk: '🤝', fuehrerschein: '🪪' };
   const kachel = (titel, wert, sub, warn = false, href = '') => `<${href ? `a href="${href}"` : 'div'} class="kachel ${warn ? 'warn' : ''}"><span class="kachel-titel">${esc(titel)}</span><b>${esc(wert)}</b>${sub ? `<span class="kachel-sub">${esc(sub)}</span>` : ''}</${href ? 'a' : 'div'}>`;
 
   const brauchtAnzahl = aufgaben.length + (vHinweis ? 1 : 0) + (vAnpassungen.length ? 1 : 0) + (versandOffen.length ? 1 : 0) + (nachfassOffen.length ? 1 : 0) + (mahnOffen.length ? 1 : 0) + (kalOffen ? 1 : 0) + (invFaellig.length ? 1 : 0) + (anlFaellig.length ? 1 : 0) + (asHinweise.length ? 1 : 0) + (azHinweise.length ? 1 : 0) + todoFaellig.length;
@@ -3156,6 +3189,13 @@ async function bucheExterneMeldungen(liste) {
       await store.put('mitarbeiter', neu);
       Object.assign(m, neu);
       await spiegleUrlaub(neu);
+    } else if (meld.daten.fuehrerschein) {
+      const m = ma.find((x) => x.id === meld.mitarbeiterId);
+      const neu = fsUebernehmen(m, meld);
+      if (!neu) continue;
+      await store.put('mitarbeiter', neu);
+      Object.assign(m, neu);
+      await spiegleUrlaub(neu);
     } else if (meld.daten.auslage || meld.daten.notdienstTausch || meld.daten.psaWunsch || meld.daten.einarbeitung || meld.daten.idee) {
       const m = ma.find((x) => x.id === meld.mitarbeiterId);
       const neu = meld.daten.auslage ? auslageUebernehmen(m, meld) : meld.daten.notdienstTausch ? tauschUebernehmen(m, meld) : meld.daten.psaWunsch ? psaWunschUebernehmen(m, meld) : meld.daten.einarbeitung ? einarbeitungUebernehmen(m, meld) : ideeUebernehmen(m, meld);
@@ -3621,7 +3661,7 @@ async function renderProjekt(id) {
       ${zeitAbschnitt(p, gruppen)}
       ${p.status === 'angenommen' && !p.rechnung ? '<div id="budget-box"></div>' : ''}
       ${p.status === 'angenommen' && !p.rechnung && !mitarbeiterModus ? '<div id="r18-box"></div>' : ''}
-      ${p.status === 'angenommen' && !mitarbeiterModus ? '<div id="r20-box"></div>' : ''}
+      ${p.status === 'angenommen' && !mitarbeiterModus ? '<div id="r20-box"></div>' : ''}${['angenommen', 'angebot', 'rechnung'].includes(p.status) && !mitarbeiterModus ? '<div id="r21-box"></div>' : ''}
       ${!p.rechnung && ['entwurf', 'versendet', 'angenommen'].includes(p.status || 'entwurf') && (p.ergebnis?.positionen || []).length ? '<div id="preischeck-box"></div>' : ''}
       ${!p.rechnung && !mitarbeiterModus ? '<div id="r16-box"></div>' : ''}
       ${nachkalkulationAbschnitt(p, projektBelege)}
@@ -3763,6 +3803,7 @@ async function renderProjekt(id) {
   zeichneBudget(view.querySelector('#budget-box'), p).catch((err) => console.warn('Stundenbudget:', err.message));
   zeichneProjektR18(view.querySelector('#r18-box'), p).catch((err) => console.warn('Cockpit:', err.message));
   zeichneProjektR20(view.querySelector('#r20-box'), p);
+  zeichneProjektR21(view.querySelector('#r21-box'), p);
   zeichnePreisCheck(view.querySelector('#preischeck-box'), p).catch((err) => console.warn('Preis-Check:', err.message));
   zeichneRunde16Projekt(view.querySelector('#r16-box'), p).catch((err) => console.warn('Runde 16:', err.message));
   view.querySelector('#abschlag-ls')?.addEventListener('click', () => {
@@ -4776,6 +4817,7 @@ async function dokumentSheet(p, typ, beleg = null) {
       ${offen ? `<div class="reihe" style="margin-bottom:12px">
         <button type="button" class="btn sekundaer" id="bezahlt">💶 Zahlung erfassen</button>
         <button type="button" class="btn ${ueberfaelligTage ? 'warn' : 'sekundaer'}" id="mahnen" ${ueberfaelligTage ? '' : 'disabled title="Erst nach Fälligkeit"'}>⚠ Mahnen</button>
+        ${ueberfaelligTage ? '<button type="button" class="btn sekundaer" id="forderung">⚖️ Zinsen</button>' : ''}
       </div>${mahnsperreZeile(p, dok, kunde)}${zahlLinkBlock(dok)}` : ''}
       ${bezahlt && dok.zahlung?.quelle === 'online' && !(dok.teilzahlungen || []).length ? `<p class="mute klein" style="margin-top:-6px">💳 ${esc(dok.zahlung.name)} am ${esc(formatDatum(dok.zahlung.datum))}</p>` : ''}
       ${(dok.mahnungen || []).length ? `<div class="karte" style="margin-bottom:12px">${dok.mahnungen.map((m, i) => `
@@ -4857,6 +4899,7 @@ async function dokumentSheet(p, typ, beleg = null) {
     danach: (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok),
   }));
   s.querySelector('#mahnen')?.addEventListener('click', () => mahnDialog(p, dok, kunde));
+  s.querySelector('#forderung')?.addEventListener('click', () => forderungSheet(p, dok, kunde));
   s.querySelector('#mahnsperre')?.addEventListener('click', () => mahnsperreDialog(p, dok, (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok)));
   bindeZahlLinkBlock(s, () => p, () => dok, kunde, (neu) => dokumentSheet(neu, typ, belegAus(neu, dok.nummer) || dok));
   s.querySelectorAll('[data-mahnung]').forEach((b) => b.addEventListener('click', () => mahnungSheet(p, dok, dok.mahnungen[Number(b.dataset.mahnung)], kunde)));
@@ -17366,11 +17409,19 @@ async function spiegleUrlaub(m, vorhanden = undefined, inventar = undefined, kun
     const neu = { ...urlaubSpiegel(m, { land: betrieb?.bundesland || 'NW' }), ...werkzeugSpiegel(inv, m.id, { heute: heuteIso() }), ...berichtsheftSpiegel(m), ...auslagenSpiegel(m), ...notdienstSpiegel(betrieb?.notdienst, m.id, heuteIso()),
       ...schluesselSpiegel(kd, m.id, kundenName), ...psaSpiegel(m), ...einarbeitungSpiegel(m), ...ideenSpiegel(m),
       ...gespraechSpiegel(m, { heute: heuteIso() }), ...reservierungSpiegel(inv, m.id, { heute: heuteIso() }),
-      ...inventurSpiegel(betrieb?.inventuren || [], inv, m.id), ...schulungSpiegel(m, { heute: heuteIso() }),
+      ...inventurSpiegel(betrieb?.inventuren || [], inv, m.id), ...schulungSpiegel(m, { heute: heuteIso() }), ...fuehrerscheinSpiegel(m, inv),
       wochenzettel: wochenzettelSpiegel(m), ...betriebsurlaubSpiegel() };
     const alt = vorhanden !== undefined ? vorhanden : await store.get('urlaubskonten', m.id).catch(() => null);
     if (!spiegelGleich(alt, neu)) await store.put('urlaubskonten', neu);
   } catch (err) { console.warn('Urlaubsstand:', err?.message || err); }
+}
+
+/** Führerscheinkontrolle für die Mitarbeiter-App: nur nächster Termin und ob fällig. */
+function fuehrerscheinSpiegel(m, inv = []) {
+  const fz = inv.filter((x) => x.art === 'fahrzeug' && !x._geloescht && !x.ausgemustert);
+  if (!fsPflichtig(m, fz) && !(m.fuehrerschein?.kontrollen || []).length) return { fuehrerschein: null };
+  const st = fsStand(m, { heute: heuteIso(), einst: fsEinstellungen(betrieb || {}) });
+  return { fuehrerschein: { naechste: st.naechste || '', faellig: ['faellig', 'nie', 'mangel', 'bald'].includes(st.status), eingereicht: st.eingereicht > 0 } };
 }
 
 /** Nächster Betriebsurlaub für die Mitarbeiter-App (nur Zeitraum und Titel). */
@@ -17464,12 +17515,13 @@ async function krankmeldungSheet(a) {
     <p class="mute klein">Die Arbeitsunfähigkeit (eAU) rufst du bei der Krankenkasse ab. In der App wird keine Diagnose gespeichert. Keine Rechtsberatung.</p>
     ${betroffen.length ? `<p class="hinweis-band warn">⚠ ${betroffen.length} ${betroffen.length === 1 ? 'Einsatz ist' : 'Einsätze sind'} betroffen – bitte umplanen:</p>
       <div class="karte">${betroffen.map((t) => `<a class="zeile" href="${t.projektId ? `#/p/${encodeURIComponent(t.projektId)}` : '#/plantafel'}"><span class="zeile-main"><span class="zeile-titel">${esc(formatDatum(t.datum))} · ${esc(t.titel)}</span></span><span class="pfeil">›</span></a>`).join('')}</div>
-      <a class="btn sekundaer block" href="#/plantafel" id="kr-plantafel" style="margin-top:8px">🗓 Umplanen auf der Plantafel</a>` : '<p class="mute">Keine Einsätze in diesem Zeitraum.</p>'}
+      <div class="reihe" style="margin-top:8px"><a class="btn block" href="#/umplanung" id="kr-vertretung" style="flex:1">🔄 Vertretung vorschlagen</a><a class="btn sekundaer block" href="#/plantafel" id="kr-plantafel" style="flex:1">🗓 Plantafel</a></div>` : '<p class="mute">Keine Einsätze in diesem Zeitraum.</p>'}
     <label class="feld" style="margin-top:12px"><span>Voraussichtlich bis (änderbar)</span><input type="date" id="kr-bis" value="${esc(a.bis)}" min="${esc(a.von)}"></label>
     <label class="feld"><span>Antwort an ${esc(a.name || 'den Mitarbeiter')} (optional)</span><input id="kr-antwort" maxlength="300" value="Gute Besserung!"></label>
     <button type="button" class="btn block" id="kr-ok" ${m ? '' : 'disabled'}>✓ Zur Kenntnis genommen – als krank eintragen</button>
     <p class="mute klein">Danach steht der Zeitraum als „krank“ in der Akte, im Arbeitszeitkonto und im Lohnexport.</p>`);
   s.querySelector('#kr-plantafel')?.addEventListener('click', () => { ptWoche = wochenStart(a.von); schliesseSheet(); });
+  s.querySelector('#kr-vertretung')?.addEventListener('click', () => { renderUmplanung.stand = { ma: a.mitarbeiterId, von: a.von < heuteIso() ? heuteIso() : a.von, bis: s.querySelector('#kr-bis').value || a.bis }; schliesseSheet(); });
   s.querySelector('#kr-ok').addEventListener('click', async () => {
     try {
       const neu = krankZurKenntnis(a, { antwort: s.querySelector('#kr-antwort').value, von: meinName(), bis: s.querySelector('#kr-bis').value });
@@ -27755,5 +27807,515 @@ async function renderVerpflegung() {
     const abschnitte = [{ titel: 'Übersicht', kopf: ['Mitarbeiter', 'Pers.-Nr.', 'Tage', 'Kürzung', 'Steuerfrei'], zeilen: listen.map((l) => [l.name, l.personalnummer, String(l.anzahl), formatEuro(l.kuerzungen), formatEuro(l.summe)]) },
       ...listen.filter((l) => l.tage.some((t) => t.satz)).map((l) => ({ titel: l.name, kopf: ['Datum', 'Std.', 'Art', 'Pauschale', 'Kürzung', 'Betrag'], zeilen: l.tage.filter((t) => t.satz).map((t) => [formatDatum(t.datum), formatMenge(t.stunden), ART[t.art], formatEuro(t.satz), formatEuro(t.kuerzung), formatEuro(t.betrag)]) }))];
     pdfSheet({ titel: 'Verpflegungspauschalen', untertitel: monatName, kunde: null, erzeuge: async () => (await import('./pdf.js')).berichtPdf({ betrieb, titel: 'Verpflegungspauschalen', untertitel: `${betrieb.firmenname || ''} · ${monatName}`, abschnitte, hinweis: VP_HINWEIS, dateiname: `Verpflegung_${st.monat}.pdf` }) });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Runde 21: Verzugszinsen & Mahnantrag, Umplanung, Führerschein, Dubletten,
+// Gewerke, Verbrauchsanalyse, Kleinmaterial, § 14a
+// ---------------------------------------------------------------------------
+function zeichneProjektR21(box, p) {
+  if (!box || mitarbeiterModus) return;
+  const heute = heuteIso();
+  const offen = (p.gewerke || []).filter((g) => ['ueberfaellig', 'bald', 'offen'].includes(gewerkStatus(g, heute)));
+  const spaet = (p.gewerke || []).filter((g) => gewerkStatus(g, heute) === 'ueberfaellig');
+  const p14 = p14aRelevant(p);
+  const st14 = p.paragraf14a ? p14aStand(p.paragraf14a) : null;
+  box.innerHTML = `${spaet.length ? `<div class="hinweis-band warn" id="gw-band">🤝 ${spaet.length === 1 ? `Vorleistung überfällig: ${esc(spaet[0].gewerk)} – ${esc(spaet[0].vorleistung)}` : `${spaet.length} Vorleistungen anderer Gewerke überfällig`}</div>` : ''}
+    <div class="reihe" style="margin-bottom:12px;flex-wrap:wrap">
+      <button type="button" class="btn sekundaer" id="gw-oeffnen" style="flex:1">🤝 Andere Gewerke${(p.gewerke || []).length ? ` · ${offen.length} offen` : ''}</button>
+      ${p14 ? `<button type="button" class="btn sekundaer" id="p14-oeffnen" style="flex:1">🎚 § 14a EnWG${st14 ? ` · ${st14.offen ? `${st14.offen} offen` : '✓'}` : ''}</button>` : ''}
+    </div>`;
+  box.querySelector('#gw-oeffnen').addEventListener('click', () => gewerkeSheet(p.id));
+  box.querySelector('#p14-oeffnen')?.addEventListener('click', () => p14aSheet(p.id));
+}
+
+const mailtoLink = (an, betreff, text) => `mailto:${encodeURIComponent(an || '')}?subject=${encodeURIComponent(betreff || '')}&body=${encodeURIComponent(text || '')}`;
+
+/* ── Verzugszinsen & Mahnbescheid ── */
+
+async function renderForderungen() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden').catch(() => [])]);
+  const km = new Map(kunden.map((k) => [k.id, k]));
+  const posten = offenePosten(projekte.filter((p) => !p._geloescht), heute).filter((o) => o.ueberfaellig > 0);
+  const zeilen = posten.map((o) => {
+    const kunde = km.get(o.projekt.kundeId) || null;
+    const auf = forderungsaufstellung(o.projekt, o.beleg, { betrieb, kunde, heute });
+    return { o, kunde, auf };
+  });
+  const e = (x) => esc(formatEuro(x));
+  view.innerHTML = `${kopf({ zurueck: '#/mahnlauf' })}
+    <h1 class="h1">⚖️ Verzugszinsen & Mahnbescheid</h1>
+    <p class="mute">Tagesgenaue Verzugszinsen je überfälliger Rechnung – mit Wechsel des Basiszinssatzes, Teilzahlungen (§ 367 BGB) und 40-€-Pauschale bei Firmen. Dazu die Forderungsaufstellung als PDF und die Angaben für den <b>Online-Mahnantrag</b>.</p>
+    <div class="kacheln">
+      <div class="kachel"><span class="kachel-titel">überfällig</span><b id="fo-anzahl">${zeilen.length}</b></div>
+      <div class="kachel"><span class="kachel-titel">Zinsen bis heute</span><b id="fo-zinsen">${e(zeilen.reduce((n, z) => n + z.auf.zinsen, 0))}</b></div>
+      <div class="kachel"><span class="kachel-titel">Forderung gesamt</span><b id="fo-gesamt">${e(zeilen.reduce((n, z) => n + z.auf.gesamt, 0))}</b></div>
+    </div>
+    <div class="karte" id="fo-liste" style="margin-top:12px">${zeilen.map(({ o, kunde, auf }, i) => `<button type="button" class="zeile" data-fo="${i}"><span class="zeile-main"><span class="zeile-titel">${esc(o.beleg.nummer || 'Rechnung')} · ${esc(kunde ? kundenName(kunde) : anzeigeTitel(o.projekt))}</span><span class="zeile-sub">${e(auf.offen.haupt)} offen · ${o.ueberfaellig} Tage überfällig · ${auf.verzugAb ? `Verzug ab ${esc(formatDatum(auf.verzugAb))} · Zinsen ${e(auf.zinsen)}` : 'noch kein Verzug (erst mahnen)'}${o.mahnstufe ? ` · ${o.mahnstufe}. Stufe` : ''}</span></span><span class="pfeil">›</span></button>`).join('') || '<p class="mute" style="padding:10px">Keine überfälligen Rechnungen. 🎉</p>'}</div>
+    <p class="mute klein">${esc(FORDERUNG_HINWEIS)} Basiszinssatz: <a href="#/firma">Betrieb</a> (sonst eingebaute Tabelle der Bundesbank-Werte).</p>`;
+  view.querySelectorAll('[data-fo]').forEach((b) => b.addEventListener('click', () => { const z = zeilen[Number(b.dataset.fo)]; forderungSheet(z.o.projekt, z.o.beleg, z.kunde); }));
+}
+
+function forderungSheet(p, beleg, kunde) {
+  const heute = heuteIso();
+  const st = { art: '', manuell: '', bis: heute, pauschale: true };
+  const s = sheet(`<h3>⚖️ Forderungsaufstellung · ${esc(beleg.nummer || '')}</h3>
+    <p class="mute" style="margin-top:-6px">${esc(kunde ? kundenName(kunde) : anzeigeTitel(p))}${kunde?.firma ? ' · Firmenkunde (9 Prozentpunkte)' : ' · Verbraucher (5 Prozentpunkte)'}</p>
+    <form id="fo-f" class="stack">
+      <label class="feld"><span>Verzug ab</span><select name="art">${Object.entries(VERZUG_ARTEN).map(([k, v]) => `<option value="${k}" ${k === ((beleg.mahnungen || []).length ? 'mahnung' : kunde?.firma ? 'dreissig' : 'mahnung') ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <div class="reihe"><label class="feld"><span>Eigenes Datum</span><input type="date" name="manuell"></label><label class="feld"><span>Stichtag</span><input type="date" name="bis" value="${esc(heute)}"></label></div>
+      ${kunde?.firma ? '<label class="check"><input type="checkbox" name="pauschale" checked> <span>40-€-Verzugspauschale (§ 288 Abs. 5 BGB)</span></label>' : ''}
+    </form>
+    <div id="fo-ergebnis"></div>
+    <div class="reihe" style="margin-top:10px;flex-wrap:wrap"><button type="button" class="btn" id="fo-pdf" style="flex:1">📄 Aufstellung als PDF</button><button type="button" class="btn sekundaer" id="fo-mahnantrag" style="flex:1">🏛 Angaben für den Mahnantrag</button></div>
+    <p class="mute klein">${esc(FORDERUNG_HINWEIS)}</p>`);
+  const form = s.querySelector('#fo-f');
+  const rechne = () => {
+    const d = formularDaten(form);
+    st.art = d.art; st.manuell = d.manuell; st.bis = d.bis || heute; st.pauschale = kunde?.firma ? !!d.pauschale : false;
+    return forderungsaufstellung(p, beleg, { betrieb, kunde, heute, bis: st.bis, art: st.art, manuell: st.manuell, pauschale: st.pauschale });
+  };
+  const zeichne = () => {
+    const a = rechne();
+    s.querySelector('#fo-ergebnis').innerHTML = `<div class="karte" style="padding:10px 12px;margin-top:8px">
+      <div class="budget-kopf"><b>Gesamt</b><b id="fo-summe">${esc(formatEuro(a.gesamt))}</b></div>
+      <p class="mute klein" style="margin:4px 0">Hauptforderung ${esc(formatEuro(a.offen.haupt))} · Zinsen ${esc(formatEuro(a.offen.zinsen))}${a.kosten.length ? ` · ${a.kosten.map((k) => `${esc(k.text)} ${esc(formatEuro(k.betrag))}`).join(' · ')}` : ''}</p>
+      ${a.perioden.length ? `<ul class="rc-liste" id="fo-perioden">${a.perioden.map((x) => `<li>${esc(formatDatum(x.von))} – ${esc(formatDatum(x.bis))}: ${x.tage} Tage × ${esc(formatMenge(x.satz))} % auf ${esc(formatEuro(x.kapital))} = <b>${esc(formatEuro(x.zinsen))}</b></li>`).join('')}</ul>` : ''}
+      ${a.verrechnung.map((v) => `<p class="mute klein">Zahlung ${esc(formatDatum(v.datum))} ${esc(formatEuro(v.betrag))}: Kosten ${esc(formatEuro(v.aufKosten))}, Zinsen ${esc(formatEuro(v.aufZinsen))}, Hauptforderung ${esc(formatEuro(v.aufHaupt))}</p>`).join('')}
+      ${a.hinweise.map((h) => `<p class="hinweis-band warn">${esc(h)}</p>`).join('')}</div>`;
+    return a;
+  };
+  form.addEventListener('change', zeichne);
+  zeichne();
+  s.querySelector('#fo-pdf').addEventListener('click', () => {
+    const a = rechne();
+    pdfSheet({ titel: `Forderungsaufstellung ${beleg.nummer || ''}`, untertitel: `Stand ${formatDatum(a.bis)} · ${formatEuro(a.gesamt)}`, kunde,
+      erzeuge: async () => (await import('./pdf.js')).berichtPdf({ betrieb, titel: 'Forderungsaufstellung', untertitel: `${kunde ? `${kundenName(kunde)} · ` : ''}Rechnung ${beleg.nummer || ''} · Stand ${formatDatum(a.bis)}`, abschnitte: forderungPdfAbschnitte(a, { beleg, kunde: kunde || {} }), hinweis: FORDERUNG_HINWEIS, dateiname: `Forderungsaufstellung_${dateiName(beleg.nummer || 'Rechnung')}.pdf` }) });
+  });
+  s.querySelector('#fo-mahnantrag').addEventListener('click', () => {
+    const a = rechne();
+    const daten = mahnantragDaten(a, { betrieb, kunde: kunde || {}, beleg });
+    const text = daten.map(([k, v]) => `${k}: ${v}`).join('\n');
+    const s2 = sheet(`<h3>🏛 Angaben für den Online-Mahnantrag</h3>
+      <p class="mute klein" style="margin-top:-6px">Zum Abtippen auf <a href="https://www.online-mahnantrag.de" target="_blank" rel="noopener">online-mahnantrag.de</a>. Gerichtskosten berechnet das Mahngericht. Vorher prüfen, ob der Anspruch unstreitig ist.</p>
+      <div class="karte" id="ma-daten">${daten.map(([k, v]) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel klein">${esc(k)}</span><span class="zeile-sub">${esc(v)}</span></span></div>`).join('')}</div>
+      <button type="button" class="btn block" id="ma-kopieren" style="margin-top:10px">📋 Alles kopieren</button>
+      <p class="mute klein">${esc(FORDERUNG_HINWEIS)}</p>`);
+    s2.querySelector('#ma-kopieren').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text); toast('Kopiert', 'ok'); } catch { toast('Kopieren nicht möglich – bitte markieren', 'fehler'); }
+    });
+  });
+}
+
+/* ── Umplanung bei Krankheit ── */
+
+async function renderUmplanung() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const st = renderUmplanung.stand ||= { ma: '', von: heute, bis: plusTageIso(heute, 4) };
+  const [mitarbeiter, termine, projekte, kunden] = await Promise.all([alleMitarbeiterR16(), tafel.termine().catch(() => []), store.list('projekte'), store.list('kunden').catch(() => [])]);
+  const aktiv = mitarbeiter.filter((m) => !(m.austrittsdatum && m.austrittsdatum < heute));
+  if (!st.ma) {
+    const krank = aktiv.find((m) => (m.abwesenheiten || []).some((a) => a.art === 'krank' && a.von <= heute && heute <= (a.bis || a.von)));
+    if (krank) { st.ma = krank.id; const a = krank.abwesenheiten.find((x) => x.art === 'krank' && x.von <= heute && heute <= (x.bis || x.von)); st.bis = a.bis || heute; }
+  }
+  const eintraege = plantafelEintraege({ termine, kiProjekte: projekte.filter((p) => !p._geloescht), kiKunden: kunden });
+  const liste = st.ma ? vertretungen({ eintraege, mitarbeiter: aktiv, projekte, fehltId: st.ma, von: st.von, bis: st.bis, heute }) : [];
+  const fehlt = aktiv.find((m) => m.id === st.ma);
+  view.innerHTML = `${kopf({ zurueck: '#/plantafel' })}
+    <h1 class="h1">🔄 Umplanen bei Ausfall</h1>
+    <p class="mute">Wer fällt aus? Die App zeigt die Einsätze im Zeitraum und schlägt Kollegen vor: frei an dem Tag, nicht im Urlaub oder krank, mit der nötigen Qualifikation – wer die Baustelle kennt, steht weiter oben.</p>
+    <div class="reihe" style="flex-wrap:wrap">
+      <label class="feld" style="flex:2"><span>Mitarbeiter</span><select id="up-ma"><option value="">– wählen –</option>${aktiv.map((m) => `<option value="${esc(m.id)}" ${m.id === st.ma ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+      <label class="feld"><span>von</span><input type="date" id="up-von" value="${esc(st.von)}"></label>
+      <label class="feld"><span>bis</span><input type="date" id="up-bis" value="${esc(st.bis)}"></label>
+    </div>
+    <div id="up-liste">${!st.ma ? '<p class="mute">Bitte den Mitarbeiter wählen.</p>' : liste.length ? liste.map((v) => `<div class="karte" style="margin-top:10px;padding:10px 12px" data-up="${esc(v.eintrag.id)}">
+      <div class="budget-kopf"><b>${esc(formatDatum(v.eintrag.von))}${v.eintrag.zeit ? ` ${esc(v.eintrag.zeit)}` : ''} · ${esc(v.eintrag.titel)}</b><span class="mute klein">${esc(v.projekt ? anzeigeTitel(v.projekt) : '')}</span></div>
+      ${v.kandidaten.length ? `<div class="stack" style="margin-top:6px">${v.kandidaten.slice(0, 4).map((k, i) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${i === 0 ? '⭐ ' : ''}${esc(k.name)}</span><span class="zeile-sub">${k.frei ? '✅ frei' : `🟠 ${k.belegt} andere${k.belegt === 1 ? 'r Einsatz' : ' Einsätze'}`}${k.kennt ? ' · kennt die Baustelle' : ''}${k.quali.length ? ` · ⚠ fehlt: ${esc(k.quali.map((q) => q.titel).join(', '))}` : ''}</span></span><button type="button" class="btn klein ${i ? 'sekundaer' : ''}" data-up-nehmen="${esc(v.eintrag.id)}|${esc(k.id)}">Einplanen</button></div>`).join('')}</div>` : '<p class="hinweis-band warn">Niemand frei – Termin verschieben.</p>'}
+      ${v.nichtDa.length ? `<p class="mute klein">Nicht verfügbar: ${esc(v.nichtDa.map((k) => `${k.name} (${k.abwesend})`).join(', '))}</p>` : ''}
+      <button type="button" class="btn sekundaer klein" data-up-verschieben="${esc(v.eintrag.id)}" style="margin-top:6px">✉️ Kunden: Termin verschieben</button>
+    </div>`).join('') : `<p class="mute">${esc(fehlt?.name || 'Der Mitarbeiter')} hat im Zeitraum keine Einsätze. 🎉</p>`}</div>
+    <a class="btn sekundaer block" href="#/plantafel" style="margin-top:12px">🗓 Zur Plantafel</a>`;
+  const neu = () => { st.ma = view.querySelector('#up-ma').value; st.von = view.querySelector('#up-von').value || heute; st.bis = view.querySelector('#up-bis').value || st.von; route(); };
+  ['#up-ma', '#up-von', '#up-bis'].forEach((sel) => view.querySelector(sel).addEventListener('change', neu));
+  const kundeVon = async (e) => { const p = e.kiProjektId ? projekte.find((x) => x.id === e.kiProjektId) : null; return p?.kundeId ? store.get('kunden', p.kundeId).catch(() => null) : null; };
+  const infoSheet = async (e, modus, neuName) => {
+    const kunde = await kundeVon(e);
+    const m = kundenInfo(e, { kunde: kunde || {}, betrieb, neu: neuName, modus });
+    const s = sheet(`<h3>✉️ Kunde informieren</h3><p class="mute" style="margin-top:-6px">${esc(kunde ? kundenName(kunde) : 'Kein Kunde am Termin')}</p>
+      <label class="feld"><span>Text</span><textarea id="up-text" rows="8">${esc(m.text)}</textarea></label>
+      <a class="btn block" id="up-mail" href="${esc(mailtoLink(m.an, m.betreff, m.text))}">✉️ Mail öffnen</a>`);
+    s.querySelector('#up-text').addEventListener('input', (ev) => { s.querySelector('#up-mail').href = mailtoLink(m.an, m.betreff, ev.target.value); });
+  };
+  view.querySelectorAll('[data-up-nehmen]').forEach((b) => b.addEventListener('click', async () => {
+    const [eid, maId] = b.dataset.upNehmen.split('|');
+    const v = liste.find((x) => x.eintrag.id === eid);
+    try {
+      await verschiebeEintrag(v.eintrag, { nachTag: v.eintrag.von, vonZeile: st.ma, nachZeile: maId });
+      const k = v.kandidaten.find((x) => x.id === maId);
+      toast(`${k?.name || 'Kollege'} eingeplant`, 'ok');
+      await route({ scroll: window.scrollY });
+      infoSheet(v.eintrag, 'tausch', k?.name || '');
+    } catch (err) { toast(err.message, 'fehler'); }
+  }));
+  view.querySelectorAll('[data-up-verschieben]').forEach((b) => b.addEventListener('click', () => infoSheet(liste.find((x) => x.eintrag.id === b.dataset.upVerschieben).eintrag, 'verschieben', '')));
+}
+
+/* ── Führerscheinkontrolle ── */
+
+async function renderFuehrerschein() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const [mitarbeiter, inventar] = await Promise.all([alleMitarbeiterR16(), store.list('inventar').catch(() => [])]);
+  const fahrzeuge = inventar.filter((x) => x.art === 'fahrzeug' && !x._geloescht && !x.ausgemustert);
+  const einst = fsEinstellungen(betrieb);
+  const u = fsUebersicht(mitarbeiter, fahrzeuge, { heute, einst });
+  const andere = mitarbeiter.filter((m) => !u.zeilen.some((z) => z.m.id === m.id) && !(m.austrittsdatum && m.austrittsdatum < heute));
+  const statusText = { ok: '✅ ok', bald: '🟠 bald fällig', faellig: '🔴 fällig', nie: '🔴 noch nie kontrolliert', mangel: '🔴 Mangel' };
+  view.innerHTML = `${kopf({ zurueck: '#/fahrzeugkosten' })}
+    <h1 class="h1">🪪 Führerscheinkontrolle</h1>
+    <p class="mute">Alle Fahrer von Firmenfahrzeugen (Fahrer am Fahrzeug) und von Hand markierte Mitarbeiter. Kontrolle im Büro (Sichtprüfung) oder per Foto aus der Mitarbeiter-App.</p>
+    <div class="kacheln">
+      <div class="kachel"><span class="kachel-titel">fällig</span><b id="fs-faellig">${u.faellig.length}</b></div>
+      <div class="kachel"><span class="kachel-titel">in ${einst.vorlaufTage} Tagen</span><b id="fs-bald">${u.bald.length}</b></div>
+      <div class="kachel"><span class="kachel-titel">Fotos zu prüfen</span><b id="fs-eingereicht">${u.eingereicht.length}</b></div>
+    </div>
+    <div class="karte" id="fs-liste" style="margin-top:12px">${u.zeilen.map(({ m, stand, fahrzeuge: fz }) => `<button type="button" class="zeile" data-fs="${esc(m.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(m.name)}${stand.eingereicht ? ' <span class="marke warn">Foto prüfen</span>' : ''}</span><span class="zeile-sub">${statusText[stand.status]}${stand.letzte ? ` · zuletzt ${esc(formatDatum(stand.letzte.datum))}` : ''}${stand.naechste ? ` · nächste ${esc(formatDatum(stand.naechste))}` : ''}${stand.klassen.length ? ` · ${esc(stand.klassen.join(', '))}` : ''}${stand.ablaufStatus && stand.ablaufStatus !== 'ok' ? ` · ⚠ Karte/Klasse ${stand.ablaufStatus === 'abgelaufen' ? 'abgelaufen' : 'läuft ab'} ${esc(formatDatum(stand.ablauf))}` : ''}${fz.length ? ` · 🚐 ${esc(fz.join(', '))}` : ''}</span></span><span class="pfeil">›</span></button>`).join('') || '<p class="mute" style="padding:10px">Noch keine Fahrer – am Fahrzeug den Fahrer eintragen oder unten jemanden hinzufügen.</p>'}</div>
+    ${andere.length ? `<label class="feld" style="margin-top:10px"><span>Weitere Person kontrollieren</span><select id="fs-dazu"><option value="">– wählen –</option>${andere.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select></label>` : ''}
+    <form id="fs-einst" class="reihe" style="margin-top:10px"><label class="feld"><span>Intervall (Monate)</span><input name="intervallMonate" type="number" min="1" max="24" value="${esc(einst.intervallMonate)}"></label><label class="feld"><span>Vorlauf (Tage)</span><input name="vorlaufTage" type="number" min="0" max="90" value="${esc(einst.vorlaufTage)}"></label><button class="btn sekundaer" type="submit" style="align-self:end">Speichern</button></form>
+    <p class="mute klein">${esc(FS_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-fs]').forEach((b) => b.addEventListener('click', () => fuehrerscheinSheet(b.dataset.fs)));
+  view.querySelector('#fs-dazu')?.addEventListener('change', (ev) => { if (ev.target.value) fuehrerscheinSheet(ev.target.value); });
+  view.querySelector('#fs-einst').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    await speichereBetrieb({ fuehrerschein: { intervallMonate: Math.max(1, Math.min(24, Math.round(Number(d.intervallMonate) || 6))), vorlaufTage: Math.max(0, Math.min(90, Math.round(Number(d.vorlaufTage) || 14))) } });
+    toast('Gespeichert', 'ok'); route();
+  });
+}
+
+async function fuehrerscheinSheet(maId) {
+  const heute = heuteIso();
+  const { m, eigen } = await ladeMitarbeiter(maId);
+  if (!m) { toast('Mitarbeiter nicht gefunden', 'fehler'); return; }
+  const fs = m.fuehrerschein || {};
+  const st = fsStand(m, { heute, einst: fsEinstellungen(betrieb) });
+  const speichern = async (neuM) => { await speichereAkte(m, eigen, { fuehrerschein: neuM.fuehrerschein }); };
+  const s = sheet(`<h3>🪪 ${esc(m.name)}</h3>
+    <p class="mute" style="margin-top:-6px">${st.letzte ? `Zuletzt ${esc(formatDatum(st.letzte.datum))} (${st.letzte.art === 'foto' ? 'Foto' : 'Sichtprüfung'}${st.letzte.geprueftVon ? `, ${esc(st.letzte.geprueftVon)}` : ''}) · nächste ${esc(formatDatum(st.naechste))}` : 'Noch keine Kontrolle'}</p>
+    ${(fs.eingereicht || []).map((e) => `<div class="karte" style="padding:10px 12px;margin-bottom:8px" data-fs-e="${esc(e.id)}"><b>Fotos aus der App${e.am ? ` · ${esc(formatDatum(e.am.slice(0, 10)))}` : ''}</b>
+      <div class="reihe" style="margin:6px 0">${(e.fotos || []).map((f, i) => `<a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" alt="Führerschein ${i ? 'Rückseite' : 'Vorderseite'}" style="max-width:140px;max-height:100px;border-radius:6px"></a>`).join('')}</div>
+      <p class="mute klein">${e.klassen?.length ? `Klassen ${esc(e.klassen.join(', '))}` : ''}${e.ablauf ? ` · gültig bis ${esc(formatDatum(e.ablauf))}` : ''}</p>
+      <div class="reihe"><button type="button" class="btn" data-fs-ok="${esc(e.id)}">✓ Geprüft – gültig</button><button type="button" class="btn sekundaer gefahr" data-fs-mangel="${esc(e.id)}">✗ Nicht in Ordnung</button></div></div>`).join('')}
+    <form id="fsk" class="stack">
+      <b>Sichtprüfung eintragen</b>
+      <div class="reihe"><label class="feld"><span>Datum</span><input type="date" name="datum" value="${esc(heute)}" max="${esc(heute)}"></label><label class="feld"><span>Klassen</span><input name="klassen" value="${esc((st.klassen || []).join(', '))}" placeholder="B, BE"></label></div>
+      <div class="reihe"><label class="feld"><span>Karte/Klasse gültig bis</span><input type="date" name="ablauf" value="${esc(st.ablauf || '')}"></label><label class="feld"><span>Ergebnis</span><select name="ergebnis"><option value="ok">gültig</option><option value="mangel">nicht in Ordnung</option></select></label></div>
+      <label class="feld"><span>Bemerkung</span><input name="bemerkung" maxlength="300"></label>
+      <button class="btn block" type="submit">Kontrolle speichern</button>
+    </form>
+    <label class="check" style="margin-top:10px"><input type="checkbox" id="fs-pflicht" ${fs.pflicht ? 'checked' : ''}> <span>Muss kontrolliert werden (auch ohne festes Fahrzeug)</span></label>
+    ${(fs.kontrollen || []).length ? `<h4 style="margin:12px 0 4px">Verlauf</h4><ul class="rc-liste" id="fs-verlauf">${fs.kontrollen.slice().reverse().slice(0, 8).map((k) => `<li>${esc(formatDatum(k.datum))} · ${k.art === 'foto' ? 'Foto' : 'Sicht'} · ${k.ergebnis === 'ok' ? 'gültig' : 'Mangel'}${k.geprueftVon ? ` · ${esc(k.geprueftVon)}` : ''}${k.bemerkung ? ` · ${esc(k.bemerkung)}` : ''}</li>`).join('')}</ul>` : ''}
+    <p class="mute klein">${esc(FS_HINWEIS)}</p>`);
+  const bestaetige = async (id, ergebnis) => {
+    try {
+      const r = fsBestaetigen(m, id, { heute, von: meinName(), ergebnis });
+      await speichern(r.m);
+      for (const f of r.fotos) if (f.pfad) await dateien.loeschen(f.pfad).catch(() => {});
+      toast(ergebnis === 'ok' ? 'Kontrolle eingetragen, Fotos gelöscht' : 'Mangel eingetragen', 'ok');
+      schliesseSheet(); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  };
+  s.querySelectorAll('[data-fs-ok]').forEach((b) => b.addEventListener('click', () => bestaetige(b.dataset.fsOk, 'ok')));
+  s.querySelectorAll('[data-fs-mangel]').forEach((b) => b.addEventListener('click', () => bestaetige(b.dataset.fsMangel, 'mangel')));
+  s.querySelector('#fsk').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const k = fsKontrolle(formularDaten(ev.target), { id: uid(), heute, von: meinName() });
+      await speichern(fsKontrolleSpeichern(m, k));
+      toast('Kontrolle gespeichert', 'ok'); schliesseSheet(); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#fs-pflicht').addEventListener('change', async (ev) => {
+    await speichern({ fuehrerschein: { ...fs, pflicht: ev.target.checked } });
+    toast('Gespeichert', 'ok'); route({ scroll: window.scrollY });
+  });
+}
+
+/* ── Doppelte Kunden ── */
+
+async function renderDubletten() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const kunden = (await store.list('kunden')).filter((k) => !k._geloescht);
+  const paare = dublettenFinden(kunden, { ignoriert: betrieb.dublettenIgnoriert || [] });
+  const adr = (k) => [k.strasse, [k.plz, k.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const karte = (k) => `<span class="zeile-main"><span class="zeile-titel">${esc(kundenName(k))}${k.nummer ? ` <span class="mute klein">${esc(k.nummer)}</span>` : ''}</span><span class="zeile-sub">${esc([adr(k), k.email, k.telefon].filter(Boolean).join(' · ') || '–')}</span></span>`;
+  view.innerHTML = `${kopf({ zurueck: '#/kunden' })}
+    <h1 class="h1">👥 Doppelte Kunden</h1>
+    <p class="mute">Vergleicht Name, E-Mail, Telefon und Adresse (Schreibweisen wie „Str.“/„Straße“, „+49“/„0“ und Rechtsformen werden angeglichen). Beim Zusammenführen ziehen Aufträge, Rechnungen, Anlagen, Akte, Verträge, Termine und Aufgaben zum verbleibenden Kunden um.</p>
+    <p id="dub-anzahl"><b>${paare.length}</b> mögliche Dublette${paare.length === 1 ? '' : 'n'} bei ${kunden.length} Kunden</p>
+    <div id="dub-liste">${paare.map((x, i) => `<div class="karte" style="margin-top:10px;padding:6px 10px" data-dub="${i}">
+      <div class="zeile">${karte(x.a)}</div><div class="zeile">${karte(x.b)}</div>
+      <p class="mute klein" style="margin:4px 0">${esc(x.gruende.join(' · '))}</p>
+      <div class="reihe"><button type="button" class="btn klein" data-dub-merge="${i}">Zusammenführen</button><button type="button" class="btn sekundaer klein" data-dub-ign="${i}">Keine Dublette</button></div></div>`).join('') || '<p class="mute">Keine Dubletten gefunden. 🎉</p>'}</div>`;
+  view.querySelectorAll('[data-dub-ign]').forEach((b) => b.addEventListener('click', async () => {
+    const x = paare[Number(b.dataset.dubIgn)];
+    await speichereBetrieb({ dublettenIgnoriert: [...(betrieb.dublettenIgnoriert || []), [x.a.id, x.b.id]].slice(-500) });
+    toast('Gemerkt', 'ok'); route({ scroll: window.scrollY });
+  }));
+  view.querySelectorAll('[data-dub-merge]').forEach((b) => b.addEventListener('click', () => dublettenSheet(paare[Number(b.dataset.dubMerge)])));
+}
+
+async function dublettenSheet(paar) {
+  const sammlungen = {};
+  for (const n of DUB_SAMMLUNGEN) sammlungen[n] = await store.list(n).catch(() => []);
+  const zaehle = (id) => verweiseZaehlen(sammlungen, id);
+  const text = (z) => Object.entries(z).map(([n, c]) => `${c} ${n}`).join(', ') || 'keine Verweise';
+  const s = sheet(`<h3>Kunden zusammenführen</h3>
+    <p class="mute" style="margin-top:-6px">Welcher Kunde bleibt? Leere Felder werden aus dem anderen ergänzt, Listen (Anlagen, Ansprechpartner …) vereint.</p>
+    <form id="dubf" class="stack">${[paar.a, paar.b].map((k, i) => `<label class="check"><input type="radio" name="haupt" value="${esc(k.id)}" ${i === 0 ? 'checked' : ''}> <span><b>${esc(kundenName(k))}</b>${k.nummer ? ` (${esc(k.nummer)})` : ''}<br><span class="mute klein">${esc(text(zaehle(k.id)))}</span></span></label>`).join('')}
+      <button class="btn block" type="submit">Zusammenführen</button></form>
+    <p class="mute klein">Der andere Kunde wird danach gelöscht; seine Nummer steht im Feld „zusammengeführt“ des verbleibenden Kunden.</p>`);
+  s.querySelector('#dubf').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const hauptId = formularDaten(ev.target).haupt;
+    const haupt = hauptId === paar.a.id ? paar.a : paar.b;
+    const dup = hauptId === paar.a.id ? paar.b : paar.a;
+    if (!(await bestaetigen(`„${kundenName(dup)}“ in „${kundenName(haupt)}“ übernehmen und danach löschen?`, { ja: 'Zusammenführen' }))) return;
+    try {
+      const { kunde } = kundenZusammenfuehren(await store.get('kunden', haupt.id) || haupt, await store.get('kunden', dup.id) || dup);
+      await store.put('kunden', { ...kunde, geaendertAm: new Date().toISOString() });
+      let n = 0;
+      for (const [name, docs] of Object.entries(sammlungen)) {
+        for (const d of docs) {
+          const neu = verweisUmhaengen(d, dup.id, haupt.id);
+          if (!neu) continue;
+          if (name === 'termine' && !tafel.eigen) continue;
+          await store.put(name, neu); n++;
+        }
+      }
+      await store.remove('kunden', dup.id);
+      toast(`Zusammengeführt – ${n} Verweis${n === 1 ? '' : 'e'} umgehängt`, 'ok');
+      schliesseSheet(); route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+}
+
+/* ── Andere Gewerke ── */
+
+async function renderGewerke() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const projekte = (await store.list('projekte')).filter((p) => !p._geloescht);
+  const u = gewerkeUebersicht(projekte, heute);
+  const laufend = projekte.filter((p) => p.status === 'angenommen' && !p.archiviert).sort((a, b) => anzeigeTitel(a).localeCompare(anzeigeTitel(b), 'de'));
+  const marke = { ueberfaellig: '<span class="marke rot">überfällig</span>', bald: '<span class="marke warn">bald</span>', offen: '<span class="marke">offen</span>', erledigt: '<span class="marke gruen">erledigt</span>', ohne: '' };
+  view.innerHTML = `${kopf({ zurueck: '#/auftraege' })}
+    <h1 class="h1">🤝 Abstimmung mit anderen Gewerken</h1>
+    <p class="mute">Je Baustelle: wer ist wann vor Ort, welche Vorleistung brauchen wir (z. B. Schlitze, Ständerwerk, Estrich) oder liefern wir. Überfällig → Erinnerung per Mail oder Behinderungsanzeige.</p>
+    <div class="kacheln">
+      <div class="kachel"><span class="kachel-titel">überfällig</span><b id="gw-ueberfaellig">${u.ueberfaellig.length}</b></div>
+      <div class="kachel"><span class="kachel-titel">heute vor Ort</span><b id="gw-heute">${u.heute.length}</b></div>
+      <div class="kachel"><span class="kachel-titel">diese Woche</span><b id="gw-woche">${u.woche.length}</b></div>
+    </div>
+    <div class="karte" id="gw-liste" style="margin-top:12px">${u.zeilen.filter((z) => z.status !== 'erledigt' || z.woche).slice(0, 60).map(({ p, g, status }) => `<button type="button" class="zeile" data-gw="${esc(p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(g.gewerk)}${g.firma ? ` · ${esc(g.firma)}` : ''} ${marke[status]}</span><span class="zeile-sub">${esc(anzeigeTitel(p))}${g.vorleistung ? ` · ${g.richtung === 'liefere' ? 'wir liefern' : 'wir brauchen'}: ${esc(g.vorleistung)}${g.faelligAm ? ` bis ${esc(formatDatum(g.faelligAm))}` : ''}` : ''}${g.von ? ` · vor Ort ${esc(formatDatum(g.von))}${g.bis && g.bis !== g.von ? `–${esc(formatDatum(g.bis))}` : ''}` : ''}</span></span><span class="pfeil">›</span></button>`).join('') || '<p class="mute" style="padding:10px">Noch keine Gewerke eingetragen.</p>'}</div>
+    ${laufend.length ? `<label class="feld" style="margin-top:12px"><span>Gewerk zu einem Auftrag eintragen</span><select id="gw-projekt"><option value="">– Auftrag wählen –</option>${laufend.map((p) => `<option value="${esc(p.id)}">${esc(anzeigeTitel(p))}</option>`).join('')}</select></label>` : ''}`;
+  view.querySelectorAll('[data-gw]').forEach((b) => b.addEventListener('click', () => gewerkeSheet(b.dataset.gw)));
+  view.querySelector('#gw-projekt')?.addEventListener('change', (ev) => { if (ev.target.value) gewerkeSheet(ev.target.value, { neu: true }); });
+}
+
+async function gewerkeSheet(projektId, { neu = false } = {}) {
+  const p = await store.get('projekte', projektId);
+  if (!p) { toast('Projekt nicht gefunden', 'fehler'); return; }
+  const heute = heuteIso();
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const adresse = p.ort || (kunde ? [kunde.strasse, [kunde.plz, kunde.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '');
+  const liste = (p.gewerke || []).slice().sort((a, b) => String(a.von || a.faelligAm || '9').localeCompare(String(b.von || b.faelligAm || '9')));
+  const statusText = { ueberfaellig: '🔴 überfällig', bald: '🟠 bald', offen: '⚪ offen', erledigt: '✅ erledigt', ohne: '' };
+  const s = sheet(`<h3>🤝 Andere Gewerke</h3>
+    <p class="mute" style="margin-top:-6px">${esc(anzeigeTitel(p))}${adresse ? ` · ${esc(adresse)}` : ''}</p>
+    <div class="karte" id="gws-liste">${liste.map((g) => { const stt = gewerkStatus(g, heute); return `<div class="zeile" style="flex-wrap:wrap"><span class="zeile-main"><span class="zeile-titel">${esc(g.gewerk)}${g.firma ? ` · ${esc(g.firma)}` : ''}</span><span class="zeile-sub">${g.von ? `vor Ort ${esc(formatDatum(g.von))}${g.bis && g.bis !== g.von ? `–${esc(formatDatum(g.bis))}` : ''} · ` : ''}${g.vorleistung ? `${g.richtung === 'liefere' ? 'wir liefern' : 'wir brauchen'}: ${esc(g.vorleistung)}${g.faelligAm ? ` bis ${esc(formatDatum(g.faelligAm))}` : ''} · ${statusText[stt]}` : ''}${g.telefon ? ` · ☎ ${esc(g.telefon)}` : ''}</span></span>
+      <span class="reihe" style="gap:4px">${g.vorleistung ? `<button type="button" class="btn klein ${g.erledigtAm ? 'sekundaer' : ''}" data-gws-ok="${esc(g.id)}">${g.erledigtAm ? '↺' : '✓ fertig'}</button>` : ''}${g.email ? `<button type="button" class="btn sekundaer klein" data-gws-mail="${esc(g.id)}">✉️</button>` : ''}${g.richtung === 'brauche' && stt === 'ueberfaellig' ? `<button type="button" class="btn sekundaer klein" data-gws-bh="${esc(g.id)}">⛔ Behinderung</button>` : ''}<button type="button" class="btn sekundaer klein" data-gws-edit="${esc(g.id)}">✎</button></span></div>`; }).join('') || '<p class="mute" style="padding:10px">Noch keine Gewerke.</p>'}</div>
+    <button type="button" class="btn block" id="gws-neu" style="margin-top:10px">＋ Gewerk eintragen</button>`);
+  const bearbeite = (alt = null) => {
+    const g = alt || { richtung: 'brauche' };
+    const s2 = sheet(`<h3>${alt ? 'Gewerk bearbeiten' : 'Gewerk eintragen'}</h3><form id="gwf" class="stack">
+      <label class="feld"><span>Gewerk</span><input name="gewerk" list="gw-gewerke" required maxlength="60" value="${esc(g.gewerk || '')}"></label>
+      <datalist id="gw-gewerke">${GEWERKE.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+      <div class="reihe"><label class="feld"><span>Firma</span><input name="firma" maxlength="120" value="${esc(g.firma || '')}"></label><label class="feld"><span>Ansprechpartner</span><input name="ansprechpartner" maxlength="80" value="${esc(g.ansprechpartner || '')}"></label></div>
+      <div class="reihe"><label class="feld"><span>Telefon</span><input name="telefon" type="tel" maxlength="40" value="${esc(g.telefon || '')}"></label><label class="feld"><span>E-Mail</span><input name="email" type="email" maxlength="120" value="${esc(g.email || '')}"></label></div>
+      <div class="reihe"><label class="feld"><span>Vor Ort von</span><input type="date" name="von" value="${esc(g.von || '')}"></label><label class="feld"><span>bis</span><input type="date" name="bis" value="${esc(g.bis || '')}"></label></div>
+      <label class="feld"><span>Vorleistung</span><select name="richtung"><option value="brauche" ${g.richtung !== 'liefere' ? 'selected' : ''}>wir brauchen vom Gewerk</option><option value="liefere" ${g.richtung === 'liefere' ? 'selected' : ''}>wir liefern dem Gewerk</option></select></label>
+      <label class="feld"><span>Was?</span><input name="vorleistung" list="gw-vorschlag" maxlength="200" value="${esc(g.vorleistung || '')}" placeholder="z. B. Schlitze und Durchbrüche fertig"></label>
+      <datalist id="gw-vorschlag">${[...VORLEISTUNG_VORSCHLAEGE.brauche, ...VORLEISTUNG_VORSCHLAEGE.liefere].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+      <div class="reihe"><label class="feld"><span>Fertig bis</span><input type="date" name="faelligAm" value="${esc(g.faelligAm || '')}"></label><label class="feld"><span>Erledigt am</span><input type="date" name="erledigtAm" value="${esc(g.erledigtAm || '')}"></label></div>
+      <label class="feld"><span>Notiz</span><input name="notiz" maxlength="500" value="${esc(g.notiz || '')}"></label>
+      <div class="reihe"><button class="btn" type="submit">Speichern</button>${alt ? '<button class="btn sekundaer gefahr" type="button" id="gw-del">Löschen</button>' : ''}</div></form>`);
+    s2.querySelector('#gwf').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const neuG = gewerkAusEingabe(formularDaten(ev.target), { id: uid(), alt });
+        await speichereProjekt(gewerkeSpeichern(await store.get('projekte', p.id), neuG));
+        toast('Gespeichert', 'ok'); schliesseSheet(); route({ scroll: window.scrollY });
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s2.querySelector('#gw-del')?.addEventListener('click', async () => {
+      if (!(await bestaetigen('Eintrag löschen?', { ja: 'Löschen' }))) return;
+      await speichereProjekt(gewerkeLoeschen(await store.get('projekte', p.id), alt.id)); schliesseSheet(); route({ scroll: window.scrollY });
+    });
+  };
+  s.querySelector('#gws-neu').addEventListener('click', () => bearbeite());
+  s.querySelectorAll('[data-gws-edit]').forEach((b) => b.addEventListener('click', () => bearbeite(liste.find((x) => x.id === b.dataset.gwsEdit))));
+  s.querySelectorAll('[data-gws-ok]').forEach((b) => b.addEventListener('click', async () => {
+    await speichereProjekt(gewerkErledigt(await store.get('projekte', p.id), b.dataset.gwsOk, heute));
+    toast('Gespeichert', 'ok'); schliesseSheet(); route({ scroll: window.scrollY });
+  }));
+  s.querySelectorAll('[data-gws-mail]').forEach((b) => b.addEventListener('click', () => {
+    const m = gewerkMail(liste.find((x) => x.id === b.dataset.gwsMail), p, { betrieb, adresse });
+    location.href = mailtoLink(m.an, m.betreff, m.text);
+  }));
+  s.querySelectorAll('[data-gws-bh]').forEach((b) => b.addEventListener('click', () => vobSheet(p, null, 'behinderung', behinderungVorgabe(liste.find((x) => x.id === b.dataset.gwsBh), heute))));
+  if (neu) bearbeite();
+}
+
+/* ── Verbrauchsanalyse ── */
+
+async function renderVerbrauch() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const st = renderVerbrauch.stand ||= { kundeId: '', analyse: null, datei: '' };
+  const kunden = (await store.list('kunden')).filter((k) => !k._geloescht).sort((a, b) => kundenName(a).localeCompare(kundenName(b), 'de'));
+  const kunde = kunden.find((k) => k.id === st.kundeId) || null;
+  const a = st.analyse || (kunde?.verbrauchsanalysen || []).at(-1) || null;
+  const v = a ? verbrauchVorschlaege(a, { gewerbe: !!kunde?.firma }) : [];
+  const zahlD = (n, s = '') => (n === null || n === undefined ? '–' : `${formatMenge(n)}${s}`);
+  const max = a?.profil ? Math.max(...a.profil, 0.001) : 1;
+  view.innerHTML = `${kopf({ zurueck: '#/kunden' })}
+    <h1 class="h1">📈 Verbrauchsanalyse</h1>
+    <p class="mute">Lastgang (15-Minuten- oder Stundenwerte), Tageswerte oder Zählerstände als CSV vom Netzbetreiber, Messstellenbetreiber oder Smart Meter einlesen. Gespeichert werden nur die Kennzahlen am Kunden, nicht die Messwerte.</p>
+    <label class="feld"><span>Kunde (optional)</span><select id="vb-kunde"><option value="">– ohne Kunde –</option>${kunden.map((k) => `<option value="${esc(k.id)}" ${k.id === st.kundeId ? 'selected' : ''}>${esc(kundenName(k))}</option>`).join('')}</select></label>
+    <label class="btn block" style="margin-top:6px">📄 CSV einlesen<input type="file" id="vb-datei" accept=".csv,text/csv,text/plain" hidden></label>
+    <div id="vb-ergebnis">${a ? `
+      <p class="mute klein" style="margin-top:10px">${esc(formatDatum(a.von))} – ${esc(formatDatum(a.bis))} · ${esc(formatMenge(a.tage))} Tage${a.datei ? ` · ${esc(a.datei)}` : ''}</p>
+      <div class="kacheln">
+        <div class="kachel"><span class="kachel-titel">im Jahr (hochgerechnet) · ≈ ${esc(formatEuro(a.kostenJahr))}</span><b id="vb-jahr">${esc(zahlD(Math.round(a.jahr)))} kWh</b></div>
+        <div class="kachel"><span class="kachel-titel">Grundlast nachts</span><b id="vb-grundlast">${esc(zahlD(a.grundlastW))} W</b></div>
+        <div class="kachel"><span class="kachel-titel">Spitze${a.spitzeAm ? ` ${esc(a.spitzeAm.slice(8, 10))}.${esc(a.spitzeAm.slice(5, 7))}. ${esc(a.spitzeAm.slice(11))}` : ''}</span><b id="vb-spitze">${esc(zahlD(a.spitzeKw))} kW</b></div>
+      </div>
+      ${a.profil ? `<h2 class="h2">Tagesprofil <small>Ø kW je Stunde</small></h2><div class="vb-profil" id="vb-profil" style="display:flex;align-items:flex-end;gap:2px;height:90px">${a.profil.map((x, h) => `<span title="${h}:00 – ${esc(formatMenge(x))} kW" style="flex:1;background:var(--akzent, #2563eb);opacity:${h >= 8 && h < 18 ? 0.9 : 0.5};height:${Math.max(2, Math.round(x / max * 88))}px;border-radius:2px 2px 0 0"></span>`).join('')}</div><p class="mute klein">0 Uhr … 23 Uhr · Tag (8–18 Uhr) ${a.tagAnteil !== null ? `${Math.round(a.tagAnteil * 100)} %` : '–'} · Abend (17–23 Uhr) ${a.abendAnteil !== null ? `${Math.round(a.abendAnteil * 100)} %` : '–'}</p>` : ''}
+      ${a.monate?.length > 1 ? `<p class="mute klein">Monate: ${a.monate.map((m) => `${esc(m.monat.slice(5))}/${esc(m.monat.slice(2, 4))} ${esc(formatMenge(m.kwh))}`).join(' · ')} kWh</p>` : ''}
+      <h2 class="h2">Vorschläge fürs Angebot</h2>
+      <div class="karte" id="vb-vorschlaege">${v.map((x) => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(x.titel)}</span><span class="zeile-sub">${esc(x.text)}</span></span></div>`).join('')}</div>
+      <div class="reihe" style="margin-top:10px"><button type="button" class="btn sekundaer" id="vb-pdf" style="flex:1">📄 Auswertung als PDF</button><a class="btn sekundaer" href="#/pv" style="flex:1">☀️ PV-Rechner</a></div>` : ''}</div>
+    <p class="mute klein">${esc(VB_HINWEIS)} Strompreis für die Kosten: ${esc(formatMenge((Number(betrieb.strompreisKunde) || 0.35) * 100))} ct/kWh.</p>`;
+  view.querySelector('#vb-kunde').addEventListener('change', (ev) => { st.kundeId = ev.target.value; st.analyse = null; route(); });
+  view.querySelector('#vb-datei').addEventListener('change', async (ev) => {
+    const f = ev.target.files?.[0];
+    if (!f) return;
+    try {
+      const r = verbrauchCsvLesen(await f.text());
+      const an = { ...verbrauchAnalyse(r, { preis: Number(betrieb.strompreisKunde) || 0.35 }), datei: f.name };
+      st.analyse = an;
+      if (kunde) await store.put('kunden', analyseSpeichern(await store.get('kunden', kunde.id), an, { id: uid(), datei: f.name, heute: heuteIso() }));
+      toast(`${r.werte.length} Messwerte gelesen${r.fehler ? `, ${r.fehler} Zeilen übersprungen` : ''}${kunde ? ' – am Kunden gespeichert' : ''}`, 'ok');
+      route();
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  view.querySelector('#vb-pdf')?.addEventListener('click', () => {
+    const abschnitte = [
+      { titel: 'Kennzahlen', kopf: ['Kennzahl', 'Wert'], zeilen: [['Zeitraum', `${formatDatum(a.von)} – ${formatDatum(a.bis)} (${formatMenge(a.tage)} Tage)`], ['Verbrauch im Zeitraum', `${formatMenge(a.summe)} kWh`], ['Hochgerechnet aufs Jahr', `${formatMenge(Math.round(a.jahr))} kWh ≈ ${formatEuro(a.kostenJahr)}`], ['Grundlast', a.grundlastW === null ? '–' : `${formatMenge(a.grundlastW)} W`], ['Leistungsspitze', a.spitzeKw === null ? '–' : `${formatMenge(a.spitzeKw)} kW`], ['Anteil 8–18 Uhr', a.tagAnteil === null ? '–' : `${Math.round(a.tagAnteil * 100)} %`], ['Anteil 17–23 Uhr', a.abendAnteil === null ? '–' : `${Math.round(a.abendAnteil * 100)} %`]] },
+      { titel: 'Vorschläge', kopf: ['Thema', 'Hinweis'], zeilen: v.map((x) => [x.titel, x.text]) },
+      ...(a.profil ? [{ titel: 'Tagesprofil (Ø kW)', kopf: ['Stunde', 'kW', 'Stunde', 'kW'], zeilen: Array.from({ length: 12 }, (_, i) => [`${i}:00`, formatMenge(a.profil[i]), `${i + 12}:00`, formatMenge(a.profil[i + 12])]) }] : []),
+    ];
+    pdfSheet({ titel: 'Verbrauchsanalyse', untertitel: kunde ? kundenName(kunde) : '', kunde,
+      erzeuge: async () => (await import('./pdf.js')).berichtPdf({ betrieb, titel: 'Verbrauchsanalyse', untertitel: `${kunde ? `${kundenName(kunde)} · ` : ''}${formatDatum(a.von)} – ${formatDatum(a.bis)}`, abschnitte, hinweis: VB_HINWEIS, dateiname: `Verbrauchsanalyse_${dateiName(kunde ? kundenName(kunde) : 'Kunde')}.pdf` }) });
+  });
+}
+
+/* ── Kleinmaterial-Check ── */
+
+async function renderKleinmaterial() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const st = renderKleinmaterial.stand ||= { monate: 12 };
+  const d = new Date(`${heute}T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - st.monate);
+  const von = d.toISOString().slice(0, 10);
+  const [projekte, belege, kasse, ma, zeiten] = await Promise.all([store.list('projekte'), store.list('belege').catch(() => []), store.list('kasse').catch(() => []), store.list('mitarbeiter').catch(() => []), zeitQuelle.liste().catch(() => [])]);
+  const auslagen = ma.flatMap((m) => m.auslagen || []);
+  const c = kleinmaterialCheck({ projekte, belege, kasse, auslagen, zeiten, betrieb, von, bis: heute });
+  const e = (x) => esc(formatEuro(x));
+  view.innerHTML = `${kopf({ zurueck: '#/bausteine' })}
+    <h1 class="h1">🔩 Kleinmaterial-Check</h1>
+    <p class="mute">Kalkuliertes Kleinmaterial (Positionen wie „Kleinmaterial, Befestigung“) gegen das, was wirklich verbraucht wurde: Einkäufe und Lager-Entnahmen am Auftrag, erkannte Positionen in Eingangsrechnungen (Dübel, Wago, Kabelbinder …) sowie Kleinmaterial ohne Auftrag aus Rechnungen, Kasse und Auslagen – je Arbeitsstunde.</p>
+    <div class="segment" role="radiogroup" aria-label="Zeitraum">${[3, 6, 12].map((m) => `<label><input type="radio" name="km-zeit" value="${m}" ${st.monate === m ? 'checked' : ''}><span>${m} Monate</span></label>`).join('')}</div>
+    <div class="kacheln" style="margin-top:10px">
+      <div class="kachel"><span class="kachel-titel">kalkuliert je Std. (${esc(formatMenge(c.soll.stunden))} Std.)</span><b id="km-soll">${c.soll.jeStunde === null ? '–' : e(c.soll.jeStunde)}</b></div>
+      <div class="kachel"><span class="kachel-titel">tatsächlich je Std. (${e(c.ist.gesamt)} / ${esc(formatMenge(c.ist.stunden))} Std.)</span><b id="km-ist">${c.ist.jeStunde === null ? '–' : e(c.ist.jeStunde)}</b></div>
+      <div class="kachel"><span class="kachel-titel">Vorschlag je Std. (+10 % Puffer)</span><b id="km-vorschlag">${c.vorschlag ? e(c.vorschlag.jeStunde) : '–'}</b></div>
+    </div>
+    ${c.vorschlag ? `<p class="hinweis-band ${c.vorschlag.abweichungProzent > 15 ? 'warn' : ''}" id="km-fazit">${esc(c.vorschlag.text)}${c.vorschlag.abweichungProzent !== null ? ` (${c.vorschlag.abweichungProzent > 0 ? '+' : ''}${esc(formatMenge(c.vorschlag.abweichungProzent))} %)` : ''}</p>` : ''}
+    ${c.hinweise.map((h) => `<p class="mute">${esc(h)}</p>`).join('')}
+    <h2 class="h2">Abgerechnete Aufträge <small>Soll · Ist am Auftrag</small></h2>
+    <div class="karte" id="km-liste">${c.zeilen.slice(0, 40).map((z) => `<a class="zeile" href="#/p/${encodeURIComponent(z.p.id)}" data-km="${esc(z.p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(z.p))}</span><span class="zeile-sub">kalkuliert ${e(z.soll.ek)} · am Auftrag ${e(z.ist.ek)} · ${esc(formatMenge(z.soll.stunden))} Std. kalkuliert, ${esc(formatMenge(z.stundenIst))} Std. gebucht</span></span><span class="pfeil">›</span></a>`).join('') || '<p class="mute" style="padding:10px">Keine abgerechneten Aufträge im Zeitraum.</p>'}</div>
+    ${c.quellenBetrieb.length ? `<h2 class="h2">Ohne Auftrag <small>${e(c.ist.betrieb)}</small></h2><ul class="rc-liste" id="km-betrieb">${c.quellenBetrieb.slice(0, 20).map((q) => `<li>${esc(formatDatum(q.datum))} · ${esc(q.text)} · ${e(q.betrag)}</li>`).join('')}</ul>` : ''}
+    <p class="mute klein">${esc(KLEIN_HINWEIS)} Den Satz in den <a href="#/bausteine">Leistungsbausteinen</a> (Kleinmaterial je Einheit) bzw. im Preisblatt anpassen.</p>`;
+  view.querySelectorAll('[name="km-zeit"]').forEach((r) => r.addEventListener('change', () => { st.monate = Number(r.value); route(); }));
+}
+
+/* ── § 14a EnWG ── */
+
+async function renderParagraf14a() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const projekte = (await store.list('projekte')).filter((p) => !p._geloescht && !p.archiviert && ['angenommen', 'rechnung', 'angebot', 'offen'].includes(p.status) && p14aRelevant(p));
+  view.innerHTML = `${kopf({ zurueck: '#/netzanmeldung' })}
+    <h1 class="h1">🎚 Steuerbare Geräte nach § 14a EnWG</h1>
+    <p class="mute">Wallboxen, Wärmepumpen, Klimaanlagen und Speicher über 4,2 kW (Inbetriebnahme ab 2024): Checkliste für Anmeldung, Zählerplatz, Steuerung und Modulwahl – und ein Infoblatt für den Kunden zu den Netzentgelt-Modulen.</p>
+    <div class="karte" id="p14-liste">${projekte.map((p) => { const st = p.paragraf14a ? p14aStand(p.paragraf14a) : null; const vor = p14aVorschlag(p); return `<button type="button" class="zeile" data-p14="${esc(p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc((st ? st.geraete : vor.map((g) => ({ titel: P14A_ARTEN[g.art].titel }))).map((g) => g.titel).join(', '))}${st ? ` · ${st.offen ? `${st.offen} Punkte offen` : '✓ alles erledigt'}${st.pflichtig.length ? '' : ' · nicht steuerbar'}` : ' · noch nicht geprüft'}</span></span><span class="pfeil">›</span></button>`; }).join('') || '<p class="mute" style="padding:10px">Keine Aufträge mit Wallbox, Wärmepumpe, Klimaanlage oder Speicher.</p>'}</div>
+    <p class="mute klein">${esc(P14A_HINWEIS)}</p>`;
+  view.querySelectorAll('[data-p14]').forEach((b) => b.addEventListener('click', () => p14aSheet(b.dataset.p14)));
+}
+
+async function p14aSheet(projektId) {
+  const p = await store.get('projekte', projektId);
+  if (!p) { toast('Projekt nicht gefunden', 'fehler'); return; }
+  const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+  const s0 = p.paragraf14a || { geraete: p14aVorschlag(p), modul: 0, checks: {}, netzbetreiber: (p.netzanmeldungen || [])[0]?.netzbetreiber || '' };
+  const hat = (art) => (s0.geraete || []).find((g) => g.art === art);
+  const s = sheet(`<h3>🎚 § 14a EnWG</h3>
+    <p class="mute" style="margin-top:-6px">${esc(anzeigeTitel(p))}</p>
+    <form id="p14f" class="stack">
+      ${Object.entries(P14A_ARTEN).map(([k, v]) => `<div class="reihe" style="align-items:center"><label class="check" style="flex:2"><input type="checkbox" name="g_${k}" ${hat(k) ? 'checked' : ''}> <span>${v.icon} ${esc(v.titel)}</span></label><label class="feld" style="flex:1;margin:0"><span>kW</span><input name="kw_${k}" inputmode="decimal" value="${esc(hat(k)?.kw ?? '')}"></label></div>`).join('')}
+      <div class="reihe"><label class="feld"><span>Inbetriebnahme</span><input type="date" name="inbetriebnahme" value="${esc(s0.inbetriebnahme || '')}"></label><label class="feld"><span>Netzbetreiber</span><input name="netzbetreiber" maxlength="120" value="${esc(s0.netzbetreiber || '')}"></label></div>
+      <label class="feld"><span>Modul</span><select name="modul"><option value="">– noch offen –</option>${Object.entries(P14A_MODULE).map(([n, m]) => `<option value="${n}" ${Number(n) === s0.modul ? 'selected' : ''}>${esc(m.titel)}</option>`).join('')}</select></label>
+      <div id="p14-checks">${P14A_CHECKS.map((c) => `<label class="check"><input type="checkbox" name="c_${c.id}" ${s0.checks?.[c.id] ? 'checked' : ''}> <span>${esc(c.titel)}${c.nurModul ? ` <span class="mute klein">(nur Modul ${c.nurModul})</span>` : ''}${c.nurMehrere ? ' <span class="mute klein">(nur bei mehreren Geräten)</span>' : ''}</span></label>`).join('')}</div>
+      <label class="feld"><span>Notiz</span><input name="notiz" maxlength="500" value="${esc(s0.notiz || '')}"></label>
+      <div id="p14-hinweise"></div>
+      <div class="reihe"><button class="btn" type="submit" style="flex:1">Speichern</button><button class="btn sekundaer" type="button" id="p14-blatt" style="flex:1">📄 Infoblatt für den Kunden</button></div>
+    </form>
+    <p class="mute klein">${esc(P14A_HINWEIS)}</p>`);
+  const form = s.querySelector('#p14f');
+  const lies = () => p14aAusEingabe(formularDaten(form), { alt: p.paragraf14a || null });
+  const zeige = () => {
+    const st = p14aStand(lies());
+    s.querySelector('#p14-hinweise').innerHTML = `<p class="${st.pflichtig.length ? 'hinweis-band' : 'mute'}" id="p14-fazit">${st.pflichtig.length ? `Steuerbar nach § 14a: ${esc(st.pflichtig.map((g) => g.titel).join(', '))} · ${st.offen} von ${st.checks.length} Punkten offen` : 'Kein Gerät fällt unter § 14a (bis 4,2 kW oder Bestandsanlage).'}</p>${st.hinweise.map((h) => `<p class="mute klein">⚠ ${esc(h)}</p>`).join('')}`;
+  };
+  form.addEventListener('change', zeige);
+  zeige();
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const neu = lies();
+      if (!neu.geraete.length) throw new Error('Bitte mindestens ein Gerät wählen.');
+      await speichereProjekt({ ...(await store.get('projekte', p.id)), paragraf14a: neu });
+      toast('Gespeichert', 'ok'); schliesseSheet(); route({ scroll: window.scrollY });
+    } catch (err) { toast(err.message, 'fehler'); }
+  });
+  s.querySelector('#p14-blatt').addEventListener('click', () => {
+    const b = p14aKundenblatt(lies(), { kundeName: kunde ? kundenName(kunde) : '' });
+    pdfSheet({ titel: 'Infoblatt § 14a EnWG', untertitel: kunde ? kundenName(kunde) : anzeigeTitel(p), kunde,
+      erzeuge: async () => (await import('./pdf.js')).berichtPdf({ betrieb, titel: 'Ihre steuerbaren Geräte (§ 14a EnWG)', untertitel: `${kunde ? `${kundenName(kunde)} · ` : ''}${anzeigeTitel(p)}`, abschnitte: b.abschnitte, texte: b.texte, hinweis: P14A_HINWEIS, dateiname: `Infoblatt_14a_${dateiName(anzeigeTitel(p))}.pdf` }) });
   });
 }
