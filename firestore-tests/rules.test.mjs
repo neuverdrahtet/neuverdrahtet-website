@@ -845,7 +845,10 @@ await pruefe('R80: Übernahme aus Werkora nur mit derselben Rolle, nur für sich
   await assertFails(setDoc(doc(bergerDb('neu-1'), 'bergerKiKonten', 'neu-1'), konto('neu-1')), 'ohne Werkora-Rolle keine Übernahme');
   await assertSucceeds(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKiKonten', 'mitarbeiter-2')));
   await assertFails(getDoc(doc(bergerDb('mitarbeiter-2'), 'bergerKiKonten', 'admin-1')));
-  await assertSucceeds(getDocs(collection(bergerDb('buero-1'), 'bergerKiKonten')));
+  // Runde 25a: Auflisten nur gefiltert auf den eigenen Betrieb (wie die App abfragt)
+  const { query, where } = await import('firebase/firestore');
+  await assertFails(getDocs(collection(bergerDb('buero-1'), 'bergerKiKonten')), 'ungefiltert nicht (Mandantentrennung)');
+  await assertSucceeds(getDocs(query(collection(bergerDb('buero-1'), 'bergerKiKonten'), where('betrieb', '==', 'gemeinsam'))));
   await assertFails(getDocs(collection(bergerDb('mitarbeiter-2'), 'bergerKiKonten')));
 });
 
@@ -1316,6 +1319,114 @@ await pruefe('R103: Kundenzufriedenheit per Link: Büro legt an, Kunde antwortet
   await assertFails(deleteDoc(ref), 'Kunde löscht nicht');
   await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKiUmfragen', tok)));
   await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKiUmfragen', tok)));
+});
+
+// ---------------------------------------------------------------------------
+// Crafturio Runde 25a: Mandantentrennung. Zwei synthetische Betriebe:
+// A = Ursprungsbetrieb "gemeinsam" (admin-1, buero-1, Werkora-Konten),
+// B = "b-testbetrieb02" (b-admin, b-buero, b-ma). Keine Produktivdaten.
+// ---------------------------------------------------------------------------
+const B = 'b-testbetrieb02';
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'bergerKiKonten', 'b-admin'), konto('b-admin', { betrieb: B, quelle: 'einladung' }));
+  await setDoc(doc(db, 'bergerKiKonten', 'b-buero'), konto('b-buero', { betrieb: B, rolle: 'buero', quelle: 'einladung' }));
+  await setDoc(doc(db, 'bergerKiKonten', 'b-ma'), konto('b-ma', { betrieb: B, rolle: 'mitarbeiter', mitarbeiterId: 'ma-b1', quelle: 'einladung' }));
+  // Konto mit altem Betriebswert (eigene uid) zählt zum Ursprungsbetrieb
+  await setDoc(doc(db, 'bergerKiKonten', 'alt-buero'), konto('alt-buero', { betrieb: 'alt-buero', rolle: 'buero', quelle: 'einladung' }));
+  await setDoc(doc(db, 'bergerKi', 'gemeinsam', 'projekte', 'pa1'), { id: 'pa1', titel: 'Auftrag A' });
+  await setDoc(doc(db, 'bergerKi', B, 'projekte', 'pb1'), { id: 'pb1', titel: 'Auftrag B' });
+  await setDoc(doc(db, 'bergerKi', B), { firmenname: 'Testbetrieb B' });
+  await setDoc(doc(db, 'bergerKi', 'gemeinsam', 'baustellen', 'pa1'), { id: 'pa1', mitarbeiterIds: ['ma-b1', 'ma-2'] });
+  await setDoc(doc(db, 'bergerKi', B, 'baustellen', 'pb1'), { id: 'pb1', mitarbeiterIds: ['ma-b1'] });
+  await setDoc(doc(db, 'bergerKiEinstellungen', 'verbindungen'), { kiApiUrl: 'https://ki.invalid', lexwareSecret: 'geheim-test' });
+  const tokA = 'A'.repeat(40), tokB = 'B'.repeat(40), tokAlt = 'C'.repeat(40);
+  await setDoc(doc(db, 'bergerKiLinks', tokA), { token: tokA, uid: 'admin-1', status: 'offen', betrieb: { firmenname: 'A' }, ablaufAm: Timestamp.fromMillis(Date.now() - 86400000) });
+  await setDoc(doc(db, 'bergerKiLinks', tokB), { token: tokB, uid: 'b-admin', mandant: B, status: 'offen', betrieb: { firmenname: 'B' }, ablaufAm: Timestamp.fromMillis(Date.now() - 86400000) });
+  await setDoc(doc(db, 'bergerKiPortale', tokAlt), { token: tokAlt, uid: 'admin-1', status: 'aktiv', kundeId: 'k1', ablaufAm: Timestamp.fromMillis(Date.now() + 30 * 86400000) });
+});
+
+await pruefe('R104: Mandantentrennung: Betrieb B sieht keine Daten von A und umgekehrt', async () => {
+  await assertFails(getDoc(doc(bergerDb('b-admin'), 'bergerKi', 'gemeinsam', 'projekte', 'pa1')), 'B liest A nicht');
+  await assertFails(getDocs(collection(bergerDb('b-buero'), 'bergerKi', 'gemeinsam', 'projekte')), 'B listet A nicht');
+  await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKi', 'gemeinsam', 'projekte', 'px'), { id: 'px' }), 'B schreibt nicht in A');
+  await assertFails(getDoc(doc(bergerDb('b-admin'), 'bergerKi', 'gemeinsam')), 'B liest Firmendaten von A nicht');
+  await assertSucceeds(getDoc(doc(bergerDb('b-admin'), 'bergerKi', B, 'projekte', 'pb1')));
+  await assertSucceeds(setDoc(doc(bergerDb('b-buero'), 'bergerKi', B, 'projekte', 'pb2'), { id: 'pb2' }));
+  await assertFails(getDoc(doc(bergerDb('admin-1'), 'bergerKi', B, 'projekte', 'pb1')), 'A liest B nicht');
+  await assertFails(getDoc(doc(bergerDb('admin-2'), 'bergerKi', B, 'projekte', 'pb1')), 'Werkora-Admin liest B nicht');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKi', B, 'projekte', 'pz'), { id: 'pz' }), 'A schreibt nicht in B');
+  // Bestand bleibt für A unverändert erreichbar (auch mit altem Betriebswert)
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'projekte', 'pa1')));
+  await assertSucceeds(getDoc(doc(bergerDb('admin-2'), 'bergerKi', 'gemeinsam', 'projekte', 'pa1')));
+  await assertSucceeds(getDoc(doc(bergerDb('alt-buero'), 'bergerKi', 'gemeinsam', 'projekte', 'pa1')));
+});
+
+await pruefe('R105: Mandantentrennung Mitarbeiter: nur Baustellen und Meldungen im eigenen Betrieb', async () => {
+  await assertSucceeds(getDoc(doc(bergerDb('b-ma'), 'bergerKi', B, 'baustellen', 'pb1')));
+  await assertFails(getDoc(doc(bergerDb('b-ma'), 'bergerKi', 'gemeinsam', 'baustellen', 'pa1')), 'fremder Betrieb, obwohl die ID passt');
+  const m = (pid) => ({ id: 'mb1', projektId: pid, mitarbeiterId: 'ma-b1', uid: 'b-ma', name: 'B-Monteur', art: 'notiz', daten: { text: 'x' }, am: '2026-12-28T10:00:00Z' });
+  await assertSucceeds(setDoc(doc(bergerDb('b-ma'), 'bergerKi', B, 'meldungen', 'mb1'), m('pb1')));
+  await assertFails(setDoc(doc(bergerDb('b-ma'), 'bergerKi', 'gemeinsam', 'meldungen', 'mb1'), m('pa1')), 'keine Meldung in A');
+  await assertFails(getDoc(doc(bergerDb('b-ma'), 'bergerKi', B, 'projekte', 'pb1')), 'Mitarbeiter sieht keine Projekte');
+});
+
+await pruefe('R106: Konten und Einladungen nur im eigenen Betrieb', async () => {
+  const { query, where, writeBatch } = await import('firebase/firestore');
+  await assertFails(getDoc(doc(bergerDb('b-admin'), 'bergerKiKonten', 'admin-1')), 'B liest Konto von A nicht');
+  await assertFails(getDoc(doc(bergerDb('admin-1'), 'bergerKiKonten', 'b-admin')), 'A liest Konto von B nicht');
+  await assertSucceeds(getDoc(doc(bergerDb('b-admin'), 'bergerKiKonten', 'b-ma')));
+  await assertFails(getDocs(query(collection(bergerDb('b-admin'), 'bergerKiKonten'), where('betrieb', '==', 'gemeinsam'))), 'B listet A nicht');
+  await assertSucceeds(getDocs(query(collection(bergerDb('b-admin'), 'bergerKiKonten'), where('betrieb', '==', B))));
+  await assertFails(updateDoc(doc(bergerDb('b-admin'), 'bergerKiKonten', 'buero-1'), { rolle: 'mitarbeiter' }), 'B ändert keine Rollen in A');
+  await assertFails(deleteDoc(doc(bergerDb('b-admin'), 'bergerKiKonten', 'neu-ma')), 'B löscht keine Konten in A');
+  await assertSucceeds(updateDoc(doc(bergerDb('b-admin'), 'bergerKiKonten', 'b-buero'), { name: 'Büro B' }));
+  const e = (code, betrieb, extra = {}) => ({ code, betrieb, rolle: 'mitarbeiter', mitarbeiterId: 'ma-b2', name: 'Neu B', erstelltVon: 'b-admin', erstelltAm: '2026-12-28', ablaufAm: ab(7), eingeloestVon: null, ...extra });
+  await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKiEinladungen', 'CODEBINA0001'), e('CODEBINA0001', 'gemeinsam')), 'B lädt nicht in A ein');
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiEinladungen', 'CODEAINB0001'), e('CODEAINB0001', B, { erstelltVon: 'admin-1' })), 'A lädt nicht in B ein');
+  await assertSucceeds(setDoc(doc(bergerDb('b-admin'), 'bergerKiEinladungen', 'CODEBINB0001'), e('CODEBINB0001', B)));
+  await assertFails(getDocs(query(collection(bergerDb('admin-1'), 'bergerKiEinladungen'), where('betrieb', '==', B))), 'A listet Einladungen von B nicht');
+  await assertFails(deleteDoc(doc(bergerDb('admin-1'), 'bergerKiEinladungen', 'CODEBINB0001')), 'A löscht Einladung von B nicht');
+  const einloesen = (uid, betrieb) => {
+    const db = bergerDb(uid);
+    const b = writeBatch(db);
+    b.set(doc(db, 'bergerKiKonten', uid), konto(uid, { betrieb, rolle: 'mitarbeiter', mitarbeiterId: 'ma-b2', quelle: 'einladung', einladung: 'CODEBINB0001' }));
+    b.update(doc(db, 'bergerKiEinladungen', 'CODEBINB0001'), { eingeloestVon: uid, eingeloestAm: '2026-12-28' });
+    return b.commit();
+  };
+  await assertFails(einloesen('neu-b', 'gemeinsam'), 'Betrieb aus der Einladung, nicht frei wählbar');
+  await assertSucceeds(einloesen('neu-b', B));
+  await assertFails(getDoc(doc(bergerDb('neu-b'), 'bergerKi', B, 'baustellen', 'pb1')), 'neu eingelöst, aber dieser Baustelle nicht zugeteilt');
+  await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKiKonten', 'b-admin2'), konto('b-admin2', { betrieb: 'gemeinsam' })), 'kein Konto für andere anlegen');
+});
+
+await pruefe('R107: Globale Einstellungen (Lexware-Secret) nur für den Ursprungsbetrieb', async () => {
+  await assertFails(getDoc(doc(bergerDb('b-admin'), 'bergerKiEinstellungen', 'verbindungen')), 'B liest das Secret nicht');
+  await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKiEinstellungen', 'verbindungen'), { kiApiUrl: 'https://boese.invalid' }), 'B überschreibt nicht');
+  await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKiEinstellungen', 'zugang'), { werkoraLogin: false }), 'B schaltet Werkora nicht ab');
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKiEinstellungen', 'verbindungen')));
+});
+
+await pruefe('R108: Öffentliche Links und Portale: Büro sieht und löscht nur die des eigenen Betriebs', async () => {
+  const tokA = 'A'.repeat(40), tokB = 'B'.repeat(40), tokAlt = 'C'.repeat(40);
+  await assertFails(getDoc(doc(bergerDb('b-admin'), 'bergerKiLinks', tokA)), 'abgelaufener Link von A für B gesperrt');
+  await assertSucceeds(getDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', tokA)), 'alter Link ohne Mandant gehört zu A');
+  await assertSucceeds(getDoc(doc(bergerDb('b-admin'), 'bergerKiLinks', tokB)));
+  await assertFails(getDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', tokB)), 'A liest abgelaufenen Link von B nicht');
+  await assertFails(deleteDoc(doc(bergerDb('b-admin'), 'bergerKiLinks', tokA)), 'B löscht Link von A nicht');
+  const neu = (tok, uid, mandant) => ({ token: tok, uid, status: 'offen', betrieb: { firmenname: 'X' }, ...(mandant ? { mandant } : {}), ablaufAm: ab(10) });
+  await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKiLinks', 'D'.repeat(40)), neu('D'.repeat(40), 'b-admin', 'gemeinsam')), 'B legt keinen Link für A an');
+  await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKiLinks', 'E'.repeat(40)), neu('E'.repeat(40), 'b-admin', '')), 'B ohne Mandant = A, abgelehnt');
+  await assertSucceeds(setDoc(doc(bergerDb('b-admin'), 'bergerKiLinks', 'F'.repeat(40)), neu('F'.repeat(40), 'b-admin', B)));
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', 'G'.repeat(40)), neu('G'.repeat(40), 'admin-1', 'gemeinsam')));
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiLinks', 'H'.repeat(40)), neu('H'.repeat(40), 'admin-1', '')), 'A wie bisher ohne Mandant');
+  // Portal von A: B ändert und löscht nicht, A schon (auch wenn die App nun mandant ergänzt)
+  const stand = (extra = {}) => ({ token: tokAlt, uid: 'admin-1', status: 'aktiv', kundeId: 'k1', ablaufAm: ab(30), ...extra });
+  await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKiPortale', tokAlt), stand({ uid: 'admin-1' })), 'B ändert Portal von A nicht');
+  await assertFails(setDoc(doc(bergerDb('b-admin'), 'bergerKiPortale', tokAlt, 'dateien', 'd1'), { inhalt: 'x' }), 'B legt keine Dateien in A ab');
+  await assertFails(deleteDoc(doc(bergerDb('b-admin'), 'bergerKiPortale', tokAlt)), 'B löscht Portal von A nicht');
+  await assertSucceeds(setDoc(doc(bergerDb('admin-1'), 'bergerKiPortale', tokAlt), stand({ mandant: 'gemeinsam' })));
+  await assertFails(setDoc(doc(bergerDb('admin-1'), 'bergerKiPortale', tokAlt), stand({ mandant: B })), 'A verschiebt Portal nicht nach B');
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

@@ -834,6 +834,20 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
     ${(b.gefahrstoffe || []).length ? `<h2 class="h2">⚠️ ${esc(tx('Gefahrstoffe'))} <small>${b.gefahrstoffe.length}</small></h2><div class="karte" id="gs-liste">${b.gefahrstoffe.map((g, i) => `<button type="button" class="zeile" data-gs="${i}"><span class="zeile-main"><span class="zeile-titel">${esc(g.name)}${g.signal === 'gefahr' ? ` <span class="marke rot klein">${esc(tx('Gefahr'))}</span>` : g.signal === 'achtung' ? ` <span class="marke warn klein">${esc(tx('Achtung'))}</span>` : ''}</span><span class="zeile-sub">${esc(tx('Betriebsanweisung lesen'))} · ${esc(g.bei)}</span></span><span class="pfeil">›</span></button>`).join('')}</div>` : ''}
     ${(b.leistungen || []).length ? `<h2 class="h2">${esc(tx('Leistungen'))}</h2><div class="karte">${b.leistungen.map((l) => `<div class="pos"${gsZuLeistung(b, l) >= 0 ? ` data-gs="${gsZuLeistung(b, l)}" role="button" tabindex="0"` : ''}><span class="pos-kopf"><span>${gsZuLeistung(b, l) >= 0 ? '⚠️ ' : ''}${esc(l.bezeichnung)}</span><span>${esc(formatMenge(l.menge))} ${esc(l.einheit)}</span></span>${l.beschreibung ? `<span class="pos-sub">${esc(l.beschreibung)}</span>` : ''}</div>`).join('')}</div>` : ''}
 
+    ${(b.anleitung || []).length ? (() => {
+      const istAn = (pt) => (pt.id in checkOffen ? checkOffen[pt.id] : pt.erledigt);
+      const alle = b.anleitung.flatMap((t) => t.phasen.flatMap((ph) => ph.punkte));
+      const naechste = b.anleitung.flatMap((t) => t.phasen).find((ph) => ph.punkte.some((pt) => !istAn(pt)));
+      return `<h2 class="h2">📋 ${esc(tx('Arbeitsanleitung'))} <small id="an-stand">${esc(tx('{erledigt} von {gesamt} erledigt', { erledigt: alle.filter(istAn).length, gesamt: alle.length }))}</small></h2>
+      <div class="balken an-balken"><div style="width:${alle.length ? Math.round((alle.filter(istAn).length / alle.length) * 100) : 0}%"></div></div>
+      ${b.anleitung.map((t) => `${b.anleitung.length > 1 ? `<p class="label" style="margin:12px 2px 4px">${esc(t.icon || '')} ${esc(t.name)}</p>` : ''}${t.phasen.map((ph) => {
+        const fertig = ph.punkte.filter(istAn).length;
+        return `<details class="karte rb-raum an-phase"${ph === naechste ? ' open' : ''}><summary class="zeile"><span class="zeile-main"><span class="zeile-titel">${fertig === ph.punkte.length ? '✅ ' : ''}${esc(ph.titel)}</span></span><b>${fertig}/${ph.punkte.length}</b></summary>
+        ${ph.punkte.map((pt) => `<label class="check zeile${pt.warn ? ' an-warn' : ''}"><input type="checkbox" data-check="${esc(pt.id)}" ${istAn(pt) ? 'checked' : ''}> <span>${pt.warn ? '⚠️ ' : pt.foto ? '📷 ' : ''}${esc(pt.text)}</span></label>`).join('')}</details>`;
+      }).join('')}`).join('')}
+      <p class="mute klein">${esc(tx('Schritt für Schritt abhaken. Fotos über „Foto“ melden, Abweichungen als Mangel oder Zusatzarbeit.'))}</p>`;
+    })() : ''}
+
     ${(b.packliste || []).length ? (() => {
       const istAn = (pt) => (pt.id in checkOffen ? checkOffen[pt.id] : pt.erledigt);
       const GR = { material: '📦 Material', werkzeug: '🧰 Werkzeug', geraet: '📏 Messgeräte', extra: '➕ Sonstiges' };
@@ -1186,7 +1200,7 @@ function meldungKurz(m, b) {
   if (m.art === 'tagebuch') return `${formatDatum(d.datum)}: ${d.arbeiten}`;
   if (m.art === 'mangel' || m.art === 'notiz') return d.text;
   if (m.art === 'mangelErledigt') return (b.maengel || []).find((x) => x.id === d.mangelId)?.text || tx('Mangel');
-  if (m.art === 'check') return `${(b.checkliste || []).find((c) => c.id === d.punktId)?.text || [...(b.raumbuch || []), ...(b.altbau || [])].flatMap((r) => r.punkte.map((pt) => ({ ...pt, text: `${r.name}: ${pt.text}` }))).find((pt) => pt.id === d.punktId)?.text || ((b.packliste || []).find((pt) => pt.id === d.punktId) ? `🧰 ${b.packliste.find((pt) => pt.id === d.punktId).text}` : '') || d.punktId}: ${d.an ? tx('erledigt') : tx('offen')}`;
+  if (m.art === 'check') return `${(b.checkliste || []).find((c) => c.id === d.punktId)?.text || [...(b.raumbuch || []), ...(b.altbau || [])].flatMap((r) => r.punkte.map((pt) => ({ ...pt, text: `${r.name}: ${pt.text}` }))).find((pt) => pt.id === d.punktId)?.text || ((b.packliste || []).find((pt) => pt.id === d.punktId) ? `🧰 ${b.packliste.find((pt) => pt.id === d.punktId).text}` : '') || ((b.anleitung || []).flatMap((t) => t.phasen.flatMap((ph) => ph.punkte)).find((pt) => pt.id === d.punktId) ? `📋 ${(b.anleitung || []).flatMap((t) => t.phasen.flatMap((ph) => ph.punkte)).find((pt) => pt.id === d.punktId).text}` : '') || d.punktId}: ${d.an ? tx('erledigt') : tx('offen')}`;
   if (m.art === 'foto') return d.name;
   if (m.art === 'regie') return `${formatDatum(d.datum)}: ${zahl(regieStunden(d))} ${tx('Std.')}${(d.material || []).length ? ` · ${tx('{n} Material', { n: d.material.length })}` : ''} ✍`;
   return '';

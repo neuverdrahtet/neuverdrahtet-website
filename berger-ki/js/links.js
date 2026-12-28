@@ -4,6 +4,12 @@
 // Angebot bis zum Ablauf lesen und genau einmal annehmen oder ablehnen
 // (siehe firestore.rules). Im Demo-Modus im localStorage dieses Browsers.
 import { CONFIG, DEMO_MODUS } from './config.js';
+
+// Betrieb (Mandant), dem neue Links gehören – setzt die App nach dem Login
+// (setzeLinkBetrieb). Die öffentlichen Seiten brauchen ihn nicht.
+let linkBetrieb = '';
+export function setzeLinkBetrieb(b) { linkBetrieb = String(b || ''); }
+const aktuellerBetrieb = () => linkBetrieb;
 import { initializeApp, getApps } from '../vendor/firebase/firebase-app.js';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp, Timestamp, collection, addDoc, getDocs } from '../vendor/firebase/firebase-firestore.js';
 
@@ -45,7 +51,7 @@ function linkSpeicher({ SAMMLUNG, DEMO_KEY, seite, art }) {
     url(token) { return new URL(`${seite}#${token}`, location.href).href; },
 
     async erstelle(token, uid, inhalt) {
-      const daten = { ...sauber(inhalt), token, uid };
+      const daten = { ...sauber(inhalt), token, uid, ...(aktuellerBetrieb() ? { mandant: aktuellerBetrieb() } : {}) };
       if (DEMO_MODUS) { const alle = demoAlle(); alle[token] = { ...daten, erstelltAm: new Date().toISOString() }; demoSchreib(alle); return; }
       await setDoc(ref(token), { ...daten, ablaufAm: Timestamp.fromDate(new Date(inhalt.ablaufAm)), erstelltAm: serverTimestamp() });
     },
@@ -130,7 +136,7 @@ function portalSpeicher({ SAMMLUNG, DEMO_KEY, seite }) {
 
     /** Stand anlegen oder ersetzen (inhalt.ablaufAm als ISO-Datum). */
     async schreibe(token, uid, inhalt) {
-      const daten = { ...sauber(inhalt), token, uid, status: 'aktiv' };
+      const daten = { ...sauber(inhalt), token, uid, status: 'aktiv', ...(aktuellerBetrieb() ? { mandant: aktuellerBetrieb() } : {}) };
       if (DEMO_MODUS) {
         const alle = demoAlle();
         alle[token] = { ...daten, dateien: alle[token]?.dateien || {}, nachrichten: alle[token]?.nachrichten || {}, aktualisiertAm: new Date().toISOString() };

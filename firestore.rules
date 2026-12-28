@@ -635,6 +635,19 @@ service cloud.firestore {
     function bkZugangPfad() { return /databases/$(database)/documents/bergerKiEinstellungen/zugang; }
     function werkoraLoginAn() { return !exists(bkZugangPfad()) || get(bkZugangPfad()).data.get('werkoraLogin', true) != false; }
     function bkBuero() { return isSignedIn() && (bkRolle() in ['admin', 'buero'] || (werkoraLoginAn() && isAdminOrBuero())); }
+    // Mandantentrennung (Crafturio Runde 25a): Jedes Konto gehört genau einem
+    // Betrieb (bergerKiKonten/{uid}.betrieb). Neue Betriebe haben IDs der
+    // Form "b-…" (vom Plattformbetreiber angelegt). Jeder andere oder fehlende
+    // Wert - also alle Konten, Einladungen und Links von vor dieser Änderung
+    // sowie Werkora-Konten ohne eigenes Konto - zählt als Ursprungsbetrieb
+    // "gemeinsam". So bleibt der Bestand unverändert erreichbar, und ein
+    // Konto eines anderen Betriebs kommt nie an ihn heran.
+    function betriebVon(b) { return b is string && b.matches('b-[A-Za-z0-9_-]{8,40}') ? b : 'gemeinsam'; }
+    function bkBetrieb() { return betriebVon(bkKonto().get('betrieb', '')); }
+    function imBetrieb(d) { return betriebVon(d.get('betrieb', '')) == bkBetrieb(); }
+    // Öffentliche Links tragen den Betrieb im Feld "mandant" ("betrieb" ist
+    // dort die Firmenanschrift für die Kundenseite).
+    function imMandant(d) { return betriebVon(d.get('mandant', '')) == bkBetrieb(); }
     function bkMitarbeiterId() {
       return bkRolle() == 'mitarbeiter' ? bkKonto().get('mitarbeiterId', '')
         : (werkoraLoginAn() && hasRole(['mitarbeiter', 'techniker']) ? myMitarbeiterId() : '');
@@ -650,11 +663,12 @@ service cloud.firestore {
           && d.get('email', '') is string && d.get('email', '').size() <= 120;
       }
       function einladungPfad() { return /databases/$(database)/documents/bergerKiEinladungen/$(request.resource.data.einladung); }
-      allow get: if isSignedIn() && (request.auth.uid == konto || bkBuero());
-      allow list: if bkBuero();
+      allow get: if isSignedIn() && (request.auth.uid == konto || (bkBuero() && imBetrieb(resource.data)));
+      allow list: if bkBuero() && resource.data.betrieb == bkBetrieb();
       // Übernahme aus Werkora (nur solange erlaubt): gleiche Rolle wie dort
       allow create: if isSignedIn() && request.auth.uid == konto && kontoOk(request.resource.data)
         && request.resource.data.quelle == 'werkora' && werkoraLoginAn()
+        && betriebVon(request.resource.data.get('betrieb', '')) == 'gemeinsam'
         && ((request.resource.data.rolle in ['admin', 'buero'] && myRole() == request.resource.data.rolle)
           || (request.resource.data.rolle == 'mitarbeiter' && hasRole(['mitarbeiter', 'techniker'])
             && myMitarbeiterId() is string && myMitarbeiterId().size() > 0
@@ -667,11 +681,12 @@ service cloud.firestore {
         && get(einladungPfad()).data.ablaufAm > request.time
         && get(einladungPfad()).data.rolle == request.resource.data.rolle
         && get(einladungPfad()).data.get('mitarbeiterId', '') == request.resource.data.get('mitarbeiterId', '')
+        && get(einladungPfad()).data.get('betrieb', '') == request.resource.data.get('betrieb', '')
         && getAfter(einladungPfad()).data.eingeloestVon == konto;
       // Admin ändert Rolle/Name anderer Konten (nie das eigene - so bleibt immer ein Admin)
-      allow update: if bkAdmin() && konto != request.auth.uid && kontoOk(request.resource.data)
+      allow update: if bkAdmin() && konto != request.auth.uid && kontoOk(request.resource.data) && imBetrieb(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rolle', 'name', 'mitarbeiterId', 'geaendertVon', 'geaendertAm']);
-      allow delete: if isSignedIn() && konto != request.auth.uid
+      allow delete: if isSignedIn() && konto != request.auth.uid && imBetrieb(resource.data)
         && (bkAdmin() || (bkBuero() && resource.data.rolle == 'mitarbeiter'));
     }
 
@@ -679,8 +694,9 @@ service cloud.firestore {
     // Mitarbeiter. Wer den Code kennt, darf ihn genau einmal einlösen.
     match /bergerKiEinladungen/{code} {
       allow get: if isSignedIn();
-      allow list: if bkBuero();
+      allow list: if bkBuero() && resource.data.betrieb == bkBetrieb();
       allow create: if isSignedIn() && code.size() >= 12
+        && imBetrieb(request.resource.data)
         && request.resource.data.keys().hasOnly(['code', 'betrieb', 'rolle', 'mitarbeiterId', 'name', 'erstelltVon', 'erstelltAm', 'ablaufAm', 'eingeloestVon'])
         && request.resource.data.code == code
         && request.resource.data.erstelltVon == request.auth.uid
@@ -697,18 +713,20 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['eingeloestVon', 'eingeloestAm'])
         && request.resource.data.eingeloestVon == request.auth.uid
         && getAfter(/databases/$(database)/documents/bergerKiKonten/$(request.auth.uid)).data.einladung == code;
-      allow delete: if bkBuero();
+      allow delete: if bkBuero() && imBetrieb(resource.data);
     }
 
     // zugang: { werkoraLogin } - nur ein Berger-KI-Admin schaltet Werkora ab/an.
     // verbindungen: KI-Worker, Lexware-Worker (mit App-Secret), Google-Client-ID.
     match /bergerKiEinstellungen/{id} {
       function txt(d, feld, max) { return d.get(feld, '') is string && d.get(feld, '').size() <= max; }
-      allow get: if isSignedIn() && (id == 'zugang' || bkBuero());
-      allow write: if id == 'zugang' && bkAdmin()
+      // Globale Dokumente des Ursprungsbetriebs (enthalten u. a. das
+      // Lexware-Secret): andere Betriebe lesen und schreiben sie nicht.
+      allow get: if isSignedIn() && (id == 'zugang' || (bkBuero() && bkBetrieb() == 'gemeinsam'));
+      allow write: if id == 'zugang' && bkAdmin() && bkBetrieb() == 'gemeinsam'
         && request.resource.data.keys().hasOnly(['werkoraLogin', 'geaendertVon', 'geaendertAm'])
         && request.resource.data.werkoraLogin is bool;
-      allow write: if id == 'verbindungen' && (bkAdmin() || (werkoraLoginAn() && isAdmin()))
+      allow write: if id == 'verbindungen' && bkBetrieb() == 'gemeinsam' && (bkAdmin() || (werkoraLoginAn() && isAdmin()))
         && request.resource.data.keys().hasOnly(['kiApiUrl', 'lexwareUrl', 'lexwareSecret', 'googleClientId', 'uebernommenAm', 'geaendertVon', 'geaendertAm'])
         && txt(request.resource.data, 'kiApiUrl', 300) && txt(request.resource.data, 'lexwareUrl', 300)
         && txt(request.resource.data, 'lexwareSecret', 300) && txt(request.resource.data, 'googleClientId', 300);
@@ -716,7 +734,7 @@ service cloud.firestore {
 
     match /bergerKi/{uid} {
       function bergerKiZugriff() {
-        return isSignedIn() && bkBuero() && (request.auth.uid == uid || uid == 'gemeinsam');
+        return isSignedIn() && bkBuero() && (request.auth.uid == uid || uid == bkBetrieb());
       }
       allow read, write: if bergerKiZugriff();
 
@@ -755,7 +773,7 @@ service cloud.firestore {
       // denen ihre mitarbeiterId zugeteilt ist, und legen Meldungen an, die das
       // Büro übernimmt. Projekte, Kunden, Belege bleiben für sie gesperrt.
       function teamKonto() {
-        return uid == 'gemeinsam' && bkMitarbeiterId() is string && bkMitarbeiterId().size() > 0;
+        return uid == bkBetrieb() && bkMitarbeiterId() is string && bkMitarbeiterId().size() > 0;
       }
       match /baustellen/{id} {
         allow get, list: if teamKonto() && bkMitarbeiterId() in resource.data.mitarbeiterIds;
@@ -772,7 +790,7 @@ service cloud.firestore {
           && request.resource.data.name is string && request.resource.data.name.size() <= 80
           && request.resource.data.am is string && request.resource.data.am.size() <= 40
           && request.resource.data.projektId is string
-          && bkMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(request.resource.data.projektId)).data.mitarbeiterIds;
+          && bkMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/$(uid)/baustellen/$(request.resource.data.projektId)).data.mitarbeiterIds;
       }
 
       // Chat Baustelle <-> Büro: Mitarbeiter lesen Nachrichten der Baustellen,
@@ -796,7 +814,7 @@ service cloud.firestore {
               && d.foto.url is string && d.foto.url.size() <= 2000 && d.foto.pfad is string && d.foto.pfad.size() <= 300
               && d.foto.name is string && d.foto.name.size() <= 120))
             && (d.text.size() > 0 || 'foto' in d)
-            && d.mitarbeiterIds == get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(d.projektId)).data.mitarbeiterIds;
+            && d.mitarbeiterIds == get(/databases/$(database)/documents/bergerKi/$(uid)/baustellen/$(d.projektId)).data.mitarbeiterIds;
         }
         allow get, list: if teamKonto() && bkMitarbeiterId() in resource.data.mitarbeiterIds;
         allow create: if teamKonto() && chatOk(request.resource.data);
@@ -829,7 +847,7 @@ service cloud.firestore {
             && d.get('fahrerName', '') is string && d.get('fahrerName', '').size() <= 80
             && d.get('fahrzeugName', '') is string && d.get('fahrzeugName', '').size() <= 120
             && d.get('projektId', '') is string && d.get('projektId', '').size() <= 64
-            && get(/databases/$(database)/documents/bergerKi/gemeinsam/inventar/$(d.fahrzeugId)).data.fahrerId == bkMitarbeiterId();
+            && get(/databases/$(database)/documents/bergerKi/$(uid)/inventar/$(d.fahrzeugId)).data.fahrerId == bkMitarbeiterId();
         }
         allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
         allow create: if teamKonto() && fahrtOk(request.resource.data);
@@ -892,11 +910,11 @@ service cloud.firestore {
               && d.unterschrift.get('name', '') is string && d.unterschrift.get('name', '').size() <= 80
               && d.unterschrift.get('ort', '') is string && d.unterschrift.get('ort', '').size() <= 80))
             && ((d.bezug == 'unterweisung'
-                && bkMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/gemeinsam/unterweisungen/$(d.bezugId)).data.mitarbeiterIds
-                && get(/databases/$(database)/documents/bergerKi/gemeinsam/unterweisungen/$(d.bezugId)).data.version == d.version)
+                && bkMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/$(uid)/unterweisungen/$(d.bezugId)).data.mitarbeiterIds
+                && get(/databases/$(database)/documents/bergerKi/$(uid)/unterweisungen/$(d.bezugId)).data.version == d.version)
               || (d.bezug == 'gefaehrdung'
-                && bkMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(d.bezugId)).data.mitarbeiterIds
-                && get(/databases/$(database)/documents/bergerKi/gemeinsam/baustellen/$(d.bezugId)).data.gefaehrdung.version == d.version));
+                && bkMitarbeiterId() in get(/databases/$(database)/documents/bergerKi/$(uid)/baustellen/$(d.bezugId)).data.mitarbeiterIds
+                && get(/databases/$(database)/documents/bergerKi/$(uid)/baustellen/$(d.bezugId)).data.gefaehrdung.version == d.version));
         }
         allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
         allow create: if teamKonto() && quittungOk(request.resource.data);
@@ -914,7 +932,7 @@ service cloud.firestore {
       }
       match /zeiten/{id} {
         function offeneWoche(d) {
-          return !exists(/databases/$(database)/documents/bergerKi/gemeinsam/freigaben/$(d.woche + '_' + bkMitarbeiterId()));
+          return !exists(/databases/$(database)/documents/bergerKi/$(uid)/freigaben/$(d.woche + '_' + bkMitarbeiterId()));
         }
         // Standort beim Ein-/Ausstempeln (nur wenn eingeschaltet): Punkt + Genauigkeit oder Grund, warum er fehlt
         function ortOk(o) {
@@ -969,16 +987,16 @@ service cloud.firestore {
             && d.antwort.get('bild', '').matches('data:image/png;base64,[A-Za-z0-9+/=]+')));
       }
       // Lesen/Löschen: jedes Admin-/Büro-Konto (gemeinsamer Bestand), Kunden nur bis zum Ablauf
-      allow get: if bkBuero() || resource.data.ablaufAm > request.time;
+      allow get: if (bkBuero() && imMandant(resource.data)) || resource.data.ablaufAm > request.time;
       allow list: if false;
-      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero()
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero() && imMandant(request.resource.data)
         && token.size() >= 32
         && request.resource.data.token == token
         && request.resource.data.status == 'offen'
         && request.resource.data.ablaufAm is timestamp
         && request.resource.data.ablaufAm < request.time + duration.value(91, 'd')
         && !('antwort' in request.resource.data);
-      allow delete: if isSignedIn() && bkBuero();
+      allow delete: if isSignedIn() && bkBuero() && imMandant(resource.data);
       allow update: if resource.data.status == 'offen'
         && resource.data.ablaufAm > request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'antwort', 'antwortAm'])
@@ -993,9 +1011,9 @@ service cloud.firestore {
     // KI-Worker (Service-Account) nach Prüfung bei Stripe. Admin-/Büro-Konten:
     // anlegen (max. 181 Tage gültig), lesen, löschen.
     match /bergerKiRechnungen/{token} {
-      allow get: if bkBuero() || resource.data.ablaufAm > request.time;
+      allow get: if (bkBuero() && imMandant(resource.data)) || resource.data.ablaufAm > request.time;
       allow list: if false;
-      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero()
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero() && imMandant(request.resource.data)
         && token.size() >= 32
         && request.resource.data.token == token
         && request.resource.data.status == 'offen'
@@ -1004,7 +1022,7 @@ service cloud.firestore {
         && !('zahlung' in request.resource.data)
         && !('checkoutAm' in request.resource.data);
       allow update: if false;
-      allow delete: if isSignedIn() && bkBuero();
+      allow delete: if isSignedIn() && bkBuero() && imMandant(resource.data);
     }
 
     // Kundenportal: ein Link je Kunde. Wer den nicht erratbaren Schlüssel
@@ -1021,7 +1039,8 @@ service cloud.firestore {
       }
       function portalVomBetrieb() {
         return exists(/databases/$(database)/documents/bergerKiPortale/$(token))
-          && bkBuero();
+          && bkBuero()
+          && imMandant(get(/databases/$(database)/documents/bergerKiPortale/$(token)).data);
       }
       function standOk(d) {
         return token.size() >= 32
@@ -1031,14 +1050,15 @@ service cloud.firestore {
           && d.ablaufAm is timestamp
           && d.ablaufAm < request.time + duration.value(367, 'd');
       }
-      allow get: if bkBuero() || (resource.data.status == 'aktiv' && resource.data.ablaufAm > request.time);
+      allow get: if (bkBuero() && imMandant(resource.data)) || (resource.data.status == 'aktiv' && resource.data.ablaufAm > request.time);
       allow list: if false;
-      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero() && standOk(request.resource.data);
-      allow update: if bkBuero()
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero() && imMandant(request.resource.data) && standOk(request.resource.data);
+      allow update: if bkBuero() && imMandant(resource.data)
+        && imMandant(request.resource.data)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.kundeId == resource.data.kundeId
         && standOk(request.resource.data);
-      allow delete: if bkBuero();
+      allow delete: if bkBuero() && imMandant(resource.data);
 
       // PDFs zum Portal (Data-URL, < 1 MB)
       match /dateien/{id} {
@@ -1084,9 +1104,9 @@ service cloud.firestore {
             && d.antwort.get('wahl', -1) >= 0
             && d.antwort.get('wahl', -1) < d.slots.size()));
       }
-      allow get: if bkBuero() || resource.data.ablaufAm > request.time;
+      allow get: if (bkBuero() && imMandant(resource.data)) || resource.data.ablaufAm > request.time;
       allow list: if false;
-      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero()
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero() && imMandant(request.resource.data)
         && token.size() >= 32
         && request.resource.data.token == token
         && request.resource.data.status == 'offen'
@@ -1096,7 +1116,7 @@ service cloud.firestore {
         && request.resource.data.slots.size() > 0
         && request.resource.data.slots.size() <= 12
         && !('antwort' in request.resource.data);
-      allow delete: if isSignedIn() && bkBuero();
+      allow delete: if isSignedIn() && bkBuero() && imMandant(resource.data);
       allow update: if resource.data.status == 'offen'
         && resource.data.ablaufAm > request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'antwort', 'antwortAm'])
@@ -1122,16 +1142,16 @@ service cloud.firestore {
           && d.antwort.get('name', '') is string && d.antwort.get('name', '').size() <= 100
           && d.antwort.get('empfehlen', true) is bool;
       }
-      allow get: if bkBuero() || resource.data.ablaufAm > request.time;
+      allow get: if (bkBuero() && imMandant(resource.data)) || resource.data.ablaufAm > request.time;
       allow list: if false;
-      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero()
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid && bkBuero() && imMandant(request.resource.data)
         && token.size() >= 32
         && request.resource.data.token == token
         && request.resource.data.status == 'offen'
         && request.resource.data.ablaufAm is timestamp
         && request.resource.data.ablaufAm < request.time + duration.value(61, 'd')
         && !('antwort' in request.resource.data);
-      allow delete: if isSignedIn() && bkBuero();
+      allow delete: if isSignedIn() && bkBuero() && imMandant(resource.data);
       allow update: if resource.data.status == 'offen'
         && resource.data.ablaufAm > request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'antwort', 'antwortAm'])

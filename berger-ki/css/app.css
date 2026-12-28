@@ -1914,3 +1914,8 @@ html.dunkel .marke.gruen { background: #14532d; color: #bbf7d0; }
 .leiste-wahl h4 { margin: 10px 0 4px; }
 
 .login-logo img { width: 100%; height: 100%; display: block; }
+
+/* Arbeitsanleitungen */
+.an-balken { margin: 4px 0 10px; }
+.an-warn > span, .an-warn .zeile-main > span:first-child { color: var(--rot); font-weight: 600; }
+.an-phase summary b { color: var(--mute); font-weight: 600; }

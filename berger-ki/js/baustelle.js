@@ -40,6 +40,7 @@ export const MITARBEITER_ROLLEN = ['mitarbeiter', 'techniker'];
 import { raumbuchFuerBaustelle, hakeRaumbuch, PRAEFIX as RB_PRAEFIX } from './raumbuch.js';
 import { altbauFuerBaustelle, hakeAltbau, PRAEFIX as AB_PRAEFIX } from './altbau.js';
 import { packlisteFuerBaustelle, hakePackliste, PRAEFIX as PL_PRAEFIX } from './packliste.js';
+import { anleitungFuerBaustelle, hakeAnleitung, PRAEFIX as AN_PRAEFIX } from './arbeitsanleitungen.js';
 import { nichtAngetroffenMeldung, nichtAngetroffenText, nichtAngetroffenUebernehmen } from './nichtangetroffen.js';
 export const MELDUNG_ARTEN = {
   tagebuch: 'Bautagebuch',
@@ -90,6 +91,8 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     raumbuch: raumbuchFuerBaustelle(p),
     altbau: altbauFuerBaustelle(p),
     packliste: packlisteFuerBaustelle(p, betrieb),
+    // Arbeitsanleitung je Gewerk: Schritt für Schritt zum Abhaken
+    anleitung: anleitungFuerBaustelle(p, betrieb),
     tagebuch: (p.tagebuch || []).slice(-30).map((e) => ({ id: e.id, datum: e.datum, arbeiten: e.arbeiten, besonderheiten: e.besonderheiten || '', anwesend: e.anwesend || '' })),
     maengel: (p.maengel || []).map((m) => ({ id: m.id, text: m.text, ort: m.ort || '', frist: m.frist || '', status: m.status })),
     // Materialanforderungen mit Stand (offen, bestellt, geliefert, erledigt)
@@ -268,7 +271,7 @@ export function meldungenAnwenden(projekt, meldungen, { neueId }) {
         p = { ...p, maengel: (p.maengel || []).map((x) => (x.id === m.daten.mangelId && x.status !== 'erledigt' ? { ...x, status: 'erledigt', erledigtAm: String(m.am).slice(0, 10) } : x)) };
       } else if (m.art === 'check') {
         const pid = String(m.daten.punktId);
-        p = pid.startsWith(PL_PRAEFIX) ? hakePackliste(p, pid, m.daten.an, { am: new Date(m.am || Date.now()).toISOString(), von: m.name || '' }) : pid.startsWith(RB_PRAEFIX) ? hakeRaumbuch(p, pid, m.daten.an, new Date(m.am)) : pid.startsWith(AB_PRAEFIX) ? hakeAltbau(p, pid, m.daten.an, new Date(m.am), m.name || '') : hakeCheckliste(p, pid, m.daten.an, new Date(m.am));
+        p = pid.startsWith(AN_PRAEFIX) ? hakeAnleitung(p, pid, m.daten.an, { am: new Date(m.am || Date.now()).toISOString(), von: m.name || '' }) : pid.startsWith(PL_PRAEFIX) ? hakePackliste(p, pid, m.daten.an, { am: new Date(m.am || Date.now()).toISOString(), von: m.name || '' }) : pid.startsWith(RB_PRAEFIX) ? hakeRaumbuch(p, pid, m.daten.an, new Date(m.am)) : pid.startsWith(AB_PRAEFIX) ? hakeAltbau(p, pid, m.daten.an, new Date(m.am), m.name || '') : hakeCheckliste(p, pid, m.daten.an, new Date(m.am));
       } else if (m.art === 'foto') {
         const e = akteEintrag({
           id: neueId(), art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: m.daten.notiz ? `${m.daten.name} – ${m.daten.notiz}` : `${m.daten.name}${von}`,
