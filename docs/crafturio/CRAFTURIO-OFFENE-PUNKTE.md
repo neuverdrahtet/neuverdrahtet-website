@@ -38,12 +38,12 @@
 | 34 | Prüfgeräte-Exporte mit Originaldateien testen | Je eine echte CSV-Exportdatei aus der Software der eingesetzten Prüfgeräte (z. B. Metrel, Gossen Metrawatt, Fluke, Benning) einlesen und die Spaltenerkennung bestätigen oder ergänzen. Keine Herstellerdatei im Repo | offen |
 | 35 | Normbezeichnungen gegenprüfen | Bezeichnungen in der App: DIN VDE 0100-600 (Erstprüfung), DIN VDE 0105-100 (Wiederholungsprüfung Anlagen), DIN EN 50699 / VDE 0702 (Wiederholungsprüfung Geräte), DIN EN 50678 / VDE 0701 (nach Instandsetzung). Gegen die aktuell gültigen Ausgaben durch eine Elektrofachkraft prüfen lassen | offen |
 | 36 | Prüfung elektrischer Anlagen: Messwertimport | Der CSV-Import gilt für ortsveränderliche Geräte. Für Anlagenprotokolle (Stromkreise) gibt es noch keinen Import | offen |
-| 37 | Worker-Deploy für /api/auftrag | Partnerimport aus Screenshot/PDF und „Text mit KI auslesen“ brauchen den neuen Endpunkt im Cloudflare-Worker (berger-ki/worker.js, prompts.js). Ohne Deploy funktionieren Text- und CSV-Import ohne KI | offen |
+| 37 | Worker-Deploy für /api/auftrag | Partnerimport aus Screenshot/PDF und „Text mit KI auslesen“ brauchen den neuen Endpunkt im Cloudflare-Worker (berger-ki/worker.js, prompts.js). Ohne Deploy funktionieren Text- und CSV-Import ohne KI. **Deployt** mit dem Merge von PR #415 (Workflow „Deploy neuverdrahtet-ki-angebote“ erfolgreich, berger-ki ist Teil dieses Workers); im Live-Betrieb nicht geprüft | erledigt (Deploy) |
 | 38 | Partner-Schnittstellen | Direkte Anbindung an Serviceplattformen/Hersteller erst, wenn eine dokumentierte und vertraglich zulässige Schnittstelle vorliegt | offen |
 | 39 | Anlagenakte erweitern | Fehlercodes, Ersatzteile, Betriebsstunden, erforderliche Qualifikationen als eigene Felder je Anlage (bisher im Freitext bzw. am Auftrag) | offen |
 | 40 | Excel (.xlsx) direkt | Partnerimport liest CSV; .xlsx bitte als CSV speichern | offen |
 | 41 | Weitere KI-Funktionen (Runde 32) | KI-Posteingang, KI-Chefbericht, KI-Aufgaben, KI-Tourenplanung, KI-Folgeaufträge als eigene KI-Abläufe: erst nach Abnahme der Prüfliste und mit Protokoll/Freigabe wie in Runde 32 | offen |
-| 42 | Deploy Regeln + Worker (Runde 32) | `kiprotokoll`-Regeln und Sicherheitshinweis im Worker sind erst nach Deploy aktiv | offen |
+| 42 | Deploy Regeln + Worker (Runde 32) | `kiprotokoll`-Regeln und Sicherheitshinweis im Worker. **Deployt** mit dem Merge von PR #415 (Workflows „Deploy Firebase Security Rules“ und „Deploy neuverdrahtet-ki-angebote“ erfolgreich) | erledigt (Deploy) |
 | 43 | Historische Preise | Herkunft „vergleichbarer Auftrag“ wird erkannt (Feld `ausAuftrag`), aber noch nicht automatisch vorgeschlagen | offen |
 | 44 | Cockpit: Kosten aus Buchhaltung | Fix-/Personalkosten stammen aus den in der App erfassten Belegen; ein DATEV-/Lexware-Import der Buchhaltung würde das Ergebnis vervollständigen | offen |
 | 45 | Simulator: Annahmen | Anwesenheit 83 % der bezahlten Stunden ist eine Faustregel; besser aus Stundensatz-Rechner übernehmen | offen |
@@ -54,7 +54,12 @@
 | 50 | Plattform: Löschung ausführen | Freigegebene Löschung wird vermerkt; das serverseitige Löschen aller Daten (Firestore + Storage) eines Betriebs fehlt noch (Cloud Function/Worker mit Admin-Rechten) | offen |
 | 51 | Plattform: Nutzung zählen | Benutzer/KI-Aufrufe/Speicher je Betrieb werden noch nicht automatisch in `nutzung` geschrieben (Worker kennt KI-Zählung je Konto) | offen |
 | 52 | Plattform: Fehler & Status automatisch | Fehlermeldungen der App und Systemstatus werden noch nicht automatisch gesammelt; heute von Hand | offen |
-| 53 | Plattform-Admin einrichten | Eintrag `plattformAdmins/<uid>` in der Firebase-Konsole anlegen; Firestore-Regeln deployen | offen (Deploy) |
+| 53 | Plattform-Admin einrichten | Regeln sind mit PR #415 deployt. Offen: Eintrag `plattformAdmins/<uid>` von Hand in der Firebase-Konsole anlegen (kann bewusst nur dort gesetzt werden) | offen (manuell) |
 | 54 | Weitere Zerlegung app.js | 31 Seiten mit geteiltem Zustand und der Projekt-/Kundenkern bleiben in app.js; Zustand in eigenes Modul verlagern | offen |
 | 55 | Barrierefreiheit | Systematische Prüfung (axe) und Korrekturen noch nicht erfolgt | offen |
 | 56 | Firestore-Lesekosten | Listen werden vollständig geladen; Abfragen mit where/limit und Pagination für große Bestände | offen |
+| 57 | Browser-Tests in der CI | `tests-e2e/` läuft lokal (`npm run test:e2e`, ca. 30–40 Min.); ein CI-Job fehlt noch. Tests sind zeitabhängig und sollten allein laufen | offen |
+| 58 | Parallele Rechnungsnummern auf der Website | Wiederholung bei Konflikten ist in beiden App-Kopien aktiv (`wiederholen.js`); der Emulator-Test dazu steht bisher nur im kk-Repo (`tests-regeln`), nicht in `firestore-tests/` der Website | offen |
+| 59 | Offline-Synchronisation gegen echtes Firestore | Zeiterfassung ohne Netz ist in der Demo getestet; das Nachsenden nach Netzrückkehr gegen echtes Firestore nur per Unit-Test der Warteschlange | offen |
+| 60 | Partnerauftrag per KI | Erkennungsqualität mit echten Screenshots/PDFs der Auftraggeber prüfen (Worker-Test nutzt simulierte KI) | offen (fachlich) |
+| 61 | Service Worker nur unter https | Die App meldet den Service Worker nur unter https an (richtig für den Betrieb); der Offline-Test meldet ihn auf 127.0.0.1 selbst an | bekannt |

@@ -1,5 +1,6 @@
 // Datenzugriff: Firestore (betriebe/{uid} + Unter-Collections) oder im
 // Demo-Modus localStorage. Beide mit derselben Schnittstelle.
+import { mitWiederholung } from './wiederholen.js';
 import { CONFIG, DEMO_MODUS } from './config.js';
 import {
   getFirestore, doc, getDoc, setDoc, getDocs, collection, deleteDoc, writeBatch, runTransaction, query, where, onSnapshot, Timestamp,
@@ -182,7 +183,7 @@ async function firestoreStore(uid) {
     async transaktion(lesen, fn) {
       // Transaktionen (fortlaufende Nummern) gehen nur mit Netz
       if (!online()) throw new Error(OHNE_NETZ);
-      return runTransaction(db, async (tx) => {
+      return mitWiederholung(() => runTransaction(db, async (tx) => {
         const b = await tx.get(betriebRef);
         const docs = [];
         for (const [samm, id] of lesen) { const d = await tx.get(doc(betriebRef, samm, id)); docs.push(d.exists() ? d.data() : null); }
@@ -191,7 +192,7 @@ async function firestoreStore(uid) {
         // Journal (Festschreibung): Konto und Zeit setzt der Server (Regel prüft beides)
         for (const [samm, obj] of schreiben) tx.set(doc(betriebRef, samm, obj.id), MIT_SERVERZEIT.has(samm) ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj));
         return wert;
-      });
+      }));
     },
     dateien,
     async loescheAlles() {

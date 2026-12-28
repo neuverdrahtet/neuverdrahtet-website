@@ -20,6 +20,9 @@ weiterlesen.
 | Firestore-Regeln | Website | `npm run test:rules` (Emulator, Java vorhanden) |
 | Storage-Regeln | Website | `npm run test:storage-rules` |
 | Firestore-Regeln kk (`betriebe/`) | ki-kalkulator | `npm run test:regeln`; Firebase CLI fehlt dort, daher Regeldatei und Test in einen Ordner unter der Website kopieren und mit deren `node_modules/.bin/firebase emulators:exec` starten |
+| Browser-Tests | ki-kalkulator | `npm run test:e2e` (alle, ca. 30–40 Min., allein laufen lassen) oder `bash tests-e2e/laufen.sh <datei>` |
+| Lasttest | ki-kalkulator | `npm run test:last` |
+| Start-Messung | ki-kalkulator | `npm run test:perf` (Server auf 127.0.0.1:8813) |
 
 ## Stand
 
@@ -50,4 +53,5 @@ weiterlesen.
 | 34 Kündigung & Beweissicherung | teilweise: Kündigungsakte (alle 26 Erfassungspunkte; Leistungen, Stunden, Nachträge, Abschläge, Fotos, Schriftverkehr aus dem Auftrag), Änderungshistorie (nie gekürzt, Sperre nach Abschluss), Chronologie, Leistungsstands-/Material-/Kostenübersicht, Übergabeprotokoll, Abrechnungsvorschlag in 3 Blöcken ohne rechtliche Einstufung, PDF und JSON-Export mit SHA-256; Behinderungstagebuch; Kundenbeistellung je Position. Vorhanden und nur verknüpft: digitale Auftragsbestätigung, Nachtragsfreigabe online, Teilabnahme (Abnahmeprotokoll), Subunternehmer. Nicht gebaut: Hash der Originalfotos beim Hochladen | `kuendigung.test.mjs` (6), E2E `e2e-runde34` (21) |
 | 35 Plattformverwaltung | teilweise: Tarife zentral (Preise offen), Betriebs-Lebenszyklus, Kontingente, Tarifwechsel, Kostenkontrolle, Rechnungsentwürfe, Kündigung, kontrollierte Löschung (Frist + zweite Person), Tickets, dokumentierte Supportzugriffe, Systemstatus, Wartung, Versionen, Fehler, Wiederherstellungsplan; Regeln + Tests. Offen: echte Abrechnung (bewusst gesperrt), serverseitige Löschausführung, automatische Nutzungszählung, automatisches Fehler-Sammeln |
 | 36 Codequalität & Performance | teilweise: 149 Seiten in 10 nachladbare Bereichsmodule, app.js −34 % Zeilen, Lazy Loading, Leerlauf-Vorladen, Router-Schutz gegen veraltete Seiten, Messwerte vorher/nachher. Offen: Seiten mit geteiltem Zustand, Projekt-/Kundenseiten, Pagination, Barrierefreiheits-Prüfung, Firestore-Abfragen mit limit |
-| alle weiteren | offen | Reihenfolge laut Roadmap |
+| 37 Qualitätssicherung | erledigt soweit prüfbar: Testbestand verifiziert, 6 rote Browser-Tests behoben, Browser-Tests ins Repo, Kalender-Kantentests, Abläufe 1/3/6/20/21/25 neu, gleichzeitige Rechnungsnummern (Emulator, Fix mit Wiederholung), Lasttest bis 100 Mitarbeiter/10.000 Kunden/50.000 Rechnungen/100.000 Betriebsmittel, TESTBERICHT. Offen/GRAU: echte KI, Stripe, Lexware, Cloud-Backup, Herstellerexporte |
+| alle weiteren | Runden 25–37 bearbeitet; Rest siehe OFFENE-PUNKTE | – |

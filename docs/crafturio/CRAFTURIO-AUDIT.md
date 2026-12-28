@@ -135,7 +135,7 @@ reproduzierbar noch in CI. → Aufgabe in Runde 37.
 2. ~~**Rechnungen nicht serverseitig festgeschrieben** (3.2). → Runde 26a~~ erledigt in 26a
 3. **Storage `bergerKi/gemeinsam` für alle angemeldeten Konten offen** (3.1). → Runde 25b
 4. **Automatische Sicherung aus** (3.3). Benötigt einen GCS-Bucket und IAM-Rechte (externe Einrichtung). → Runde 27
-5. **Browser-Tests nicht im Repo** (2.). → Runde 37
+5. ~~**Browser-Tests nicht im Repo** (2.). → Runde 37~~ erledigt in 37 (`tests-e2e/`)
 
 Die priorisierte Gesamtliste steht in `CRAFTURIO-ROADMAP.md`, der Arbeitsstand in
 `CRAFTURIO-FORTSCHRITT.md`.
@@ -147,3 +147,15 @@ Die priorisierte Gesamtliste steht in `CRAFTURIO-ROADMAP.md`, der Arbeitsstand i
 | Zentrales Rechtsregelwerk | **GRÜN** | `rechtsregeln.js` mit Quelle, Gültigkeit und Prüfdatum; ein Test stellt sicher, dass es mit den Modulen übereinstimmt. Die Werte selbst sind nicht unabhängig juristisch geprüft. |
 | Basiszinssatz aktuell | **GELB** | Die Tabelle endet mit 01.07.2025. Neue Werte lassen sich in den Einstellungen nachtragen; der Rechtsstand meldet die Prüfung als fällig. |
 | Drittanbieter-/AV-Register | **GRÜN** (Register) / **GRAU** (Verträge) | Das Register ist in App und Doku. Ob die Verträge abgeschlossen sind, ist nicht belegt. |
+
+## Nachtrag Runde 37 (28.12.2026)
+
+| Bereich | Status | Begründung |
+|---|---|---|
+| Testbestand | **GRÜN** | 914 Unit, 220 Regeln (App), 663 Website, 125 Regeln (Website), 23 Worker; 95 Browser-Tests im Repo. Zahlen und Läufe in `CRAFTURIO-TESTBERICHT.md`. |
+| Browser-Tests reproduzierbar | **GRÜN** (lokal) / **GELB** (CI) | `tests-e2e/` mit Läufer und Testdateien im Repo; ein CI-Job fehlt (OFFENE-PUNKTE #57). |
+| Gleichzeitige Rechnungsnummern | **GRÜN** | Emulator-Test mit 12 parallelen Transaktionen; vorher scheiterte die zweite Rechnung (keine Doppelnummer), jetzt Wiederholung. |
+| Kalender, Zeitzonen, Feiertage | **GRÜN** | Feste Testzeitpunkte für alle 16 Länder, Schaltjahre, Sommer-/Winterzeit, 5 Zeitzonen. |
+| Last und Mengen | **GRÜN** (Logik) / **GELB** (Firestore) | Logik bis 100 Mitarbeiter, 10.000 Kunden, 50.000 Rechnungen, 100.000 Betriebsmittel gemessen. Firestore lädt Listen vollständig (#56). |
+| Echte Fremdsysteme (KI, Stripe, Lexware, Cloud-Backup) | **GRAU** | Aus der Entwicklungsumgebung nicht erreichbar. |
+| Doppelte Code-Kopien | **GELB** (unverändert) | Abgleich kk → Website weiter von Hand. |
