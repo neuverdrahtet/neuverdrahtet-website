@@ -1780,7 +1780,9 @@ async function renderProjekte(modus = startModus) {
         const h = heuteIso();
         const ma22 = await alleMitarbeiterR16();
         for (const x of ausweisAufgaben(ma22, h).slice(0, 3)) spaeteAufgaben.push({ art: 'ausweis', projekt: { id: '' }, titel: x.text, sub: x.art === 'sperren' ? 'Ausweis in der Mitarbeiter-App sperren' : 'Neuen Ausweis ausstellen', kopf: 'Team', href: '#/ausweise', warn: x.art === 'sperren' });
-        for (const g of baustellenOhneErsthelfer(eintraegeAlle, ma22, h).slice(0, 3)) spaeteAufgaben.push({ art: 'ersthelfer', projekt: g.projektId ? { id: g.projektId } : { id: '' }, titel: `Kein Ersthelfer: ${g.titel || 'Einsatz'}`, sub: `${g.namen.join(', ')}${g.vorschlag.length ? ` · verfügbar: ${g.vorschlag.join(', ')}` : ''}`, kopf: 'Team', href: '#/ersthelfer', warn: true });
+        const oeh = baustellenOhneErsthelfer(eintraegeAlle, ma22, h);
+        if (oeh.length === 1) { const g = oeh[0]; spaeteAufgaben.push({ art: 'ersthelfer', projekt: g.projektId ? { id: g.projektId } : { id: '' }, titel: `Kein Ersthelfer: ${g.titel || 'Einsatz'}`, sub: `${g.namen.join(', ')}${g.vorschlag.length ? ` · verfügbar: ${g.vorschlag.join(', ')}` : ''}`, kopf: 'Team', href: '#/ersthelfer', warn: true }); }
+        else if (oeh.length > 1) spaeteAufgaben.push({ art: 'ersthelfer', projekt: { id: '' }, titel: `Kein Ersthelfer auf ${oeh.length} Baustellen heute`, sub: oeh.slice(0, 3).map((g) => g.titel || 'Einsatz').join(', ') + (oeh.length > 3 ? ' …' : ''), kopf: 'Team', href: '#/ersthelfer', warn: true });
         const eu = ehUebersicht(ma22, { heute: h, verwaltung: !!betrieb.ersthelferVerwaltung });
         const ehAb = eu.ablauf.filter((x) => x.art === 'ersthelfer');
         if (eu.fehlt.ersthelfer || ehAb.length) spaeteAufgaben.push({ art: 'ersthelfer', projekt: { id: '' }, titel: eu.fehlt.ersthelfer ? `Ersthelfer fehlen: ${eu.fehlt.ersthelfer}` : `Ersthelfer-Fortbildung fällig (${ehAb.length})`, sub: ehAb.map((x) => `${x.m.name} bis ${formatDatum(x.n.gueltigBis)}`).slice(0, 3).join(', ') || `${eu.versicherte} Beschäftigte`, kopf: 'Team', href: '#/ersthelfer' });
