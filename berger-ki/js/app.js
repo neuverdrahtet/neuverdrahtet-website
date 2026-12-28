@@ -116,6 +116,7 @@ import { zipStore } from './zip.js';
 import { betriebspruefungDateien } from './betriebspruefung.js';
 import { RR_HINWEIS, rechtsstand } from './rechtsregeln.js';
 import { DL_HINWEIS, DL_ROLLEN, dienstleisterFuer, avOffen, avEintrag } from './dienstleister.js';
+import { ordneMenue, ALTE_GRUPPE, BEREICHE_11, MODULE, moduleVorschlag } from './navigation.js';
 import { MORAL_AMPEL, kundenMoral, zahlungsmoralListe, anzahlungVorschlag } from './zahlungsmoral.js';
 import { anfragePositionen, preisanfrageNeu, preisanfrageMail, alsGesendet, antwortErfassen, preisanfrageVergleich, preiseUebernehmen, ANFRAGE_STATUS } from './preisanfrage.js';
 import { KAL_ARTEN, MB_QUALIS, MB_HINWEIS, urlaubskalender, mbRegel, regelAktiv, besetzungsLuecken, antragsLuecken, lueckenText } from './urlaubskalender.js';
@@ -590,6 +591,7 @@ function route({ scroll = 0 } = {}) {
     belegjournal: [renderBelegjournal, ''],
     rechtsstand: [renderRechtsstand, ''],
     dienstleister: [renderDienstleister, 'einstellungen'],
+    module: [renderModule, 'einstellungen'],
     felder: [renderFelder, ''],
     texte: [renderTexte, ''],
     textbausteine: [renderTextbausteine, ''],
@@ -1184,7 +1186,17 @@ async function belegAlsAnhang(p, art, kunde) {
 // ---------------------------------------------------------------------------
 // Menü: eine Liste für Menü-Seite, Seitenleiste (PC) und Wegweiser
 // ---------------------------------------------------------------------------
-function menue() {
+/**
+ * Menü in der 11er-Struktur (Runde 29b, navigation.js). Ausgeblendete Module
+ * (betrieb.moduleAus, Runde 29a) fehlen in Menü und Seitenleiste; mit
+ * { alle: true } (Suche, Wegweiser) ist alles dabei.
+ */
+function menue({ alle = false } = {}) {
+  return ordneMenue(menueRoh(), { aus: alle ? [] : (betrieb?.moduleAus || []) });
+}
+
+// Bisherige Gruppen (Definition der Einträge); Zuordnung zu den Bereichen in navigation.js
+function menueRoh() {
   return [
     { id: 'arbeit', icon: '🛠', titel: 'Arbeit', eintraege: [
       { route: 'auftraege', icon: '📋', titel: 'Aufträge', sub: 'Alle Aufträge mit Stand: nicht eingeplant, in Arbeit, fertig, abgerechnet', zaehler: 'auftraege' },
@@ -1344,6 +1356,7 @@ function menue() {
     ] },
     { id: 'einstellungen', icon: '⚙', titel: 'Einstellungen', eintraege: [
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
+      !mitarbeiterModus && { route: 'module', icon: '🧩', titel: 'Module', sub: 'Bereiche ein- und ausblenden, die dein Betrieb nicht braucht – Daten bleiben erhalten' },
       { route: 'sicherheit', icon: '🔐', titel: 'Sicherheit', sub: 'Zwei-Faktor-Anmeldung, Pflicht je Konto, automatisch abmelden, Zugriffsprotokoll' },
       eigeneKonten() && rolle?.role === 'admin' && { route: 'benutzer', icon: '🔑', titel: 'Benutzer & Rollen', kurz: 'Benutzer', sub: 'Wer Crafturio nutzen darf, Einladungen, Verbindungen' },
       { route: 'kalender', icon: '🗓', titel: 'Google Kalender', sub: 'Projekttermine automatisch in deinen Google-Kalender' },
@@ -1355,7 +1368,7 @@ function menue() {
 }
 
 function menuePunkt(route) {
-  for (const g of menue()) {
+  for (const g of menue({ alle: true })) {
     const e = g.eintraege.find((x) => x.route === route);
     if (e) return { gruppe: g.titel, ...e };
   }
@@ -1574,6 +1587,29 @@ function leseGewerke(form) {
   return Array.from(form.querySelectorAll('input[name="gewerk"]:checked')).map((i) => i.value);
 }
 
+/** Kästchen je Modul (an = sichtbar). aus: Liste ausgeblendeter Module oder null (alle an). */
+function modulAuswahlHtml(aus) {
+  return MODULE.map((m) => `<label class="check" data-modul-zeile="${esc(m.id)}"><input type="checkbox" name="modul" value="${esc(m.id)}" ${(aus || []).includes(m.id) ? '' : 'checked'}> <span><b>${esc(m.titel)}</b><br><span class="mute klein">${esc(m.sub)}</span></span></label>`).join('');
+}
+
+function renderModule() {
+  view.innerHTML = `${kopf({ zurueck: '#/einstellungen' })}
+    <h1 class="h1">🧩 Module</h1>
+    <p class="mute">Ausgeblendete Module stehen nicht mehr in Menü und Seitenleiste. Die Seiten bleiben über die Suche erreichbar und alle Daten bleiben erhalten.</p>
+    <form id="mod-form" class="stack">${modulAuswahlHtml(betrieb.moduleAus || [])}
+      <button class="btn block" type="submit">Speichern</button>
+    </form>
+    <p class="mute klein">Vorschlag für deinen Betrieb (${esc((betrieb.gewerke || []).join(', ') || 'kein Gewerk gewählt')}, ${esc(String(betrieb.mitarbeiterAnzahl ?? '–'))} Mitarbeiter): ${esc(MODULE.filter((m) => !moduleVorschlag({ gewerke: betrieb.gewerke || [], mitarbeiter: betrieb.mitarbeiterAnzahl }).includes(m.id)).map((m) => m.titel).join(', ') || 'nur der Kern')}.</p>`;
+  view.querySelector('#mod-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const moduleAus = [...e.target.querySelectorAll('[name=modul]')].filter((c) => !c.checked).map((c) => c.value);
+    await speichereBetrieb({ moduleAus });
+    navSignatur = '';
+    baueNavigation();
+    toast('Module gespeichert', 'ok');
+  });
+}
+
 function renderEinrichten() {
   const b = betrieb;
   view.innerHTML = `
@@ -1609,6 +1645,14 @@ function renderEinrichten() {
         <label class="feld"><span>Materialaufschlag (%)</span><input name="materialaufschlag" type="number" step="1" min="0" max="100" value="${esc(b.materialaufschlag)}" inputmode="numeric"></label>
       </div>
       <label class="check"><input type="checkbox" name="kleinunternehmer" ${b.kleinunternehmer ? 'checked' : ''}> <span>Kleinunternehmer (§ 19 UStG, keine MwSt. auf Angeboten)</span></label>
+      <div class="label">Betrieb und Module</div>
+      <div class="reihe">
+        <label class="feld"><span>Unternehmensform</span><select name="rechtsform">${['', 'Einzelunternehmen', 'GbR', 'GmbH', 'UG (haftungsbeschränkt)', 'GmbH & Co. KG', 'OHG/KG', 'andere'].map((r) => `<option value="${esc(r)}" ${b.rechtsform === r ? 'selected' : ''}>${esc(r || 'bitte wählen')}</option>`).join('')}</select></label>
+        <label class="feld"><span>Mitarbeiter (ohne dich)</span><input name="mitarbeiterAnzahl" id="ein-ma" type="number" min="0" max="500" step="1" value="${esc(b.mitarbeiterAnzahl ?? '')}" inputmode="numeric"></label>
+      </div>
+      <label class="feld"><span>Einsatzgebiet</span><input name="einsatzgebiet" value="${esc(b.einsatzgebiet || '')}" placeholder="z. B. Essen und 30 km Umkreis"></label>
+      <p class="mute klein" style="margin:0">Welche Bereiche brauchst du? Nicht gewählte blenden wir aus – du kannst sie jederzeit unter Einstellungen → Module wieder einschalten.</p>
+      <div id="ein-module">${modulAuswahlHtml(b.moduleAus ?? null)}</div>
       <button class="btn block" type="submit">Los geht's →</button>
     </form>`;
   view.querySelector('#code-form')?.addEventListener('submit', async (e) => {
@@ -1622,11 +1666,23 @@ function renderEinrichten() {
     geheZu('#/');
   });
   const form = view.querySelector('#form');
+  // Modul-Vorschlag folgt Gewerk und Mitarbeiterzahl, bis jemand selbst ein Modul anklickt
+  let moduleSelbst = b.moduleAus !== undefined;
+  const schlageVor = () => {
+    if (moduleSelbst) return;
+    const aus = moduleVorschlag({ gewerke: leseGewerke(form), mitarbeiter: form.mitarbeiterAnzahl.value });
+    form.querySelectorAll('[name=modul]').forEach((c) => { c.checked = !aus.includes(c.value); });
+  };
+  form.addEventListener('change', (e) => { if (e.target.name === 'modul') moduleSelbst = true; else if (e.target.name === 'gewerk' || e.target.name === 'mitarbeiterAnzahl') schlageVor(); });
+  schlageVor();
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const daten = formularDaten(form);
     delete daten.gewerk;
-    await speichereBetrieb({ ...daten, gewerke: leseGewerke(form), eingerichtet: true });
+    delete daten.modul;
+    const moduleAus = [...form.querySelectorAll('[name=modul]')].filter((c) => !c.checked).map((c) => c.value);
+    daten.mitarbeiterAnzahl = daten.mitarbeiterAnzahl === '' ? null : Math.max(0, Math.min(500, Math.round(Number(daten.mitarbeiterAnzahl) || 0)));
+    await speichereBetrieb({ ...daten, moduleAus, gewerke: leseGewerke(form), eingerichtet: true });
     toast('Betrieb eingerichtet', 'ok');
     geheZu('#/');
   });
@@ -2721,7 +2777,7 @@ async function auftragNeuSheet(art = 'angebot', { danach = null } = {}) {
 // ---------------------------------------------------------------------------
 async function sucheSheet() {
   const [projekte, kunden] = await Promise.all([store.list('projekte'), store.list('kunden')]);
-  const seiten = menue().flatMap((g) => g.eintraege.map((e) => ({ ...e, gruppe: g.titel })))
+  const seiten = menue({ alle: true }).flatMap((g) => g.eintraege.map((e) => ({ ...e, gruppe: g.titel })))
     .concat([{ route: '', icon: '☀︎', titel: 'Heute', sub: 'Startseite', gruppe: '' }, { route: 'uebersicht', icon: '▦', titel: 'Übersicht', sub: 'Kennzahlen und Projekte', gruppe: '' }]);
   const kById = Object.fromEntries(kunden.map((k) => [k.id, k]));
   const s = sheet(`<label class="suche gross-suche"><span aria-hidden="true">🔍</span><input id="gs" type="search" placeholder="Kunde, Projekt, Nummer, Ort oder Seite …" autocomplete="off" aria-label="Suchen"></label>
@@ -2886,7 +2942,10 @@ function renderEinstellungen() {
 }
 
 function renderMenueGruppe(id) {
-  const g = menue().find((x) => x.id === id);
+  // Alte Gruppen-Links (bis Runde 28, z. B. #/profil/arbeit) führen in den neuen Bereich
+  const neu = BEREICHE_11.some((b) => b.id === id) ? id : ALTE_GRUPPE[id];
+  // Ausgeblendete Module fehlen auch hier; ist der ganze Bereich ausgeblendet, zeigt der direkte Link ihn trotzdem
+  const g = menue().find((x) => x.id === neu) || menue({ alle: true }).find((x) => x.id === neu);
   if (!g) { geheZu('#/profil'); return; }
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">${g.icon} ${esc(g.titel)}</h1>${menueGruppeHtml(g)}`;
   zeigeNavZaehler();

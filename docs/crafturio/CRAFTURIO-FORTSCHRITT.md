@@ -40,4 +40,7 @@ weiterlesen.
 | 27b Betriebsexport/-wiederherstellung | erledigt (verschlüsselt, Einzelwiederherstellung, Betriebsprüfungs-Export) | `sicherung.test.mjs`, `betriebspruefung.test.mjs`, E2E |
 | 28a Rechtsregelwerk | erledigt (16 Regeln, Abgleich mit Modulen per Test, Seite Rechtsstand) | `rechtsregeln.test.mjs`, E2E |
 | 28b DSGVO Drittanbieter/AV | erledigt (Register, AV-Stand je Dienst); Verträge selbst: Betreiber | `dienstleister.test.mjs`, E2E |
+| 29a Onboarding mit Modulauswahl | erledigt (Unternehmensform, Mitarbeiterzahl, Einsatzgebiet, Module mit Vorschlag; Einstellungen › Module) | `navigation.test.mjs`, E2E `e2e-runde29` |
+| 29b Navigation in 11 Bereichen | erledigt (alle 148 Einträge zugeordnet, keiner entfernt, alte Links umgeleitet) | `navigation.test.mjs`, E2E |
+| 29c Mitarbeiter-App mit 5 Bereichen | erledigt (Heute, Zeit, Auftrag, Dokumentation, Mein Bereich; 8 Sprachen) | `sprache.test.mjs`, E2E |
 | alle weiteren | offen | Reihenfolge laut Roadmap |

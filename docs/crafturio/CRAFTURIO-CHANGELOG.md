@@ -1,5 +1,35 @@
 # Crafturio – Änderungen
 
+## Runde 29 – Onboarding, Navigation, Mitarbeiter-App
+
+- **29a** Die Ersteinrichtung fragt zusätzlich nach Unternehmensform,
+  Mitarbeiterzahl, Einsatzgebiet und den benötigten Modulen.
+  - Sieben abschaltbare Module: Elektroplanung & Rechner, Service & Wartung,
+    Lager & Einkauf, Team & Personal, Fuhrpark, Marketing & Kundenbindung,
+    Auswertungen.
+  - Vorschlag nach Gewerk und Größe (z. B. Maler ohne Mitarbeiter: ohne
+    Elektro, Service, Team, Fuhrpark). Gespeichert in `betrieb.moduleAus`.
+  - Ausgeblendete Module fehlen nur in Menü und Seitenleiste. Seiten bleiben
+    über Suche und Links erreichbar, Daten bleiben erhalten. Wieder
+    einschalten unter Einstellungen › Module.
+- **29b** Navigation nach der vorgegebenen Struktur: Heute, Kunden,
+  Vertrieb, Aufträge, Planung, Service, Material, Finanzen, Team,
+  Auswertung, Einstellungen (`navigation.js`).
+  - Alle bisherigen Einträge sind zugeordnet, keiner wurde entfernt; ein Test
+    liest die Einträge aus `app.js` und prüft das.
+  - Alte Links `#/profil/arbeit`, `#/profil/belege`, `#/profil/ablage` führen
+    in den passenden neuen Bereich.
+- **29c** Mitarbeiter-App mit fünf Hauptbereichen: Heute, Zeit, Auftrag,
+  Dokumentation, Mein Bereich.
+  - Große, gleich breite Flächen (mind. 48 px hoch), kein seitliches Scrollen
+    auf dem Handy, in allen acht App-Sprachen.
+  - Alle bisherigen Funktionen sind weiter da; Wochenplan als Unterreiter von
+    „Auftrag“, Urlaub unter „Mein Bereich“.
+- Tests: `navigation.test.mjs` (6), Übersetzungstest erweitert; E2E
+  `e2e-runde29` (24 Prüfungen). Vier ältere E2E-Skripte auf die neuen
+  Bereichsnamen umgestellt (gleiche Prüfungen, nur neue Fundstelle).
+- SW-Cache kk-v124.
+
 ## Runde 28a/28b – Rechtsregelwerk und Dienstleister-Register
 
 - **28a** `rechtsregeln.js` ist das zentrale Regelwerk.

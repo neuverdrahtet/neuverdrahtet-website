@@ -107,6 +107,9 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   if (eigen && teile[0] === 'stempel' && teile[1]) return renderStempelQr({ ...ctx, id: decodeURIComponent(teile[1]), qr: decodeURIComponent(teile[2] || '') });
   if (eigen && teile[0] === 'zeiten') return renderZeiten({ ...ctx, wocheRoh: teile[1] });
   if (eigen && teile[0] === 'urlaub') return renderUrlaub(ctx);
+  if (eigen && teile[0] === 'auftrag') return renderAuftragMa(ctx);
+  if (eigen && teile[0] === 'doku') return renderDokuMa(ctx);
+  if (eigen && teile[0] === 'mein') return renderMeinMa(ctx);
   if (eigen && teile[0] === 'werkzeug') return renderWerkzeug(ctx);
   if (eigen && teile[0] === 'abfahrt') return renderAbfahrt(ctx);
   if (eigen && teile[0] === 'berichtsheft') return renderBerichtsheft({ ...ctx, wocheRoh: teile[1] });
@@ -135,7 +138,91 @@ export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, 
   return renderListe(ctx);
 }
 
-const reiter = (aktiv) => `<nav class="reiter" aria-label="${esc(tx('Bereiche'))}"><a href="#/" class="${aktiv === 'liste' ? 'aktiv' : ''}">🏗 ${esc(tx('Baustellen'))}</a><a href="#/zeiten" class="${aktiv === 'zeiten' ? 'aktiv' : ''}">⏱ ${esc(tx('Meine Zeiten'))}</a><a href="#/woche" class="${aktiv === 'woche' ? 'aktiv' : ''}">📅 ${esc(tx('Woche'))}</a><a href="#/urlaub" class="${aktiv === 'urlaub' ? 'aktiv' : ''}">🌴 ${esc(tx('Urlaub'))}</a></nav>`;
+// Mitarbeiter-App: höchstens fünf Hauptbereiche (Crafturio Runde 29c). Unterseiten ohne eigenen Bereich zeigen alle fünf ohne Markierung.
+const MA_BEREICH = { liste: 'heute', zeiten: 'zeit', woche: 'auftrag', auftrag: 'auftrag', doku: 'doku', urlaub: 'mein', mein: 'mein' };
+const reiter = (aktiv) => {
+  const b = MA_BEREICH[aktiv] || '';
+  const a = (href, id, icon, text) => `<a href="${href}" data-ma-bereich="${id}" class="${b === id ? 'aktiv' : ''}"><span aria-hidden="true">${icon}</span> ${esc(tx(text))}</a>`;
+  const haupt = `<nav class="reiter reiter-ma" aria-label="${esc(tx('Bereiche'))}">${a('#/', 'heute', '☀︎', 'Heute')}${a('#/zeiten', 'zeit', '⏱', 'Zeit')}${a('#/auftrag', 'auftrag', '🏗', 'Auftrag')}${a('#/doku', 'doku', '📝', 'Dokumentation')}${a('#/mein', 'mein', '👤', 'Mein Bereich')}</nav>`;
+  const unter = b === 'auftrag'
+    ? `<nav class="reiter reiter-unter" aria-label="${esc(tx('Auftrag'))}"><a href="#/auftrag" class="${aktiv === 'auftrag' ? 'aktiv' : ''}">🏗 ${esc(tx('Meine Baustellen'))}</a><a href="#/woche" class="${aktiv === 'woche' ? 'aktiv' : ''}">📅 ${esc(tx('Wochenplan'))}</a></nav>`
+    : '';
+  return haupt + unter;
+};
+
+/** Bereich „Auftrag“: zugeteilte Baustellen (Fotos, Mängel, Tagebuch, Abnahme gehen in der Baustelle). */
+async function renderAuftragMa({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('auftrag')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const [baustellen, chats] = await Promise.all([store.abfrage('baustellen', 'mitarbeiterIds', 'array-contains', maId), meineChats(maId)]);
+  const chatNeu = Object.fromEntries(ungelesenJeProjekt(chats, gelesenAlle(), nutzer.uid).map((e) => [e.projektId, e.anzahl]));
+  const liste = baustellen.map((b) => ({ b, t: naechsterTermin(b) }))
+    .sort((x, y) => (x.t ? `${x.t.datum}${x.t.von}` : '9').localeCompare(y.t ? `${y.t.datum}${y.t.von}` : '9') || x.b.titel.localeCompare(y.b.titel));
+  view.innerHTML = `${kopfzeile(name)}${reiter('auftrag')}
+    <h1 class="h1">${esc(tx('Meine Baustellen'))}</h1>
+    ${liste.length ? `<div class="karte" id="ma-auftraege">${liste.map(({ b, t }) => `
+      <a class="zeile" href="#/b/${encodeURIComponent(b.id)}" data-baustelle="${esc(b.id)}">
+        <span class="zeile-main"><span class="zeile-titel">${esc(b.titel)}${chatNeu[b.id] ? ` <span class="chip klein neu">💬 ${esc(tx('{n} neu', { n: chatNeu[b.id] }))}</span>` : ''}</span>
+        <span class="zeile-sub">${esc([b.ort, t ? `📅 ${terminText(t)}` : ''].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>`
+      : `<div class="leer"><div class="leer-icon">🏗️</div><p>${esc(tx('Dir ist gerade keine Baustelle zugeteilt.'))}</p></div>`}
+    <p class="mute klein">${esc(tx('Du siehst nur die Baustellen, denen dich das Büro zugeteilt hat – ohne Preise und Rechnungen.'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+}
+
+/** Bereich „Dokumentation“: alles, was auf der Baustelle festgehalten oder gemeldet wird. */
+async function renderDokuMa({ view, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('doku')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const [fahrzeuge, staende] = await Promise.all([meineFahrzeuge(maId), store.abfrage('urlaubskonten', 'mitarbeiterId', '==', maId).catch(() => [])]);
+  const stand = staende[0] || {};
+  const k = (href, id, icon, text, extra = '') => `<a class="btn sekundaer block" href="${href}" id="${id}" style="margin-bottom:8px;text-align:left">${icon} ${esc(tx(text))}${extra}</a>`;
+  view.innerHTML = `${kopfzeile(name)}${reiter('doku')}
+    <h1 class="h1">📝 ${esc(tx('Dokumentation'))}</h1>
+    <div class="ma-hub" id="ma-doku">
+      ${k('#/auftrag', 'md-baustellen', '🏗', 'Meine Baustellen')}
+      ${fahrzeuge.length ? k('#/abfahrt', 'md-abfahrt', '🚐', 'Abfahrtskontrolle') : ''}
+      ${k('#/fahrten', 'md-fahrten', '🚗', 'Fahrtenbuch')}
+      ${k('#/schaden', 'md-schaden', '💥', 'Schaden melden')}
+      ${k('#/abschottung', 'md-abschottung', '🧯', 'Abschottung')}
+      ${k('#/notlicht', 'md-notlicht', '🔦', 'Notlicht-Prüfung')}
+      ${k('#/fehlersuche', 'md-fehlersuche', '🔎', 'Fehlersuche')}
+      ${k('#/entsorgung', 'md-entsorgung', '♻️', 'Schrott')}
+      ${stand.inventur ? k('#/inventur', 'md-inventur', '📋', 'Inventur', ` <span class="marke warn">${esc(formatDatum(stand.inventur.stichtag))}</span>`) : ''}
+    </div>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+}
+
+/** Bereich „Mein Bereich“: Urlaub, Werkzeug, Ausrüstung, Nachweise, Einstellungen des Geräts. */
+async function renderMeinMa({ view, nutzer, maId, name, abmelden }) {
+  view.innerHTML = `${kopfzeile(name)}${reiter('mein')}<p class="mute">${esc(tx('Lade …'))}</p>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  const [fahrzeuge, staende] = await Promise.all([meineFahrzeuge(maId), store.abfrage('urlaubskonten', 'mitarbeiterId', '==', maId).catch(() => [])]);
+  const stand = staende[0] || {};
+  const k = (href, id, icon, text, extra = '') => `<a class="btn sekundaer block" href="${href}" id="${id}" style="margin-bottom:8px;text-align:left">${icon} ${esc(tx(text))}${extra}</a>`;
+  view.innerHTML = `${kopfzeile(name)}${reiter('mein')}
+    <h1 class="h1">👤 ${esc(tx('Mein Bereich'))}</h1>
+    <div class="ma-hub" id="ma-mein">
+      <button type="button" class="btn sekundaer block" id="mm-krank" style="margin-bottom:8px;text-align:left">🤒 ${esc(tx('Krank melden'))}</button>
+      ${k('#/urlaub', 'mm-urlaub', '🌴', 'Urlaub')}
+      ${k('#/werkzeug', 'mm-werkzeug', '🧰', 'Mein Werkzeug')}
+      ${k('#/psa', 'mm-psa', '🦺', 'PSA')}
+      ${k('#/auslage', 'mm-auslage', '🧾', 'Auslage')}
+      ${k('#/schulungen', 'mm-schulungen', '🎓', 'Schulungen')}
+      ${fahrzeuge.length || stand.fuehrerschein ? k('#/fuehrerschein', 'mm-fuehrerschein', '🪪', 'Führerschein') : ''}
+      ${stand.ausweis ? k('#/ausweis', 'mm-ausweis', '🆔', 'Firmenausweis') : ''}
+      ${Object.keys(stand.schluessel || {}).length ? `<a class="btn sekundaer block" href="#/schluessel" id="mm-schluessel" style="margin-bottom:8px;text-align:left">🔑 ${esc(tx('Bei mir: {n} Schlüssel', { n: Object.keys(stand.schluessel).length }))}</a>` : ''}
+      ${stand.azubi ? k('#/berichtsheft', 'mm-berichtsheft', '📒', 'Berichtsheft') : ''}
+      ${stand.einarbeitung ? k('#/einarbeitung', 'mm-einarbeitung', '🧭', 'Einarbeitung') : ''}
+      ${stand.notdienst?.wochen?.length ? k('#/bereitschaft', 'mm-bereitschaft', '🚨', 'Bereitschaft') : ''}
+      ${(stand.reservierbar || []).length ? k('#/reservieren', 'mm-reservieren', '📅', 'Gerät reservieren') : ''}
+      ${stand.gespraech || (stand.ziele || []).length ? k('#/gespraech', 'mm-gespraech', '🎯', 'Meine Ziele') : ''}
+      ${k('#/idee', 'mm-idee', '💡', 'Idee')}
+      <button type="button" class="btn sekundaer block" data-sprache-wahl style="margin-bottom:8px;text-align:left">🌐 ${esc(tx('Sprache'))}</button>
+      <button type="button" class="btn sekundaer block" data-push-einstellungen style="margin-bottom:8px;text-align:left">🔔 ${esc(tx('Benachrichtigungen'))}</button>
+    </div>`;
+  view.querySelector('#abmelden').addEventListener('click', abmelden);
+  view.querySelector('#mm-krank').addEventListener('click', () => krankSheet({ maId, name, nutzer, fertig: () => renderMeinMa({ view, nutzer, maId, name, abmelden }) }));
+}
 
 // ---------------------------------------------------------------------------
 // Zeiterfassung (nur ohne Werkora; mit Werkora erfassen Mitarbeiter dort)
