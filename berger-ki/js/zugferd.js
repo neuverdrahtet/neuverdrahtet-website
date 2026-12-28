@@ -36,7 +36,7 @@ export function zugferdXmp({ titel, autor, erzeuger, zeit, dokumentArt = 'INVOIC
  * PDF (Bytes, alle Schriften eingebettet) + CII-XML -> ZUGFeRD-PDF/A-3b (Bytes).
  * icc: sRGB-Farbprofil (Bytes) für den OutputIntent.
  */
-export async function pdfA3MitXml(PDFLib, pdfBytes, { xml, icc, titel, autor, erzeuger = 'Berger KI Software', zeit = new Date() }) {
+export async function pdfA3MitXml(PDFLib, pdfBytes, { xml, icc, titel, autor, erzeuger = 'Crafturio', zeit = new Date() }) {
   const { PDFDocument, PDFName, PDFString, AFRelationship } = PDFLib;
   const doc = await PDFDocument.load(pdfBytes, { updateMetadata: false });
   const sekunden = new Date(Math.floor(zeit.getTime() / 1000) * 1000);

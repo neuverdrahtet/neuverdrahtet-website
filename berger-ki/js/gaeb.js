@@ -291,7 +291,7 @@ export function gaebX84(projekt, betrieb = {}, { jetzt = new Date() } = {}) {
   const adresse = [el('Name1', String(betrieb.firmenname || '').slice(0, 40)), el('Name2', String(betrieb.inhaber || '').slice(0, 40)), el('Street', betrieb.strasse), el('PCode', betrieb.plz), el('City', betrieb.ort), el('Phone', betrieb.telefon)].join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <GAEB xmlns="${ns}">
-<GAEBInfo><Version>${version}</Version>${el('VersDate', g.versDate)}<Date>${datum}</Date><Time>${zeit}</Time><ProgSystem>Berger KI</ProgSystem><ProgName>Berger KI</ProgName></GAEBInfo>
+<GAEBInfo><Version>${version}</Version>${el('VersDate', g.versDate)}<Date>${datum}</Date><Time>${zeit}</Time><ProgSystem>Crafturio</ProgSystem><ProgName>Crafturio</ProgName></GAEBInfo>
 <PrjInfo>${el('NamePrj', g.projekt || projekt.titel || 'Angebot')}${el('LblPrj', g.lblPrj)}<Cur>EUR</Cur><CurLbl>Euro</CurLbl></PrjInfo>
 <Award><DP>84</DP><AwardInfo><Cur>EUR</Cur><CurLbl>Euro</CurLbl></AwardInfo>${g.ownXml || ''}<CTR><Address>${adresse}</Address></CTR>
 <BoQ${g.boq?.id ? ` ID="${attrEsc(g.boq.id)}"` : ''}><BoQInfo>${el('Name', g.boq?.name)}${el('LblBoQ', g.boq?.lbl)}${(g.boq?.bkdnXml || []).join('')}<Totals><Total>${dez(summeVon(''), 2)}</Total></Totals></BoQInfo>${body('')}</BoQ>

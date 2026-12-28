@@ -226,7 +226,7 @@ export function datevStapel(buchungen, { betrieb = {}, von, bis, bezeichnung = '
   const vorlauf = [
     feld('EXTF'), 700, 21, feld('Buchungsstapel'), 13, erzeugt, '', feld('RE'), feld(''), feld(''),
     Number(e.berater), Number(e.mandant), Number(`${von.slice(0, 4)}0101`), 4, Number(ymd(von)), Number(ymd(bis)),
-    feld(text60(bezeichnung || `Berger KI ${von} bis ${bis}`).slice(0, 30)), feld(''), 1, 0, 0, feld('EUR'), '', feld(''), '', '',
+    feld(text60(bezeichnung || `Crafturio ${von} bis ${bis}`).slice(0, 30)), feld(''), 1, 0, 0, feld('EUR'), '', feld(''), '', '',
     feld(e.skr === 'SKR04' ? '04' : '03'), '', '', feld(''), feld(''),
   ].join(';');
   const zeilen = buchungen.map((b) => {

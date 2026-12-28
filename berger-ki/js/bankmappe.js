@@ -7,7 +7,7 @@
 import { alleRechnungsbelege, auftragsPositionen, summen, offenePosten, rundeCent, kundenName, belegBetraege } from './logik.js';
 import { vertragsUebersicht } from './vertraege.js';
 
-export const BANK_HINWEIS = 'Zusammenstellung aus den Daten der Berger KI Software, netto und ohne Gewähr. Sie ersetzt keine BWA, Summen- und Saldenliste oder den Jahresabschluss deines Steuerbüros – keine Steuerberatung.';
+export const BANK_HINWEIS = 'Zusammenstellung aus den Daten von Crafturio, netto und ohne Gewähr. Sie ersetzt keine BWA, Summen- und Saldenliste oder den Jahresabschluss deines Steuerbüros – keine Steuerberatung.';
 
 const MONATE = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 const eur = (n) => `${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;

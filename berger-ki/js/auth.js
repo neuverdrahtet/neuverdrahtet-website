@@ -89,7 +89,7 @@ export async function anmelden(email, passwort) {
     // Zwei-Faktor-Anmeldung: Passwort stimmt, jetzt fehlt der Code
     const resolver = authMod.getMultiFactorResolver(auth, e);
     if (!totpHinweis(resolver.hints, authMod.TotpMultiFactorGenerator.FACTOR_ID)) {
-      throw new Error('Für dieses Konto ist ein zweiter Faktor eingerichtet, den Berger KI nicht unterstützt (z. B. SMS). Bitte auf eine Authenticator-App umstellen.');
+      throw new Error('Für dieses Konto ist ein zweiter Faktor eingerichtet, die Crafturio nicht unterstützt (z. B. SMS). Bitte auf eine Authenticator-App umstellen.');
     }
     mfaResolver = resolver;
     const err = new Error('Bitte den 6-stelligen Code aus deiner Authenticator-App eingeben.');

@@ -133,7 +133,7 @@ export function vertraegeCsv(vertraege) {
 export function uebergabeText(check, { betriebName = '', erstellt = '' } = {}) {
   const zeilen = [
     `Jahresunterlagen ${check.jahr}${betriebName ? ` – ${betriebName}` : ''}`,
-    erstellt ? `Erstellt am ${erstellt} mit Berger KI` : 'Erstellt mit Berger KI',
+    erstellt ? `Erstellt am ${erstellt} mit Crafturio` : 'Erstellt mit Crafturio',
     '',
     ...check.punkte.flatMap((p) => [`${PUNKT_STATUS[p.status]} ${p.titel}: ${p.text}`, ...p.details.map((d) => `   – ${d}`)]),
     '',

@@ -734,7 +734,7 @@ async function renderPostfach() {
     const geht = await mail.vorbereiten().catch(() => false);
     el.innerHTML = `<div class="karte" style="padding:16px">
         <p><b>Gmail-Postfach verbinden</b></p>
-        <p class="mute">Berger KI liest dein Gmail-Postfach direkt bei Google – die E-Mails werden nicht gespeichert, nur angezeigt. Du kannst Anfragen beantworten, Absender als Kunden anlegen, Anhänge in die Kundenakte legen und aus einer E-Mail ein neues Projekt machen.</p>
+        <p class="mute">Crafturio liest dein Gmail-Postfach direkt bei Google – die E-Mails werden nicht gespeichert, nur angezeigt. Du kannst Anfragen beantworten, Absender als Kunden anlegen, Anhänge in die Kundenakte legen und aus einer E-Mail ein neues Projekt machen.</p>
         ${geht ? '<button type="button" class="btn block" id="pf-verbinden">Mit Google verbinden</button>' : '<p class="hinweis-band">Google ist noch nicht eingerichtet: Es fehlt die Google-Client-ID (Werkora › Einstellungen bzw. config.js).</p>'}
       </div>`;
     el.querySelector('#pf-verbinden')?.addEventListener('click', async () => {
@@ -762,7 +762,7 @@ async function renderPostfach() {
       <form id="pf-suche" class="pf-suchzeile"><input class="eingabe" name="s" type="search" placeholder="Suchen (Name, Betreff, Text …)" value="${esc(postfachStand.suche)}" aria-label="Postfach durchsuchen"></form>`}
       ${sichtbar.length ? `<div class="karte">${sichtbar.map(zeile).join('')}</div>` : '<div class="leer"><p>Keine E-Mails gefunden.</p></div>'}
       ${weiter ? '<button type="button" class="btn sekundaer block" id="pf-mehr" style="margin-top:12px">Ältere laden</button>' : ''}
-      <p class="mute klein" style="margin-top:12px">Direkt aus Gmail, nichts wird in Berger KI gespeichert. <a href="https://mail.google.com" target="_blank" rel="noopener">Gmail öffnen</a></p>`;
+      <p class="mute klein" style="margin-top:12px">Direkt aus Gmail, nichts wird in Crafturio gespeichert. <a href="https://mail.google.com" target="_blank" rel="noopener">Gmail öffnen</a></p>`;
     el.querySelectorAll('[data-pf-filter]').forEach((b) => b.addEventListener('click', () => { postfachStand.filter = b.dataset.pfFilter; lade(true); }));
     el.querySelector('#pf-suche')?.addEventListener('submit', (e) => { e.preventDefault(); postfachStand.suche = e.target.s.value; lade(true); });
     el.querySelector('#pf-mehr')?.addEventListener('click', () => lade(false));
@@ -1221,7 +1221,7 @@ function menue() {
     ] },
     { id: 'team', icon: '👷', titel: 'Team & Zeit', eintraege: [
       { route: 'team', icon: '👷', titel: 'Team & Zeiten', kurz: 'Team & Zeiten', sub: werkora.verfuegbar ? 'Aufträge einplanen, Zeiten freigeben, Wartungen abrechnen' : 'Aufträge einplanen, Zeiten freigeben' },
-      { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Berger KI' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
+      { route: 'mitarbeiter', icon: '🧑‍🔧', titel: 'Mitarbeiter', sub: werkoraTeam() ? 'Kommen aus Werkora, Akte in Crafturio' : 'Anlegen, Vertrag, Urlaub, Stunden, Dokumente' },
       { route: 'kapazitaet', icon: '📊', titel: 'Kapazität', sub: 'Wer hat wann noch Luft? Verfügbare und verplante Tage je Woche, Auftragsbestand' },
       { route: 'produktiv', icon: '⏱', titel: 'Produktive Stunden', kurz: 'Produktiv', sub: 'Stunden auf Aufträgen gegen Fahrt, Lager und Büro – Vergleich mit deinem Stundensatz' },
       { route: 'auslagen', icon: '🧾', titel: 'Auslagen', sub: 'Tankbelege, Parktickets, Kleinmaterial der Mitarbeiter erstatten oder ablehnen' },
@@ -1293,7 +1293,7 @@ function menue() {
     { id: 'einstellungen', icon: '⚙', titel: 'Einstellungen', eintraege: [
       { route: 'firma', icon: '⌂', titel: 'Firmendaten & Kalkulation', kurz: 'Firmendaten', sub: 'Logo, Adresse, Bank, Stundensatz, MwSt.' },
       { route: 'sicherheit', icon: '🔐', titel: 'Sicherheit', sub: 'Zwei-Faktor-Anmeldung mit Authenticator-App' },
-      eigeneKonten() && rolle?.role === 'admin' && { route: 'benutzer', icon: '🔑', titel: 'Benutzer & Rollen', kurz: 'Benutzer', sub: 'Wer Berger KI nutzen darf, Einladungen, Verbindungen' },
+      eigeneKonten() && rolle?.role === 'admin' && { route: 'benutzer', icon: '🔑', titel: 'Benutzer & Rollen', kurz: 'Benutzer', sub: 'Wer Crafturio nutzen darf, Einladungen, Verbindungen' },
       { route: 'kalender', icon: '🗓', titel: 'Google Kalender', sub: 'Projekttermine automatisch in deinen Google-Kalender' },
       { route: 'felder', icon: '🧩', titel: 'Eigene Datenfelder', kurz: 'Datenfelder', sub: 'Zusätzliche Angaben bei Projekten und Kunden' },
       { route: 'csvimport', icon: '📥', titel: 'CSV-Import', sub: 'Kunden und Artikel/Leistungen aus Excel oder anderer Software übernehmen, mit Dublettenprüfung' },
@@ -1420,7 +1420,7 @@ function renderLogin(modus = 'login') {
   const titel = { login: 'Anmelden', registrieren: 'Konto erstellen', vergessen: 'Passwort zurücksetzen' }[modus];
   view.innerHTML = `
     <div class="login">
-      <div class="login-logo">B</div>
+      <div class="login-logo"><img src="icons/icon.svg" alt=""></div>
       <h1 class="h1" style="margin:12px 0 6px">${esc(CONFIG.appName)}</h1>
       <p class="mute" style="margin:0 0 28px">Für Bau, Handwerk und Dienstleistung: Auftrag beschreiben, Fotos machen – die KI kalkuliert Arbeitsaufwand und Material und erstellt dein Angebot.</p>
       <form id="login-form" class="karte" style="padding:20px">
@@ -3539,7 +3539,7 @@ async function bindeTeamAbschnitt(p) {
       <p class="mute" style="margin-top:-8px">${teamZugangMoeglich() ? 'Zugeteilte Mitarbeiter sehen in der App nur dieses Baustellenblatt: Adresse, Termine, Leistungen ohne Preise, Checkliste, Bautagebuch und Mängel. Sie können Einträge, Mängel und Fotos melden. Angebote, Preise und Rechnungen sehen sie nicht.' : 'Die Projekttermine erscheinen auf der Plantafel in den Zeilen der zugeteilten Mitarbeiter.'}</p>
       <form id="tzf">
         ${alle.filter((m) => !m.ausgeschieden || ids.includes(m.id)).map((m) => `<label class="check"><input type="checkbox" name="ma_${esc(m.id)}" ${ids.includes(m.id) ? 'checked' : ''}> <span><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span>${esc(m.name)}</span></label>`).join('') || (tafel.eigen ? '<p class="mute">Noch keine Mitarbeiter angelegt – unter <a href="#/mitarbeiter">Menü › Mitarbeiter</a>.</p>' : '<p class="mute">In Werkora sind noch keine Mitarbeiter angelegt.</p>')}
-        ${teamZugangMoeglich() ? (werkora.verfuegbar ? '<p class="mute klein">Anmelden können sich Mitarbeiter mit ihrem Werkora-Konto (Rolle „Mitarbeiter“ oder „Techniker“, mit Mitarbeiter verknüpft) unter derselben Adresse wie Berger KI.</p>' : '<p class="mute klein">Für die App braucht der Mitarbeiter einen Zugang: Menü › Mitarbeiter › Name › App-Zugang.</p>') : ''}
+        ${teamZugangMoeglich() ? (werkora.verfuegbar ? '<p class="mute klein">Anmelden können sich Mitarbeiter mit ihrem Werkora-Konto (Rolle „Mitarbeiter“ oder „Techniker“, mit Mitarbeiter verknüpft) unter derselben Adresse wie Crafturio.</p>' : '<p class="mute klein">Für die App braucht der Mitarbeiter einen Zugang: Menü › Mitarbeiter › Name › App-Zugang.</p>') : ''}
         <button class="btn block" type="submit">Speichern</button>
       </form>`);
     s.querySelector('#tzf').addEventListener('submit', async (e) => {
@@ -8697,7 +8697,7 @@ async function renderUnterweisung(id) {
       <table><thead><tr><th>Name</th><th>Bestätigt am</th><th>Unterschrift</th></tr></thead><tbody>
       ${st.je.map((x) => `<tr><td>${esc(maVon[x.mitarbeiterId]?.name || x.quittung?.name || '')}</td><td>${x.quittung ? esc(new Date(x.quittung.am).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })) : ''}</td><td>${x.quittung?.unterschrift ? `<img src="${esc(x.quittung.unterschrift.bild)}" alt="">` : x.quittung ? 'in der App bestätigt' : ''}</td></tr>`).join('')}
       </tbody></table>
-      <p class="fuss">Erstellt mit Berger KI am ${esc(formatDatum(heute))}. Aufbewahren als Nachweis der Unterweisung.</p>
+      <p class="fuss">Erstellt mit Crafturio am ${esc(formatDatum(heute))}. Aufbewahren als Nachweis der Unterweisung.</p>
       <script>setTimeout(() => print(), 400);<\/script></body></html>`;
     oeffneDatei(URL.createObjectURL(new Blob([html], { type: 'text/html' })));
   });
@@ -13796,7 +13796,7 @@ async function renderKalender() {
   const l = e.letzter;
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Google Kalender</h1>
-    <p class="mute">Alle Projekttermine – auch online gebuchte – erscheinen in deinem Google-Kalender, auf dem Handy wie am PC. Berger KI ist dabei führend: ändern oder löschen bitte in Berger KI, sonst wird es beim nächsten Abgleich zurückgesetzt. Deine eigenen Google-Termine bleiben unberührt und werden bei Terminvorschlägen als belegt berücksichtigt.</p>
+    <p class="mute">Alle Projekttermine – auch online gebuchte – erscheinen in deinem Google-Kalender, auf dem Handy wie am PC. Crafturio ist dabei führend: ändern oder löschen bitte in Crafturio, sonst wird es beim nächsten Abgleich zurückgesetzt. Deine eigenen Google-Termine bleiben unberührt und werden bei Terminvorschlägen als belegt berücksichtigt.</p>
     <div class="karte" style="padding:12px 14px">
       <p style="margin:0 0 10px"><b>${bereit ? '✓ Verbunden' : 'Nicht verbunden'}</b>${bereit && !kalender.demo ? '<span class="mute klein"> · Google meldet die Verbindung nach etwa einer Stunde ab; dann einmal neu verbinden.</span>' : ''}</p>
       ${eingerichtet ? `<button type="button" class="btn ${bereit ? 'sekundaer' : ''} block" id="kal-verbinden">${bereit ? '↻ Jetzt abgleichen' : '🗓 Mit Google Kalender verbinden'}</button>`
@@ -15686,7 +15686,7 @@ async function werkoraImport(kunden) {
     .sort((a, b) => String(a.firma || '').localeCompare(String(b.firma || ''), 'de'));
   s.innerHTML = `<div class="sheet-griff"></div>
     <h3>Kunden aus Werkora</h3>
-    <p class="mute" style="margin-top:-8px">${neu.length ? `${neu.length} Kunde${neu.length === 1 ? '' : 'n'} noch nicht in Berger KI. Antippen zum Übernehmen.` : 'Alle Werkora-Kunden sind schon da.'}</p>
+    <p class="mute" style="margin-top:-8px">${neu.length ? `${neu.length} Kunde${neu.length === 1 ? '' : 'n'} noch nicht in Crafturio. Antippen zum Übernehmen.` : 'Alle Werkora-Kunden sind schon da.'}</p>
     ${neu.length > 8 ? '<input class="eingabe" id="suche" placeholder="Name suchen" aria-label="Werkora-Kunde suchen">' : ''}
     <div class="karte" style="margin-top:12px">${neu.map((w) => `
       <button type="button" class="zeile" data-w="${esc(w.id)}">
@@ -15718,7 +15718,7 @@ function renderKeinZugang() {
   document.body.dataset.seite = 'kein-zugang';
   view.innerHTML = `
     <div class="login">
-      <div class="login-logo">B</div>
+      <div class="login-logo"><img src="icons/icon.svg" alt=""></div>
       <h1 class="h1" style="margin:12px 0 6px">Noch nicht freigeschaltet</h1>
       <p class="mute">Du bist als <strong>${esc(nutzer?.email || '')}</strong> angemeldet, aber dieses Konto hat noch keinen Zugang zu ${esc(CONFIG.appName)}.</p>
       <form id="code-form" class="karte" style="padding:16px;text-align:left">
@@ -15834,7 +15834,7 @@ async function renderBenutzer() {
   view.querySelector('#werkora-login').addEventListener('change', async (e) => {
     const an = e.target.checked;
     if (!an && !(await bestaetigen(`Anmeldung über Werkora ausschalten? Danach haben nur noch die ${konten.length} Konten oben Zugang (${admins} Admin${admins === 1 ? '' : 's'}). Werkora-Konten ohne eigenes Konto werden ausgesperrt.`, { ja: 'Ausschalten' }))) { e.target.checked = true; return; }
-    try { await teamKonten.setzeEinstellung('zugang', { werkoraLogin: an }); toast(an ? 'Werkora-Anmeldung wieder an' : 'Berger KI ist jetzt von Werkora-Rollen unabhängig', 'ok'); route(); } catch (err) { fehler(err); route(); }
+    try { await teamKonten.setzeEinstellung('zugang', { werkoraLogin: an }); toast(an ? 'Werkora-Anmeldung wieder an' : 'Crafturio ist jetzt von Werkora-Rollen unabhängig', 'ok'); route(); } catch (err) { fehler(err); route(); }
   });
   const verbForm = view.querySelector('#verb-form');
   verbForm.addEventListener('submit', async (e) => {
@@ -15871,7 +15871,7 @@ function renderImport() {
     lexware.verfuegbar && ['lexware', 'Lexware Office', 'Kunden, Artikel, Angebote und Rechnungen über die Lexware-Verbindung. Lexware erlaubt nur etwa zwei Abrufe pro Sekunde – viele Belege dauern ein paar Minuten.']].filter(Boolean);
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Daten übernehmen</h1>
-    <p class="mute">Holt bestehende Daten einmalig nach Berger KI. In Werkora und Lexware wird nichts geändert. Schon übernommene Einträge werden erkannt und nicht doppelt angelegt – du kannst die Übernahme also jederzeit wiederholen.</p>
+    <p class="mute">Holt bestehende Daten einmalig nach Crafturio. In Werkora und Lexware wird nichts geändert. Schon übernommene Einträge werden erkannt und nicht doppelt angelegt – du kannst die Übernahme also jederzeit wiederholen.</p>
     ${quellen.length ? quellen.map(([id, name, text]) => `
       <form class="karte imp-quelle" data-quelle="${id}" style="padding:14px;margin-bottom:14px">
         <h2 class="h2" style="margin-top:0">${name}</h2>
@@ -17526,7 +17526,7 @@ async function renderMitarbeiter() {
       <span class="pfeil">›</span></a>`;
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Mitarbeiter</h1>
-    ${tafel.eigen ? '<p class="mute">Tippe auf einen Mitarbeiter für die Akte: Vertrag, persönliche Daten, Urlaub, Krankheit, Stunden je Monat und Dokumente. Jeder Mitarbeiter bekommt eine Zeile auf der Plantafel.</p>' : '<p class="hinweis-band">Berger KI ist mit Werkora verbunden: Name, Farbe und Login kommen aus Werkora. Vertrag, Personaldaten, Urlaub und Dokumente pflegst du hier in der Akte.</p>'}
+    ${tafel.eigen ? '<p class="mute">Tippe auf einen Mitarbeiter für die Akte: Vertrag, persönliche Daten, Urlaub, Krankheit, Stunden je Monat und Dokumente. Jeder Mitarbeiter bekommt eine Zeile auf der Plantafel.</p>' : '<p class="hinweis-band">Crafturio ist mit Werkora verbunden: Name, Farbe und Login kommen aus Werkora. Vertrag, Personaldaten, Urlaub und Dokumente pflegst du hier in der Akte.</p>'}
     <div id="urlaub-antraege"></div>
     ${alle.length ? `<div class="karte">${alle.map(zeile).join('')}</div>` : '<div class="leer"><div class="leer-icon">🧑‍🔧</div><p>Noch keine Mitarbeiter.</p></div>'}
     ${alle.length ? '<div class="reihe" style="margin-top:14px"><a class="btn sekundaer" href="#/auslagen" id="ma-auslagen">🧾 Auslagen</a><a class="btn sekundaer" href="#/notdienst" id="ma-notdienst">🚨 Bereitschaft</a><a class="btn sekundaer" href="#/psa" id="ma-psa">🦺 PSA</a><a class="btn sekundaer" href="#/einarbeitung" id="ma-einarbeitung">🧭 Einarbeitung</a><a class="btn sekundaer" href="#/ideen" id="ma-ideen">💡 Ideen</a><a class="btn sekundaer" href="#/gespraeche" id="ma-gespraeche">🗣 Gespräche</a><a class="btn sekundaer" href="#/weiterbildung" id="ma-weiterbildung">🎓 Weiterbildung</a></div>' : ''}
@@ -18193,7 +18193,7 @@ async function teamPlanen(el) {
       <button type="button" class="zeile" data-planen="${i}">
         <span class="aufgabe-icon" aria-hidden="true">${a.quelle === 'ki' ? '🧮' : '🗂'}</span>
         <span class="zeile-main"><span class="zeile-titel">${esc(a.titel)}</span><span class="zeile-sub">${esc([a.kunde, a.status, a.seit ? `seit ${formatDatum(a.seit)}` : ''].filter(Boolean).join(' · '))}</span></span>
-        <span class="marke ${a.quelle === 'ki' ? '' : 'grau'}">${a.quelle === 'ki' ? 'Berger KI' : 'Werkora'}</span>
+        <span class="marke ${a.quelle === 'ki' ? '' : 'grau'}">${a.quelle === 'ki' ? 'Crafturio' : 'Werkora'}</span>
       </button>`).join('')}</div>` : '<div class="leer"><div class="leer-icon">✅</div><p>Alle angenommenen Aufträge haben einen Termin.</p></div>'}`;
   el.querySelectorAll('[data-planen]').forEach((b) => b.addEventListener('click', () => einplanenDialog(liste[Number(b.dataset.planen)], { ma, auslastung, kk })));
 }
@@ -18234,7 +18234,7 @@ function einplanenDialog(a, { ma, auslastung, kk, vorgabe = {} }) {
       const kiKunde = a.quelle === 'ki' ? kk.find((k) => k.id === a.kundeId) : null;
       const daten = {
         id: tafel.neueId(), titel: d.titel, datum: d.datum, uhrzeit: d.uhrzeit, bisDatum: d.bisDatum, ort: d.ort,
-        mitarbeiterIds, notizen: [d.notizen, a.quelle === 'ki' && !tafel.eigen ? `Auftrag aus Berger KI: ${a.titel}` : ''].filter(Boolean).join('\n'),
+        mitarbeiterIds, notizen: [d.notizen, a.quelle === 'ki' && !tafel.eigen ? `Auftrag aus Crafturio: ${a.titel}` : ''].filter(Boolean).join('\n'),
       };
       const t = tafel.eigen
         ? tafelTermin({ ...daten, kundeId: kiKunde?.id || '', kiProjektId: a.quelle === 'ki' ? a.id : '' })
@@ -18543,7 +18543,7 @@ async function teamWartungen(el) {
   ]);
   const liste = wartungenZuBerechnen({ werkoraProjekte: wp, rechnungen, termine, zeiten, werkoraKunden: wk, kiProjekte: kiP });
   el.innerHTML = `
-    <p class="mute">Wartungen und Prüfungen aus Werkora, die erledigt, aber noch nicht abgerechnet sind. „Abrechnen“ legt ein Projekt mit Kunde und Positionen an – Arbeitszeit aus der Werkora-Zeiterfassung, zum Stundensatz aus deinen Firmendaten.${werkoraTeam() ? '' : ' Neue wiederkehrende Wartungen legst du in Berger KI unter <a href="#/vertraege">Menü › Verträge</a> an.'}</p>
+    <p class="mute">Wartungen und Prüfungen aus Werkora, die erledigt, aber noch nicht abgerechnet sind. „Abrechnen“ legt ein Projekt mit Kunde und Positionen an – Arbeitszeit aus der Werkora-Zeiterfassung, zum Stundensatz aus deinen Firmendaten.${werkoraTeam() ? '' : ' Neue wiederkehrende Wartungen legst du in Crafturio unter <a href="#/vertraege">Menü › Verträge</a> an.'}</p>
     ${liste.length ? `<div class="karte">${liste.map((w, i) => `
       <div class="zeile wartung-zeile">
         <span class="aufgabe-icon" aria-hidden="true">🔧</span>
@@ -18597,7 +18597,7 @@ function renderGobd() {
     e.preventDefault();
     const stand = heuteIso();
     await speichereBetrieb({ gobd: formularDaten(e.target), gobdStand: stand });
-    const abschnitte = gobdAbschnitte(betrieb, { appName: CONFIG.appName || 'Berger KI Software', heute: stand, mitWerkora: werkora.verfuegbar, mitLexware: lexware.verfuegbar });
+    const abschnitte = gobdAbschnitte(betrieb, { appName: CONFIG.appName || 'Crafturio', heute: stand, mitWerkora: werkora.verfuegbar, mitLexware: lexware.verfuegbar });
     pdfSheet({ titel: 'GoBD-Verfahrensdokumentation', untertitel: `Stand ${formatDatum(stand)}`, erzeuge: async () => (await import('./pdf.js')).gobdPdf({ abschnitte, betrieb, stand }) });
   });
 }
@@ -18608,7 +18608,7 @@ function renderGobd() {
 async function renderTexte() {
   const liste = schlusstexte(betrieb);
   const texte = await aktuelleRechtstexte().catch(() => rechtstexte(betrieb, null));
-  const quelle = (q) => (q === 'eigen' ? 'Eigener Text' : q === 'werkora' ? 'Aus Werkora übernommen (Werkora → Einstellungen)' : 'Mustertext von Berger KI');
+  const quelle = (q) => (q === 'eigen' ? 'Eigener Text' : q === 'werkora' ? 'Aus Werkora übernommen (Werkora → Einstellungen)' : 'Mustertext von Crafturio');
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">Schlusstexte, AGB & Widerruf</h1>
     <p class="mute">Lege mehrere Schlusstexte an und wähle beim Angebot oder bei der Rechnung, welcher darunter steht. AGB und Widerrufsbelehrung hängst du dort mit einem Haken als eigene Seiten an.</p>
@@ -21545,7 +21545,7 @@ async function renderDatev() {
         liste = datevBuchungen({ projekte, belege, kunden, betrieb, von: z.von, bis: z.bis, ausgang: w.ausgang, eingang: w.eingang, debitorKonten: nummern, kasse, mitKasse: w.kasse !== false }).buchungen;
         if (neu.length) toast(`${neu.length} Kunden haben eine Debitorennummer bekommen`, 'ok');
       }
-      const text = datevStapel(liste, { betrieb, von: z.von, bis: z.bis, bezeichnung: `Berger KI ${z.name}` });
+      const text = datevStapel(liste, { betrieb, von: z.von, bis: z.bis, bezeichnung: `Crafturio ${z.name}` });
       await plattform.speichere(new Blob([cp1252(text)], { type: 'text/csv' }), datevDateiname(z.von, z.bis));
       await speichereBetrieb({ datev: { ...(betrieb.datev || {}), letzterExport: { name: z.name, am: heute, anzahl: liste.length } } });
       route({ scroll: window.scrollY });
@@ -22746,7 +22746,7 @@ async function idsOeffnen(l, aktion, { projektId = '', warenkorb = '' } = {}) {
   const fenster = window.open('', IDS_FENSTER);
   try {
     const basis = await kiServerBasis().catch(() => '');
-    if (!basis) throw new Error('Der Berger-KI-Server ist nicht eingerichtet – ohne ihn kann der Shop den Warenkorb nicht zurückschicken.');
+    if (!basis) throw new Error('Der Crafturio-Server ist nicht eingerichtet – ohne ihn kann der Shop den Warenkorb nicht zurückschicken.');
     const sitzung = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join('');
     const hookurl = idsHookUrl(basis, { sitzung, ziel: location.origin + location.pathname });
     const f = idsFormular({ lieferant: l, passwort: idsPasswort(l.id), aktion, hookurl, warenkorb });
@@ -22769,7 +22769,7 @@ async function idsOeffnen(l, aktion, { projektId = '', warenkorb = '' } = {}) {
     form.submit();
     form.remove();
     if (!idsPasswort(l.id) && l.ids?.benutzer) toast('Kein Passwort auf diesem Gerät gespeichert – ggf. im Shop anmelden.');
-    else if (fenster) toast(aktion === 'WKS' ? `Warenkorb an ${l.name} übergeben – im Shop prüfen und bestellen` : `Shop von ${l.name} geöffnet – Warenkorb dort zusammenstellen und an Berger KI zurückgeben`, 'ok');
+    else if (fenster) toast(aktion === 'WKS' ? `Warenkorb an ${l.name} übergeben – im Shop prüfen und bestellen` : `Shop von ${l.name} geöffnet – Warenkorb dort zusammenstellen und an Crafturio zurückgeben`, 'ok');
   } catch (err) {
     fenster?.close();
     toast(err.message, 'fehler');
@@ -23223,7 +23223,7 @@ async function renderNotdienst() {
   const jetzt = bereitschaft(e.plan, heute);
   view.innerHTML = `${kopf({ zurueck: '#/mitarbeiter' })}
     <h1 class="h1">🚨 Notdienst-Bereitschaft</h1>
-    <p class="mute">Wer hat diese Woche Bereitschaft? Kommt außerhalb der Arbeitszeit ein Kundendienstauftrag rein, bekommt die Bereitschaft eine Push-Nachricht. Bei der Abrechnung schlägt Berger KI den Notdienstzuschlag vor.</p>
+    <p class="mute">Wer hat diese Woche Bereitschaft? Kommt außerhalb der Arbeitszeit ein Kundendienstauftrag rein, bekommt die Bereitschaft eine Push-Nachricht. Bei der Abrechnung schlägt Crafturio den Notdienstzuschlag vor.</p>
     ${e.aktiv && jetzt ? `<p class="hinweis-band ok">Diese Woche: <b>${esc(name(jetzt))}</b></p>` : ''}
     <form id="nd-f" class="stack">
       <label class="check"><input type="checkbox" name="aktiv" ${e.aktiv ? 'checked' : ''}> Bereitschaftsplan nutzen</label>
@@ -23311,7 +23311,7 @@ async function renderRetouren() {
       <span class="zeile-sub">${esc(formatDatum(r.datum))} · ${esc(r.positionen.map((x) => `${mengeText(x.menge)} ${x.einheit} ${x.text}`).join(', ').slice(0, 120))}</span></span><span class="pfeil">›</span></button>`; };
   view.innerHTML = `${kopf({ zurueck: '#/bestellungen' })}
     <h1 class="h1">↩ Retouren</h1>
-    <p class="mute">Ware zurück an den Großhändler (Fehllieferung, Rest, Lagerhüter) – bis die Gutschrift da ist. Nach ${RETOURE_FRIST} Tagen erinnert die Startseite. Wird eine passende Eingangsrechnung bzw. Gutschrift erfasst, ordnet Berger KI sie zu.</p>
+    <p class="mute">Ware zurück an den Großhändler (Fehllieferung, Rest, Lagerhüter) – bis die Gutschrift da ist. Nach ${RETOURE_FRIST} Tagen erinnert die Startseite. Wird eine passende Eingangsrechnung bzw. Gutschrift erfasst, ordnet Crafturio sie zu.</p>
     ${ue.offen ? `<p class="hinweis-band ${ue.ueberfaellig ? 'warn' : ''}">${ue.offen} offen · ${esc(formatEuro(ue.summeOffen))} erwartet${ue.ueberfaellig ? ` · ${ue.ueberfaellig} überfällig` : ''}</p>` : ''}
     <button type="button" class="btn block" id="rt-neu">＋ Retoure erfassen</button>
     ${liste.length ? `<div class="karte" id="rt-liste" style="margin-top:12px">${liste.map(zeile).join('')}</div>` : '<div class="leer"><div class="leer-icon">↩</div><p>Noch keine Retouren.</p></div>'}`;
@@ -23951,7 +23951,7 @@ async function schadenSheet(p, sd) {
       erzeuge: async () => (await import('./pdf.js')).briefPdf({
         betrieb, empfaenger: { firma: betriebV.versicherung || 'Betriebshaftpflicht-Versicherung' }, info: [['Datum', formatDatum(heuteIso())], ['Schadentag', formatDatum(sd.datum)]],
         betreff: zeilen[0], anrede: 'Sehr geehrte Damen und Herren,', absaetze: ['wir melden folgenden Schaden:', ...zeilen.slice(1, -1), 'Fotos und weitere Unterlagen senden wir Ihnen gern zu.', zeilen.at(-1)],
-        gruss: ['Mit freundlichen Grüßen', betrieb.inhaber || betrieb.firmenname || ''], dateiname: `Schadenmeldung_${sd.datum}.pdf`, hinweis: 'Entwurf aus Berger KI – vor dem Versand prüfen und ergänzen.',
+        gruss: ['Mit freundlichen Grüßen', betrieb.inhaber || betrieb.firmenname || ''], dateiname: `Schadenmeldung_${sd.datum}.pdf`, hinweis: 'Entwurf aus Crafturio – vor dem Versand prüfen und ergänzen.',
       }),
       mail: { betreff: `Schadenmeldung ${sd.datum}: ${sd.was}`, text: `Sehr geehrte Damen und Herren,\n\nanbei unsere Schadenmeldung vom ${formatDatum(sd.datum)}.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}` },
     });
@@ -24613,7 +24613,7 @@ function bvSheet(v) {
     const t = kuendigungText(v, { heute: heuteIso(), betrieb });
     pdfSheet({
       titel: 'Kündigung (Entwurf)', untertitel: bvTitel(v), kunde: null,
-      erzeuge: async () => (await import('./pdf.js')).briefPdf({ betrieb, empfaenger: { firma: v.anbieter || bvTitel(v) }, info: [['Datum', formatDatum(heuteIso())], ...(v.vertragsnummer ? [['Vertrags-Nr.', v.vertragsnummer]] : [])], betreff: t.betreff, anrede: 'Sehr geehrte Damen und Herren,', absaetze: t.absaetze, gruss: t.gruss, dateiname: `Kuendigung_${String(v.anbieter || 'Vertrag').replace(/[^\wäöüÄÖÜß-]/g, '_')}.pdf`, hinweis: 'Entwurf aus Berger KI – vor dem Versand prüfen. Keine Rechtsberatung.' }),
+      erzeuge: async () => (await import('./pdf.js')).briefPdf({ betrieb, empfaenger: { firma: v.anbieter || bvTitel(v) }, info: [['Datum', formatDatum(heuteIso())], ...(v.vertragsnummer ? [['Vertrags-Nr.', v.vertragsnummer]] : [])], betreff: t.betreff, anrede: 'Sehr geehrte Damen und Herren,', absaetze: t.absaetze, gruss: t.gruss, dateiname: `Kuendigung_${String(v.anbieter || 'Vertrag').replace(/[^\wäöüÄÖÜß-]/g, '_')}.pdf`, hinweis: 'Entwurf aus Crafturio – vor dem Versand prüfen. Keine Rechtsberatung.' }),
       mail: { betreff: t.betreff, text: `Sehr geehrte Damen und Herren,\n\n${t.absaetze.join('\n\n')}\n\n${t.gruss.join('\n')}` },
     });
   });
@@ -25279,7 +25279,7 @@ async function renderJahresuebergabe() {
       try {
         const debitorKonten = Object.fromEntries(kunden.filter((k) => /^\d{5}$/.test(String(k.datevKonto || ''))).map((k) => [k.id, String(k.datevKonto)]));
         const { buchungen } = datevBuchungen({ projekte, belege, kunden, betrieb, von, bis, ausgang: true, eingang: true, debitorKonten, kasse, mitKasse: true });
-        if (buchungen.length) dateien.push({ name: datevDateiname(von, bis), daten: cp1252(datevStapel(buchungen, { betrieb, von, bis, bezeichnung: `Berger KI ${st.jahr}` })) });
+        if (buchungen.length) dateien.push({ name: datevDateiname(von, bis), daten: cp1252(datevStapel(buchungen, { betrieb, von, bis, bezeichnung: `Crafturio ${st.jahr}` })) });
       } catch (err) { dateien.push({ name: 'DATEV_HINWEIS.txt', daten: `DATEV-Export nicht möglich: ${err.message}` }); }
       dateien.push({ name: `Ausgangsrechnungen_${st.jahr}.csv`, daten: bom(jahresRechnungenCsv(check.rechnungen, { kundeName: kName })) });
       dateien.push({ name: `Offene_Posten_${st.jahr}-12-31.csv`, daten: bom(offenePostenCsv(check.offenePosten, { kundeName: kName })) });

@@ -43,7 +43,7 @@ export function terminZuEvent(p, t, { kunde = null, appUrl = '' } = {}) {
     name ? `Kunde: ${name}` : '',
     kunde?.mobil || kunde?.telefon ? `Telefon: ${kunde.mobil || kunde.telefon}` : '',
     t.notiz || '',
-    appUrl ? `Berger KI: ${appUrl}#/p/${encodeURIComponent(p.id)}` : '',
+    appUrl ? `Crafturio: ${appUrl}#/p/${encodeURIComponent(p.id)}` : '',
   ].filter(Boolean).join('\n');
   const zeit = t.von
     ? { start: { dateTime: `${t.datum}T${t.von}:00`, timeZone: ZONE }, end: { dateTime: `${t.datum}T${t.bis && t.bis > t.von ? t.bis : plusStunde(t.von)}:00`, timeZone: ZONE } }

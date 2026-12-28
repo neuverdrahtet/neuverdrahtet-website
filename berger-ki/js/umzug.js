@@ -30,7 +30,7 @@ export function mitarbeiterFuerUmzug(werkoraMa = [], akte = []) {
 
 /** Prüft eine Sicherung und liefert { betrieb, sammlungen, anzahl, gesamt, quelle }. */
 export function sicherungPruefen(daten) {
-  if (!daten || typeof daten !== 'object' || Array.isArray(daten)) throw new Error('Das ist keine Sicherung von Berger KI (JSON-Objekt erwartet).');
+  if (!daten || typeof daten !== 'object' || Array.isArray(daten)) throw new Error('Das ist keine Sicherung von Crafturio (JSON-Objekt erwartet).');
   const sammlungen = {};
   const anzahl = {};
   for (const s of UMZUG_SAMMLUNGEN) {

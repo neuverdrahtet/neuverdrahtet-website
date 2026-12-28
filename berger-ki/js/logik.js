@@ -1257,7 +1257,7 @@ export function kalenderIcs(termine, { projekt = null, firma = '', jetzt = new D
       ...(beschreibung ? [`DESCRIPTION:${icsText(beschreibung)}`] : []),
       'END:VEVENT'];
   });
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${icsText(firma || 'Berger KI')}//Termine//DE`, 'CALSCALE:GREGORIAN', ...VTIMEZONE_BERLIN, ...ereignisse.flat(), 'END:VCALENDAR']
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${icsText(firma || 'Crafturio')}//Termine//DE`, 'CALSCALE:GREGORIAN', ...VTIMEZONE_BERLIN, ...ereignisse.flat(), 'END:VCALENDAR']
     .map(icsFalten).join('\r\n') + '\r\n';
 }
 
@@ -1704,7 +1704,7 @@ export function lexwareBeleg(beleg, contactId) {
     totalGrossAmount: rundeCent(netto + steuer),
     totalTaxAmount: steuer,
     voucherItems: [{ amount: netto, taxAmount: steuer, taxRatePercent: satz, categoryId: beleg.kleinunternehmer ? LEXWARE_KATEGORIE.kleinunternehmer : LEXWARE_KATEGORIE.einnahmen }],
-    remark: kuerze([`Berger KI: ${beleg.gutschrift ? `Gutschrift zu ${beleg.bezug?.nummer || ''}${beleg.grund ? ` (${beleg.grund})` : ''}` : beleg.storno ? `Storno zu ${beleg.bezug?.nummer || ''}` : beleg.betreff || beleg.text || ''}`, steuerHinweis(beleg.steuerart)].filter(Boolean).join(' – '), 1000),
+    remark: kuerze([`Crafturio: ${beleg.gutschrift ? `Gutschrift zu ${beleg.bezug?.nummer || ''}${beleg.grund ? ` (${beleg.grund})` : ''}` : beleg.storno ? `Storno zu ${beleg.bezug?.nummer || ''}` : beleg.betreff || beleg.text || ''}`, steuerHinweis(beleg.steuerart)].filter(Boolean).join(' – '), 1000),
   };
 }
 

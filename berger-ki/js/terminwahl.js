@@ -120,7 +120,7 @@ export function terminAntwortUebernehmen(p, link, { id }) {
 export function terminIcs({ slot, titel, ort = '', firma = '' }) {
   const z = (d, u) => `${d.replace(/-/g, '')}T${u.replace(':', '')}00`;
   const t = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/[;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Berger KI//Termin//DE', 'BEGIN:VEVENT',
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Crafturio//Termin//DE', 'BEGIN:VEVENT',
     `UID:${z(slot.datum, slot.von)}-${Math.random().toString(36).slice(2)}@berger-ki`,
     `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
     `DTSTART;TZID=Europe/Berlin:${z(slot.datum, slot.von)}`, `DTEND;TZID=Europe/Berlin:${z(slot.datum, slot.bis)}`,
