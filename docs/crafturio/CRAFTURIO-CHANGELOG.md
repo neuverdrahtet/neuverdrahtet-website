@@ -1,5 +1,31 @@
 # Crafturio – Änderungen
 
+## Runde 28a/28b – Rechtsregelwerk und Dienstleister-Register
+
+- **28a** `rechtsregeln.js` ist das zentrale Regelwerk.
+  - Es enthält 16 gesetzliche Werte, die die App nutzt (Basiszins,
+    Verzugszinsen, Verzugspauschale, PV 0 %, § 13b, § 19, E-Rechnung, GWG,
+    Sammelposten, Aufbewahrung 8/6 Jahre, Verpflegung, § 35a,
+    Bauabzugsteuer, Dienstwagen E-Auto).
+  - Zu jedem Wert stehen Quelle, Gültigkeit, Prüfdatum und das Modul, das
+    ihn nutzt.
+  - Die Werte kommen aus den Fachmodulen, es gibt keine zweite Kopie. Ein Test
+    prüft, dass Regelwerk und Module übereinstimmen.
+  - Neue Seite „Rechtsstand“, verlinkt von der GoBD-Seite. Sie zeigt fällige
+    Prüfungen; aktuell ist der **Basiszinssatz** fällig, weil die Tabelle mit
+    01.07.2025 endet.
+- **28b** `dienstleister.js` ist das Register der externen Dienste.
+  - Erfasst sind Firebase, Cloudflare, Anthropic, Stripe, Push, Lexware,
+    Gmail, OpenStreetMap und Links, jeweils mit Zweck, Daten, Bedingung,
+    Rolle und Region.
+  - Neue Seite „Dienstleister und Auftragsverarbeitung“ (unter Datenschutz):
+    AV-Verträge mit Datum festhalten, offene werden angezeigt.
+  - Doku dazu: `CRAFTURIO-DRITTANBIETER.md`.
+- Tests:
+  - `rechtsregeln.test.mjs` (4) und `dienstleister.test.mjs` (4);
+  - E2E `e2e-runde28` (11 Prüfungen).
+- SW-Cache kk-v123.
+
 ## Runde 27b – Betriebsexport und -wiederherstellung
 
 - **Verschlüsselte Sicherung**:

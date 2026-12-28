@@ -114,6 +114,8 @@ import { BV_ARTEN, BV_NAME, BV_ICON, BV_INTERVALL_NAME, BV_HINWEIS, plusMonate a
 import { INVENTUR_HINWEIS, neueInventur, zaehlListe, zaehlen, inventurStand, inventurAbschliessen, inventurCsv, inventurZumJahr, inventurSpiegel, inventurAusMeldung } from './inventur.js';
 import { zipStore } from './zip.js';
 import { betriebspruefungDateien } from './betriebspruefung.js';
+import { RR_HINWEIS, rechtsstand } from './rechtsregeln.js';
+import { DL_HINWEIS, DL_ROLLEN, dienstleisterFuer, avOffen, avEintrag } from './dienstleister.js';
 import { MORAL_AMPEL, kundenMoral, zahlungsmoralListe, anzahlungVorschlag } from './zahlungsmoral.js';
 import { anfragePositionen, preisanfrageNeu, preisanfrageMail, alsGesendet, antwortErfassen, preisanfrageVergleich, preiseUebernehmen, ANFRAGE_STATUS } from './preisanfrage.js';
 import { KAL_ARTEN, MB_QUALIS, MB_HINWEIS, urlaubskalender, mbRegel, regelAktiv, besetzungsLuecken, antragsLuecken, lueckenText } from './urlaubskalender.js';
@@ -586,6 +588,8 @@ function route({ scroll = 0 } = {}) {
     gobd: [renderGobd, ''],
     festschreibung: [renderFestschreibung, ''],
     belegjournal: [renderBelegjournal, ''],
+    rechtsstand: [renderRechtsstand, ''],
+    dienstleister: [renderDienstleister, 'einstellungen'],
     felder: [renderFelder, ''],
     texte: [renderTexte, ''],
     textbausteine: [renderTextbausteine, ''],
@@ -18822,12 +18826,31 @@ async function renderBelegjournal() {
   zeichne();
 }
 
+// Rechtsstand (Runde 28a): zentrales Regelwerk mit Quelle, Gültigkeit und Prüfdatum
+function renderRechtsstand() {
+  const stand = rechtsstand(heuteIso());
+  const faellig = stand.filter((r) => r.status === 'faellig');
+  const bereiche = [...new Set(stand.map((r) => r.bereich))];
+  view.innerHTML = `${kopf({ zurueck: '#/gobd' })}
+    <h1 class="h1">Rechtsstand</h1>
+    <p class="mute">${esc(RR_HINWEIS)}</p>
+    ${faellig.length ? `<p class="hinweis-band" id="rr-faellig">⚠️ ${faellig.length} ${faellig.length === 1 ? 'Wert ist' : 'Werte sind'} zur Prüfung fällig: ${esc(faellig.map((r) => r.titel).join(', '))}.</p>` : '<p class="mute" id="rr-faellig">Alle Werte sind innerhalb ihres Prüfintervalls.</p>'}
+    ${bereiche.map((b) => `<div class="label">${esc(b)}</div><div class="karte" style="margin-bottom:14px">${stand.filter((r) => r.bereich === b).map((r) => `
+      <div class="zeile" data-regel="${esc(r.id)}"><span class="zeile-main">
+        <span class="zeile-titel">${esc(r.titel)}: ${esc(r.wert)}${r.status === 'faellig' ? ' <span class="badge warn">Prüfung fällig</span>' : ''}</span>
+        <span class="zeile-sub">${esc(r.quelle)} · gültig ab ${esc(formatDatum(r.gueltigAb))} · geprüft ${esc(formatDatum(r.geprueftAm))} · nächste Prüfung ${esc(formatDatum(r.naechste))}</span>
+        ${r.hinweis ? `<span class="zeile-sub">${esc(r.hinweis)}</span>` : ''}
+        <span class="zeile-sub mute klein">verwendet in ${esc(r.modul)}</span>
+      </span></div>`).join('')}</div>`).join('')}`;
+}
+
 function renderGobd() {
   const a = { ...GOBD_STANDARD, ...(betrieb.gobd || {}) };
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}
     <h1 class="h1">GoBD-Verfahrensdokumentation</h1>
     <a class="zeile karte" href="#/festschreibung" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">🔒</span><span class="zeile-main"><span class="zeile-titel">Festschreibung prüfen</span><span class="zeile-sub">Journal aller Rechnungsbelege mit Prüfsumme, Abweichungen, ältere Belege nachtragen</span></span><span class="pfeil">›</span></a>
     <a class="zeile karte" href="#/belegjournal" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">📒</span><span class="zeile-main"><span class="zeile-titel">Belegjournal</span><span class="zeile-sub">Alle Ereignisse an Belegen mit Zeit und Konto, als CSV</span></span><span class="pfeil">›</span></a>
+    <a class="zeile karte" href="#/rechtsstand" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">⚖️</span><span class="zeile-main"><span class="zeile-titel">Rechtsstand</span><span class="zeile-sub">Gesetzliche Werte der App mit Quelle und Prüfdatum${rechtsstand(heuteIso()).some((r) => r.status === 'faellig') ? ' · Prüfung fällig' : ''}</span></span><span class="pfeil">›</span></a>
     <div class="karte" style="margin-bottom:14px;padding:12px">
       <div class="zeile-titel">Datenexport für die Betriebsprüfung</div>
       <p class="mute klein" style="margin:4px 0 8px">Tabellen (Rechnungsausgang, Positionen, Eingang, Kasse, Belegjournal, Festschreibung) mit Beschreibung index.xml nach GDPdU-Standard, als ZIP. Keine Steuerberatung – vor der Übergabe mit dem Steuerbüro abstimmen.</p>
@@ -29422,6 +29445,57 @@ async function notlichtSheet(kundeId, anlageId) {
   });
 }
 
+/* ── Dienstleister / Auftragsverarbeiter (Runde 28b) ── */
+
+function renderDienstleister() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const an = {
+    anthropic: !!(CONFIG.kiApiUrl || CONFIG.kiApiUrlAusFirestore),
+    lexware: !!lexware.verfuegbar,
+    push: typeof Notification !== 'undefined' && Notification.permission === 'granted' ? true : undefined,
+  };
+  if (an.anthropic) an.cloudflare = true;
+  const liste = dienstleisterFuer({ betrieb, an });
+  const offen = avOffen(liste);
+  const status = (d) => (d.aktiv === true ? 'genutzt' : d.aktiv === false ? 'nicht genutzt' : 'je nach Einrichtung');
+  view.innerHTML = `${kopf({ zurueck: '#/datenschutz' })}
+    <h1 class="h1">Dienstleister und Auftragsverarbeitung</h1>
+    <p class="mute">${esc(DL_HINWEIS)}</p>
+    ${offen.length ? `<p class="hinweis-band" id="dl-offen">${offen.length} Auftragsverarbeiter ohne festgehaltenen AV-Vertrag: ${esc(offen.map((d) => d.name.split(' (')[0]).join(', '))}.</p>` : '<p class="mute" id="dl-offen">Für alle genutzten Auftragsverarbeiter ist ein AV-Vertrag festgehalten.</p>'}
+    <div class="karte" id="dl-liste">${liste.map((d) => `
+      <div class="zeile" data-dl="${esc(d.id)}"><span class="zeile-main">
+        <span class="zeile-titel">${esc(d.name)} <span class="mute klein">· ${esc(status(d))}</span></span>
+        <span class="zeile-sub"><b>Zweck:</b> ${esc(d.zweck)}</span>
+        <span class="zeile-sub"><b>Daten:</b> ${esc(d.daten)}</span>
+        <span class="zeile-sub"><b>Wann:</b> ${esc(d.wann)} · <b>Rolle:</b> ${esc(DL_ROLLEN[d.rolle])} · <b>Anbieter:</b> ${esc(d.anbieter)}</span>
+        <span class="zeile-sub"><b>Region:</b> ${esc(d.region)}${d.drittland && d.drittland !== '—' ? ` · ${esc(d.drittland)}` : ''}</span>
+        ${d.rolle === 'av' ? `<span class="zeile-sub">${d.av?.am ? `✓ AV-Vertrag vom ${esc(formatDatum(d.av.am))}${d.av.notiz ? ` – ${esc(d.av.notiz)}` : ''}` : '✗ AV-Vertrag nicht festgehalten'} <button type="button" class="btn sekundaer klein" data-av="${esc(d.id)}">${d.av?.am ? 'Ändern' : 'Festhalten'}</button></span>` : ''}
+      </span></div>`).join('')}</div>`;
+  view.querySelectorAll('[data-av]').forEach((btn) => btn.addEventListener('click', () => {
+    const d = liste.find((x) => x.id === btn.dataset.av);
+    const s = sheet(`<h3>AV-Vertrag: ${esc(d.name)}</h3>
+      <form id="av-form" class="stack">
+        <label class="feld"><span>Abgeschlossen am</span><input type="date" name="am" value="${esc(d.av?.am || '')}" required></label>
+        <label class="feld"><span>Notiz (z. B. Ablageort, Version)</span><input name="notiz" value="${esc(d.av?.notiz || '')}" maxlength="200"></label>
+        <button type="submit" class="btn block">Speichern</button>
+        ${d.av?.am ? '<button type="button" class="btn sekundaer block" id="av-weg">Eintrag entfernen</button>' : ''}
+      </form>`);
+    s.querySelector('#av-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const eintrag = avEintrag(e.target.am.value, e.target.notiz.value);
+        await speichereBetrieb({ avVertraege: { ...(betrieb.avVertraege || {}), [d.id]: eintrag } });
+        schliesseSheet(); renderDienstleister();
+      } catch (err) { toast(err.message, 'fehler'); }
+    });
+    s.querySelector('#av-weg')?.addEventListener('click', async () => {
+      // leerer Eintrag statt Löschen: Firestore führt verschachtelte Felder beim Speichern zusammen
+      await speichereBetrieb({ avVertraege: { ...(betrieb.avVertraege || {}), [d.id]: { am: '', notiz: '' } } });
+      schliesseSheet(); renderDienstleister();
+    });
+  }));
+}
+
 /* ── Datenschutz: Auskunft und Löschung je Kunde ── */
 
 async function renderDatenschutz() {
@@ -29432,6 +29506,7 @@ async function renderDatenschutz() {
   const erledigt = kunden.flatMap((k) => (k.dsgvo || []).filter((a) => a.erledigtAm).map((a) => ({ k, a }))).sort((x, y) => y.a.erledigtAm.localeCompare(x.a.erledigtAm)).slice(0, 20);
   view.innerHTML = `${kopf({ zurueck: '#/loeschfristen' })}
     <h1 class="h1">🛡 Datenschutz-Anfragen</h1>
+    <a class="zeile karte" href="#/dienstleister" style="margin-bottom:14px"><span class="aufgabe-icon" aria-hidden="true">🔗</span><span class="zeile-main"><span class="zeile-titel">Dienstleister und Auftragsverarbeitung</span><span class="zeile-sub">Welche externen Dienste Crafturio nutzt, welche Daten dorthin gehen, AV-Verträge festhalten</span></span><span class="pfeil">›</span></a>
     <p class="mute">Auskunft, Löschung, Widerspruch … je Kunde mit Monatsfrist. Auskunft mit einem Klick als PDF und Datei, Löschung nur, wenn keine Aufbewahrungspflicht entgegensteht – mit Protokoll.</p>
     <h2 class="h2">Offen <small>${offen.length}</small></h2>
     <div class="karte" id="ds-offen">${offen.length ? offen.map(({ kunde, anfrage: a, stand: f }) => `<button type="button" class="zeile" data-ds="${esc(kunde.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(DS_ARTEN[a.art] || a.art)} · ${esc(kundenName(kunde))}</span><span class="zeile-sub">Eingang ${r23Datum(a.eingang)} · Frist ${r23Datum(a.frist)}${a.verlaengert ? ' (verlängert)' : ''}</span></span><span class="marke ${f.ueber ? 'rot' : f.bald ? 'warn' : ''}">${f.ueber ? 'überfällig' : `${f.tage} Tage`}</span></button>`).join('') : '<p class="leer">Keine offenen Anfragen.</p>'}</div>

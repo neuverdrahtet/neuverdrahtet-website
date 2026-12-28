@@ -38,4 +38,6 @@ weiterlesen.
 | 26d E-Rechnung validieren | erledigt (KoSIT in CI: 22/22 angenommen; Prüfbericht in der App) | Workflow „E-Rechnung validieren (KoSIT)“, `erechnung-pruefen.test.mjs` |
 | 27a Tägliche Sicherung | vorbereitet (täglich, Nachprüfung, Testablauf); Aktivierung **blockiert**: Google-Cloud-Zugang | `test_jarvis_backup.mjs` 10/10 |
 | 27b Betriebsexport/-wiederherstellung | erledigt (verschlüsselt, Einzelwiederherstellung, Betriebsprüfungs-Export) | `sicherung.test.mjs`, `betriebspruefung.test.mjs`, E2E |
+| 28a Rechtsregelwerk | erledigt (16 Regeln, Abgleich mit Modulen per Test, Seite Rechtsstand) | `rechtsregeln.test.mjs`, E2E |
+| 28b DSGVO Drittanbieter/AV | erledigt (Register, AV-Stand je Dienst); Verträge selbst: Betreiber | `dienstleister.test.mjs`, E2E |
 | alle weiteren | offen | Reihenfolge laut Roadmap |

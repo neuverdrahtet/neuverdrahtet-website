@@ -139,3 +139,11 @@ reproduzierbar noch in CI. → Aufgabe in Runde 37.
 
 Die priorisierte Gesamtliste steht in `CRAFTURIO-ROADMAP.md`, der Arbeitsstand in
 `CRAFTURIO-FORTSCHRITT.md`.
+
+## Nachtrag Runde 28 (28.12.2026)
+
+| Bereich | Status | Begründung |
+|---|---|---|
+| Zentrales Rechtsregelwerk | **GRÜN** | `rechtsregeln.js` mit Quelle, Gültigkeit und Prüfdatum; ein Test stellt sicher, dass es mit den Modulen übereinstimmt. Die Werte selbst sind nicht unabhängig juristisch geprüft. |
+| Basiszinssatz aktuell | **GELB** | Die Tabelle endet mit 01.07.2025. Neue Werte lassen sich in den Einstellungen nachtragen; der Rechtsstand meldet die Prüfung als fällig. |
+| Drittanbieter-/AV-Register | **GRÜN** (Register) / **GRAU** (Verträge) | Das Register ist in App und Doku. Ob die Verträge abgeschlossen sind, ist nicht belegt. |

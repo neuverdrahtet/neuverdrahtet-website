@@ -33,3 +33,5 @@
 | 29 | Tägliche Sicherung einschalten | GCS-Bucket, IAM-Rolle, `BACKUP_EXPORT_AKTIV = "true"`, erster Wiederherstellungstest (Ablauf in `docs/backup-restore.md`) | **blockiert: Google-Cloud-Zugang** |
 | 30 | Passwort der Betriebssicherung | Geht das Passwort verloren, ist die verschlüsselte Sicherung nicht lesbar – so gewollt. Die App weist beim Export darauf hin | bekannt |
 | 31 | Betriebsprüfungs-Export gegenprüfen | Einmal mit IDEA oder durch das Steuerbüro einlesen lassen | offen |
+| 32 | AV-Verträge des Betreibers | Für Firebase, Cloudflare und Anthropic ist im Repo nicht belegt, ob AV-Verträge bzw. DPA angenommen sind. In der App unter Datenschutz → Dienstleister festhalten | offen, Betreiber |
+| 33 | Basiszinssatz ab 2026 | Die feste Tabelle endet mit 01.07.2025. Der Rechtsstand meldet ihn als fällig. Aktuelle Werte der Bundesbank in den Einstellungen nachtragen oder in `forderung.js` ergänzen (nicht aus dem Gedächtnis eingetragen) | offen |
