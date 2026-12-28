@@ -2165,10 +2165,10 @@ async function renderProjekte(modus = startModus) {
     </div>` : ''}
     <div class="start-raster">
       <div class="start-haupt">
-        ${onboardingHtml}
         ${layout.haupt.map((id) => startTeile[id] || '').join('')}
       </div>
       <aside class="start-seite">
+        ${onboardingHtml}
         <a class="karte zeile alle-projekte nur-schmal-block" href="#/uebersicht"><span class="menue-icon" aria-hidden="true">▦</span><span class="zeile-main"><span class="zeile-titel">Alle Projekte und Kennzahlen</span><span class="zeile-sub">${projekte.filter((p) => !p._geloescht && !p.archiviert).length} Projekte · Umsatz · Forderungen</span></span><span class="pfeil">›</span></a>
         <div id="web-anfragen"></div>
         <div id="portal-post"></div>
