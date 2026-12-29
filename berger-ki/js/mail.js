@@ -8,6 +8,12 @@ import { CONFIG, DEMO_MODUS } from './config.js';
 import { werkora } from './anbindung.js';
 import { mimeNachricht, base64url } from './versand.js';
 import { verbindung } from './verbindungen.js';
+import { ki } from './ki.js';
+import { googleDauer, BEREICHE } from './googledauer.js';
+
+// Dauerhafte Verbindung über den Server (googledauer.js); ohne Einrichtung
+// am Server bleibt es beim Google-Fenster je Stunde.
+export const dauer = googleDauer({ api: ki.google });
 
 const DEMO = DEMO_MODUS && new URLSearchParams(globalThis.location?.search || '').get('anbindung') === 'demo';
 const SCOPE = 'https://www.googleapis.com/auth/gmail.send';
@@ -75,8 +81,13 @@ export const mail = {
     return clientId;
   },
   /** Fragt das Google-Konto nach der Sendeberechtigung (nur nach einem Klick). */
-  verbinden({ lesen = false } = {}) {
-    if (DEMO || gespeicherterToken({ lesen })) return Promise.resolve(true);
+  async verbinden({ lesen = false } = {}) {
+    if (DEMO || gespeicherterToken({ lesen })) return true;
+    if (dauer.an() && await dauer.erneuern() && gespeicherterToken({ lesen })) return true;
+    return mail.verbindenFenster({ lesen });
+  },
+  /** Google-Fenster für eine Stunden-Freigabe (nur nach einem Klick). */
+  verbindenFenster({ lesen = false } = {}) {
     if (!clientId || !globalThis.google?.accounts?.oauth2) return Promise.reject(new Error('Google ist noch nicht eingerichtet: In Werkora unter Einstellungen die Google-Client-ID eintragen.'));
     return new Promise((resolve, reject) => {
       const c = globalThis.google.accounts.oauth2.initTokenClient({
@@ -93,6 +104,37 @@ export const mail = {
       c.requestAccessToken({ prompt: '' });
     });
   },
+  /**
+   * Dauerhaft verbinden: Google-Fenster (Code-Modell) mit der Client-ID des
+   * Servers; der Server behält die Dauer-Freigabe. clientId vorher mit
+   * dauerStatus() holen und GIS laden (Klick darf nicht warten).
+   */
+  dauerhaftVerbinden(clientId) {
+    if (!clientId || !globalThis.google?.accounts?.oauth2?.initCodeClient) return Promise.reject(new Error('Google-Anmeldung ist noch nicht geladen – bitte kurz warten und erneut tippen.'));
+    return new Promise((resolve, reject) => {
+      const c = globalThis.google.accounts.oauth2.initCodeClient({
+        client_id: clientId,
+        scope: BEREICHE.join(' '),
+        ux_mode: 'popup',
+        callback: (r) => {
+          if (r.error) { reject(new Error(r.error_description || r.error)); return; }
+          dauer.verbinden(r.code).then(resolve, reject);
+        },
+        error_callback: (e) => reject(new Error(e?.message || 'Google-Anmeldung abgebrochen.')),
+      });
+      c.requestCode();
+    });
+  },
+  /** Stand der Dauer-Verbindung beim Server; null = am Server nicht eingerichtet. */
+  async dauerStatus() {
+    if (DEMO) return null;
+    try {
+      const s = await ki.google.status();
+      if (s?.clientId) await ladeGis().catch(() => {});
+      if (!s?.verbunden) localStorage.removeItem('kk-google-dauer');
+      return s;
+    } catch { return null; }
+  },
   /** Sendet eine E-Mail mit Anhängen [{ name, mime, blob }]. Liefert die Gmail-ID. */
   async sende({ an, betreff, text, html = '', anhaenge = [], antwortAn = '', threadId = '', antwortAuf = '' }) {
     const teile = await Promise.all(anhaenge.map(async (a) => ({ name: a.name, mime: a.mime, bytes: new Uint8Array(await a.blob.arrayBuffer()) })));
@@ -103,13 +145,16 @@ export const mail = {
       localStorage.setItem('kk-demo-mail', JSON.stringify(log));
       return `demo-${log.length}`;
     }
-    const token = gespeicherterToken();
-    if (!token) throw Object.assign(new Error('Google-Verbindung fehlt – bitte „Mit Google verbinden“.'), { code: 'kein-token' });
-    const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    await dauer.sicher();
+    const senden = (token) => fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ raw: base64url(roh), ...(threadId ? { threadId } : {}) }),
     });
+    const token = gespeicherterToken();
+    if (!token) throw Object.assign(new Error('Google-Verbindung fehlt – bitte „Mit Google verbinden“.'), { code: 'kein-token' });
+    let res = await senden(token);
+    if (res.status === 401 && dauer.an()) { localStorage.removeItem(EIGEN); if (await dauer.erneuern() && gespeicherterToken()) res = await senden(gespeicherterToken()); }
     if (res.status === 401) { localStorage.removeItem(EIGEN); throw Object.assign(new Error('Google-Sitzung abgelaufen – bitte erneut verbinden.'), { code: 'kein-token' }); }
     if (!res.ok) throw new Error(`E-Mail konnte nicht gesendet werden (${res.status}): ${(await res.text().catch(() => '')).slice(0, 160)}`);
     return (await res.json()).id;
@@ -120,13 +165,16 @@ export const mail = {
   postfachBereit() { return DEMO || !!gespeicherterToken({ lesen: true }); },
 
   async api(pfad, { methode = 'GET', body } = {}) {
+    await dauer.sicher();
     const token = gespeicherterToken({ lesen: true });
     if (!token) throw Object.assign(new Error('Postfach nicht verbunden – bitte „Mit Google verbinden“.'), { code: 'kein-token' });
-    const res = await fetch(`${API}${pfad}`, {
+    const holen = (t) => fetch(`${API}${pfad}`, {
       method: methode,
-      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
+    let res = await holen(token);
+    if (res.status === 401 && dauer.an()) { localStorage.removeItem(EIGEN); if (await dauer.erneuern() && gespeicherterToken({ lesen: true })) res = await holen(gespeicherterToken({ lesen: true })); }
     if (res.status === 401) { localStorage.removeItem(EIGEN); throw Object.assign(new Error('Google-Sitzung abgelaufen – bitte erneut verbinden.'), { code: 'kein-token' }); }
     if (res.status === 403) throw Object.assign(new Error('Google erlaubt den Zugriff auf das Postfach nicht. In der Google Cloud Console muss die Gmail-API aktiviert und der Bereich „gmail.modify“ freigegeben sein.'), { code: 'verboten' });
     if (!res.ok) throw new Error(`Gmail antwortet mit ${res.status}: ${(await res.text().catch(() => '')).slice(0, 160)}`);

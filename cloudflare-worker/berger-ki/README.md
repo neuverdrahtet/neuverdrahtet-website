@@ -65,6 +65,18 @@ gespeichert (für Apps gesperrt, nur Admin/Büro dürfen ihn setzen). Rechnungsl
 liegen in `bergerKiRechnungen/{token}`; „bezahlt“ schreibt nur der Worker nach
 Rückfrage bei Stripe. Kein neues Secret und kein Stripe-Webhook nötig.
 
+## Dauerhafte Google-Verbindung
+
+`google.js`, Endpunkte `POST /api/google/verbinden|token|status|trennen`
+(Firebase-ID-Token, nur Rolle admin/büro). Tauscht den einmaligen Code aus
+dem Google-Fenster gegen eine Dauer-Freigabe, legt sie verschlüsselt in
+`bergerKiIntern/<betrieb>/google/<uid>` ab und gibt der App frische
+Stunden-Tokens. Einrichtung: `BERGER_KI_GOOGLE_CLIENT_ID` (Variable),
+`BERGER_KI_GOOGLE_CLIENT_SECRET` und `BERGER_KI_GOOGLE_TOKEN_SCHLUESSEL`
+(Secrets) – Schritte in `docs/crafturio/CRAFTURIO-GOOGLE-DAUERHAFT.md`.
+Ohne Einrichtung antworten die Endpunkte 501 und die App bleibt beim
+stündlichen Google-Fenster.
+
 ## Kundenportal
 
 Portale liegen in `bergerKiPortale/{token}` (PDFs unter `dateien/`, Nachrichten

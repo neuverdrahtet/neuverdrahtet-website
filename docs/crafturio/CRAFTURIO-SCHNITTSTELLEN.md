@@ -13,11 +13,12 @@ werden serverseitig geprüft; Mitarbeiter haben keinen KI-Zugriff.
 
 | Endpunkt | Zweck | Tests |
 |---|---|---|
-| `GET /api/kontingent` | KI-Kontingent | Worker-Tests 23/23 |
+| `GET /api/kontingent` | KI-Kontingent | Worker-Tests 24/24 |
 | `POST /api/fragen`, `/kalkulation`, `/bericht`, `/antwort` | KI: Rückfragen, Kalkulation, Bericht | Worker-Tests; KI-Ausfall in `e2e-r37-robust.cjs` |
 | `POST /api/beleg`, `/auftrag`, `/aufmass`, `/preisliste`, `/gliederung`, `/spalten`, `/uebersetzen` | KI-Auslesen (Eingangsrechnung, Partnerauftrag aus Screenshot/PDF, Aufmaß, Preisliste, Gliederung, CSV-Spalten, Übersetzung) | Worker-Tests mit simulierter KI; echte Erkennungsqualität GRAU |
 | `POST /api/abo/*`, `/api/stripe/webhook` | Stripe-Abo (Webhook mit Signatur) | Worker-Tests; **keine echten Abos aktiv** |
 | `POST /api/zahlung/*` | Bezahllinks je Rechnung (Stripe Connect des Betriebs) | Worker-Tests; live GRAU |
+| `POST /api/google/verbinden`, `/token`, `/status`, `/trennen` | Dauerhafte Google-Verbindung (Gmail, Kalender) je Büro-Konto: Code-Tausch, Stunden-Token erneuern, Widerruf. Dauer-Token bleibt beim Server (`berger-ki/google.js`) | Worker-Test B15, Regeltest R89, Unit `googledauer.test.mjs`; mit echtem Google-Konto GRAU |
 | `POST /api/ids/rueckweg` | IDS-Connect Rückweg vom Großhändler-Shop | Unit-Tests `ids` |
 
 Daten von außen (Dateien, KI-Antworten, Shop-Rückweg) werden als **Daten**

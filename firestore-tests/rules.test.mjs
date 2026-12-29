@@ -982,15 +982,19 @@ await pruefe('R88: Lager, Werkzeug und Fahrzeuge nur für Admin/Büro', async ()
   await assertSucceeds(deleteDoc(doc(bergerDb('admin-1'), 'bergerKi', 'gemeinsam', 'inventar', 'i1')));
 });
 
-await pruefe('R89: Push-Ablage bergerKiIntern ist für alle Apps gesperrt (nur der Worker per Service-Account)', async () => {
+await pruefe('R89: Push-Ablage und Google-Verbindungen in bergerKiIntern sind für alle Apps gesperrt (nur der Worker per Service-Account)', async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'bergerKiIntern', '_schluessel'), { publicKey: 'x', privateJwk: '{}' });
     await setDoc(doc(ctx.firestore(), 'bergerKiIntern', 'gemeinsam', 'abos', 'a1'), { uid: 'buero-1', endpoint: 'https://fcm.googleapis.com/x' });
+    await setDoc(doc(ctx.firestore(), 'bergerKiIntern', 'gemeinsam', 'google', 'buero-1'), { refresh: 'x', verschluesselt: true });
   });
   for (const db of [bergerDb('admin-1'), bergerDb('buero-1'), bergerDb('mitarbeiter-1'), testEnv.unauthenticatedContext().firestore()]) {
     await assertFails(getDoc(doc(db, 'bergerKiIntern', '_schluessel')), 'VAPID-Schlüssel');
     await assertFails(getDocs(collection(db, 'bergerKiIntern', 'gemeinsam', 'abos')), 'Abos auflisten');
     await assertFails(setDoc(doc(db, 'bergerKiIntern', 'gemeinsam', 'abos', 'a2'), { uid: 'x' }), 'Abo schreiben');
+    // Dauerhafte Google-Verbindung (berger-ki/google.js): auch das eigene Konto liest sie nicht
+    await assertFails(getDoc(doc(db, 'bergerKiIntern', 'gemeinsam', 'google', 'buero-1')), 'Google-Verbindung lesen');
+    await assertFails(setDoc(doc(db, 'bergerKiIntern', 'gemeinsam', 'google', 'buero-1'), { refresh: 'y' }), 'Google-Verbindung schreiben');
   }
   // Link mit Melde-Adresse für den Push darf das Büro anlegen
   const tok = 'M'.repeat(32);

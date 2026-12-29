@@ -1,6 +1,7 @@
 // Plattform "Web": eigene Web-App (Firebase-Hosting o. ä.) mit Hash-Routing.
 // Die Claude-Variante (claude/plattform.js) hat dieselbe Schnittstelle.
 import { datei } from './ui.js';
+import { neueVersionBeobachten } from './neueversion.js';
 
 let beiRoute = () => {};
 let diktatObjekt;
@@ -24,7 +25,9 @@ export const plattform = {
   },
 
   start() {
-    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
+    if (!('serviceWorker' in navigator) || location.protocol !== 'https:') return;
+    neueVersionBeobachten(navigator.serviceWorker, { jetzt: () => performance.now() });
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
   },
 
   async speichere(blob, dateiname) {

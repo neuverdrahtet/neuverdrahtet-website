@@ -1970,3 +1970,7 @@ html.dunkel .marke.gruen { background: #14532d; color: #bbf7d0; }
 .pf-ueber, li.pf-ueber { color: #c0392b; font-weight: 600; }
 #pf-betriebe tr.aktiv { background: rgba(0, 206, 198, .12); }
 .ph-bs { background: rgba(0, 206, 198, .12); color: #091B40; }
+
+/* Hinweis „Neue Version bereit“ (js/plattform.js) */
+.neue-version { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 9999; display: flex; gap: 12px; align-items: center; background: #091B40; color: #fff; padding: 10px 14px; border-radius: 12px; box-shadow: 0 6px 24px rgba(9, 27, 64, .25); font-weight: 600; }
+.neue-version .btn { background: #00CEC6; color: #091B40; border: 0; }

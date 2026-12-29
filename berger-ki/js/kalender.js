@@ -6,7 +6,8 @@
 // Im Demo-Modus (?anbindung=demo) liegt der Kalender in localStorage
 // kk-demo-kalender.
 import { DEMO_MODUS } from './config.js';
-import { mail } from './mail.js';
+import { mail, dauer } from './mail.js';
+import { KALENDER_AUS_KEY } from './googledauer.js';
 
 const DEMO = DEMO_MODUS && new URLSearchParams(globalThis.location?.search || '').get('anbindung') === 'demo';
 const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
@@ -122,13 +123,17 @@ const demoAlle = () => JSON.parse(localStorage.getItem('kk-demo-kalender') || '{
 const demoSchreib = (a) => localStorage.setItem('kk-demo-kalender', JSON.stringify(a));
 
 async function api(pfad, { methode = 'GET', body } = {}) {
+  // Dauerhafte Verbindung (googledauer.js): vor Ablauf still erneuern
+  if (dauer.an() && (!token() || dauer.faellig())) await dauer.erneuern();
   const t = token();
   if (!t) throw Object.assign(new Error('Google-Kalender nicht verbunden.'), { code: 'kein-token' });
-  const res = await fetch(`${API}${pfad}`, {
+  const holen = (x) => fetch(`${API}${pfad}`, {
     method: methode,
-    headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: `Bearer ${x}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+  let res = await holen(t);
+  if (res.status === 401 && dauer.an()) { localStorage.removeItem(TOKEN); if (await dauer.erneuern() && token()) res = await holen(token()); }
   if (res.status === 401) { localStorage.removeItem(TOKEN); throw Object.assign(new Error('Google-Sitzung abgelaufen – bitte den Kalender erneut verbinden.'), { code: 'kein-token' }); }
   if (res.status === 403) throw Object.assign(new Error('Google erlaubt den Kalenderzugriff nicht. In der Google Cloud Console die „Google Calendar API“ aktivieren und den Bereich „calendar.events“ freigeben.'), { code: 'verboten', status: 403 });
   if (!res.ok) throw Object.assign(new Error(`Google Kalender antwortet mit ${res.status}: ${(await res.text().catch(() => '')).slice(0, 160)}`), { status: res.status });
@@ -147,6 +152,8 @@ export const kalender = {
   /** Berechtigung für Kalendertermine holen (nur nach einem Klick). */
   async verbinden() {
     if (DEMO || token()) return true;
+    localStorage.removeItem(KALENDER_AUS_KEY);
+    if (dauer.an() && await dauer.erneuern() && token()) return true;
     const clientId = await mail.googleClientId();
     if (!clientId || !globalThis.google?.accounts?.oauth2) throw new Error('Google ist noch nicht eingerichtet: Unter Benutzer & Rollen → Verbindungen bzw. in Werkora die Google-Client-ID eintragen.');
     return new Promise((resolve, reject) => {
@@ -167,6 +174,9 @@ export const kalender = {
   trennen() {
     const t = token();
     localStorage.removeItem(TOKEN);
+    // Dauerhafte Verbindung: nur den Kalender hier abschalten – ein Widerruf
+    // bei Google würde auch Gmail trennen (gemeinsame Freigabe).
+    if (dauer.an()) { localStorage.setItem(KALENDER_AUS_KEY, '1'); return; }
     if (t && globalThis.google?.accounts?.oauth2?.revoke) globalThis.google.accounts.oauth2.revoke(t, () => {});
   },
 

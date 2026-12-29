@@ -213,7 +213,8 @@ import { begruessung, datumsZeile, fertigOhneRechnung, geplanteProjekte, tagesEi
 import { zeichneKarte } from './karte.js';
 import { ARTIKEL_ARTEN, artVonArtikel, artikelFilter, artikelAlsPosition } from './artikel.js';
 import { AUTO_MAIL, MAIL_TEXT_STANDARD, sollMailen, sollBuchen, rechnungsMail, SIGNATUR_QUELLEN, signaturAusBetrieb, signaturAusText, mitSignatur } from './versand.js';
-import { mail } from './mail.js';
+import { mail, dauer as mailDauer } from './mail.js';
+import { googleLokalVergessen } from './googledauer.js';
 import { listenEintrag, nachrichtText, nachrichtAnhaenge, adresse, kopfWert, kundeZuEmail, base64urlBytes, htmlZuText } from './postfach.js';
 import { pushMelde, pushMeldeUrl, pushEmpfang, oeffnePushEinstellungen, morgenAbgleich, budgetAbgleich, wocheAbgleich } from './push.js';
 import { ungelesen, ungelesenJeProjekt, gelesenAlle, gelesenBis, chatVorschau, teamVeraltet, CHAT_SAMMLUNG } from './chat.js';
@@ -404,6 +405,7 @@ async function ladeVerbindungen() {
   setzeVerbindungen(v);
 }
 
+let googleStopp = null;
 async function ladeBetrieb() {
   rolle = eigeneKonten() ? await bergerKiKonto() : werkora.verfuegbar ? await werkora.meineRolle(nutzer.uid) : await eigenesTeamKonto();
   if (rolle?.role === 'keiner') { betrieb = null; mitarbeiterModus = false; return; }
@@ -423,6 +425,9 @@ async function ladeBetrieb() {
   pushEmpfang();
   if (mitarbeiterModus) { betrieb = null; return; }
   if (eigeneKonten()) await ladeVerbindungen().catch((err) => console.warn('Verbindungen:', err?.message || err));
+  // Google (Gmail, Kalender) beim Start still verbinden und verbunden halten,
+  // wenn eine dauerhafte Verbindung beim Server liegt (googledauer.js)
+  if (!nutzer?.demo) { googleStopp?.(); googleStopp = mailDauer.starten(); }
   // Gemeinsamer Bestand noch leer, aber eigene Daten vorhanden (erster Start
   // nach der Umstellung): automatisch übernehmen.
   if (gemeinsam()) {
@@ -9937,8 +9942,9 @@ function renderAutomatik() {
       <p class="mute klein">Gilt für Rechnungen und Antworten aus dem Postfach. Die Gmail-Signatur (mit Logo und Links) wird aus deinem Gmail-Konto gelesen, dafür muss das Postfach verbunden sein. Ändere sie in Gmail › Einstellungen › Signatur.</p>
       <button type="button" class="btn sekundaer block" id="sig-vorschau" style="margin-bottom:6px">Signatur ansehen</button>
       <div id="sig-box"></div>
-      <div class="zahl-status ${mail.bereit() ? 'ok' : ''}" id="g-status"><span>${mail.bereit() ? '✓ Google verbunden' : 'Google nicht verbunden'}</span><b>${mail.bereit() ? 'Versand ohne Rückfrage möglich' : 'Wird beim ersten Senden abgefragt'}</b></div>
-      ${mail.bereit() ? '' : '<button type="button" class="btn sekundaer block" id="g-verbinden" style="margin-bottom:14px">Mit Google verbinden</button>'}
+      <div class="zahl-status ${mail.bereit() ? 'ok' : ''}" id="g-status"><span>${mailDauer.an() ? '✓ Dauerhaft mit Google verbunden' : mail.bereit() ? '✓ Google verbunden' : 'Google nicht verbunden'}</span><b>${mailDauer.an() ? 'Bleibt verbunden, auch nach Neustart' : mail.bereit() ? 'Versand ohne Rückfrage möglich' : 'Wird beim ersten Senden abgefragt'}</b></div>
+      <div id="g-dauer"></div>
+      ${mail.bereit() ? '' : '<button type="button" class="btn sekundaer block" id="g-verbinden" style="margin-bottom:14px">Mit Google verbinden (1 Stunde)</button>'}
       ${lexware.verfuegbar ? `<div class="label">Lexware Office</div>
       <label class="check"><input type="checkbox" name="autoLexware" ${b.autoLexware ? 'checked' : ''}> <span>Neue Rechnungen, Abschlags- und Stornorechnungen automatisch in Lexware buchen (mit PDF)</span></label>
       <p class="mute klein">Gebucht wird wie mit „In Lexware buchen“: als Ausgangsbeleg mit derselben Rechnungsnummer, der Kunde wird gesucht oder angelegt. Schon gebuchte Rechnungen werden nicht doppelt gebucht.</p>` : ''}
@@ -9947,6 +9953,24 @@ function renderAutomatik() {
   mail.vorbereiten().catch(() => {});
   view.querySelector('#g-verbinden')?.addEventListener('click', async () => {
     try { await mail.verbinden(); toast('Google verbunden', 'ok'); route(); } catch (err) { toast(err.message, 'fehler'); }
+  });
+  // Dauerhafte Verbindung (nur wenn der Server dafür eingerichtet ist)
+  mail.dauerStatus().then((st) => {
+    const box = view.querySelector('#g-dauer');
+    if (!box || !st) return;
+    box.innerHTML = st.verbunden
+      ? `<p class="mute klein">Dauerhaft verbunden${st.verbundenAm ? ` seit ${esc(formatDatum(st.verbundenAm.slice(0, 10)))}` : ''}: Gmail und Kalender verbinden sich beim Start selbst – auch auf anderen Geräten mit deinem Konto.</p>
+         <button type="button" class="btn sekundaer block" id="g-dauer-trennen" style="margin-bottom:14px">Dauerhafte Google-Verbindung trennen</button>`
+      : `<button type="button" class="btn block" id="g-dauer-an" style="margin-bottom:6px">Dauerhaft mit Google verbinden</button>
+         <p class="mute klein" style="margin-bottom:14px">Einmal bestätigen – danach bleiben Gmail und Kalender verbunden, ohne stündliche Rückfrage. Die Freigabe liegt geschützt beim Server und lässt sich hier oder in deinem Google-Konto jederzeit widerrufen.</p>`;
+    box.querySelector('#g-dauer-an')?.addEventListener('click', async (ev) => {
+      ev.currentTarget.disabled = true;
+      try { await mail.dauerhaftVerbinden(st.clientId); toast('Google dauerhaft verbunden', 'ok'); googleStopp?.(); googleStopp = mailDauer.starten(); route(); } catch (err) { toast(err.message, 'fehler'); ev.currentTarget.disabled = false; }
+    });
+    box.querySelector('#g-dauer-trennen')?.addEventListener('click', async () => {
+      if (!(await bestaetigen('Dauerhafte Google-Verbindung trennen? Danach fragt Google wieder jede Stunde nach.', { ja: 'Trennen' }))) return;
+      googleStopp?.(); await mailDauer.trennen(); toast('Google-Verbindung getrennt', 'ok'); route();
+    });
   });
   const sigWahl = view.querySelector('[name="mailSignatur"]');
   sigWahl.addEventListener('change', () => { view.querySelector('#sig-eigen').hidden = sigWahl.value !== 'eigen'; view.querySelector('#sig-box').innerHTML = ''; });
@@ -18225,6 +18249,7 @@ export async function abmeldenSicher() {
   if (fotoQueue) await fotoQueue.leeren().catch(() => {});
   await Promise.race([protokoll.schreibe('abmeldung', { name: rolle?.name || nutzer?.email || '' }), new Promise((ok) => setTimeout(ok, 2000))]);
   localStorage.removeItem('kk-zuletzt-aktiv');
+  googleStopp?.(); googleLokalVergessen();
   await auth.abmelden();
   if (!DEMO_MODUS) {
     // Firestore ist beendet und der Gerätespeicher geleert: neu laden
@@ -21155,6 +21180,7 @@ async function autoAbmelden(minuten) {
   localStorage.removeItem(AKTIV_KEY);
   sessionStorage.setItem('kk-auto-abgemeldet', abmeldenText(minuten));
   stoppeLive();
+  googleStopp?.(); googleLokalVergessen();
   await auth.abmelden();
   location.replace(`${location.pathname}${location.search}#/`);
   location.reload();
