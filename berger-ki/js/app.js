@@ -104,7 +104,7 @@ import { zipStore } from './zip.js';
 import { betriebspruefungDateien } from './betriebspruefung.js';
 import { RR_HINWEIS, rechtsstand } from './rechtsregeln.js';
 import { DL_HINWEIS, DL_ROLLEN, dienstleisterFuer, avOffen, avEintrag } from './dienstleister.js';
-import { ordneMenue, ALTE_GRUPPE, BEREICHE_11, MODULE, moduleVorschlag } from './navigation.js';
+import { ordneMenue, ALTE_GRUPPE, BEREICHE_11, MODULE, moduleVorschlag, istKompakt } from './navigation.js';
 import { VR_HINWEIS, MATERIAL as VR_MATERIAL, DOKU as VR_DOKU, regelnAusEingabe, regelnFuerFormular, abweichungen as vrAbweichungen, regelnKurz } from './vertragsregeln.js';
 import { IMPORT_HINWEIS, importVorschau, importAnwenden, kalibrierHinweis, maengelListe, reparaturPositionen } from './geraeteimport.js';
 import { MORAL_AMPEL, kundenMoral, anzahlungVorschlag } from './zahlungsmoral.js';
@@ -950,7 +950,14 @@ export async function sendeMail({ text, zitat: z = '', ...rest }) {
  * { alle: true } (Suche, Wegweiser) ist alles dabei.
  */
 function menue({ alle = false } = {}) {
-  return ordneMenue(menueRoh(), { aus: alle ? [] : (betrieb?.moduleAus || []) });
+  return ordneMenue(menueRoh(), { aus: alle ? [] : (betrieb?.moduleAus || []), kompakt: !alle && !mitarbeiterModus && istKompakt(betrieb) });
+}
+/** Kompakt-Ansicht ein/aus (gilt für den ganzen Betrieb, alle Geräte). */
+async function setzeUmfang(umfang) {
+  await speichereBetrieb({ umfang });
+  navSignatur = '';
+  baueNavigation();
+  toast(umfang === 'voll' ? 'Alle Funktionen eingeblendet' : 'Kompakt-Ansicht: nur das Wichtigste', 'ok');
 }
 
 // Bisherige Gruppen (Definition der Einträge); Zuordnung zu den Bereichen in navigation.js
@@ -1179,6 +1186,8 @@ tabbar.addEventListener('click', (e) => {
   if (e.target.closest('[data-nav-suche]')) { e.preventDefault(); sucheSheet(); return; }
   if (e.target.closest('[data-neu-wahl]')) { e.preventDefault(); neuWahlSheet(); return; }
   if (e.target.closest('[data-leiste-anpassen]')) { e.preventDefault(); leisteAnpassenSheet(); return; }
+  const umf = e.target.closest('[data-umfang]');
+  if (umf) { e.preventDefault(); setzeUmfang(umf.dataset.umfang); return; }
   const mehr = e.target.closest('[data-mehr]');
   if (mehr) {
     e.preventDefault();
@@ -1210,8 +1219,9 @@ function zeigeNavZaehler() {
 function baueNavigation() {
   const gruppen = menue().filter((g) => g.id !== 'einstellungen');
   const wahl = leisteWahl() || { an: [], aus: [] };
-  const sichtbar = (e) => wahl.alle || ((LEISTE_KERN.has(e.route) || (wahl.an || []).includes(e.route)) && !(wahl.aus || []).includes(e.route));
-  const sig = JSON.stringify([gruppen.map((g) => g.eintraege.map((e) => e.route)), wahl]);
+  const kompakt = !mitarbeiterModus && istKompakt(betrieb);
+  const sichtbar = (e) => kompakt || wahl.alle || ((LEISTE_KERN.has(e.route) || (wahl.an || []).includes(e.route)) && !(wahl.aus || []).includes(e.route));
+  const sig = JSON.stringify([gruppen.map((g) => g.eintraege.map((e) => e.route)), wahl, kompakt]);
   if (sig === navSignatur) return;
   navSignatur = sig;
   const zaehler = (e) => (e.route === 'postfach' ? ZAEHLER : e.zaehler ? `<span class="zaehler zaehler-leise" data-nav-zaehler="${e.zaehler}" hidden></span>` : '');
@@ -1222,7 +1232,8 @@ function baueNavigation() {
     <a href="#/kunden" data-tab="kunden" class="nur-schmal"><span class="tab-icon">👤</span><span>Kunden</span></a>
     <a href="#/neu" data-tab="neu" class="tab-neu" data-neu-wahl aria-label="Neu anlegen"><span class="tab-plus">＋</span></a>
     ${gruppen.map((g) => `<button type="button" class="tab-gruppe nur-breit" data-gruppe="${esc(g.titel)}" aria-expanded="true"><span>${esc(g.titel)}</span><span class="gruppe-pfeil" aria-hidden="true">▾</span></button>${g.eintraege.map((e) => `<a href="#/${e.route}" data-tab="${e.route}" data-in-gruppe="${esc(g.titel)}" class="nur-breit tab-unter${sichtbar(e) ? '' : ' selten'}"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span>${zaehler(e)}</a>`).join('')}${g.eintraege.some((e) => !sichtbar(e)) ? `<button type="button" class="tab-mehr nur-breit" data-in-gruppe="${esc(g.titel)}" data-mehr="${esc(g.titel)}" aria-expanded="false">Alle ${g.eintraege.length} anzeigen ▾</button>` : ''}`).join('')}
-    <button type="button" class="tab-mehr nur-breit" data-leiste-anpassen style="padding-left:12px">⚙ Seitenleiste anpassen</button>
+    ${mitarbeiterModus ? '' : `<button type="button" class="tab-mehr nur-breit" data-umfang="${kompakt ? 'voll' : 'kompakt'}" style="padding-left:12px">${kompakt ? '➕ Alle Funktionen einblenden' : '➖ Kompakt-Ansicht'}</button>`}
+    ${kompakt ? '' : '<button type="button" class="tab-mehr nur-breit" data-leiste-anpassen style="padding-left:12px">⚙ Seitenleiste anpassen</button>'}
     <a href="#/einstellungen" data-tab="einstellungen" class="nur-breit tab-einst"><span class="tab-icon">⚙</span><span>Einstellungen</span></a>
     <a href="#/profil" data-tab="profil" class="tab-menue"><span class="tab-icon">☰</span><span>Menü</span>${menue().some((g) => g.eintraege.some((e) => e.route === 'postfach')) ? '<span class="zaehler nur-schmal" data-pf-zaehler hidden></span>' : ''}</a>`;
   zeigeGruppen();
@@ -1358,6 +1369,10 @@ function renderModule() {
   view.innerHTML = `${kopf({ zurueck: '#/einstellungen' })}
     <h1 class="h1">🧩 Module</h1>
     <p class="mute">Ausgeblendete Module stehen nicht mehr in Menü und Seitenleiste. Die Seiten bleiben über die Suche erreichbar und alle Daten bleiben erhalten.</p>
+    <div class="karte" style="padding:12px 14px;margin-bottom:14px"><b>Umfang</b>
+      <label class="check"><input type="radio" name="umfang" value="kompakt" ${istKompakt(betrieb) ? 'checked' : ''}> <span><b>Kompakt</b> – nur das Wichtigste: Kunden, Angebote, Aufträge, Plantafel, Zeiten, Rechnungen, Mahnungen, Belege, DATEV</span></label>
+      <label class="check"><input type="radio" name="umfang" value="voll" ${istKompakt(betrieb) ? '' : 'checked'}> <span><b>Alle Funktionen</b> – alle Rechner, Personal-, Fuhrpark- und Spezialthemen im Menü</span></label>
+      <p class="mute klein">Gilt für alle Büro-Konten des Betriebs. Ausgeblendetes bleibt über die Suche (Strg K) erreichbar, Daten bleiben erhalten.</p></div>
     <form id="mod-form" class="stack">${modulAuswahlHtml(betrieb.moduleAus || [])}
       <button class="btn block" type="submit">Speichern</button>
     </form>
@@ -1365,7 +1380,8 @@ function renderModule() {
   view.querySelector('#mod-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const moduleAus = [...e.target.querySelectorAll('[name=modul]')].filter((c) => !c.checked).map((c) => c.value);
-    await speichereBetrieb({ moduleAus });
+    const umfang = view.querySelector('[name=umfang]:checked')?.value || 'kompakt';
+    await speichereBetrieb({ moduleAus, umfang });
     navSignatur = '';
     baueNavigation();
     toast('Module gespeichert', 'ok');

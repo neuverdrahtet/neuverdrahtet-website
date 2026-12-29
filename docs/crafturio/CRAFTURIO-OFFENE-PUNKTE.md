@@ -5,12 +5,12 @@
 | 1 | Storage je Betrieb | Runde 25b | erledigt (Regeln + Claim); Recht des Dienstkontos für Auth-Konten: **extern prüfen** |
 | 2 | Morgen-/Abendlauf für mehrere Betriebe | Runde 35 (Betriebsliste) | offen |
 | 3 | Anlegen neuer Betriebe (Plattform) | Runde 35, braucht Admin-SDK | offen |
-| 4 | Rechnungen serverseitig festschreiben | Runde 26a | offen |
+| 4 | Rechnungen serverseitig festschreiben | Runde 26a: Journal mit Prüfsumme, Sperre in den Regeln (R118–R121) | erledigt |
 | 5 | Backup-Export einschalten | braucht GCS-Bucket und IAM im Google-Cloud-Projekt | **externe Prüfung / Freigabe** |
 | 6 | KoSIT-Validator | braucht Validator-Download (Java) | offen |
 | 7 | GoBD, Recht, Datenschutz | nur extern bestätigbar, keine Rechts- oder Steuerberatung | **externe Prüfung** |
 | 8 | 10 Ausbaustufen Arbeitsanleitungen | zurückgestellt bis nach P0 | offen |
-| 9 | Browser-E2E ins Repo und in CI | Runde 37a | offen |
+| 9 | Browser-E2E ins Repo und in CI | Runde 37: im Repo (`tests-e2e/`); CI-Job siehe #57 | erledigt (Repo) |
 | 10 | Einkaufspreise serverseitig sperren | EK steht in Artikeln, Preisen, Bausteinen und Positionen (auch festgeschriebener Rechnungen); Trennung wäre ein Umbau der Kalkulation – bewertet in 25c, bewusst nicht umgesetzt, Sperre nur in der App | zurückgestellt |
 | 11 | Export serverseitig sperren | Ein Server-Export schützt nichts, solange das Konto die Daten lesen darf; erst nach #10 sinnvoll. Exporte stehen im Zugriffsprotokoll | zurückgestellt |
 | 12 | Abwesenheitsart „krank“ für alle Büro-Konten sichtbar | Krank-Zeiten in der Personalakte, im Mitarbeiter-Dokument neutral „Abwesend“; Krankmeldungen in eigener Sammlung (R126, `tests/krankgetrennt.test.mjs`). Rest: Tätigkeit „Krank“ in Zeiteinträgen (#62) | erledigt (Code), nicht deployt |
