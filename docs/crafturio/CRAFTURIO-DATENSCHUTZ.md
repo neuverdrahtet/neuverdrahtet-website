@@ -20,6 +20,10 @@ fachlich geprüft werden. Grundlage für das Verarbeitungsverzeichnis:
 
 - Mitarbeiter sehen nur zugewiesene Baustellen, Termine und ihre eigenen Zeiten;
   freigegebene Wochen sind gesperrt. Kein KI-Zugriff für Mitarbeiter.
+- Gesundheitsdaten (Krank-Zeiten, Krankmeldungen) liest das Büro nur mit dem
+  Recht „Personalakte“; die Planung sieht nur „Abwesend“ (vom Server
+  erzwungen, Website-Regeln R126). Ausnahme: Tätigkeit „Krank“ in
+  Zeiteinträgen (Offene Punkte #62).
 - Details: `CRAFTURIO-ROLLEN.md`.
 
 ## Löschen und Anonymisieren

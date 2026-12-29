@@ -1459,6 +1459,36 @@ await pruefe('R109: Personalakte nur mit Recht "personal"; Altkonten ohne Rechte
   await assertFails(setDoc(doc(bergerDb('lohnbuero'), 'bergerKi', 'gemeinsam', 'personal', 'ma-8'), { id: 'ma-9', lohn: 1 }), 'ID muss passen');
 });
 
+await pruefe('R126: Krankmeldungen und Krank-Zeiten nur mit Recht "personal"; Mitarbeiter melden sich selbst', async () => {
+  const { query, where } = await import('firebase/firestore');
+  const KM = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'krankmeldungen', id);
+  const meldung = (id, d = {}) => ({ id, mitarbeiterId: 'ma-2', uid: 'mitarbeiter-2', name: 'Max', von: '2027-01-11', bis: '2027-01-12', halb: false, tage: 2, notiz: '🤒 Krank', status: 'offen', erstelltAm: '2027-01-11T06:00:00.000Z', ...d });
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(KM(ctx.firestore(), 'km-fremd'), meldung('km-fremd', { mitarbeiterId: 'ma-3', uid: 'x' }));
+  });
+  const ma = bergerDb('mitarbeiter-2');
+  await assertSucceeds(setDoc(KM(ma, 'km-1'), meldung('km-1')), 'Mitarbeiter meldet sich krank');
+  await assertSucceeds(getDocs(query(collection(ma, 'bergerKi', 'gemeinsam', 'krankmeldungen'), where('mitarbeiterId', '==', 'ma-2'))), 'eigene Meldungen');
+  await assertFails(getDoc(KM(ma, 'km-fremd')), 'fremde Meldung');
+  await assertFails(getDocs(collection(ma, 'bergerKi', 'gemeinsam', 'krankmeldungen')), 'alle auflisten');
+  await assertFails(setDoc(KM(ma, 'km-2'), meldung('km-2', { mitarbeiterId: 'ma-3' })), 'für Kollegen');
+  await assertFails(setDoc(KM(ma, 'km-3'), meldung('km-3', { status: 'genehmigt' })), 'selbst zur Kenntnis');
+  await assertFails(updateDoc(KM(ma, 'km-1'), { status: 'genehmigt' }), 'Mitarbeiter ändert nicht');
+  await assertFails(getDoc(KM(bergerDb('dispo'), 'km-1')), 'Disposition liest keine Krankmeldung');
+  await assertFails(getDocs(collection(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'krankmeldungen')), 'Disposition listet nicht');
+  await assertFails(setDoc(KM(bergerDb('dispo'), 'km-4'), meldung('km-4')), 'Disposition schreibt nicht');
+  await assertSucceeds(getDocs(collection(bergerDb('lohnbuero'), 'bergerKi', 'gemeinsam', 'krankmeldungen')), 'Personalbüro liest');
+  await assertSucceeds(setDoc(KM(bergerDb('lohnbuero'), 'km-1'), meldung('km-1', { status: 'genehmigt', antwort: 'Gute Besserung', entschiedenVon: 'Büro', entschiedenAm: '2027-01-11' })), 'zur Kenntnis nehmen');
+  await assertSucceeds(getDoc(KM(bergerDb('buero-1'), 'km-1')), 'Altkonto Büro ohne Rechteliste');
+  await assertFails(getDoc(KM(bergerDb('kunde-1'), 'km-1')), 'Kunde nie');
+  await assertFails(getDoc(doc(bergerDb('lohnbuero'), 'bergerKi', B, 'krankmeldungen', 'km-1')), 'nie über Betriebsgrenzen');
+  await assertSucceeds(deleteDoc(KM(bergerDb('lohnbuero'), 'km-fremd')), 'Personalbüro löscht');
+  // Krank-Zeiten: in der Personalakte erlaubt, im Mitarbeiter-Dokument nicht
+  await assertSucceeds(setDoc(doc(bergerDb('lohnbuero'), 'bergerKi', 'gemeinsam', 'personal', 'ma-7'), { id: 'ma-7', krankzeiten: [{ id: 'k1', art: 'krank', von: '2027-01-11', bis: '2027-01-12' }] }));
+  await assertFails(setDoc(doc(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'mitarbeiter', 'ma-7'), { id: 'ma-7', name: 'Max', krankzeiten: [] }), 'Krank-Zeiten nicht im Mitarbeiter-Dokument');
+  await assertSucceeds(setDoc(doc(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'mitarbeiter', 'ma-7'), { id: 'ma-7', name: 'Max', abwesenheiten: [{ id: 'k1', art: 'abwesend', von: '2027-01-11', bis: '2027-01-12' }] }), 'neutral für die Planung');
+});
+
 await pruefe('R110: Mitarbeiter-Dokument ohne Felder der Personalakte; Planung bleibt für alle Büro-Konten', async () => {
   const m = { id: 'ma-7', name: 'Max', farbe: '#00CEC6', abwesenheiten: [] };
   await assertSucceeds(setDoc(doc(bergerDb('dispo'), 'bergerKi', 'gemeinsam', 'mitarbeiter', 'ma-7'), m));

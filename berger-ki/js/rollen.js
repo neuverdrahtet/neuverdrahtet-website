@@ -87,21 +87,49 @@ export function profilAnwenden(k) {
  * <bestand>/personal/{id}, nicht im Mitarbeiter-Dokument. Muss mit
  * personalFelder() in firestore.rules übereinstimmen.
  */
-export const PERSONAL_FELDER = ['steuerId', 'steuerklasse', 'krankenkasse', 'svNummer', 'iban', 'lohn', 'lohnart', 'geburtsdatum', 'strasse', 'plz', 'ort', 'notfallName', 'notfallTelefon', 'notizen', 'schwerbehinderung', 'mutterschutz', 'familienzeiten', 'gespraeche', 'zeugnisse', 'efz'];
+export const PERSONAL_FELDER = ['steuerId', 'steuerklasse', 'krankenkasse', 'svNummer', 'iban', 'lohn', 'lohnart', 'geburtsdatum', 'strasse', 'plz', 'ort', 'notfallName', 'notfallTelefon', 'notizen', 'schwerbehinderung', 'mutterschutz', 'familienzeiten', 'gespraeche', 'zeugnisse', 'efz', 'krankzeiten'];
 
-/** Teilt einen Mitarbeiter-Datensatz in öffentlichen Teil und Personalakte. */
-export function personalTeilen(obj) {
+/**
+ * Gesundheitsdaten in Abwesenheiten (Runde 25c): Krank-Zeiträume stehen
+ * vollständig nur in der Personalakte (Feld krankzeiten). Im
+ * Mitarbeiter-Dokument, das die Planung braucht, bleibt nur ein neutraler
+ * Eintrag „abwesend“ mit gleicher ID und gleichem Zeitraum – ohne Grund und Notiz.
+ */
+export const GESUNDHEIT_ARTEN = ['krank'];
+export const NEUTRAL_ART = 'abwesend';
+const neutral = (a) => ({ id: a.id, art: NEUTRAL_ART, von: a.von, bis: a.bis, ...(a.halb ? { halb: true } : {}) });
+
+/**
+ * Teilt einen Mitarbeiter-Datensatz in öffentlichen Teil und Personalakte.
+ * krankLeer: Krank-Zeiten auch dann in die Personalakte schreiben, wenn es
+ * keine (mehr) gibt – für Konten, die die Personalakte lesen dürfen, damit
+ * gelöschte Einträge auch dort verschwinden.
+ */
+export function personalTeilen(obj, { krankLeer = false } = {}) {
   const oeffentlich = {};
   const personal = { id: obj.id };
   for (const [k, v] of Object.entries(obj || {})) {
     if (PERSONAL_FELDER.includes(k)) { if (v !== undefined) personal[k] = v; } else oeffentlich[k] = v;
   }
-  return { oeffentlich, personal, hatPersonal: Object.keys(personal).length > 1 };
+  if (Array.isArray(obj?.abwesenheiten)) {
+    const krank = obj.abwesenheiten.filter((a) => a && GESUNDHEIT_ARTEN.includes(a.art));
+    if (krank.length || krankLeer) personal.krankzeiten = krank;
+    if (krank.length) oeffentlich.abwesenheiten = obj.abwesenheiten.map((a) => (a && GESUNDHEIT_ARTEN.includes(a.art) ? neutral(a) : a));
+  }
+  const echt = Object.keys(personal).filter((k) => k !== 'id' && !(k === 'krankzeiten' && !personal.krankzeiten.length));
+  return { oeffentlich, personal, hatPersonal: echt.length > 0, mitKrank: 'krankzeiten' in personal };
 }
 
 /** Fügt die Personalakte wieder an (Personalakte hat Vorrang vor Altbestand). */
 export function personalZusammen(m, p) {
   if (!p) return m;
-  const { id: _id, aktualisiertAm: _a, ...felder } = p;
-  return { ...m, ...felder };
+  const { id: _id, aktualisiertAm: _a, krankzeiten, ...felder } = p;
+  const erg = { ...m, ...felder };
+  // Neutrale Einträge durch die vollständigen Krank-Zeiten ersetzen. Der neutrale
+  // Eintrag ist der Anker: wurde er gelöscht, bleibt auch die Krank-Zeit weg.
+  if (Array.isArray(krankzeiten) && krankzeiten.length && Array.isArray(m.abwesenheiten)) {
+    const nachId = new Map(krankzeiten.filter((a) => a?.id).map((a) => [a.id, a]));
+    erg.abwesenheiten = m.abwesenheiten.map((a) => (a?.art === NEUTRAL_ART && nachId.has(a.id) ? nachId.get(a.id) : a));
+  }
+  return erg;
 }

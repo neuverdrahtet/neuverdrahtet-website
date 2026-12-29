@@ -32,7 +32,7 @@ weiterlesen.
 | Roadmap | erledigt | `CRAFTURIO-ROADMAP.md` |
 | 25a Mandantentrennung serverseitig | erledigt, Emulator-Tests grün | `CRAFTURIO-SICHERHEIT.md`, R104–R108 |
 | 25b Storage je Betrieb | erledigt, Emulator- und Worker-Tests grün | S17/S18, M1–M6 |
-| 25c Rollen und Rechte | erledigt (Personalakte serverseitig, übrige Rechte in der App) | R109–R112, `CRAFTURIO-ROLLEN.md` |
+| 25c Rollen und Rechte | erledigt (Personalakte und Krank-Zeiten/Krankmeldungen serverseitig, übrige Rechte in der App; EK und Export bewertet, zurückgestellt) | R109–R112, R126, `tests/krankgetrennt.test.mjs`, `CRAFTURIO-ROLLEN.md` |
 | 25d 2FA-Pflicht, Sitzungen, Abmeldung, Zugriffsprotokoll | erledigt (2FA-Pflicht und Protokoll serverseitig, Abmeldung in der App) | R113–R116, Browser-Test Runde 25 |
 | 25e Rate-Limits, KI-Kostenlimits, Exportschutz | erledigt (KI-Grenzen im Worker, Budget-Regel serverseitig; Exportschutz in der App) | G1–G7, B14, R117, Browser-Test Runde 25 |
 | 26a Rechnungen serverseitig festschreiben | erledigt (Journal mit Prüfsumme, Sperre in den Datenbankregeln, Prüfansicht) | R118–R121, 14 kk-Regeltests, `festschreibung.test.mjs`, Browser-Test Runde 26 |

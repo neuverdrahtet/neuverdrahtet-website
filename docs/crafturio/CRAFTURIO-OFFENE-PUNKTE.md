@@ -11,9 +11,10 @@
 | 7 | GoBD, Recht, Datenschutz | nur extern bestätigbar, keine Rechts- oder Steuerberatung | **externe Prüfung** |
 | 8 | 10 Ausbaustufen Arbeitsanleitungen | zurückgestellt bis nach P0 | offen |
 | 9 | Browser-E2E ins Repo und in CI | Runde 37a | offen |
-| 10 | Einkaufspreise serverseitig sperren | EK steht in Artikeln, Preisen und Positionen; braucht getrennte Dokumente | offen |
-| 11 | Export serverseitig sperren | Export läuft im Browser aus lesbaren Daten; braucht Export über den Worker | offen |
-| 12 | Abwesenheitsart „krank“ für alle Büro-Konten sichtbar | Plantafel braucht die Abwesenheit, nicht den Grund | offen |
+| 10 | Einkaufspreise serverseitig sperren | EK steht in Artikeln, Preisen, Bausteinen und Positionen (auch festgeschriebener Rechnungen); Trennung wäre ein Umbau der Kalkulation – bewertet in 25c, bewusst nicht umgesetzt, Sperre nur in der App | zurückgestellt |
+| 11 | Export serverseitig sperren | Ein Server-Export schützt nichts, solange das Konto die Daten lesen darf; erst nach #10 sinnvoll. Exporte stehen im Zugriffsprotokoll | zurückgestellt |
+| 12 | Abwesenheitsart „krank“ für alle Büro-Konten sichtbar | Krank-Zeiten in der Personalakte, im Mitarbeiter-Dokument neutral „Abwesend“; Krankmeldungen in eigener Sammlung (R126, `tests/krankgetrennt.test.mjs`). Rest: Tätigkeit „Krank“ in Zeiteinträgen (#62) | erledigt (Code), nicht deployt |
+
 | 13 | Benutzer-Seite im Browser-Test | nur mit echten Konten erreichbar, nicht im Demo-Modus | offen |
 | 14 | Auf allen Geräten abmelden (Tokens widerrufen) | braucht Firebase-Admin-Rechte für das Worker-Dienstkonto (wie Punkt Custom Claims) | offen, extern |
 | 15 | 2FA-Pflicht auch für Dateien (Storage) | Storage-Regeln lesen kein Firestore; Lösung über Custom Claim `mfa` aus dem Worker | offen |
@@ -63,3 +64,5 @@
 | 59 | Offline-Synchronisation gegen echtes Firestore | Zeiterfassung ohne Netz ist in der Demo getestet; das Nachsenden nach Netzrückkehr gegen echtes Firestore nur per Unit-Test der Warteschlange | offen |
 | 60 | Partnerauftrag per KI | Erkennungsqualität mit echten Screenshots/PDFs der Auftraggeber prüfen (Worker-Test nutzt simulierte KI) | offen (fachlich) |
 | 61 | Service Worker nur unter https | Die App meldet den Service Worker nur unter https an (richtig für den Betrieb); der Offline-Test meldet ihn auf 127.0.0.1 selbst an | bekannt |
+| 62 | Tätigkeit „Krank“ in Zeiteinträgen | Zeiteinträge (Sammlung zeiten) liest jedes Büro-Konto; die Tätigkeit „Krank“ verrät den Grund. Trennung bräuchte eigene Zeiten-Dokumente | offen |
+| 63 | Krank-Trennung gegen echtes Firestore | Regeln im Emulator geprüft (R126), Speicherlogik per Unit-Test; ein Lauf der App gegen echtes Firestore mit zwei Konten (mit/ohne Personalakte) steht aus | offen (manuell) |

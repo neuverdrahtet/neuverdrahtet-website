@@ -667,7 +667,7 @@ service cloud.firestore {
     // Personalakte: diese Felder liegen nur in personal/{id}, nie im
     // Mitarbeiter-Dokument, das jedes Büro-Konto für die Planung liest.
     function personalFelder() {
-      return ['steuerId', 'steuerklasse', 'krankenkasse', 'svNummer', 'iban', 'lohn', 'lohnart', 'geburtsdatum', 'strasse', 'plz', 'ort', 'notfallName', 'notfallTelefon', 'notizen', 'schwerbehinderung', 'mutterschutz', 'familienzeiten', 'gespraeche', 'zeugnisse', 'efz'];
+      return ['steuerId', 'steuerklasse', 'krankenkasse', 'svNummer', 'iban', 'lohn', 'lohnart', 'geburtsdatum', 'strasse', 'plz', 'ort', 'notfallName', 'notfallTelefon', 'notizen', 'schwerbehinderung', 'mutterschutz', 'familienzeiten', 'gespraeche', 'zeugnisse', 'efz', 'krankzeiten'];
     }
     function bkMitarbeiterId() {
       let k = bkKonto();
@@ -919,6 +919,31 @@ service cloud.firestore {
         allow create, update: if bergerKiZugriff() && bkRecht('personal')
           && request.resource.data.id == id
           && request.resource.data.keys().hasOnly(personalFelder().concat(['id', 'aktualisiertAm']));
+      }
+
+      // Krankmeldungen (Runde 25c): Gesundheitsdaten, deshalb nicht in
+      // urlaubsantraege (das jedes Büro-Konto liest). Büro nur mit dem Recht
+      // "personal"; Mitarbeiter melden sich selbst krank und sehen ihre
+      // eigenen Meldungen. Felder wie bei urlaubsantraege.
+      match /krankmeldungen/{id} {
+        function meldungOk(d) {
+          return d.keys().hasOnly(['id', 'mitarbeiterId', 'uid', 'name', 'von', 'bis', 'halb', 'tage', 'notiz', 'status', 'erstelltAm', 'antwort', 'geaendertAm', 'entschiedenVon', 'entschiedenAm'])
+            && d.id == id
+            && d.mitarbeiterId is string && d.mitarbeiterId.size() > 0 && d.mitarbeiterId.size() <= 64
+            && d.von is string && d.von.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && d.bis is string && d.bis.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && d.bis >= d.von
+            && d.get('notiz', '') is string && d.get('notiz', '').size() <= 300
+            && d.get('name', '') is string && d.get('name', '').size() <= 80;
+        }
+        allow read, delete: if bergerKiZugriff() && bkRecht('personal');
+        allow create, update: if bergerKiZugriff() && bkRecht('personal') && meldungOk(request.resource.data);
+        allow get, list: if teamKonto() && resource.data.mitarbeiterId == bkMitarbeiterId();
+        allow create: if teamKonto() && meldungOk(request.resource.data)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.mitarbeiterId == bkMitarbeiterId()
+          && request.resource.data.status == 'offen'
+          && request.resource.data.tage is number && request.resource.data.tage > 0 && request.resource.data.tage <= 400;
       }
 
       // Kassenbuch (GoBD): Buchungen nur anlegen, nie ändern oder löschen;

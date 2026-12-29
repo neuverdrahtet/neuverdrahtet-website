@@ -402,7 +402,7 @@ export function wartungPositionen(w, { stundensatz = 0, id = 'w' } = {}) {
 // ---------------------------------------------------------------------------
 export const VERTRAGSARTEN = [['unbefristet', 'Unbefristet'], ['befristet', 'Befristet'], ['minijob', 'Minijob'], ['ausbildung', 'Ausbildung'], ['werkstudent', 'Werkstudent'], ['aushilfe', 'Aushilfe']];
 export const LOHNARTEN = [['stunde', 'Stundenlohn'], ['monat', 'Monatsgehalt']];
-export const ABWESENHEITEN = [['urlaub', 'Urlaub'], ['krank', 'Krank'], ['sonder', 'Sonderurlaub'], ['schule', 'Berufsschule'], ['unbezahlt', 'Unbezahlt frei']];
+export const ABWESENHEITEN = [['urlaub', 'Urlaub'], ['krank', 'Krank'], ['sonder', 'Sonderurlaub'], ['schule', 'Berufsschule'], ['unbezahlt', 'Unbezahlt frei'], ['abwesend', 'Abwesend']];
 
 const AKTE_TEXT = ['personalnummer', 'strasse', 'plz', 'ort', 'notfallName', 'notfallTelefon', 'fuehrerschein', 'qualifikationen', 'kuendigungsfrist',
   'steuerId', 'steuerklasse', 'svNummer', 'krankenkasse', 'iban', 'notizen'];
