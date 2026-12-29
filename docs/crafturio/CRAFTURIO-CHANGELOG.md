@@ -1,5 +1,22 @@
 # Crafturio – Änderungen
 
+## Kompakt-Ansicht
+
+- **Standard: nur das Wichtigste im Menü** – 22 Einträge statt über 140:
+  Kunden, Postfach, Angebote, Vorlagen, Aufträge, Kundendienst, Wartung &
+  Verträge, Aufgaben, Plantafel, Material & Leistungen, Bausteine,
+  Bestellungen, Rechnungen, Mahnlauf, Eingangsrechnungen, Zahlungsabgleich,
+  DATEV-Export, Team & Zeiten, Mitarbeiter, Wochenzettel, Urlaubskalender,
+  Auswertung. Einstellungen bleiben vollständig.
+- **Nichts entfernt**: Alle anderen Seiten bleiben über die Suche (Strg K),
+  Links und „Braucht dich“ erreichbar; Daten bleiben unverändert.
+- **Umschalten**: „➕ Alle Funktionen einblenden“ in der Seitenleiste oder
+  Einstellungen → Module → Umfang. Gilt für den ganzen Betrieb
+  (`betrieb.umfang`: `kompakt` / `voll`). Mitarbeiter-App unverändert.
+- Service Worker `kk-v134`.
+- „Braucht dich“ zeigt weiter alle Hinweise, auch gesetzliche Pflichten zu
+  ausgeblendeten Seiten (ArbZG, Ersthelfer, Freistellungsbescheinigung).
+
 ## Runde 25c (Nachtrag) – Gesundheitsdaten getrennt
 
 - **Krank-Zeiten nur in der Personalakte**: Abwesenheiten der Art „krank“

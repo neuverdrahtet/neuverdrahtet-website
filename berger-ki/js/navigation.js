@@ -90,11 +90,32 @@ export function moduleVorschlag({ gewerke = [], mitarbeiter = 0 } = {}) {
 }
 
 /**
+ * Kompakt-Ansicht: der Kern für den Alltag eines kleinen Betriebs – Kunden,
+ * Angebote, Aufträge, Planung, Zeiten, Rechnungen, Mahnungen, Belege und
+ * Export. Alles andere steht nicht in Menü und Seitenleiste, bleibt aber
+ * über die Suche (Strg K), Links und „Alle Funktionen“ erreichbar.
+ * Einstellungen sind immer vollständig. Standard, solange betrieb.umfang
+ * nicht 'voll' ist.
+ */
+export const KOMPAKT_ROUTEN = [
+  'kunden', 'postfach',
+  'angebote', 'vorlagen',
+  'auftraege', 'kundendienst', 'vertraege', 'aufgaben',
+  'plantafel',
+  'artikel', 'bausteine', 'bestellungen',
+  'rechnungen', 'mahnlauf', 'eingang', 'bank', 'datev',
+  'team', 'mitarbeiter', 'wochenzettel', 'urlaubskalender',
+  'auswertung',
+];
+export const istKompakt = (betrieb) => (betrieb?.umfang || 'kompakt') !== 'voll';
+
+/**
  * Menü aus den bisherigen Gruppen in die 11er-Struktur bringen.
  * roh: [{ id, eintraege: [...] }] (falsche Einträge wie `false` werden übersprungen).
- * aus: ausgeblendete Modul-IDs. Gibt [{ id, icon, titel, eintraege }] ohne leere Bereiche zurück.
+ * aus: ausgeblendete Modul-IDs. kompakt: nur KOMPAKT_ROUTEN (Einstellungen immer ganz).
+ * Gibt [{ id, icon, titel, eintraege }] ohne leere Bereiche zurück.
  */
-export function ordneMenue(roh, { aus = [] } = {}) {
+export function ordneMenue(roh, { aus = [], kompakt = false } = {}) {
   const alle = [];
   const gesehen = new Set();
   for (const g of roh || []) {
@@ -105,6 +126,7 @@ export function ordneMenue(roh, { aus = [] } = {}) {
     }
   }
   const versteckt = new Set(MODULE.filter((m) => aus.includes(m.id)).flatMap((m) => modulRouten(m, alle)));
+  if (kompakt) alle.forEach((e) => { if (e.bereich !== 'einstellungen' && !KOMPAKT_ROUTEN.includes(e.route)) versteckt.add(e.route); });
   const erst = (b) => (e) => (e.route === BEREICH_ERSTE[b.id] ? 0 : 1);
   return BEREICHE_11.map((b) => ({ ...b, eintraege: alle.filter((e) => e.bereich === b.id && !versteckt.has(e.route)).sort((x, y) => erst(b)(x) - erst(b)(y)) }))
     .filter((b) => b.eintraege.length || b.id === 'einstellungen');
