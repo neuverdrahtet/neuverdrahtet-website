@@ -46,6 +46,20 @@ globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   protokoll.push(u);
   if (u.includes('securetoken@system.gserviceaccount.com')) return new Response(JSON.stringify({ keys: [jwk] }));
+  // Dauerhafte Google-Verbindung (google.js): Code-Tausch, Erneuern, Widerruf
+  if (u === 'https://oauth2.googleapis.com/token' && /grant_type=(authorization_code|refresh_token)/.test(String(init.body))) {
+    const f = new URLSearchParams(String(init.body));
+    if (f.get('client_secret') !== 'g-geheim' || f.get('client_id') !== 'g-client.apps.googleusercontent.com') return new Response(JSON.stringify({ error: 'invalid_client' }), { status: 401 });
+    if (f.get('grant_type') === 'authorization_code') {
+      if (f.get('redirect_uri') !== 'postmessage') return new Response(JSON.stringify({ error: 'redirect_uri_mismatch' }), { status: 400 });
+      if (f.get('code') === 'code-ohne-dauer-123') return new Response(JSON.stringify({ access_token: 'g-stunde-0', expires_in: 3599, scope: 'https://www.googleapis.com/auth/gmail.send' }));
+      if (f.get('code') !== 'code-gut-12345') return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+      return new Response(JSON.stringify({ access_token: 'g-stunde-1', expires_in: 3599, refresh_token: 'g-dauer-geheim', scope: 'https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive' }));
+    }
+    if (f.get('refresh_token') === 'g-dauer-geheim') return new Response(JSON.stringify({ access_token: 'g-stunde-2', expires_in: 3599 }));
+    return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+  }
+  if (u === 'https://oauth2.googleapis.com/revoke') { protokoll.push(`widerruf:${new URLSearchParams(String(init.body)).get('token')}`); return new Response('{}'); }
   if (u === 'https://oauth2.googleapis.com/token') return new Response(JSON.stringify({ access_token: 'sa-token', expires_in: 3600 }));
   // Atomare Zähler (KI-Grenzen, Runde 25e): documents:commit mit increment
   if (u.startsWith('https://firestore.googleapis.com/') && u.endsWith('/documents:commit')) {
@@ -392,6 +406,50 @@ await pruefe('B14: KI-Grenzen: Konto ohne Recht "ki" bzw. ohne zweiten Faktor ->
 await pruefe('B15: Jeder KI-Aufruf trägt den Sicherheitshinweis (externe Inhalte sind Daten)', async () => {
   assert(protokoll.some((u) => u.startsWith('modell:')), 'kein KI-Aufruf im Testlauf');
   assert(!protokoll.includes('ohne-sicherheitshinweis'), 'mindestens ein KI-Aufruf ohne Sicherheitshinweis');
+});
+
+await pruefe('B15: Dauerhafte Google-Verbindung - nur Admin/Büro, Dauer-Token verschlüsselt und nie an die App, Erneuern ohne Fenster, Trennen widerruft', async () => {
+  const ohneEinrichtung = await worker.fetch(anfrage('/berger-ki/api/google/status', { tok: await idToken('buero-1'), body: {} }), ENV);
+  assert(ohneEinrichtung.status === 501, `ohne Client-Secret erwartet 501, war ${ohneEinrichtung.status}`);
+  const ENVG = { ...ENV, BERGER_KI_GOOGLE_CLIENT_ID: 'g-client.apps.googleusercontent.com', BERGER_KI_GOOGLE_CLIENT_SECRET: 'g-geheim', BERGER_KI_GOOGLE_TOKEN_SCHLUESSEL: Buffer.alloc(32, 7).toString('base64') };
+  const KG = KONTEN['buero-1'];
+  KONTEN['buero-1'] = { uid: 'buero-1', rolle: 'buero', betrieb: 'gemeinsam', rechte: ['ki'] };
+  try {
+    const ohne = await worker.fetch(anfrage('/berger-ki/api/google/verbinden', { body: { code: 'code-gut-12345' } }), ENVG);
+    assert(ohne.status === 401, `ohne Login erwartet 401, war ${ohne.status}`);
+    const ma = await worker.fetch(anfrage('/berger-ki/api/google/verbinden', { tok: await idToken('mitarbeiter-1'), body: { code: 'code-gut-12345' } }), ENVG);
+    assert(ma.status === 403, `Mitarbeiter erwartet 403, war ${ma.status}`);
+    const falsch = await worker.fetch(anfrage('/berger-ki/api/google/verbinden', { tok: await idToken('buero-1'), body: { code: 'code-falsch-999' } }), ENVG);
+    assert(falsch.status === 400, `falscher Code erwartet 400, war ${falsch.status}`);
+    const ohneDauer = await worker.fetch(anfrage('/berger-ki/api/google/verbinden', { tok: await idToken('buero-1'), body: { code: 'code-ohne-dauer-123' } }), ENVG);
+    const od = await ohneDauer.json();
+    assert(ohneDauer.status === 409 && od.code === 'kein-refresh', `ohne Dauer-Freigabe erwartet 409/kein-refresh, war ${ohneDauer.status} ${JSON.stringify(od)}`);
+    let st = await (await worker.fetch(anfrage('/berger-ki/api/google/status', { tok: await idToken('buero-1'), body: {} }), ENVG)).json();
+    assert(st.verbunden === false && st.clientId === 'g-client.apps.googleusercontent.com', `vorher nicht verbunden, Client-ID bekannt: ${JSON.stringify(st)}`);
+    const ok = await worker.fetch(anfrage('/berger-ki/api/google/verbinden', { tok: await idToken('buero-1', { email: 'buero@test.invalid' }), body: { code: 'code-gut-12345' } }), ENVG);
+    const d = await ok.json();
+    assert(ok.status === 200 && d.token === 'g-stunde-1' && d.gueltigSek === 3599, `verbinden: ${ok.status} ${JSON.stringify(d)}`);
+    assert(!JSON.stringify(d).includes('g-dauer-geheim'), 'Dauer-Token geht nicht an die App');
+    assert(!d.scope.includes('drive') && d.scope.includes('calendar.events'), `nur erlaubte Bereiche: ${d.scope}`);
+    const pfad = 'bergerKiIntern/gemeinsam/google/buero-1';
+    assert(intern.has(pfad), 'Verbindung liegt in bergerKiIntern je Nutzer');
+    assert(!JSON.stringify(intern.get(pfad)).includes('g-dauer-geheim') && intern.get(pfad).verschluesselt?.booleanValue === true, 'Dauer-Token verschlüsselt gespeichert');
+    const t = await (await worker.fetch(anfrage('/berger-ki/api/google/token', { tok: await idToken('buero-1'), body: {} }), ENVG)).json();
+    assert(t.verbunden && t.token === 'g-stunde-2' && t.scope.includes('gmail.send'), `erneuern ohne Fenster: ${JSON.stringify(t)}`);
+    const tMa = await worker.fetch(anfrage('/berger-ki/api/google/token', { tok: await idToken('mitarbeiter-1'), body: {} }), ENVG);
+    assert(tMa.status === 403, `Mitarbeiter bekommt kein Token, war ${tMa.status}`);
+    const tAdmin = await (await worker.fetch(anfrage('/berger-ki/api/google/token', { tok: await idToken('admin-1'), body: {} }), ENVG)).json();
+    assert(tAdmin.verbunden === false, 'Verbindung gehört nur dem eigenen Konto');
+    st = await (await worker.fetch(anfrage('/berger-ki/api/google/status', { tok: await idToken('buero-1'), body: {} }), ENVG)).json();
+    assert(st.verbunden === true && st.verbundenAm, `Status verbunden: ${JSON.stringify(st)}`);
+    const tr = await worker.fetch(anfrage('/berger-ki/api/google/trennen', { tok: await idToken('buero-1'), body: {} }), ENVG);
+    assert(tr.status === 200 && !intern.has(pfad), 'Trennen löscht die Verbindung');
+    assert(protokoll.includes('widerruf:g-dauer-geheim'), 'Trennen widerruft bei Google');
+    // Bei Google widerrufen: invalid_grant -> Verbindung weg, App fragt neu
+    intern.set(pfad, { refresh: { stringValue: 'widerrufen' }, verschluesselt: { booleanValue: false } });
+    const weg = await (await worker.fetch(anfrage('/berger-ki/api/google/token', { tok: await idToken('buero-1'), body: {} }), ENVG)).json();
+    assert(weg.verbunden === false && weg.abgelaufen === true && !intern.has(pfad), `widerrufen -> abgelaufen: ${JSON.stringify(weg)}`);
+  } finally { KONTEN['buero-1'] = KG; if (KG === undefined) delete KONTEN['buero-1']; }
 });
 
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

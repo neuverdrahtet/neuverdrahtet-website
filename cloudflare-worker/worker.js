@@ -7029,6 +7029,11 @@ function bergerKiEnv(env, serviceAccount) {
     TERMIN_SAMMLUNG: 'bergerKiTermine',
     // Online bezahlen: Stripe-Schlüssel des Betriebs liegt in PUSH_SAMMLUNG (gesperrt)
     RECHNUNG_SAMMLUNG: 'bergerKiRechnungen',
+    // Dauerhafte Google-Verbindung (berger-ki/google.js): Client-ID als Variable,
+    // Client-Secret und Verschlüsselungsschlüssel als Secret (wrangler secret put)
+    GOOGLE_CLIENT_ID: env.BERGER_KI_GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: env.BERGER_KI_GOOGLE_CLIENT_SECRET,
+    GOOGLE_TOKEN_SCHLUESSEL: env.BERGER_KI_GOOGLE_TOKEN_SCHLUESSEL,
     PORTAL_SAMMLUNG: 'bergerKiPortale',
     // KI-Grenzen (Runde 25e, berger-ki/grenzen.js): optional als Variablen im Dashboard
     KI_ANFRAGEN_PRO_STUNDE: env.KI_ANFRAGEN_PRO_STUNDE,

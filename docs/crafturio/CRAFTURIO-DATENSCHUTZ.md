@@ -44,6 +44,18 @@ fachlich geprüft werden. Grundlage für das Verarbeitungsverzeichnis:
 - KI-Antworten werden als Daten behandelt, nie als Anweisung; Schätzungen
   sind gekennzeichnet.
 
+## Google-Verbindung (Gmail, Kalender)
+
+- Ohne Server-Einrichtung wie bisher: Google gibt der App je Klick eine
+  Freigabe für eine Stunde, sie liegt nur im Browser.
+- Dauerhaft verbunden: Die Dauer-Freigabe (refresh token) liegt beim Server
+  in `bergerKiIntern/<betrieb>/google/<uid>`, AES-GCM-verschlüsselt mit
+  `BERGER_KI_GOOGLE_TOKEN_SCHLUESSEL`, für keine App lesbar (Regeltest R89).
+  Je Büro-Konto eine eigene Verbindung; Mitarbeiter-Konten bekommen keine.
+- Angefragte Bereiche: nur `gmail.send`, `gmail.modify`, `calendar.events`.
+- Trennen in der App widerruft die Freigabe bei Google und löscht sie beim
+  Server. Abmelden löscht die Stunden-Freigabe vom Gerät.
+
 ## Sicherungen
 
 - Verschlüsselte Betriebssicherung (AES-GCM 256), siehe `CRAFTURIO-BACKUP.md`.

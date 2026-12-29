@@ -91,6 +91,13 @@ export const ki = {
     entfernen: () => anfrage('/api/zahlung/entfernen', { method: 'POST', body: {} }),
     pruefen: (token, art = '') => anfrage('/api/zahlung/pruefen', { method: 'POST', body: art ? { token, art } : { token } }),
   },
+  /** Dauerhafte Google-Verbindung (Dauer-Freigabe bleibt beim Server, siehe worker/google.js) */
+  google: {
+    status: () => anfrage('/api/google/status', { method: 'POST', body: {} }),
+    verbinden: (code) => anfrage('/api/google/verbinden', { method: 'POST', body: { code } }),
+    token: () => anfrage('/api/google/token', { method: 'POST', body: {} }),
+    trennen: () => anfrage('/api/google/trennen', { method: 'POST', body: {} }),
+  },
   /** Pro-Abo: Stripe-Checkout bzw. Kundenportal öffnen (nur wenn der Server es anbietet). */
   aboCheckout: () => anfrage('/api/abo/checkout', { method: 'POST', body: { zurueck: location.origin + location.pathname } }),
   aboPortal: () => anfrage('/api/abo/portal', { method: 'POST', body: { zurueck: location.origin + location.pathname } }),

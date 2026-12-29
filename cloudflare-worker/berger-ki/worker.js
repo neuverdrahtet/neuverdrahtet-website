@@ -51,6 +51,7 @@ import {
 
 export { auftragstext, normalisierePositionen };
 import { pushDienst, firestoreRest } from './push.js';
+import { googleDienst } from './google.js';
 import { zahlungDienst, stripeFormular } from './zahlung.js';
 
 export { stripeFormular };
@@ -837,6 +838,26 @@ export async function handle(request, env, { fetchFn = fetch, pruefeZugang = nul
       const status = err.status || 500;
       if (status >= 500) console.error(err);
       return json(status, { error: status >= 500 ? 'Benachrichtigung fehlgeschlagen.' : err.message }, headers);
+    }
+  }
+
+  // Dauerhafte Google-Verbindung (Gmail, Kalender) für Büro-Konten, siehe google.js
+  if (pfad.startsWith('/api/google/')) {
+    try {
+      const dienst = googleDienst(env, { fetchFn, kontoFuer: pushKonto });
+      if (!dienst) return json(501, { error: 'Dauerhafte Google-Verbindung ist nicht eingerichtet.', code: 'nicht-eingerichtet' }, headers);
+      if (request.method !== 'POST') return json(404, { error: 'Nicht gefunden.' }, headers);
+      const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+      const nutzer = await pruefeIdToken(token, env.FIREBASE_PROJECT_ID, { fetchFn });
+      if (pfad === '/api/google/verbinden') return json(200, await dienst.verbinden(nutzer, await leseJson(request, 2048)), headers);
+      if (pfad === '/api/google/token') return json(200, await dienst.token(nutzer), headers);
+      if (pfad === '/api/google/status') return json(200, await dienst.status(nutzer), headers);
+      if (pfad === '/api/google/trennen') return json(200, await dienst.trennen(nutzer), headers);
+      return json(404, { error: 'Nicht gefunden.' }, headers);
+    } catch (err) {
+      const status = err.status || 500;
+      if (status >= 500 && status !== 502) console.error(err);
+      return json(status, { error: status >= 500 && status !== 502 ? 'Google-Verbindung fehlgeschlagen.' : err.message, ...(err.code ? { code: err.code } : {}) }, headers);
     }
   }
 

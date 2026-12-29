@@ -114,6 +114,15 @@ Darum steht der Betrieb als **Custom Claim `betrieb`** im Anmelde-Token:
   einer Stunde weiter. Beim Verschieben muss die Plattformverwaltung den
   Claim sofort neu setzen (Runde 35).
 
+## Google-Verbindung und Service Worker (nach Runde 37)
+
+- `berger-ki/google.js`: Code-Tausch nur mit Client-Secret am Server
+  (`redirect_uri=postmessage`), Dauer-Token nie an die App, Rückgabe nur der
+  erlaubten Bereiche, Rolle admin/büro, Ablage je Nutzer und Betrieb.
+  Widerruf bei Google (`invalid_grant`) löscht die Verbindung.
+- Service Worker liefert nur Dateien derselben Herkunft aus dem Speicher;
+  fremde Adressen (Firebase, Google, Worker) gehen unverändert ins Netz.
+
 ## Bekannte Grenzen (offen)
 
 - **Storage außerhalb von Crafturio** (`ausgaben/`, `fotos/`, `dokumente/` …,

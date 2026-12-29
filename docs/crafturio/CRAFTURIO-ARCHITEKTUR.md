@@ -54,6 +54,37 @@ der Gewinn größer. Erster Messversuch war durch den Puffer der Browser-
 Zeitmessung (250 Einträge) gedeckelt – die Zahlen oben sind mit vergrößertem
 Puffer erhoben.
 
+## Service Worker: Speicher zuerst (nach Runde 37)
+
+Vorher holte der Service Worker bei jedem Start alle App-Dateien aus dem Netz
+(„Netz zuerst“) und nutzte den Speicher nur offline. Jetzt liefert er die
+vorab gespeicherten Dateien des aktuellen Stands sofort vom Gerät.
+
+| Messung (Demo, Service Worker aktiv, 100 ms Verzögerung je Anfrage, Median aus 5) | vorher | nachher |
+|---|---|---|
+| Startseite steht nach (zweiter Start) | 4.739 ms | 297 ms |
+
+Gemessen mit einem lokalen Server, der jede Anfrage um 100 ms verzögert
+(HTTP/1.1, Revalidierung per ETag wie GitHub Pages nach Ablauf des Caches).
+Über HTTP/2 im echten Netz ist der Vorher-Wert kleiner, der Nachher-Wert
+hängt nicht mehr vom Netz ab. Firestore-Daten kommen weiter aus dem Netz
+bzw. dem Offline-Speicher von Firestore.
+
+Regeln für neue Versionen:
+
+- `sw.js` trägt `CACHE` (kk-vN) und `INHALT` (Prüfsumme aller vorab
+  gespeicherten Dateien). `node tools/sw-stand.mjs` setzt beides,
+  `tests/sw-stand.test.mjs` schlägt fehl, wenn eine Datei geändert wurde,
+  ohne den Stand zu setzen.
+- **Website-Kopie**: `berger-ki/index.html` und `js/config.js` werden nicht
+  aus kk übernommen. Wer nur diese Dateien ändert, muss `CACHE` in
+  `berger-ki/sw.js` von Hand erhöhen, sonst bekommen Nutzer die Änderung
+  nicht.
+- Ist ein neuer Stand aktiv, lädt die Seite neu (`js/neueversion.js`):
+  sofort in den ersten 8 Sekunden oder wenn die App im Hintergrund liegt,
+  sonst nach Klick auf „Neu laden“. Geprüft im Browser: neuer Stand kommt
+  an, genau ein Neuladen, keine Fehler.
+
 ## Bereits vorhanden (nicht neu gebaut)
 
 - Bildkomprimierung beim Hochladen (`bildAlsDataUrl`/`bildAlsBlob`, Größenlimit)

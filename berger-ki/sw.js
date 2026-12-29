@@ -1,12 +1,17 @@
-// Service Worker: Netz zuerst, bei Offline der zuletzt geladene Stand.
-// Beim Installieren werden alle Dateien der App vorab gespeichert, damit sie
-// auch ohne Netz startet (Offline-Modus auf der Baustelle), selbst wenn ein
-// Bereich vorher nie geöffnet wurde. Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v134';
+// Service Worker: Speicher zuerst. Beim Installieren werden alle Dateien der
+// App vorab gespeichert (Offline-Modus auf der Baustelle). Danach kommen sie
+// beim Start direkt vom Gerät statt aus dem Netz – das macht den Start schnell.
+// Neue Version: Jede Änderung an den App-Dateien ändert INHALT (und CACHE),
+// damit ändert sich sw.js, der Browser installiert den neuen Stand komplett
+// und die App lädt einmal neu (js/plattform.js). Stand prüft
+// tests/sw-stand.test.mjs, setzen mit: node tools/sw-stand.mjs
+// Die Liste prüft tests/offline.test.mjs.
+const CACHE = 'kk-v138';
+const INHALT = '3828156486aa1fd9';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg', './fonts/Manrope.woff2', './fonts/OFL.txt', './img/crafturio-hell.svg', './img/crafturio-dunkel.svg',
-  './js/anbindung.js', './js/anfragen.js', './js/app.js', './js/auth.js', './js/bank.js', './js/chat.js', './js/chat-ansicht.js', './js/bauzeitenplan.js', './js/baustelle.js', './js/fahrtenbuch.js', './js/sprache.js', './js/sprachen.js', './js/urlaub.js',
+  './js/anbindung.js', './js/anfragen.js', './js/app.js', './js/neueversion.js', './js/googledauer.js', './js/auth.js', './js/bank.js', './js/chat.js', './js/chat-ansicht.js', './js/bauzeitenplan.js', './js/baustelle.js', './js/fahrtenbuch.js', './js/sprache.js', './js/sprachen.js', './js/urlaub.js',
   './js/aufmass-sprache.js', './js/preisliste.js', './js/zweifaktor.js',
   './js/tour.js',
   './js/geo.js', './js/regie.js', './js/regie-ansicht.js', './js/varianten-ansicht.js', './js/nachfassen.js', './js/mahnlauf.js', './js/angebotsversionen.js', './js/mengenabgleich.js', './js/vorlagen.js', './js/elektro.js', './js/konditionen.js', './js/sammelrechnung.js', './js/verteiler.js', './js/anfahrt.js', './js/pv.js', './js/textbausteine.js', './js/materialauszug.js', './js/leitungsbedarf.js', './js/verteilerplaner.js', './js/schalterprogramm.js', './js/leistungsbilanz.js', './js/raumbuch.js', './js/raumplanung.js', './js/beleuchtung.js', './js/datennetz.js', './js/waermepumpe.js', './js/klima.js', './js/wirtschaftlichkeit.js', './js/erdung.js', './js/ueberspannung.js', './js/notstrom.js', './js/altbau.js', './js/knx.js', './js/zahlungsplan.js', './js/kassenbuch.js', './js/liquiditaet.js', './js/briefpapier.js', './js/kapazitaet.js', './js/subunternehmer.js', './js/serienmail.js', './js/plaene.js', './js/planbild.js', './js/anlagen.js', './js/bestellungen.js', './js/kundendienst.js', './js/aufgaben.js', './js/rechnungsliste.js', './js/kontaktverlauf.js', './js/ortung.js', './js/dokumente.js', './js/gewaehrleistung.js', './js/scan.js', './js/netzanmeldung.js', './js/arbeitsschutz.js',
@@ -67,18 +72,29 @@ const ausSpeicher = async (req) => {
   return (await caches.match('./index.html')) || (await caches.match('./')) || Response.error();
 };
 
+const ausNetz = (req) => fetch(req).then((res) => {
+  if (res.ok && res.type === 'basic') { const kopie = res.clone(); caches.open(CACHE).then((c) => c.put(req, kopie)); }
+  return res;
+});
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        if (res.ok) { const kopie = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, kopie)); }
-        return res;
-      })
-      .catch(() => ausSpeicher(e.request)),
-  );
+  // Gespeicherte Dateien dieses Stands sofort vom Gerät; alles andere (und
+  // was noch fehlt) aus dem Netz, offline der zuletzt geladene Stand.
+  e.respondWith((async () => {
+    const treffer = await caches.open(CACHE).then((c) => c.match(e.request, { ignoreSearch: e.request.mode === 'navigate' })).catch(() => null);
+    if (treffer) return treffer;
+    if (e.request.mode === 'navigate') {
+      const app = await caches.open(CACHE).then((c) => c.match('./index.html')).catch(() => null);
+      // Seiten im Bereich ohne eigene Datei (z. B. ./?x, #/…) → App
+      if (app && /\/(index\.html)?$/.test(url.pathname)) return app;
+    }
+    try { return await ausNetz(e.request); } catch { return ausSpeicher(e.request); }
+  })());
 });
+
+self.addEventListener('message', (e) => { if (e.data?.typ === 'kk-version') e.source?.postMessage({ typ: 'kk-version', cache: CACHE, inhalt: INHALT }); });
 
 // Push-Benachrichtigungen (siehe js/push.js und worker/push.js)
 self.addEventListener('push', (e) => {

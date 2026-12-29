@@ -1,5 +1,24 @@
 # Crafturio – Änderungen
 
+## Schneller Start und dauerhafte Google-Verbindung
+
+- **Start vom Gerät statt aus dem Netz**: Der Service Worker liefert die
+  rund 250 App-Dateien jetzt direkt aus dem Gerätespeicher (vorher bei jedem
+  Start aus dem Netz). Messung mit 100 ms Verzögerung je Anfrage (wie
+  Mobilfunk), Median aus 5 Starts: **4.739 ms → 297 ms**.
+- **Neue Versionen**: Jede Änderung an den App-Dateien ändert den Stand in
+  `sw.js` (`node tools/sw-stand.mjs`, geprüft von `tests/sw-stand.test.mjs`).
+  Der Browser lädt den neuen Stand im Hintergrund; die App lädt einmal neu –
+  sofort kurz nach dem Start oder im Hintergrund, sonst Hinweis „Neue
+  Version bereit · Neu laden“ (nichts Eingetipptes geht verloren).
+- **Google dauerhaft verbinden** (Einstellungen → E-Mail): einmal
+  bestätigen, danach verbinden sich Gmail und Kalender beim Start selbst und
+  bleiben verbunden (Erneuerung vor Ablauf, beim Zurückkehren in die App und
+  vor jedem Senden). Funktioniert auch auf weiteren Geräten mit demselben
+  Konto. Nur für Inhaber und Büro. Ohne Einrichtung am Server bleibt alles
+  wie bisher (Google fragt stündlich).
+- Service Worker `kk-v138`.
+
 ## Kompakt-Ansicht
 
 - **Standard: nur das Wichtigste im Menü** – 22 Einträge statt über 140:
