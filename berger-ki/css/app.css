@@ -1800,6 +1800,7 @@ html.dunkel .kachel b.gruen, html.dunkel .betrag.gruen { color: #7fd19c; }
 .uk-krank { background: #ffd6d2; }
 .uk-schule { background: #e6dcff; }
 .uk-sonder, .uk-unbezahlt { background: #fff1c2; }
+.uk-abwesend { background: #e4e7ec; }
 .uk-betrieb { background: #d4f0dc; }
 .uk-antrag { background: repeating-linear-gradient(45deg, #fff, #fff 4px, #cfe8ff 4px, #cfe8ff 8px); }
 .uk-legende { display: inline-block; min-width: 18px; min-height: 14px; line-height: 14px; vertical-align: middle; padding: 0 4px; border-radius: 4px; text-align: center; font-size: 11px; }
@@ -1827,6 +1828,7 @@ html.dunkel .uk-urlaub { background: #1f3550; }
 html.dunkel .uk-krank { background: #4a2622; }
 html.dunkel .uk-schule { background: #33295a; }
 html.dunkel .uk-sonder, html.dunkel .uk-unbezahlt { background: #40381d; }
+html.dunkel .uk-abwesend { background: #2f3540; }
 html.dunkel .uk-betrieb { background: #1f3a2a; }
 html.dunkel .uk-antrag { background: repeating-linear-gradient(45deg, #222, #222 4px, #1f3550 4px, #1f3550 8px); }
 .uk-aus { background: #e2e2e2; }

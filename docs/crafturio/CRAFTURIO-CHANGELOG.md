@@ -1,5 +1,24 @@
 # Crafturio – Änderungen
 
+## Runde 25c (Nachtrag) – Gesundheitsdaten getrennt
+
+- **Krank-Zeiten nur in der Personalakte**: Abwesenheiten der Art „krank“
+  stehen vollständig in `personal/{id}` (Feld `krankzeiten`). Im
+  Mitarbeiter-Dokument bleibt ein neutraler Eintrag „Abwesend“ für Plantafel,
+  Umplanung und Arbeitszeitkonto. Die Regeln verbieten `krankzeiten` im
+  Mitarbeiter-Dokument.
+- **Krankmeldungen in eigener Sammlung**: `krankmeldungen/{id}` statt
+  `urlaubsantraege`. Mitarbeiter melden sich selbst und sehen ihre eigenen
+  Meldungen; Büro-Konten nur mit dem Recht „Personalakte“ (R126, 20 Prüfungen).
+- **Umzug der Altdaten** durch ein berechtigtes Konto beim Öffnen; erst neu
+  schreiben, dann alt entfernen.
+- **Neue Abwesenheitsart „Abwesend“** (Grund in der Personalakte), auch im
+  Urlaubskalender (Kürzel A).
+- **Bewertet, nicht umgesetzt**: serverseitige Sperre für Einkaufspreise
+  (#10) und Export (#11) – Begründung in `CRAFTURIO-ROLLEN.md`.
+- Nur wirksam mit `personalGetrennt` (Website); Demo und Basis-App unverändert.
+- Service Worker `kk-v133`.
+
 ## Runde 37 – Qualitätssicherung
 
 - **Testbestand verifiziert**: 914 Unit-Tests, 220 Regeltests (App), 95

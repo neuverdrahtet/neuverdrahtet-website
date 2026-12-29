@@ -15,7 +15,8 @@ Stand: Runde 25c. Quelle im Code: `app/js/rollen.js` (Profile, Rechte),
 
 | Recht | Inhalt | Vom Server erzwungen |
 |---|---|---|
-| Personalakte | Steuer-ID, Steuerklasse, Krankenkasse, SV-Nr., IBAN, Lohn, Lohnart, Geburtsdatum, Adresse, Notfallkontakt, Notizen, Schwerbehinderung, Mutterschutz, Eltern-/Pflegezeiten, Gespräche, Zeugnisse, Entgeltfortzahlung | **ja** (`personal/{id}`) |
+| Personalakte | Steuer-ID, Steuerklasse, Krankenkasse, SV-Nr., IBAN, Lohn, Lohnart, Geburtsdatum, Adresse, Notfallkontakt, Notizen, Schwerbehinderung, Mutterschutz, Eltern-/Pflegezeiten, Gespräche, Zeugnisse, Entgeltfortzahlung, Krank-Zeiten | **ja** (`personal/{id}`) |
+| Personalakte (Krankmeldungen) | Krankmeldungen aus der Mitarbeiter-App | **ja** (`krankmeldungen/{id}`, Runde 25c) |
 | Rechnungen und Zahlungen | Rechnungen, Mahnungen, Kasse, Bank | nein – Menü und Seiten |
 | Angebote und Kalkulation | Stundensatz, Bausteine, Vorlagen, Preisblatt | nein |
 | Einkaufspreise | Bestellungen, Großhandel, Lieferanten, Bonus | nein |
@@ -29,9 +30,20 @@ Stand: Runde 25c. Quelle im Code: `app/js/rollen.js` (Profile, Rechte),
 | KI-Funktionen | KI-Kalkulation, Belege lesen | nein |
 
 „Nein“ heißt: Ein Konto ohne das Recht sieht Menüpunkt und Seite nicht.
-Technisch kann ein Büro-Konto die Daten aber weiter lesen. Echte Sperren
-für Einkaufspreise und Export brauchen getrennte Dokumente bzw. einen
-serverseitigen Export (offen, siehe `CRAFTURIO-OFFENE-PUNKTE.md`).
+Technisch kann ein Büro-Konto die Daten aber weiter lesen.
+
+**Einkaufspreise (bewertet, nicht umgesetzt):** EK steht in Artikeln,
+Preislisten, Bausteinen und in jeder Angebots- und Rechnungsposition (für
+Deckungsbeitrag und Nachkalkulation). Eine echte Sperre hieße, alle diese
+Dokumente zu teilen, auch festgeschriebene Rechnungen – das widerspricht
+„keine bestehenden Rechnungen verändern“ und wäre ein Umbau der Kalkulation.
+Deshalb bleibt es bei der Sperre in der App.
+
+**Export (bewertet, nicht umgesetzt):** Ein Export über den Server schützt
+nichts, solange dasselbe Konto die Daten lesen darf – es könnte sie auch
+selbst zusammenstellen. Ein Export-Recht auf dem Server ergibt erst Sinn,
+wenn die zugrunde liegenden Daten getrennt sind. Protokolliert wird jeder
+Export im Zugriffsprotokoll (Art „export“).
 
 ## Die 15 Rollenprofile
 
@@ -75,4 +87,28 @@ liest. Ab 25c:
    solche Akte erst nach dem Umzug (klare Meldung in der App).
 
 Abwesenheiten bleiben im Mitarbeiter-Dokument, denn die Plantafel braucht
-sie. Darin kann die Art „krank“ stehen – offen, siehe Offene Punkte.
+sie. Seit dem Nachtrag zu 25c gilt für die Art „krank“ (Gesundheitsdatum):
+
+- Der vollständige Eintrag (Art, Zeitraum, Notiz) steht nur in der
+  Personalakte (Feld `krankzeiten`).
+- Im Mitarbeiter-Dokument steht ein neutraler Eintrag „Abwesend“ mit
+  gleicher ID und gleichem Zeitraum, ohne Grund und ohne Notiz. Plantafel,
+  Umplanung, Urlaubskalender und Arbeitszeitkonto rechnen damit wie vorher.
+- Ein Konto mit dem Recht „Personalakte“ sieht beim Öffnen wieder „Krank“
+  (die App fügt beides zusammen). Ein Konto ohne das Recht sieht „Abwesend“
+  und kann selbst nur „Abwesend“ eintragen.
+- Löscht jemand den neutralen Eintrag, ist auch die Krank-Zeit weg; beim
+  nächsten Speichern durch ein berechtigtes Konto verschwindet sie auch aus
+  der Personalakte.
+- Krankmeldungen aus der Mitarbeiter-App liegen in `krankmeldungen/{id}`
+  statt in `urlaubsantraege`. Der Mitarbeiter legt die Meldung an und sieht
+  seine eigenen; das Büro nur mit dem Recht „Personalakte“.
+- Altdaten: Ein berechtigtes Konto zieht beim Öffnen der Mitarbeiter bzw.
+  der Anträge um (erst neu schreiben, dann alt entfernen; schlägt ein
+  Schritt fehl, bleibt der alte Stand). Bis dahin sehen Büro-Konten alte
+  Einträge noch.
+
+Grenzen: Zeiteinträge mit der Tätigkeit „Krank“ (Freitext in der
+Zeiterfassung) und Lohn-/Stundenexporte mit Krank-Stunden sind nicht
+getrennt; die Lohnauswertung braucht ohnehin das Recht „Personalakte“ in der
+App, der Server erzwingt das für Zeiteinträge aber nicht.

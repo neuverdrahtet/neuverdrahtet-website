@@ -9,6 +9,7 @@ import {
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from '../vendor/firebase/firebase-storage.js';
 import { app } from './auth.js';
 import { personalTeilen, personalZusammen } from './rollen.js';
+import { antragSpeicher } from './krankgetrennt.js';
 import { geraetKurz, PROTOKOLL_ARTEN } from './sitzung.js';
 import { festschreibungen, SAMMLUNG as FEST } from './festschreibung.js';
 import { belegEreignisse, eingangEreignisse, SAMMLUNG as JOURNAL } from './journal.js';
@@ -200,7 +201,7 @@ async function firestoreStore(uid) {
       for (const d of akte.docs) await dateien.loeschen(d.data().pfad);
       const chat = await getDocs(collection(betriebRef, 'chat'));
       for (const d of chat.docs) await dateien.loeschen(d.data().foto?.pfad);
-      for (const samm of [...SAMMLUNGEN, ...TEAM_SAMMLUNGEN, ...(CONFIG.personalGetrennt ? ['personal'] : [])]) {
+      for (const samm of [...SAMMLUNGEN, ...TEAM_SAMMLUNGEN, ...(CONFIG.personalGetrennt ? ['personal', 'krankmeldungen'] : [])]) {
         if (UNVERAENDERBAR.includes(samm)) continue; // Aufbewahrungspflicht
         const s = await getDocs(collection(betriebRef, samm));
         for (let i = 0; i < s.docs.length; i += 400) {
@@ -301,12 +302,19 @@ export async function uebernimmPersoenlicheDaten(zusammenfuehren) {
 // ---------------------------------------------------------------------------
 const personalAn = () => !!CONFIG.personalGetrennt && !DEMO_MODUS;
 const keinRecht = (e) => e?.code === 'permission-denied' || /permission|insufficient/i.test(String(e?.message || ''));
+// Darf dieses Konto die Personalakte lesen? (zuletzt gesehen; null = unbekannt)
+let personalLesbar = null;
 async function personalListe() {
-  try { return await impl.list('personal'); } catch (e) { if (keinRecht(e)) return null; throw e; }
+  try { const l = await impl.list('personal'); personalLesbar = true; return l; } catch (e) { if (keinRecht(e)) { personalLesbar = false; return null; } throw e; }
 }
 async function personalUmziehen(m, p) {
   const { oeffentlich, personal } = personalTeilen(m);
   const zusammen = { ...personal, ...(p || {}), id: m.id, aktualisiertAm: new Date().toISOString() };
+  // Krank-Zeiten aus beiden Quellen behalten (gleiche ID: der Eintrag aus dem Mitarbeiter-Dokument)
+  if (personal.krankzeiten?.length) {
+    const neuIds = new Set(personal.krankzeiten.map((a) => a.id));
+    zusammen.krankzeiten = [...(p?.krankzeiten || []).filter((a) => !neuIds.has(a.id)), ...personal.krankzeiten];
+  }
   await impl.put('personal', zusammen);
   await impl.put('mitarbeiter', oeffentlich);
   return zusammen;
@@ -330,16 +338,18 @@ const mitarbeiterStore = {
     const m = await impl.get('mitarbeiter', id);
     if (!m || !personalAn()) return m;
     let pers = null;
-    try { pers = await impl.get('personal', id); } catch (e) { if (keinRecht(e)) return m; throw e; }
+    try { pers = await impl.get('personal', id); personalLesbar = true; } catch (e) { if (keinRecht(e)) { personalLesbar = false; return m; } throw e; }
     if (personalTeilen(m).hatPersonal) pers = await personalUmziehen(m, pers).catch(() => pers);
     return personalZusammen(m, pers);
   },
   async put(obj) {
     if (!personalAn()) return impl.put('mitarbeiter', obj);
-    const { oeffentlich, personal, hatPersonal } = personalTeilen(obj);
-    if (hatPersonal) {
+    // Wer die Personalakte lesen darf, schreibt die Krank-Zeiten immer mit (auch leer),
+    // damit gelöschte Einträge auch dort verschwinden.
+    const { oeffentlich, personal, hatPersonal, mitKrank } = personalTeilen(obj, { krankLeer: personalLesbar === true });
+    if (hatPersonal || (mitKrank && personalLesbar === true)) {
       try { await impl.put('personal', { ...personal, aktualisiertAm: new Date().toISOString() }); } catch (e) {
-        if (keinRecht(e)) throw new Error('Keine Berechtigung für die Personalakte. Enthält die Akte noch alte Personaldaten, muss ein Konto mit dem Recht „Personalakte“ (z. B. ein Admin) die Mitarbeiter einmal öffnen – dann werden sie geschützt abgelegt und das Speichern klappt.');
+        if (keinRecht(e)) throw new Error('Keine Berechtigung für die Personalakte. „Krank“ dürfen nur Konten mit diesem Recht eintragen – sonst bitte „Abwesend“ wählen. Enthält die Akte noch alte Personaldaten, muss ein Konto mit dem Recht „Personalakte“ (z. B. ein Admin) die Mitarbeiter einmal öffnen – dann werden sie geschützt abgelegt und das Speichern klappt.');
         throw e;
       }
     }
@@ -352,13 +362,26 @@ const mitarbeiterStore = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Krankmeldungen getrennt (Runde 25c, mit CONFIG.personalGetrennt): Meldungen
+// aus der Mitarbeiter-App liegen in <bestand>/krankmeldungen, das Büro-Konten
+// nur mit dem Recht "personal" lesen (Gesundheitsdaten). Für die App bleibt es
+// die Sammlung "urlaubsantraege": lesen fügt beide zusammen, speichern sortiert.
+// Alte Krankmeldungen in urlaubsantraege zieht ein berechtigtes Konto beim
+// Lesen um (neu anlegen, dann alt löschen). Logik: krankgetrennt.js.
+// ---------------------------------------------------------------------------
+const aktuell = { list: (...a) => impl.list(...a), abfrage: (...a) => impl.abfrage(...a), put: (...a) => impl.put(...a), remove: (...a) => impl.remove(...a) };
+const antragStore = antragSpeicher(aktuell, { keinRecht, personalLesbar: () => personalLesbar });
+const antraegeGetrennt = (s) => s === 'urlaubsantraege' && personalAn();
+
 export const store = {
   getBetrieb: () => impl.getBetrieb(),
   setBetrieb: (d) => impl.setBetrieb(d),
-  list: (s) => (s === 'mitarbeiter' ? mitarbeiterStore.list() : impl.list(s)),
+  list: (s) => (s === 'mitarbeiter' ? mitarbeiterStore.list() : antraegeGetrennt(s) ? antragStore.list() : impl.list(s)),
   get: (s, id) => (s === 'mitarbeiter' ? mitarbeiterStore.get(id) : impl.get(s, id)),
   put: async (s, o) => {
     if (s === 'mitarbeiter') return mitarbeiterStore.put(o);
+    if (antraegeGetrennt(s)) return antragStore.put(o);
     if (s !== 'projekte' && s !== 'belege') return impl.put(s, o);
     // Belegjournal (Runde 26b): Ereignisse aus Vorher/Nachher ableiten
     const vorher = await impl.get(s, o.id).catch(() => null);
@@ -369,8 +392,8 @@ export const store = {
     }
     return r;
   },
-  remove: (s, id) => (s === 'mitarbeiter' ? mitarbeiterStore.remove(id) : impl.remove(s, id)),
-  abfrage: (s, feld, op, wert) => impl.abfrage(s, feld, op, wert),
+  remove: (s, id) => (s === 'mitarbeiter' ? mitarbeiterStore.remove(id) : antraegeGetrennt(s) ? antragStore.remove(id) : impl.remove(s, id)),
+  abfrage: (s, feld, op, wert) => (antraegeGetrennt(s) ? antragStore.abfrage(feld, op, wert) : impl.abfrage(s, feld, op, wert)),
   /** Live-Änderungen; liefert eine Funktion zum Beenden. */
   beobachte: (s, fn) => (impl.beobachte ? impl.beobachte(s, fn) : () => {}),
   /**

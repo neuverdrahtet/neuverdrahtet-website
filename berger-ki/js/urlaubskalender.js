@@ -12,6 +12,7 @@ export const KAL_ARTEN = {
   sonder: { kurz: 'S', name: 'Sonderurlaub' },
   schule: { kurz: 'B', name: 'Berufsschule' },
   unbezahlt: { kurz: 'F', name: 'Unbezahlt frei' },
+  abwesend: { kurz: 'A', name: 'Abwesend (Grund in der Personalakte)' },
   betrieb: { kurz: 'BU', name: 'Betriebsurlaub' },
 };
 export const MB_QUALIS = ['efk', 'ersthelfer', 'eup', 'schalt', 'aus', 'buehne', 'fuehrerschein'];

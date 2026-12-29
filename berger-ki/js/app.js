@@ -1971,7 +1971,7 @@ async function renderProjekte(modus = startModus) {
         ${d.abwesend ? `<span class="ws-abw" title="abwesend">🌴 ${d.abwesend}</span>` : ''}
       </a>`).join('')}</div>
     </section>`;
-    const ABW_ICON = { urlaub: '🌴', krank: '🤒', schule: '🎓', sonder: '📅', unbezahlt: '⏸' };
+    const ABW_ICON = { urlaub: '🌴', krank: '🤒', schule: '🎓', sonder: '📅', unbezahlt: '⏸', abwesend: '•' };
     const person = (m, zusatz = '', klasse = '') => `<span class="th-person ${klasse}"><span class="ma-punkt" style="background:${esc(m.farbe || '#94a3b8')}"></span>${esc(String(m.name || 'Mitarbeiter').split(' ')[0])}${zusatz ? ` <small>${esc(zusatz)}</small>` : ''}</span>`;
     const teamHtml = buero && teamAktiv.length ? `<div class="team-heute">
       ${teamH.arbeitstag || teamH.eingeplant.length ? `
