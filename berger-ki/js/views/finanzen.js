@@ -1,14 +1,14 @@
 // Seiten des Bereichs „finanzen“ – aus app.js ausgelagert (Runde 36), wird beim ersten Aufruf nachgeladen.
 import { AFA_HINWEIS, AFA_KATEGORIEN, AFA_METHODEN, GWG_GRENZE, afaAusEingabe, afaCsv, afaKategorieVon, afaPdf, afaVon, anlagenverzeichnis } from '../afa.js';
 import { AMPEL as AMPEL_GRENZE, deckungsbeitragAuswertung, deckungsbeitragCsv } from '../deckungsbeitrag.js';
-import { BELEG_ARTEN, belegUebersicht, belegeCsv, mitBelegEinkaeufen, sortiereBelege } from '../eingang.js';
+import { BELEG_ARTEN, belegUebersicht, belegeCsv, mitBelegEinkaeufen, projektVorschlag, sortiereBelege } from '../eingang.js';
 import { BV_ARTEN, BV_HINWEIS, BV_ICON, BV_INTERVALL_NAME, BV_NAME, aktuellesEnde, bvAusEingabe, bvFesteKosten, bvFristen, bvTitel, bvUebersicht, kuendigungText, plusMonate as plusMonateBv } from '../betriebsvertraege.js';
 import { BWA_HINWEIS, KOSTENARTEN, bwa, bwaCsv, bwaVergleich, fixkosten } from '../bwa.js';
 import { FIX_INTERVALLE, LIQ_WOCHEN, festePosition, liquiditaetsFazit, liquiditaetsPosten, liquiditaetsWochen, zahlungsVerzug } from '../liquiditaet.js';
 import { FREIGABE_AKTIONEN, PRUEF_ARTEN, bueroPruefung, protokollAbgelaufen, protokollAuswertung } from '../kiassistent.js';
 import { GEMEINKOSTEN, LOHNGRUPPEN, STANDARD as VS_STANDARD, ZEITRAEUME, imZeitraum, jahresWerte, satzVergleich, verrechnungssatz, vsEingabe, vsVorschlag, zeitraumVon } from '../verrechnungssatz.js';
 import { HERKUNFT, UNBEKANNT as HERKUNFT_UNBEKANNT, herkunftTitel, herkunftVon, quellenAuswertung } from '../quellen.js';
-import { KASSE_ARTEN, STUECKELUNG, abgeschlossenBis, kassenBestand, kassenBuchung, kassenCsv, kassenMonat, kassenVerlauf, kassensturz, kassenbonVorschlag, negativeTage, stornierteIds, stornoBuchung, zaehlSumme } from '../kassenbuch.js';
+import { KASSE_ARTEN, STUECKELUNG, abgeschlossenBis, kassenBestand, kassenBuchung, kassenCsv, kassenMonat, kassenVerlauf, kassensturz, KASSE_KOSTENARTEN, kassenEinkauf, kassenbonAuftrag, kassenbonKostenart, kassenbonVorschlag, negativeTage, stornierteIds, stornoBuchung, zaehlSumme } from '../kassenbuch.js';
 import { ki } from '../ki.js';
 import { KONTEN, KONTENRAHMEN, cp1252, datevBuchungen, datevDateiname, datevEinstellungen, datevPruefen, datevStapel, datevUebersicht, debitorNummern, zeitraum } from '../datev.js';
 import { SICH_ARTEN, SICH_HINWEIS, sicherheitenUebersicht } from '../buergschaften.js';
@@ -784,6 +784,11 @@ function kasseSheet(art, eintraege, { datei: startDatei = null } = {}) {
         ${KASSE_ARTEN[art]?.steuer && !ku ? `<label class="feld"><span>Steuersatz</span><select name="steuersatz"><option value="19">19 %</option><option value="7">7 %</option><option value="0">0 %</option></select></label>` : ''}
         <label class="feld"><span>Beleg-Nr. (optional)</span><input name="belegNr" maxlength="40" placeholder="${art === 'einnahme' ? 'z. B. Quittung Q-12' : 'z. B. Kassenbon'}"></label>
       </div>`}
+      ${art === 'ausgabe' ? `<div class="reihe">
+        <label class="feld"><span>Kostenart</span><select name="kostenart"><option value="">– bitte wählen –</option>${KASSE_KOSTENARTEN.map((k) => `<option value="${k}">${esc(KOSTENARTEN[k])}</option>`).join('')}</select></label>
+        <label class="feld"><span>Auftrag (optional)</span><select name="projektId"><option value="">– kein Auftrag –</option></select></label>
+      </div>
+      <p class="mute klein" id="kaf-zuordnung" hidden></p>` : ''}
       ${['einnahme', 'ausgabe'].includes(art) ? `<div class="karte" id="kaf-bon" style="padding:10px;margin-bottom:10px">
         <div class="reihe" style="align-items:center">
           <img id="kaf-bon-bild" alt="Kassenbon" hidden style="max-height:90px;max-width:90px;border-radius:6px;object-fit:cover">
@@ -794,6 +799,36 @@ function kasseSheet(art, eintraege, { datei: startDatei = null } = {}) {
       <button class="btn block" type="submit">Buchen</button>
       <p class="mute klein">Nach dem Buchen nicht mehr änderbar – nur noch per Storno.</p>
     </form>`);
+  let kontext = null;
+  const kontextLaden = (async () => {
+    if (art !== 'ausgabe') return null;
+    const [projekte, kunden, zeiten, termine] = await Promise.all([
+      store.list('projekte').catch(() => []), store.list('kunden').catch(() => []),
+      zeitQuelle.liste().catch(() => []), tafel.termine().catch(() => []),
+    ]);
+    const offen = projekte.filter((p) => p && !p._geloescht && !['abgelehnt', 'storniert', 'bezahlt'].includes(p.status));
+    kontext = { projekte: offen, kunden, zeiten, termine };
+    const sel = s.querySelector('[name="projektId"]');
+    if (sel) sel.insertAdjacentHTML('beforeend', offen.map((p) => `<option value="${esc(p.id)}">${esc(projektTitel(p, kunden))}</option>`).join(''));
+    return kontext;
+  })();
+  const zuordnen = async (erkannt) => {
+    const k = await kontextLaden;
+    if (!k || !s.isConnected) return;
+    const hinweise = [];
+    const ka = kassenbonKostenart(erkannt);
+    if (ka && !form.kostenart.value) { form.kostenart.value = ka; hinweise.push(`Kostenart „${KOSTENARTEN[ka]}“ vorgeschlagen`); }
+    if (!form.projektId.value) {
+      const ausText = erkannt ? projektVorschlag(erkannt, k.projekte, k.kunden) : null;
+      const v = kassenbonAuftrag({ datum: form.datum.value, projekte: k.projekte, zeiten: k.zeiten, termine: k.termine, ausText });
+      if (v) {
+        form.projektId.value = v.projektId;
+        hinweise.push(`Auftrag „${projektTitel(k.projekte.find((p) => p.id === v.projektId), k.kunden)}“ vorgeschlagen (${v.grund})`);
+      }
+    }
+    const h = s.querySelector('#kaf-zuordnung');
+    if (h) { h.hidden = !hinweise.length; h.textContent = hinweise.length ? `${hinweise.join(' · ')} – bitte prüfen.` : ''; }
+  };
   let bon = null; // { blob, name } – wird erst beim Buchen hochgeladen
   let leseNr = 0;
   const form = s.querySelector('#kaf');
@@ -808,10 +843,11 @@ function kasseSheet(art, eintraege, { datei: startDatei = null } = {}) {
     if (art !== 'ausgabe' || mitarbeiterModus) { text.textContent = '✓ Bon wird an die Buchung gehängt.'; return; }
     text.textContent = 'Bon wird gelesen …';
     let erkannt = null;
-    try { erkannt = await ki.beleg({ datei: d.dataUrl }); } catch (err) { if (nr === leseNr) text.textContent = `✓ Bon angehängt. Die KI konnte ihn nicht lesen (${err.message}) – bitte die Felder selbst ausfüllen.`; return; }
+    try { erkannt = await ki.beleg({ datei: d.dataUrl }); } catch (err) { if (nr === leseNr) { text.textContent = `✓ Bon angehängt. Die KI konnte ihn nicht lesen (${err.message}) – bitte die Felder selbst ausfüllen.`; await zuordnen(null); } return; }
     if (nr !== leseNr || !s.isConnected) return;
     const v = kassenbonVorschlag(erkannt, { heute: heuteIso() });
     for (const [k, w] of Object.entries(v)) if (form[k] && !(k === 'text' && form.text.value)) form[k].value = w;
+    await zuordnen(erkannt);
     text.textContent = Object.keys(v).length ? '✓ Bon gelesen – bitte die Angaben prüfen.' : '✓ Bon angehängt. Nichts erkannt – bitte die Felder selbst ausfüllen.';
   };
   s.querySelector('#kaf-bon-datei')?.addEventListener('change', (ev) => {
@@ -836,7 +872,13 @@ function kasseSheet(art, eintraege, { datei: startDatei = null } = {}) {
           throw new Error(`Der Bon konnte nicht hochgeladen werden (${err.message}). Bitte noch einmal versuchen.`);
         }
       }
-      const [b] = await kasseBuchen(({ nr, ids, eintraege: alle }) => [kassenBuchung(d, { id: ids[0], nr, eintraege: alle, heute: heuteIso(), von: meinName(), kleinunternehmer: ku })]);
+      const [b] = await kasseBuchen(({ nr, ids, eintraege: alle }) => [kassenBuchung(d, { id: ids[0], nr, eintraege: alle, heute: heuteIso(), von: meinName(), kleinunternehmer: ku })], {
+        projektId: art === 'ausgabe' ? d.projektId : '',
+        projektAendern: (p, [buchung]) => {
+          const ek = kassenEinkauf(buchung, { kleinunternehmer: ku });
+          return ek ? { ...p, einkaeufe: [...(p.einkaeufe || []).filter((x) => x.id !== ek.id), ek] } : null;
+        },
+      });
       schliesseSheet();
       toast(`Gebucht: Nr. ${b.nr} · ${formatEuro(b.betrag)}`, 'ok');
       kasseMonatWahl = b.datum.slice(0, 7);
@@ -857,7 +899,7 @@ function kasseDetail(e, eintraege) {
     <h3>Buchung Nr. ${e.nr}</h3>
     <div class="karte">
       ${[['Art', KASSE_ARTEN[e.art].name], ['Datum', formatDatum(e.datum)], ['Betrag', formatEuro(Math.abs(e.betrag))], ['Text', e.text],
-    ['einnahme', 'ausgabe'].includes(e.art) ? ['Steuersatz', `${e.steuersatz} %`] : null, e.belegNr ? ['Beleg', e.belegNr] : null,
+    ['einnahme', 'ausgabe'].includes(e.art) ? ['Steuersatz', `${e.steuersatz} %`] : null, e.belegNr ? ['Beleg', e.belegNr] : null, e.kostenart ? ['Kostenart', KOSTENARTEN[e.kostenart] || e.kostenart] : null, e.projektId ? ['Auftrag', 'zugeordnet (zählt in der Nachkalkulation)'] : null,
     e.stornoVon ? ['Storno zu', `Nr. ${nrById[e.stornoVon] ?? '?'}`] : null, stornoNr ? ['Storniert durch', `Nr. ${stornoNr}`] : null,
     e.art === 'zaehlung' ? ['Gezählt', `${formatEuro(e.ist)} (Buchbestand ${formatEuro(e.soll)})`] : null,
     ['Erfasst', `${zeitpunkt(e.erfasstAm, { uhr: true })}${e.erfasstVon ? ` · ${e.erfasstVon}` : ''}`]].filter(Boolean)
@@ -874,7 +916,10 @@ function kasseDetail(e, eintraege) {
     ev.preventDefault();
     const grund = ev.target.grund.value;
     try {
-      const [b] = await kasseBuchen(({ nr, ids, eintraege: alle }) => [stornoBuchung(alle.find((x) => x.id === e.id) || e, { id: ids[0], nr, eintraege: alle, heute: heuteIso(), von: meinName(), grund })]);
+      const [b] = await kasseBuchen(({ nr, ids, eintraege: alle }) => [stornoBuchung(alle.find((x) => x.id === e.id) || e, { id: ids[0], nr, eintraege: alle, heute: heuteIso(), von: meinName(), grund })], {
+        projektId: e.art === 'ausgabe' ? e.projektId : '',
+        projektAendern: (p) => ((p.einkaeufe || []).some((x) => x.id === `kasse-${e.id}`) ? { ...p, einkaeufe: p.einkaeufe.filter((x) => x.id !== `kasse-${e.id}`) } : null),
+      });
       schliesseSheet();
       toast(`Storniert mit Nr. ${b.nr}`, 'ok');
       kasseMonatWahl = b.datum.slice(0, 7);

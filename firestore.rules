@@ -950,7 +950,7 @@ service cloud.firestore {
       // Korrekturen sind eigene Storno-Buchungen.
       match /kasse/{id} {
         function kasseOk(d) {
-          return d.keys().hasOnly(['id', 'nr', 'datum', 'art', 'betrag', 'steuersatz', 'text', 'belegNr', 'projektId', 'stornoVon', 'zaehlung', 'soll', 'ist', 'differenz', 'erfasstAm', 'erfasstVon', 'beleg'])
+          return d.keys().hasOnly(['id', 'nr', 'datum', 'art', 'betrag', 'steuersatz', 'text', 'belegNr', 'projektId', 'stornoVon', 'zaehlung', 'soll', 'ist', 'differenz', 'erfasstAm', 'erfasstVon', 'beleg', 'kostenart'])
             && d.keys().hasAll(['id', 'nr', 'datum', 'art', 'betrag', 'text', 'erfasstAm'])
             && d.id == id
             && d.nr is int && d.nr > 0
@@ -962,6 +962,7 @@ service cloud.firestore {
             && d.get('stornoVon', '') is string && d.get('stornoVon', '').size() <= 64
             && d.get('erfasstVon', '') is string && d.get('erfasstVon', '').size() <= 80
             && (!('zaehlung' in d) || d.zaehlung is map)
+            && (!('kostenart' in d) || d.kostenart in ['material', 'fremd', 'personal', 'fahrzeug', 'miete', 'versicherung', 'werkzeug', 'buero', 'werbung', 'sonstiges'])
             && (!('beleg' in d) || (d.beleg is map
               && d.beleg.keys().hasOnly(['url', 'pfad', 'name', 'mime', 'sha256'])
               && d.beleg.url is string && d.beleg.url.size() > 0 && d.beleg.url.size() <= 2000

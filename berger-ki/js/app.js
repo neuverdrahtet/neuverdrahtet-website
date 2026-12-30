@@ -15919,14 +15919,19 @@ export const liqEinst = () => ({ kasse: true, verzug: true, puffer: 0, fest: [],
 export const monatPlus = (jm, n) => { const [j, m] = jm.split('-').map(Number); const d = new Date(j, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 
 /** Bucht neue Kassenbuchungen mit fortlaufender Nummer (Zähler im Betrieb, per Transaktion). */
-export async function kasseBuchen(baue) {
+/** Kassenbuchung(en) mit fortlaufender Nummer; optional im selben Schreibvorgang ein Auftrag (z. B. Einkauf aus dem Kassenbon). */
+export async function kasseBuchen(baue, { projektId = '', projektAendern = null } = {}) {
   const eintraege = await store.list('kasse');
   const maxNr = eintraege.reduce((m, e) => Math.max(m, Number(e.nr) || 0), 0);
   const ids = [uid(), uid()];
-  const neu = await store.transaktion([], (frisch) => {
+  const mitProjekt = !!(projektId && projektAendern);
+  const neu = await store.transaktion(mitProjekt ? [['projekte', projektId]] : [], (frisch, [p] = []) => {
     const nr = Math.max(Number(frisch.kasseNr) || 0, maxNr) + 1;
     const buchungen = baue({ nr, ids, eintraege });
-    return { betrieb: { kasseNr: nr + buchungen.length - 1 }, schreiben: buchungen.map((e) => ['kasse', e]), wert: buchungen };
+    const schreiben = buchungen.map((e) => ['kasse', e]);
+    const p2 = mitProjekt && p ? projektAendern(p, buchungen) : null;
+    if (p2) schreiben.push(['projekte', { ...p2, geaendertAm: new Date().toISOString(), geaendertVon: meinName() }]);
+    return { betrieb: { kasseNr: nr + buchungen.length - 1 }, schreiben, wert: buchungen };
   });
   betrieb = { ...betrieb, kasseNr: neu[neu.length - 1].nr };
   return neu;

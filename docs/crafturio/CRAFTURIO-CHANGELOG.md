@@ -9,7 +9,13 @@
 - Der Bon wird mit der Buchung gespeichert (mit SHA-256), ist in der Liste
   markiert und im Detail zu öffnen; Buchung und Bon bleiben unveränderbar
   (Regeltest R128).
-- Service Worker `kk-v150`.
+- Zuordnung: Die App schlägt die **Kostenart** vor (aus Geschäft und
+  Positionen, z. B. Tankstelle → Fahrzeuge, Baumarkt → Material) und den
+  **Auftrag** (Kommission/Auftragsnummer auf dem Bon, sonst der eine Auftrag mit
+  Arbeitszeit bzw. Termin am Bon-Tag). Mit Auftrag zählt der Bon netto in
+  dessen Nachkalkulation (im selben Schreibvorgang wie die Kassenbuchung);
+  ein Storno nimmt ihn wieder heraus. Die Kostenart geht in BWA und EÜR.
+- Service Worker `kk-v151`.
 
 ## Lexware-Abgleich und Einnahmen-Überschuss-Rechnung
 

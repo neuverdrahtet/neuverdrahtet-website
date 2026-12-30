@@ -17,6 +17,8 @@ export const KASSE_ARTEN = {
   zaehlung: { name: 'Kassensturz', richtung: 0, steuer: false, icon: '🧮' },
 };
 export const KASSE_STEUERSAETZE = [19, 7, 0];
+// gleiche Schlüssel wie KOSTENARTEN in bwa.js (BWA und EÜR lesen e.kostenart)
+export const KASSE_KOSTENARTEN = ['material', 'fremd', 'personal', 'fahrzeug', 'miete', 'versicherung', 'werkzeug', 'buero', 'werbung', 'sonstiges'];
 // Scheine und Münzen für das Zählprotokoll (in Euro)
 export const STUECKELUNG = [500, 200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01];
 
@@ -97,6 +99,7 @@ export function kassenBuchung(d, { id, nr, eintraege = [], heute, jetzt = new Da
     id, nr, datum: d.datum, art: d.art, betrag, steuersatz, text: text || 'Anfangsbestand',
     belegNr: String(d.belegNr || '').trim().slice(0, 40), projektId: String(d.projektId || ''), erfasstAm: jetzt, erfasstVon: String(von || '').slice(0, 80),
   };
+  if (d.art === 'ausgabe' && KASSE_KOSTENARTEN.includes(d.kostenart)) e.kostenart = d.kostenart;
   const bon = kassenbonDatei(d.beleg);
   if (bon) e.beleg = bon;
   pruefeBestand([...eintraege, e]);
@@ -213,4 +216,50 @@ export function kassenbonVorschlag(erkannt, { heute } = {}) {
   const nr = String(erkannt.rechnungsnummer || '').trim();
   if (nr) r.belegNr = nr.slice(0, 40);
   return r;
+}
+
+// Geschäft/Positionen → Kostenart. Nur Vorschlag; feste Wörter, keine KI.
+const KOSTENART_WOERTER = [
+  ['fahrzeug', /\b(tankstelle|tanken|aral|shell|esso|totalenergies|avia|agip|orlen|raiffeisen.?tank|diesel|super ?e?(5|10)|benzin|adblue|waschanlage|autow[aä]sche|parkhaus|parken|parkticket|parkschein|maut|kfz|werkstatt|reifen|atu|pitstop)\b/],
+  ['werkzeug', /\b(werkzeug|bohrer|s[aä]geblatt|akku|hilti|makita|bosch ?professional|festool|metabo|wera|knipex|wiha)\b/],
+  ['buero', /\b(b[uü]ro(bedarf)?|papier|drucker|toner|tinte|porto|briefmarke|deutsche post|dhl|hermes|staples|mcpaper|software|telefon)\b/],
+  ['material', /\b(baumarkt|obi|hornbach|bauhaus|hagebau|toom|globus|hellweg|bauking|w[uü]rth|elektro|kabel|leitung|d[uü]bel|schraube|kleinmaterial|material|sonepar|rexel|zajadacz|hagemeyer|fega|g[uü]delhofer|conrad|reichelt)\b/],
+  ['werbung', /\b(werbung|flyer|druckerei|visitenkarte|anzeige)\b/],
+];
+
+/** Kostenart-Vorschlag aus dem gelesenen Bon (Geschäft, Positionen, KI-Art). */
+export function kassenbonKostenart(erkannt) {
+  if (!erkannt || typeof erkannt !== 'object') return '';
+  const text = [erkannt.lieferant, ...(Array.isArray(erkannt.positionen) ? erkannt.positionen.map((p) => p?.bezeichnung) : [])]
+    .filter(Boolean).join(' ').toLowerCase();
+  for (const [art, re] of KOSTENART_WOERTER) if (re.test(text)) return art;
+  if (erkannt.art === 'material') return 'material';
+  if (erkannt.art === 'fremd') return 'fremd';
+  return '';
+}
+
+/**
+ * Auftrag zum Bon vorschlagen: erst Kommission/Auftragsnummer auf dem Bon (vorschlagNachText),
+ * sonst der eine Auftrag, an dem am Bon-Tag gearbeitet wurde oder der eingeplant war.
+ * → { projektId, grund } | null
+ */
+export function kassenbonAuftrag({ datum, projekte = [], zeiten = [], termine = [], ausText = null } = {}) {
+  const offen = new Set((projekte || []).filter((p) => p && !p._geloescht && !['abgelehnt', 'storniert'].includes(p.status)).map((p) => p.id));
+  if (ausText && offen.has(ausText.id)) return { projektId: ausText.id, grund: 'laut Bon' };
+  if (!isoOk(datum)) return null;
+  const tag = new Set();
+  for (const z of zeiten || []) if (z && !z._geloescht && z.datum === datum && offen.has(z.projektId)) tag.add(z.projektId);
+  if (tag.size === 1) return { projektId: [...tag][0], grund: 'Arbeitszeit an dem Tag' };
+  if (tag.size > 1) return null;
+  for (const t of termine || []) if (t && t.status !== 'storniert' && String(t.start || '').slice(0, 10) === datum && offen.has(t.projektId)) tag.add(t.projektId);
+  if (tag.size === 1) return { projektId: [...tag][0], grund: 'Termin an dem Tag' };
+  return null;
+}
+
+/** Kassenausgabe mit Auftrag → Einkauf für die Nachkalkulation (netto, wie bei Auslagen). */
+export function kassenEinkauf(e, { kleinunternehmer = false } = {}) {
+  if (!e || e.art !== 'ausgabe' || !e.projektId) return null;
+  const brutto = Math.abs(Number(e.betrag) || 0);
+  const betrag = kleinunternehmer ? rund(brutto) : rund(brutto / (1 + (Number(e.steuersatz) || 0) / 100));
+  return { id: `kasse-${e.id}`, datum: e.datum, art: e.kostenart === 'material' ? 'material' : 'sonstiges', lieferant: String(e.text || 'Kasse').slice(0, 120), text: `Kasse Nr. ${e.nr}${e.belegNr ? ` · ${e.belegNr}` : ''}`, betrag, ausKasse: e.id };
 }
