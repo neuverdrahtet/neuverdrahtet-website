@@ -7,6 +7,7 @@ Website in `berger-ki/js/config.js`.
 |---|---|---|
 | `bergerKi/{betrieb}` | Firmendaten, Einstellungen, Zähler | Dokument-ID |
 | `bergerKi/{betrieb}/{sammlung}/{id}` | Projekte, Kunden, Artikel, Baustellen, Meldungen … (27 freigegebene Namen) | Pfad |
+| `bergerKi/{betrieb}/leisten/{uid}` | eigene Seitenleiste des Kontos (Reihenfolge, ausgeblendete Seiten); nur das eigene Dokument, nur Büro (R129) | Pfad + uid |
 | `bergerKi/{uid}/…` | persönlicher Bestand (Mitarbeiterdaten des Kontos) | Pfad |
 | `bergerKiKonten/{uid}` | Konto: Rolle, Betrieb, mitarbeiterId | `betrieb` |
 | `bergerKiEinladungen/{code}` | Einladung mit Rolle und Ablauf | `betrieb` |

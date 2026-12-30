@@ -1,5 +1,20 @@
 # Crafturio – Änderungen
 
+## Eigene Seitenleiste je Person
+
+- Seitenleiste → **⚙ Seitenleiste anpassen** (jetzt auch in der
+  Kompakt-Ansicht): Gruppen und Seiten mit ↑ ↓ verschieben; je Seite
+  „Immer sichtbar“, „Unter ‚Alle anzeigen‘“ oder „Ausblenden“.
+- Gilt nur für das eigene Konto und auf allen Geräten (gespeichert unter
+  `bergerKi/{betrieb}/leisten/{uid}`, Regeltest R129: nur das eigene
+  Dokument, nur Büro-Konten, feste Felder). Auf dem Gerät gemerkt, damit die
+  Leiste sofort steht.
+- Die Menü-Seite (Handy) zeigt die Gruppen in derselben Reihenfolge; die
+  Gruppenseiten zeigen weiter alle Seiten, auch ausgeblendete. Suche findet
+  alles. Einstellungen lassen sich nicht ausblenden.
+- „Funktionen ausblenden“ unter Module bleibt für den ganzen Betrieb.
+- Mitarbeiter-App unverändert.
+
 ## Bedienung: schneller, weniger Klicks
 
 - **Favoriten und „Zuletzt benutzt“**: Stern oben rechts auf jeder Menüseite;

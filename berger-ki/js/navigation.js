@@ -133,3 +133,52 @@ export function ordneMenue(roh, { aus = [], ausRouten = [], kompakt = false } = 
   return BEREICHE_11.map((b) => ({ ...b, eintraege: alle.filter((e) => e.bereich === b.id && !versteckt.has(e.route)).sort((x, y) => erst(b)(x) - erst(b)(y)) }))
     .filter((b) => b.eintraege.length || b.id === 'einstellungen');
 }
+
+// ---------------------------------------------------------------------------
+// Eigene Seitenleiste je Person: Reihenfolge der Gruppen und Seiten, ganz ausblenden
+// ---------------------------------------------------------------------------
+const ROUTE_OK = /^[a-z0-9-]{1,40}$/;
+const routenListe = (l, max = 200) => (Array.isArray(l) ? [...new Set(l.filter((r) => typeof r === 'string' && ROUTE_OK.test(r)))].slice(0, max) : []);
+
+/** Gespeicherte Wahl bereinigen: { alle, an, aus, weg, gruppen, seiten } (alles optional). */
+export function leisteBereinigen(w) {
+  if (!w || typeof w !== 'object') return null;
+  const seiten = {};
+  if (w.seiten && typeof w.seiten === 'object') {
+    for (const [g, l] of Object.entries(w.seiten).slice(0, 20)) if (ROUTE_OK.test(g)) { const r = routenListe(l, 80); if (r.length) seiten[g] = r; }
+  }
+  const aus = { an: routenListe(w.an), aus: routenListe(w.aus), weg: routenListe(w.weg), gruppen: routenListe(w.gruppen, 20), seiten };
+  if (w.alle === true) aus.alle = true;
+  return aus;
+}
+
+/** Reihenfolge nach Wahl: zuerst die gemerkten (falls vorhanden), dann der Rest in Originalfolge. */
+function nachReihenfolge(liste, reihe, schluessel) {
+  if (!reihe?.length) return liste;
+  const pos = new Map(reihe.map((r, i) => [r, i]));
+  return liste.map((x, i) => ({ x, i })).sort((a, b) => (pos.get(schluessel(a.x)) ?? 1000 + a.i) - (pos.get(schluessel(b.x)) ?? 1000 + b.i)).map((o) => o.x);
+}
+
+/**
+ * Menügruppen nach der eigenen Wahl ordnen. weg: true blendet Seiten mit
+ * wahl.weg ganz aus (Seitenleiste); Einstellungen bleiben immer.
+ */
+export function leisteOrdnen(gruppen, wahl, { weg = true } = {}) {
+  const w = leisteBereinigen(wahl);
+  if (!w) return gruppen;
+  const wegSet = new Set(weg ? w.weg : []);
+  return nachReihenfolge(gruppen, w.gruppen, (g) => g.id).map((g) => ({
+    ...g,
+    eintraege: nachReihenfolge(g.eintraege.filter((e) => g.id === 'einstellungen' || !wegSet.has(e.route)), w.seiten[g.id], (e) => e.route),
+  })).filter((g) => g.eintraege.length || g.id === 'einstellungen');
+}
+
+/** Element in einer Liste um eins nach oben (-1) oder unten (+1) schieben. */
+export function verschiebe(liste, wert, richtung) {
+  const l = [...liste];
+  const i = l.indexOf(wert);
+  const j = i + richtung;
+  if (i < 0 || j < 0 || j >= l.length) return l;
+  [l[i], l[j]] = [l[j], l[i]];
+  return l;
+}
