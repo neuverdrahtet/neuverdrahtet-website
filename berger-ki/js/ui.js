@@ -58,7 +58,7 @@ export function bestaetigen(text, { ja = 'Ja', nein = 'Abbrechen', gefahr = true
   return new Promise((resolve) => {
     const s = sheet(`
       <h3>Bitte bestätigen</h3>
-      <p style="margin-top:-4px">${esc(text)}</p>
+      <p style="margin-top:-4px;white-space:pre-line">${esc(text)}</p>
       <div class="stack">
         <button type="button" class="btn ${gefahr ? 'gefahr' : ''} block" data-ja>${esc(ja)}</button>
         <button type="button" class="btn sekundaer block" data-nein>${esc(nein)}</button>

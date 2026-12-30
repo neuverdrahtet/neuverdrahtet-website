@@ -11,6 +11,8 @@ import { app } from './auth.js';
 import { personalTeilen, personalZusammen } from './rollen.js';
 import { antragSpeicher } from './krankgetrennt.js';
 import { liveSammlungen } from './livecache.js';
+import { sha256Hex, pruefsummenSpeicher } from './pruefsumme.js';
+const pruefsummen = pruefsummenSpeicher();
 import { geraetKurz, PROTOKOLL_ARTEN } from './sitzung.js';
 import { festschreibungen, SAMMLUNG as FEST } from './festschreibung.js';
 import { belegEreignisse, eingangEreignisse, SAMMLUNG as JOURNAL } from './journal.js';
@@ -40,6 +42,9 @@ let impl = null;
 let persoenlich = null;
 let bestandId = null;
 let eigeneUid = null;
+// Schneller Start: Seite wurde aus dem Stand vom letzten Mal gezeigt, Server hat Neueres
+const veraltetHoerer = new Set();
+export function beiVeraltetemStart(f) { veraltetHoerer.add(f); return () => veraltetHoerer.delete(f); }
 
 // ---------------------------------------------------------------------------
 // Demo: localStorage
@@ -153,9 +158,24 @@ async function firestoreStore(uid) {
   const einzeln = (r) => leseMitFrist(() => getDoc(r), () => getDocFromCache(r)).then((s) => (s.exists() ? daten(s) : null));
   const mehrere = (q) => leseMitFrist(() => getDocs(q), () => getDocsFromCache(q)).then((s) => s.docs.map(daten));
   // Live-Zwischenspeicher (livecache.js): Seitenwechsel lesen ohne Server-Anfrage
+  // Schneller Start: nur Listen, die dieses Konto schon einmal vom Server
+  // bekommen hat (Abmelden leert den Gerätespeicher ohnehin, auth.js).
+  const schnellKey = `kk-schnellstart:${eigeneUid || ''}:${sammlung}/${uid}`;
+  const schnell = (() => { try { return new Set(JSON.parse(localStorage.getItem(schnellKey) || '[]')); } catch { return new Set(); } })();
+  const merkeSchnell = (samm, ja) => {
+    if (schnell.has(samm) === ja) return;
+    if (ja) schnell.add(samm); else schnell.delete(samm);
+    try { localStorage.setItem(schnellKey, JSON.stringify([...schnell])); } catch { /* voll */ }
+  };
   const live = liveSammlungen({
-    beobachten: (samm, weiter, fehler) => onSnapshot(collection(betriebRef, samm), { includeMetadataChanges: true }, weiter, fehler),
-    lesen: (samm) => { const q = collection(betriebRef, samm); return leseMitFrist(() => getDocs(q), () => getDocsFromCache(q)); },
+    beobachten: (samm, weiter, fehler) => onSnapshot(collection(betriebRef, samm), { includeMetadataChanges: true }, weiter, (e) => { if (e?.code === 'permission-denied') merkeSchnell(samm, false); fehler(e); }),
+    lesen: (samm) => {
+      const q = collection(betriebRef, samm);
+      return leseMitFrist(() => getDocs(q), () => getDocsFromCache(q)).then((snap) => { if (!snap.metadata?.fromCache) merkeSchnell(samm, true); return snap; },
+        (e) => { if (e?.code === 'permission-denied') merkeSchnell(samm, false); throw e; });
+    },
+    lesenCache: (samm) => (schnell.has(samm) ? getDocsFromCache(collection(betriebRef, samm)) : null),
+    veraltet: (samm, ids) => { for (const f of veraltetHoerer) { try { f(samm, ids); } catch { /* egal */ } } },
     umwandeln: (snap) => snap.docs.map(daten),
     docVon: (snap, id) => { const d = snap.docs.find((x) => x.id === id); return d ? daten(d) : null; },
   });
@@ -398,6 +418,7 @@ export const store = {
   list: (s) => (s === 'mitarbeiter' ? mitarbeiterStore.list() : antraegeGetrennt(s) ? antragStore.list() : impl.list(s)),
   get: (s, id) => (s === 'mitarbeiter' ? mitarbeiterStore.get(id) : impl.get(s, id)),
   put: async (s, o) => {
+    if (s === 'akte') o = pruefsummen.ergaenze(o);
     if (s === 'mitarbeiter') return mitarbeiterStore.put(o);
     if (antraegeGetrennt(s)) return antragStore.put(o);
     if (s !== 'projekte' && s !== 'belege') return impl.put(s, o);
@@ -606,7 +627,13 @@ export const teamKonten = {
 export const dateien = {
   get inline() { return impl.dateien.inline; },
   get maxBytes() { return impl.dateien.maxBytes; },
-  hochladen: (id, name, blob, mime) => impl.dateien.hochladen(id, name, blob, mime),
+  async hochladen(id, name, blob, mime) {
+    // Prüfsumme der Originaldatei (Beweissicherung); Fehler beim Rechnen verhindern das Hochladen nicht
+    const sha256 = await sha256Hex(blob).catch(() => '');
+    const r = await impl.dateien.hochladen(id, name, blob, mime);
+    if (sha256 && r?.pfad) pruefsummen.merke(r.pfad, sha256);
+    return sha256 ? { ...r, sha256 } : r;
+  },
   loeschen: (pfad) => impl.dateien.loeschen(pfad),
 };
 

@@ -106,6 +106,41 @@ Server-Anfrage.
 Geprüft gegen den Emulator: eigene Änderung sofort in der Liste, Änderung
 eines zweiten Geräts kommt an. Unit-Tests `tests/livecache.test.mjs`.
 
+### Schneller erster Start
+
+Die erste Abfrage einer Liste je Sitzung kommt aus dem Stand vom letzten
+Mal (Firestore-Gerätespeicher), der Server-Stand wird im Hintergrund geholt.
+Weicht er ab, meldet `livecache.js` die geänderten IDs
+(`beiVeraltetemStart` in `store.js`), die App baut die Seite neu auf – nie
+mitten in einer Eingabe (sonst Hinweis „Neue Änderungen“). Nur für Listen,
+die dieses Konto schon einmal vom Server bekommen hat (Merker je Konto und
+Bestand in `localStorage`; „keine Rechte“ löscht ihn). Abmelden leert den
+Gerätespeicher (`auth.js`). Nach eigenem Schreiben nie aus dem alten Stand.
+Automatische Schreibvorgänge beim Start (Vertragsrechnungen, Wartungen)
+laufen über Transaktionen und lesen dort immer den Server-Stand.
+
+| Messung (Emulator, wie oben, `start.cjs`) | vorher | nachher |
+|---|---|---|
+| Erster Aufruf Startseite nach Neustart der App | 4.707–4.798 ms | 272–299 ms |
+
+Offline gegen den Emulator (`offline.cjs`, 7/7): ohne Netz gespeichert ohne
+Warten, sofort lokal sichtbar und als ausstehend markiert, Server hat es noch
+nicht; nach Netzrückkehr beim Server; App neu geöffnet ohne Server: Änderung
+noch da, später nachgereicht.
+
+### Weitere Bausteine (Runde 30.12.)
+
+- Startseite: ungelesene Mails eine Minute gemerkt (`anfragenMerk`), nach
+  Änderungen im Postfach neu.
+- Einstellungen → App-Stand: Version (Service Worker) und Ladezeiten der
+  letzten Seiten (`ladezeiten.js`, nur im Speicher des Geräts).
+- `pruefsumme.js`: SHA-256 jeder hochgeladenen Datei, im Akte-Eintrag
+  (`sha256`); „Echtheit prüfen“ lädt die Datei und vergleicht. Technischer
+  Nachweis, keine qualifizierte Signatur und kein Zeitstempel nach eIDAS.
+- `krankzeit.js`: „Krank“ in der Zeiterfassung wird mit getrennter
+  Personalakte zum Krank-Tag in der Akte (Lohnexport rechnet ihn wie bisher
+  als Krankheit); bestehende Zeiteinträge bleiben unverändert.
+
 ## Bereits vorhanden (nicht neu gebaut)
 
 - Bildkomprimierung beim Hochladen (`bildAlsDataUrl`/`bildAlsBlob`, Größenlimit)

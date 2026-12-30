@@ -11,7 +11,7 @@ import { bgAufgaben } from './bglohnnachweis.js';
 import { einrichtungSchritte, einrichtungStand } from './einrichtung.js';
 import { CONFIG, DEMO_MODUS } from './config.js';
 import { RECHTE, hatRecht } from './rollen.js';
-import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, eigenerBetrieb, aktuellerBetrieb, protokoll, plattformDaten, storeBeenden } from './store.js';
+import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, eigenerBetrieb, aktuellerBetrieb, protokoll, plattformDaten, storeBeenden, beiVeraltetemStart } from './store.js';
 import { abmeldenText, abmeldenMinuten, abmeldenFaellig, exportArt } from './sitzung.js';
 import { setzeVerbindungen, verbindungenAusWerkora } from './verbindungen.js';
 import * as auth from './auth.js';
@@ -49,6 +49,8 @@ import { rechnungLinkInhalt, paypalMeName, mitBezahllink, onlineZahlung, onlineA
 import { kalender } from './kalender.js';
 import { TERMIN_ARTEN, freieSlots, slotsPruefen, terminLinkInhalt, reservierteSlots, terminAntwortUebernehmen } from './terminwahl.js';
 import { werkora, lexware, werkoraLiveBeenden } from './anbindung.js';
+import { pruefeDatei } from './pruefsumme.js';
+import { istKrankTaetigkeit, krankTagAusZeit, mitKrankTag } from './krankzeit.js';
 import { ladezeitenSpeicher, dauerText as ladeDauerText, swVersion } from './ladezeiten.js';
 const ladezeiten = ladezeitenSpeicher();
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
@@ -163,6 +165,7 @@ import { verteilerPlan, artikelPreis } from './verteilerplaner.js';
 import { STANDARD as LB_STANDARD, leitungsbedarf } from './leitungsbedarf.js';
 import { quellenAufteilung } from './materialauszug.js';
 import { packliste, hakePackliste, packlisteExtra, packlisteUmschalten, packlisteNeu } from './packliste.js';
+import { offenVorAbnahme, anleitungNachweisZeilen } from './arbeitsanleitungen.js';
 import { anleitung, anleitungVorlagen, anleitungVorschlag, anleitungSchluessel, anleitungSetzen, hakeAnleitung, anleitungExtra, anleitungExtraWeg, anleitungNeu, MAX_VORLAGEN as AN_MAX } from './arbeitsanleitungen.js';
 import { SICH_ARTEN, SICH_HINWEIS, sicherheitAusEingabe, sicherheitenUebersicht, sicherheitSpeichern, sicherheitLoeschen, rueckforderungText, rueckgabeAb } from './buergschaften.js';
 import { AUSHANG_SPRACHEN, AUSHANG_HINWEISE, aushangAusEingabe, aushangHtml, aushangMail } from './aushang.js';
@@ -879,10 +882,16 @@ function webAnfrageSheet(a, kunden) {
 }
 
 /** Übersicht: ungelesene E-Mails im Posteingang als „Neue Anfragen“ (nur wenn das Postfach verbunden ist). */
+// Ungelesene Mails für die Startseite: eine Minute merken (nicht bei jedem Öffnen von Gmail holen)
+const anfragenMerk = { zeit: 0, r: null };
+export function anfragenVergessen() { anfragenMerk.zeit = 0; anfragenMerk.r = null; }
 async function zeichneAnfragen(box, kunden) {
   if (!box || !mail.verfuegbar || !mail.postfachBereit()) return;
-  let r;
-  try { r = await mail.liste({ q: 'in:inbox is:unread category:primary', max: 6 }); } catch { return; }
+  let r = anfragenMerk.r && Date.now() - anfragenMerk.zeit < 60000 ? anfragenMerk.r : null;
+  if (!r) {
+    try { r = await mail.liste({ q: 'in:inbox is:unread category:primary', max: 6 }); } catch { return; }
+    anfragenMerk.r = r; anfragenMerk.zeit = Date.now();
+  }
   if (!box.isConnected) return;
   const liste = r.nachrichten.map((n) => ({ n, e: listenEintrag(n, kunden) }));
   if (!liste.length) { box.innerHTML = ''; return; }
@@ -1158,6 +1167,8 @@ const ZAEHLER = '<span class="zaehler" data-pf-zaehler hidden></span>';
 // Ungelesene E-Mails im Posteingang: höchstens einmal pro Minute bei Gmail nachfragen
 const pfZaehler = { wert: null, zeit: 0, laeuft: null };
 export function postfachZaehler({ neu = false } = {}) {
+  // Postfach hat sich geändert (gelesen, beantwortet …): Startseite holt die Mails neu
+  if (neu) anfragenVergessen();
   const zeige = () => document.querySelectorAll('[data-pf-zaehler]').forEach((el) => {
     el.hidden = !pfZaehler.wert;
     el.textContent = pfZaehler.wert > 99 ? '99+' : String(pfZaehler.wert || '');
@@ -1939,7 +1950,7 @@ async function renderProjekte(modus = startModus) {
   const onboardingHtml = `${zeigeOnboarding ? `<div id="einrichtung">
       <div class="label"><span>Betrieb vervollständigen</span><span>${erledigt}/${schritte.length}<button type="button" class="rund klein-rund" id="onb-zu" aria-label="Ausblenden">✕</button></span></div>
       <div class="karte" style="margin-bottom:26px">
-        <div class="einrichtung-kopf" style="padding:10px 0 6px"><div class="einrichtung-balken" role="progressbar" aria-valuenow="${einrichtung.prozent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${einrichtung.prozent}%"></i></div><b>${einrichtung.prozent} %</b></div>
+        <div class="einrichtung-kopf" style="padding:10px 0 6px"><div class="einrichtung-balken" role="progressbar" aria-label="Einrichtung abgeschlossen" aria-valuenow="${einrichtung.prozent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${einrichtung.prozent}%"></i></div><b>${einrichtung.prozent} %</b></div>
         ${schritte.map((s) => `
           <a class="zeile ${s.erledigt ? 'erledigt' : ''}" href="${s.href}">
             <span class="haken ${s.erledigt ? 'an' : ''}">${s.erledigt ? '✓' : ''}</span>
@@ -3178,6 +3189,12 @@ async function holeMeldungen({ sofort = false } = {}) {
 let liveBeenden = [];
 let liveTimer = null;
 let liveGeaendert = new Set();
+
+// Schneller Start: Seite kam aus dem Stand vom letzten Mal, der Server hat Neueres
+beiVeraltetemStart((samm, ids) => {
+  for (const id of ids) liveGeaendert.add(`${samm}:${id}`);
+  planeLiveAktualisierung();
+});
 
 function starteLive() {
   stoppeLive();
@@ -10522,6 +10539,10 @@ function regieAbrechnenDialog(p) {
 // Abnahme
 // ---------------------------------------------------------------------------
 async function abnahmeDialog(p) {
+  // Arbeitsanleitung: offene Sicherheitspunkte vor der Abnahme (Sperre in den Anleitungs-Einstellungen)
+  const offen = offenVorAbnahme(anleitung(p, betrieb).teile, { sperre: betrieb.anleitungAbnahmeSperre });
+  if (offen.gesperrt) { toast(`Abnahme erst, wenn alle Sicherheitspunkte der Arbeitsanleitung erledigt sind: ${offen.sicherheit.slice(0, 3).join(' · ')}`, 'fehler'); return; }
+  if (offen.hinweis && !(await bestaetigen(`Noch offen in der Arbeitsanleitung:\n${[...offen.sicherheit.map((x) => `⚠ ${x}`), ...offen.fotos.map((x) => `📷 ${x}`)].slice(0, 8).join('\n')}`, { ja: 'Trotzdem weiter', gefahr: false }))) return;
   const kunde = await store.get('kunden', p.kundeId);
   const s = sheet(`
     <h3>Abnahme</h3>
@@ -13715,8 +13736,10 @@ function zeigeEintrag(e, projektNamen = null) {
       <button type="button" class="btn ${e.art === 'foto' ? 'sekundaer' : ''} block" data-oeffnen>${e.art === 'foto' ? 'In voller Größe öffnen' : 'Öffnen'}</button>
       ${e.original ? '<button type="button" class="btn sekundaer block" data-unmarkiert>Markierung entfernen (Original)</button>' : ''}
       ${e.projektId && projektNamen ? `<a class="btn sekundaer block" href="#/p/${encodeURIComponent(e.projektId)}">Zum Projekt</a>` : ''}
+      ${e.url ? `<button type="button" class="btn sekundaer block" data-pruefen>🔒 Echtheit prüfen</button>` : ''}
       <button type="button" class="btn gefahr block" data-loeschen>Löschen</button>
     </div>
+    ${e.url ? `<p class="mute klein" id="pruef-erg" style="word-break:break-all">${e.sha256 ? `SHA-256 beim Hochladen: ${esc(e.sha256)}` : 'Ohne gespeicherte Prüfsumme (vor Einführung hochgeladen).'}</p>` : ''}
     ${!e.mitarbeiterId && (e.art === 'dokument' || e.projektId) ? `<form id="dok-f" class="dok-form">
       ${e.art === 'dokument' ? `<label class="feld"><span>Name</span><input name="name" value="${esc(e.name || '')}" maxlength="120" required></label>
       <label class="feld"><span>Ordner</span><select name="ordner">${Object.entries(DOK_ORDNER).map(([k, t]) => `<option value="${k}" ${ordnerVon(e) === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>` : ''}
@@ -13736,6 +13759,14 @@ function zeigeEintrag(e, projektNamen = null) {
     } catch (err) { toast(err.message, 'fehler'); }
   });
   s.querySelector('[data-oeffnen]').addEventListener('click', () => oeffneDatei(e.url));
+  s.querySelector('[data-pruefen]')?.addEventListener('click', async (ev) => {
+    const b = ev.currentTarget; b.disabled = true;
+    const ziel = s.querySelector('#pruef-erg');
+    try {
+      const r = await pruefeDatei(e);
+      ziel.innerHTML = `<b class="${r.ergebnis === 'abweichend' ? 'rot' : ''}">${esc(r.text)}</b>${e.sha256 ? `<br>SHA-256 beim Hochladen: ${esc(e.sha256)}` : ''}${r.ist && r.ist !== e.sha256 ? `<br>SHA-256 jetzt: ${esc(r.ist)}` : ''}`;
+    } catch (err) { toast(err.message, 'fehler'); } finally { b.disabled = false; }
+  });
   s.querySelector('[data-markieren]')?.addEventListener('click', async () => {
     schliesseSheet();
     try { const neu = await markiereEintrag(e); if (neu) { toast('Markiertes Foto gespeichert', 'ok'); route(); } } catch (err) { toast(err.message, 'fehler'); }
@@ -14391,9 +14422,9 @@ export async function zeichnePlantafel(box) {
     <div class="label pt-kopf"><span>🗓 Plantafel · KW ${kw}/${jahr}</span>
       <span class="pt-nav"><button type="button" class="rund klein-rund" data-pt="-7" aria-label="Vorige Woche">‹</button><button type="button" class="btn sekundaer klein" data-pt="0">Heute</button><button type="button" class="rund klein-rund" data-pt="7" aria-label="Nächste Woche">›</button></span></div>
     <div class="karte pt-karte"><div class="pt-raster" style="--tage:${raster.tage.length}" role="grid" aria-label="Plantafel KW ${kw}">
-      <div class="pt-ecke" role="columnheader">${nurTermine ? '' : 'Team'}</div>
-      ${raster.tage.map((t) => `<div class="pt-tag ${t === heute ? 'heute' : ''}" role="columnheader"><b>${WOCHENTAG_KURZ[new Date(`${t}T12:00:00`).getDay()]}</b> ${esc(formatDatum(t).slice(0, 6))}</div>`).join('')}
-      ${raster.zeilen.map((z) => `
+      <div class="pt-reihe" role="row"><div class="pt-ecke" role="columnheader">${nurTermine ? '' : 'Team'}</div>
+      ${raster.tage.map((t) => `<div class="pt-tag ${t === heute ? 'heute' : ''}" role="columnheader"><b>${WOCHENTAG_KURZ[new Date(`${t}T12:00:00`).getDay()]}</b> ${esc(formatDatum(t).slice(0, 6))}</div>`).join('')}</div>
+      ${raster.zeilen.map((z) => `<div class="pt-reihe" role="row">
         <div class="pt-name" role="rowheader">${z.id === OHNE ? '' : `<span class="ma-punkt" style="background:${esc(z.farbe || '#94a3b8')}"></span>`}<span>${esc(nurTermine ? 'Termine' : z.name)}${z.id !== OHNE ? `<small>${z.belegteTage ? `${z.belegteTage} von ${raster.tage.length} Tagen` : 'frei'}</small>` : ''}</span></div>
         ${z.zellen.map((zelle, i) => `<div class="pt-zelle ${raster.tage[i] === heute ? 'heute' : ''} ${raster.tage[i] < heute ? 'vergangen' : ''} ${konflikte[`${z.id}|${raster.tage[i]}`] || qualis[`${z.id}|${raster.tage[i]}`] || r23[`${z.id}|${raster.tage[i]}`] ? 'pt-konflikt' : ''}" data-zeile="${esc(z.id)}" data-tag="${raster.tage[i]}" role="gridcell">
           ${konflikte[`${z.id}|${raster.tage[i]}`] ? `<span class="pt-konflikt-marke">${esc(KONFLIKT_NAME[konflikte[`${z.id}|${raster.tage[i]}`]] || '⚠ abwesend – umplanen')}</span>` : ''}
@@ -14402,7 +14433,7 @@ export async function zeichnePlantafel(box) {
           ${resRaster[`${z.id}|${raster.tage[i]}`] ? `<span class="pt-res-marke" title="Gerät reserviert">📅 ${esc(resRaster[`${z.id}|${raster.tage[i]}`].join(', '))}</span>` : ''}
           ${zelle.map((e) => eintragHtml(e, raster.tage[i])).join('')}
           ${raster.tage[i] >= heute ? `<button type="button" class="pt-plus" aria-label="Am ${esc(formatDatum(raster.tage[i]))}${z.id === OHNE ? '' : ` für ${esc(z.name)}`} einplanen">＋</button>` : ''}
-        </div>`).join('')}`).join('')}
+        </div>`).join('')}</div>`).join('')}
     </div></div>
     <p class="mute klein pt-hilfe">${werkoraTeam() ? 'Termine kommen aus der Werkora-Plantafel und deinen Projekten.' : ma.length ? 'Termine aus der Plantafel und deinen Projekten.' : 'Lege unter <a href="#/mitarbeiter">Menü › Mitarbeiter</a> dein Team an, dann bekommt jeder eine eigene Zeile.'} ＋ plant einen Auftrag ein; am PC lassen sich Termine auf einen anderen Tag oder Mitarbeiter ziehen.</p>`;
 
@@ -14921,7 +14952,26 @@ export function zeitSheet(z, { ma, projekte, woche }) {
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      const neu = zeitDatensatz(formularDaten(f), { id: uid(), alt: z || {}, quelle: 'buero', uid: nutzer.uid });
+      const d = formularDaten(f);
+      // Mit getrennter Personalakte: „Krank“ nicht in die Zeiten (lesen alle Büro-Konten), sondern als Krank-Tag in die Akte
+      if (CONFIG.personalGetrennt && istKrankTaetigkeit(d.taetigkeit)) {
+        if (!d.mitarbeiterId) throw new Error('Bitte einen Mitarbeiter wählen.');
+        if (!(await bestaetigen('„Krank“ wird als Krank-Tag in der geschützten Personalakte eingetragen – nicht in den Zeiten, die alle Büro-Konten sehen. Der Lohnexport rechnet ihn wie bisher als Krankheit ab.', { ja: 'Als Krank-Tag eintragen' }))) return;
+        const m = await store.get('mitarbeiter', d.mitarbeiterId);
+        if (!m) throw new Error('Mitarbeiter nicht gefunden.');
+        const tpw = Number(m.arbeitstage) || 5;
+        const ws = Number(m.wochenstunden);
+        const tag = krankTagAusZeit({ datum: d.datum, minuten: nettoMinuten(d.startzeit, d.endzeit, d.pauseMinuten), proTag: Number.isFinite(ws) && ws > 0 ? Math.round((ws * 60) / tpw) : 0, id: uid() });
+        const { m: neuM, neu: istNeu } = mitKrankTag(m, tag);
+        if (istNeu) await store.put('mitarbeiter', { ...neuM, geaendertVon: meinName() });
+        if (z && !z.laeuft) await store.remove('zeiten', z.id);
+        else if (z?.laeuft) await store.put('zeiten', { ...zeitDatensatz({ ...d, taetigkeit: '' }, { id: uid(), alt: z, quelle: 'buero', uid: nutzer.uid }), geaendertVon: meinName() });
+        toast(istNeu ? 'Krank-Tag in der Personalakte eingetragen' : 'Krank-Tag war schon eingetragen', 'ok');
+        schliesseSheet();
+        route({ scroll: window.scrollY });
+        return;
+      }
+      const neu = zeitDatensatz(d, { id: uid(), alt: z || {}, quelle: 'buero', uid: nutzer.uid });
       await store.put('zeiten', { ...neu, geaendertVon: meinName() });
       toast(z ? 'Gespeichert' : 'Zeit erfasst', 'ok');
       schliesseSheet();
@@ -21104,7 +21154,7 @@ export async function anleitungSheet(projektId) {
     <div class="chips-wrap" id="an-wahl">${Object.values(vorlagen).map((v) => `<button type="button" class="chip ${gewaehlt.includes(v.schluessel) ? '' : 'grau'}" data-an-wahl="${esc(v.schluessel)}" aria-pressed="${gewaehlt.includes(v.schluessel)}">${gewaehlt.includes(v.schluessel) ? '✓ ' : ''}${esc(v.icon)} ${esc(v.name)}${vorschlag.includes(v.schluessel) && !gewaehlt.includes(v.schluessel) ? ' ✦' : ''}</button>`).join('')}</div>
     <div id="an-liste">${a.teile.map((t) => `<div class="label" style="margin-top:14px">${esc(t.icon)} ${esc(t.name)}</div>${t.phasen.map((ph) => `<details class="karte an-phase"${ph.punkte.some((x) => !x.erledigt) ? ' open' : ''}><summary class="zeile"><span class="zeile-main"><span class="zeile-titel">${esc(ph.titel)}</span></span><b>${ph.punkte.filter((x) => x.erledigt).length}/${ph.punkte.length}</b></summary>${ph.punkte.map(punkt).join('')}</details>`).join('')}`).join('')}</div>
     <form id="an-neu" class="reihe" style="margin-top:10px"><input class="eingabe" name="text" placeholder="Eigener Schritt nur für diesen Auftrag" maxlength="240" style="flex:1"><button class="btn" type="submit">＋</button></form>
-    <div class="reihe" style="margin-top:10px"><button type="button" class="btn sekundaer" id="an-reset" style="flex:1">Haken zurücksetzen</button><a class="btn sekundaer" href="#/anleitungen" style="flex:1">Vorlagen bearbeiten</a></div>`);
+    <div class="reihe" style="margin-top:10px"><button type="button" class="btn sekundaer" id="an-pdf" style="flex:1">📄 Nachweis als PDF</button><button type="button" class="btn sekundaer" id="an-reset" style="flex:1">Haken zurücksetzen</button><a class="btn sekundaer" href="#/anleitungen" style="flex:1">Vorlagen bearbeiten</a></div>`);
   const speichern = async (fn) => { const frisch = await store.get('projekte', projektId); await speichereProjekt(fn(frisch)); anleitungSheet(projektId); };
   const fehler = (err) => toast(err.message, 'fehler');
   s.querySelectorAll('[data-an]').forEach((c) => c.addEventListener('change', () => speichern((x) => hakeAnleitung(x, c.dataset.an, c.checked, { von: meinName() })).catch(fehler)));
@@ -21116,6 +21166,23 @@ export async function anleitungSheet(projektId) {
   }));
   s.querySelector('#an-neu').addEventListener('submit', (ev) => { ev.preventDefault(); const t = ev.target.text.value; speichern((x) => anleitungExtra(x, t, { id: uid() })).catch(fehler); });
   s.querySelector('#an-reset').addEventListener('click', async () => { if (await bestaetigen('Alle Haken dieser Anleitung zurücksetzen?')) speichern(anleitungNeu).catch(fehler); });
+  s.querySelector('#an-pdf').addEventListener('click', async () => {
+    const kunde = p.kundeId ? await store.get('kunden', p.kundeId).catch(() => null) : null;
+    pdfSheet({
+      titel: 'Nachweis Arbeitsanleitung',
+      untertitel: `${anzeigeTitel(p)} · ${a.erledigt} von ${a.gesamt} Schritten erledigt`,
+      kunde,
+      erzeuge: async () => (await import('./pdf.js')).tabellePdf({
+        betrieb, titel: `Nachweis Arbeitsanleitung: ${anzeigeTitel(p)}`,
+        untertitel: `${kunde ? `${personName(kunde)} · ` : ''}Stand ${formatDatum(heuteIso())} · ${a.erledigt} von ${a.gesamt} Schritten erledigt (${a.prozent} %)`,
+        kopf: ['Abschnitt', 'Schritt', 'Stand', 'Wann', 'Wer'], zeilen: anleitungNachweisZeilen(a),
+        spalten: { 0: { cellWidth: 38 }, 2: { cellWidth: 17 }, 3: { cellWidth: 25 }, 4: { cellWidth: 25 } },
+        hinweis: 'Abgehakt in der App von den genannten Personen. Richtwerte der Anleitung ohne Gewähr; maßgeblich sind Normen, Herstellerangaben und das Prüfprotokoll.',
+        dateiname: `Nachweis_Arbeitsanleitung_${String(anzeigeTitel(p)).replace(/[^\wäöüÄÖÜß-]+/g, '_').slice(0, 40)}.pdf`,
+      }),
+      mail: { betreff: `Nachweis Arbeitsanleitung ${anzeigeTitel(p)}`, text: `Guten Tag,\n\nanbei der Nachweis der ausgeführten Arbeitsschritte.\n\nMit freundlichen Grüßen\n${betrieb.inhaber || betrieb.firmenname || ''}` },
+    });
+  });
 }
 
 /** Vorlagen der Arbeitsanleitungen: ansehen, anpassen, eigene anlegen. */

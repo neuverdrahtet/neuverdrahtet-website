@@ -6,12 +6,12 @@
 // und die App lädt einmal neu (js/plattform.js). Stand prüft
 // tests/sw-stand.test.mjs, setzen mit: node tools/sw-stand.mjs
 // Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v142';
-const INHALT = 'a656e44f4d9d03fd';
+const CACHE = 'kk-v147';
+const INHALT = '240765e87569c762';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg', './fonts/Manrope.woff2', './fonts/OFL.txt', './img/crafturio-hell.svg', './img/crafturio-dunkel.svg',
-  './js/anbindung.js', './js/anfragen.js', './js/app.js', './js/neueversion.js', './js/googledauer.js', './js/livecache.js', './js/ladezeiten.js', './js/auth.js', './js/bank.js', './js/chat.js', './js/chat-ansicht.js', './js/bauzeitenplan.js', './js/baustelle.js', './js/fahrtenbuch.js', './js/sprache.js', './js/sprachen.js', './js/urlaub.js',
+  './js/anbindung.js', './js/anfragen.js', './js/app.js', './js/neueversion.js', './js/googledauer.js', './js/livecache.js', './js/ladezeiten.js', './js/krankzeit.js', './js/pruefsumme.js', './js/auth.js', './js/bank.js', './js/chat.js', './js/chat-ansicht.js', './js/bauzeitenplan.js', './js/baustelle.js', './js/fahrtenbuch.js', './js/sprache.js', './js/sprachen.js', './js/urlaub.js',
   './js/aufmass-sprache.js', './js/preisliste.js', './js/zweifaktor.js',
   './js/tour.js',
   './js/geo.js', './js/regie.js', './js/regie-ansicht.js', './js/varianten-ansicht.js', './js/nachfassen.js', './js/mahnlauf.js', './js/angebotsversionen.js', './js/mengenabgleich.js', './js/vorlagen.js', './js/elektro.js', './js/konditionen.js', './js/sammelrechnung.js', './js/verteiler.js', './js/anfahrt.js', './js/pv.js', './js/textbausteine.js', './js/materialauszug.js', './js/leitungsbedarf.js', './js/verteilerplaner.js', './js/schalterprogramm.js', './js/leistungsbilanz.js', './js/raumbuch.js', './js/raumplanung.js', './js/beleuchtung.js', './js/datennetz.js', './js/waermepumpe.js', './js/klima.js', './js/wirtschaftlichkeit.js', './js/erdung.js', './js/ueberspannung.js', './js/notstrom.js', './js/altbau.js', './js/knx.js', './js/zahlungsplan.js', './js/kassenbuch.js', './js/liquiditaet.js', './js/briefpapier.js', './js/kapazitaet.js', './js/subunternehmer.js', './js/serienmail.js', './js/plaene.js', './js/planbild.js', './js/anlagen.js', './js/bestellungen.js', './js/kundendienst.js', './js/aufgaben.js', './js/rechnungsliste.js', './js/kontaktverlauf.js', './js/ortung.js', './js/dokumente.js', './js/gewaehrleistung.js', './js/scan.js', './js/netzanmeldung.js', './js/arbeitsschutz.js',

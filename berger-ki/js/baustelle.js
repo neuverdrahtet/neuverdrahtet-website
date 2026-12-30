@@ -93,6 +93,7 @@ export function baustelleAusProjekt(p, kunde = null, betrieb = {}, { jetzt = new
     packliste: packlisteFuerBaustelle(p, betrieb),
     // Arbeitsanleitung je Gewerk: Schritt für Schritt zum Abhaken
     anleitung: anleitungFuerBaustelle(p, betrieb),
+    anleitungSperre: !!betrieb?.anleitungAbnahmeSperre,
     tagebuch: (p.tagebuch || []).slice(-30).map((e) => ({ id: e.id, datum: e.datum, arbeiten: e.arbeiten, besonderheiten: e.besonderheiten || '', anwesend: e.anwesend || '' })),
     maengel: (p.maengel || []).map((m) => ({ id: m.id, text: m.text, ort: m.ort || '', frist: m.frist || '', status: m.status })),
     // Materialanforderungen mit Stand (offen, bestellt, geliefert, erledigt)

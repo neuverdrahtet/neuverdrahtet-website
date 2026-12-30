@@ -33,7 +33,7 @@ import { pushMelde } from '../push.js';
 import { regelnKurz } from '../vertragsregeln.js';
 import { unterschreibenLassen } from '../unterschrift.js';
 import { versicherungFuerSchaden } from '../betriebsvertraege.js';
-import { GW_MARKE, KD_MARKE, anfahrtKm, anleitungSheet, aufgabeSheet, aufgabeZeile, auftragNeuSheet, aushangSheet, belegDatei, betrieb, bindeAufgabenZeilen, bvListe, geheZu, gewerkeSheet, kdNeuSheet, kopf, meinName, meldeEinplanung, mitarbeiterModus, nachweisDatei, nurBuero, nutzer, pdfSheet, projektTitel, r23Datum, rahmenSheet, rechneVertraegeAb, route, setzeNavZaehler, speichereBetrieb, speichereKunde, speichereProjekt, start, startFristen, tafel, teamZugangMoeglich, vertragSheet, vertragStatusText, view, zahlText, zeichnePlantafel, zeitQuelle } from '../app.js';
+import { GW_MARKE, KD_MARKE, anfahrtKm, anleitungSheet, baustellenNeuVeroeffentlichen, aufgabeSheet, aufgabeZeile, auftragNeuSheet, aushangSheet, belegDatei, betrieb, bindeAufgabenZeilen, bvListe, geheZu, gewerkeSheet, kdNeuSheet, kopf, meinName, meldeEinplanung, mitarbeiterModus, nachweisDatei, nurBuero, nutzer, pdfSheet, projektTitel, r23Datum, rahmenSheet, rechneVertraegeAb, route, setzeNavZaehler, speichereBetrieb, speichereKunde, speichereProjekt, start, startFristen, tafel, teamZugangMoeglich, vertragSheet, vertragStatusText, view, zahlText, zeichnePlantafel, zeitQuelle } from '../app.js';
 
 export async function renderPlantafelSeite() {
   view.innerHTML = `<div class="start-kopf"><div><h1 class="h1">Plantafel</h1><p class="mute start-datum">Wer ist wann wo – Woche je Mitarbeiter</p></div>
@@ -1219,10 +1219,19 @@ export async function renderAnleitungen() {
     <h2 class="h2">Vorlagen <small>${Object.keys(vorlagen).length}</small></h2>
     <div class="karte" id="an-vorlagen">${Object.values(vorlagen).map((v) => `<button type="button" class="zeile" data-an-v="${esc(v.schluessel)}"><span class="aufgabe-icon" aria-hidden="true">${esc(v.icon)}</span><span class="zeile-main"><span class="zeile-titel">${esc(v.name)}</span><span class="zeile-sub">${v.phasen.length} Abschnitte · ${v.phasen.reduce((n, [, x]) => n + x.length, 0)} Schritte${v.angepasst ? (v.standard ? ' · angepasst' : ' · eigene') : ''}</span></span><span class="pfeil">›</span></button>`).join('')}</div>
     <button type="button" class="btn block" id="an-eigene" style="margin-top:12px">＋ Eigene Anleitung</button>
+    <label class="check" style="margin-top:16px"><input type="checkbox" id="an-sperre" ${betrieb.anleitungAbnahmeSperre ? 'checked' : ''}> <span>Abnahme erst, wenn alle Sicherheitspunkte (⚠) erledigt sind – sonst nur ein Hinweis vor der Abnahme</span></label>
     ${ausgeblendet.length ? `<p class="mute klein" style="margin-top:12px">Ausgeblendet: ${ausgeblendet.map((k) => `<button type="button" class="link" data-an-ein="${esc(k)}">${esc(ANLEITUNGEN[k].name)}</button>`).join(', ')}</p>` : ''}`;
   view.querySelectorAll('[data-an-p]').forEach((b) => b.addEventListener('click', () => anleitungSheet(b.dataset.anP)));
   view.querySelectorAll('[data-an-v]').forEach((b) => b.addEventListener('click', () => anleitungVorlageSheet(b.dataset.anV)));
   view.querySelector('#an-eigene').addEventListener('click', () => anleitungVorlageSheet(''));
+  view.querySelector('#an-sperre').addEventListener('change', async (ev) => {
+    try {
+      await speichereBetrieb({ anleitungAbnahmeSperre: ev.target.checked });
+      // Baustellen-Dokumente der Mitarbeiter-App tragen die Einstellung mit
+      if (teamZugangMoeglich()) await baustellenNeuVeroeffentlichen().catch((err) => console.warn('Baustellen:', err?.message || err));
+      toast(ev.target.checked ? 'Abnahme erst nach allen Sicherheitspunkten' : 'Vor der Abnahme nur ein Hinweis', 'ok');
+    } catch (err) { ev.target.checked = !ev.target.checked; toast(err.message, 'fehler'); }
+  });
   view.querySelectorAll('[data-an-ein]').forEach((b) => b.addEventListener('click', async () => { await speichereBetrieb(anleitungVorlageZuruecksetzen(betrieb, b.dataset.anEin)); renderAnleitungen(); }));
 }
 

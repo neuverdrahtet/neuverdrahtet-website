@@ -5,6 +5,7 @@
 // eigenen Termine und die Zeiterfassung (Stempeluhr, Nachtragen).
 import { holeStandort, naechsteBaustelle, ORT_FEHLT_TEXT } from './ortung.js';
 import { store, dateien, uid } from './store.js';
+import { offenVorAbnahme } from './arbeitsanleitungen.js';
 import { esc, toast, sheet, schliesseSheet, formularDaten, bildAlsBlob, bestaetigen, oeffneDatei } from './ui.js';
 import { DOK_ORDNER, dokSymbol } from './dokumente.js';
 import { offeneUnterweisungen, quittung, quittungId } from './arbeitsschutz.js';
@@ -798,7 +799,7 @@ async function renderUnterweisungMa({ view, id, nutzer, maId, name, abmelden }) 
 const ZUSATZ_STAND = { offen: 'beim Büro', angeboten: 'beim Kunden', beauftragt: 'beauftragt', abgelehnt: 'abgelehnt', verworfen: 'nicht nötig' };
 
 /** Abnahme mit dem Kunden: Checkliste, offene Mängel, Unterschrift (der Kunde liest Deutsch). */
-function abnahmeSheet(b, { maengelOffen = [], melde, neu }) {
+function abnahmeSheet(b, { maengelOffen = [], melde, neu, checkOffen = {} }) {
   const s = sheet(`<h3>✅ ${esc(tx('Abnahme mit dem Kunden'))}</h3>
     <p class="mute" style="margin-top:-8px">${esc(tx('Gemeinsam ansehen, abhaken, offene Punkte notieren – dann unterschreibt der Kunde.'))}</p>
     <form id="abf">
@@ -811,6 +812,10 @@ function abnahmeSheet(b, { maengelOffen = [], melde, neu }) {
   s.querySelector('#abf').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
+    // Arbeitsanleitung: offene Sicherheitspunkte vor der Abnahme (Betrieb kann sperren)
+    const offen = offenVorAbnahme(b.anleitung || [], { istAn: (pt) => (pt.id in checkOffen ? checkOffen[pt.id] : pt.erledigt), sperre: b.anleitungSperre });
+    if (offen.gesperrt) { toast(`${tx('Abnahme erst, wenn alle Sicherheitspunkte der Arbeitsanleitung erledigt sind.')} ${offen.sicherheit.slice(0, 3).join(' · ')}`, 'fehler'); return; }
+    if (offen.hinweis && !(await bestaetigen(`${tx('Noch offen in der Arbeitsanleitung:')}\n${[...offen.sicherheit.map((x) => `⚠ ${x}`), ...offen.fotos.map((x) => `📷 ${x}`)].slice(0, 8).join('\n')}`, { ja: tx('Trotzdem weiter'), nein: tx('Abbrechen'), gefahr: false }))) return;
     const d = { datum: f.datum.value, punkte: [...f.querySelectorAll('[name="pk"]:checked')].map((x) => x.value), maengel: f.maengel.value.trim(), bemerkung: f.bemerkung.value.trim() };
     const u = await unterschreibenLassen({ titel: 'Abnahme bestätigen', text: abnahmeBestaetigung({ titel: b.titel, maengel: d.maengel }), name: b.kunde?.ansprechpartner || b.kunde?.name || '', ort: b.kunde?.ort || '' });
     if (!u) return;
@@ -1091,7 +1096,7 @@ async function renderBaustelle({ view, id, nutzer, maId, name, eigen, abmelden, 
   view.querySelector('#zusatz').addEventListener('click', () => formular(tx('Zusatzarbeit melden'), `
     <label class="feld"><span>${esc(tx('Was soll zusätzlich gemacht werden?'))}</span><textarea name="text" rows="3" required placeholder="${esc(tx('z. B. 2 Steckdosen Küche'))}"></textarea></label>
     <p class="mute klein">${esc(tx('Das Büro macht daraus einen Nachtrag für den Kunden. Ein Foto dazu hilft – danach einfach „Foto aufnehmen“.'))}</p>`, 'notiz', (d) => ({ text: zusatzText(d.text), ...(sprache() !== 'de' ? { sprache: sprache() } : {}) })));
-  view.querySelector('#abnahme')?.addEventListener('click', () => abnahmeSheet(b, { maengelOffen, melde, neu }));
+  view.querySelector('#abnahme')?.addEventListener('click', () => abnahmeSheet(b, { maengelOffen, melde, neu, checkOffen }));
   view.querySelector('#messwerte').addEventListener('click', () => messwerteSheet({ melde, neu }));
   view.querySelector('#uebergabe').addEventListener('click', () => uebergabeSheet({ melde, neu }));
   view.querySelector('#ue-gelesen')?.addEventListener('click', async (e) => {
