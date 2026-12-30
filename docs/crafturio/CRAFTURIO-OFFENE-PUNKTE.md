@@ -31,7 +31,7 @@
 | 26 | Belegjournal außerhalb einer Transaktion | Beim normalen Speichern eines Projekts entsteht der Eintrag direkt nach dem Speichern. Fällt die Verbindung genau dazwischen aus, fehlt er. Rechnung erstellen, Storno und Vertragsabrechnung laufen in einer Transaktion | bekannt |
 | 27 | PDF/A-3b der ZUGFeRD-Datei | Die XML-Daten sind mit KoSIT validiert, die PDF/A-3b-Hülle nicht (veraPDF ist nicht eingebunden) | offen |
 | 28 | Leistungsdatum der Abschlagsrechnung | KoSIT-Hinweis BR-DE-TMP-32 (Warnung, keine Ablehnung): Die Abschlagsrechnung hat keinen Leistungszeitraum. Bei Anzahlungen ist die Leistung meist noch nicht erbracht | bekannt |
-| 29 | Tägliche Sicherung einschalten | GCS-Bucket, IAM-Rolle, `BACKUP_EXPORT_AKTIV = "true"`, erster Wiederherstellungstest (Ablauf in `docs/backup-restore.md`) | **blockiert: Google-Cloud-Zugang** |
+| 29 | Tägliche Sicherung einschalten | Bucket eingetragen (`neuverdrahtet-verwaltung.firebasestorage.app`, Ordner `firestore-backups/`). IAM-Rolle laut Inhaber gesetzt, `BACKUP_EXPORT_AKTIV = "true"`. Offen: ersten Lauf (05:00 UTC, `jarvisJobs/firestore-backup-<datum>`) und Wiederherstellungstest prüfen, erster Wiederherstellungstest (Ablauf in `docs/backup-restore.md`) | **blockiert: Google-Cloud-Zugang** |
 | 30 | Passwort der Betriebssicherung | Geht das Passwort verloren, ist die verschlüsselte Sicherung nicht lesbar – so gewollt. Die App weist beim Export darauf hin | bekannt |
 | 31 | Betriebsprüfungs-Export gegenprüfen | Einmal mit IDEA oder durch das Steuerbüro einlesen lassen | offen |
 | 32 | AV-Verträge des Betreibers | Für Firebase, Cloudflare und Anthropic ist im Repo nicht belegt, ob AV-Verträge bzw. DPA angenommen sind. In der App unter Datenschutz → Dienstleister festhalten | offen, Betreiber |
