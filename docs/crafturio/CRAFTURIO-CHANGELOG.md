@@ -1,5 +1,22 @@
 # Crafturio – Änderungen
 
+## Kassenbon scannen
+
+- Kassenbuch → **📷 Kassenbon scannen** (auch im Formular „Ausgabe“/„Einnahme“):
+  Foto oder PDF des Bons; bei Ausgaben trägt die KI Betrag (brutto), Datum,
+  Steuersatz, Geschäft und Bon-Nummer ein – zum Prüfen vor dem Buchen.
+  Liest die KI nichts, bleibt der Bon trotzdem an der Buchung.
+- Der Bon wird mit der Buchung gespeichert (mit SHA-256), ist in der Liste
+  markiert und im Detail zu öffnen; Buchung und Bon bleiben unveränderbar
+  (Regeltest R128).
+- Zuordnung: Die App schlägt die **Kostenart** vor (aus Geschäft und
+  Positionen, z. B. Tankstelle → Fahrzeuge, Baumarkt → Material) und den
+  **Auftrag** (Kommission/Auftragsnummer auf dem Bon, sonst der eine Auftrag mit
+  Arbeitszeit bzw. Termin am Bon-Tag). Mit Auftrag zählt der Bon netto in
+  dessen Nachkalkulation (im selben Schreibvorgang wie die Kassenbuchung);
+  ein Storno nimmt ihn wieder heraus. Die Kostenart geht in BWA und EÜR.
+- Service Worker `kk-v151`.
+
 ## Lexware-Abgleich und Einnahmen-Überschuss-Rechnung
 
 - Finanzen → **Lexware-Abgleich**: Zahlungen aus Lexware übernehmen (mit
