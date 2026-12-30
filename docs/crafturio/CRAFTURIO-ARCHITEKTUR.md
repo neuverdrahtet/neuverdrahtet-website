@@ -85,6 +85,27 @@ Regeln für neue Versionen:
   sonst nach Klick auf „Neu laden“. Geprüft im Browser: neuer Stand kommt
   an, genau ein Neuladen, keine Fehler.
 
+## Live-Zwischenspeicher für Listen
+
+`store.list(samm)` las bei jedem Aufruf die ganze Sammlung vom Server
+(`getDocs`, nach 6 s Gerätespeicher). `js/livecache.js` hält jede einmal
+gelesene Sammlung per `onSnapshot` aktuell; weitere Aufrufe kommen erst aus
+dem Speicher, wenn der Server den Stand bestätigt hat (nicht aus altem
+Gerätespeicher). Nach eigenem `put`/`remove`/Transaktion läuft die nächste
+Abfrage einmal über den Server. Fehler der Live-Verbindung (z. B. fehlende
+Rechte) → weiter wie bisher. Gleichzeitige erste Abfragen teilen sich eine
+Server-Anfrage.
+
+| Messung (Emulator, 150 ms, 4 Mbit/s, `tools/messung-live` im kk-Repo) | vorher | nachher |
+|---|---|---|
+| Startseite, wiederholt | 4.019–4.115 ms | 6–13 ms |
+| Aufträge, wiederholt | 3.731–3.841 ms | 3 ms |
+| Kunden | 2.999–3.008 ms | 2–3 ms |
+| Erster Aufruf Startseite | 4.971 ms | 4.779 ms |
+
+Geprüft gegen den Emulator: eigene Änderung sofort in der Liste, Änderung
+eines zweiten Geräts kommt an. Unit-Tests `tests/livecache.test.mjs`.
+
 ## Bereits vorhanden (nicht neu gebaut)
 
 - Bildkomprimierung beim Hochladen (`bildAlsDataUrl`/`bildAlsBlob`, Größenlimit)

@@ -1,5 +1,18 @@
 # Crafturio – Änderungen
 
+## Schnelle Seitenwechsel (Live-Zwischenspeicher)
+
+- Bisher lud jeder Seitenwechsel alle Listen der Seite neu vom Server (die
+  Startseite 18 Sammlungen, Projekte mehrfach). Jetzt wird jede Sammlung
+  einmal geladen und danach über eine Live-Verbindung aktuell gehalten
+  (`js/livecache.js`); Seitenwechsel lesen aus dem Speicher.
+- Messung (Firestore-Emulator, 150 ms Laufzeit, 4 Mbit/s, Testdaten mit
+  150 Projekten): Seitenwechsel **3,0–4,1 s → 2–13 ms** (nach dem ersten
+  Aufruf einer Seite). Erster Aufruf unverändert (ca. 4–5 s).
+- Änderungen anderer Geräte kommen über die Live-Verbindung an; nach
+  eigenem Speichern wird einmal neu vom Server gelesen. Abmelden schließt
+  alle Live-Verbindungen. Service Worker `kk-v140`.
+
 ## Schneller Start und dauerhafte Google-Verbindung
 
 - **Start vom Gerät statt aus dem Netz**: Der Service Worker liefert die

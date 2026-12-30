@@ -11,7 +11,7 @@ import { bgAufgaben } from './bglohnnachweis.js';
 import { einrichtungSchritte, einrichtungStand } from './einrichtung.js';
 import { CONFIG, DEMO_MODUS } from './config.js';
 import { RECHTE, hatRecht } from './rollen.js';
-import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, eigenerBetrieb, aktuellerBetrieb, protokoll, plattformDaten } from './store.js';
+import { initStore, store, uid, dateien, gemeinsam, persoenlicheDaten, uebernimmPersoenlicheDaten, teamKonten, eigenerBetrieb, aktuellerBetrieb, protokoll, plattformDaten, storeBeenden } from './store.js';
 import { abmeldenText, abmeldenMinuten, abmeldenFaellig, exportArt } from './sitzung.js';
 import { setzeVerbindungen, verbindungenAusWerkora } from './verbindungen.js';
 import * as auth from './auth.js';
@@ -18249,7 +18249,7 @@ export async function abmeldenSicher() {
   if (fotoQueue) await fotoQueue.leeren().catch(() => {});
   await Promise.race([protokoll.schreibe('abmeldung', { name: rolle?.name || nutzer?.email || '' }), new Promise((ok) => setTimeout(ok, 2000))]);
   localStorage.removeItem('kk-zuletzt-aktiv');
-  googleStopp?.(); googleLokalVergessen();
+  googleStopp?.(); googleLokalVergessen(); storeBeenden();
   await auth.abmelden();
   if (!DEMO_MODUS) {
     // Firestore ist beendet und der Gerätespeicher geleert: neu laden
@@ -21180,7 +21180,7 @@ async function autoAbmelden(minuten) {
   localStorage.removeItem(AKTIV_KEY);
   sessionStorage.setItem('kk-auto-abgemeldet', abmeldenText(minuten));
   stoppeLive();
-  googleStopp?.(); googleLokalVergessen();
+  googleStopp?.(); googleLokalVergessen(); storeBeenden();
   await auth.abmelden();
   location.replace(`${location.pathname}${location.search}#/`);
   location.reload();
