@@ -1,5 +1,17 @@
 # Crafturio – Änderungen
 
+## App-Stand und Werkora-Listen im Zwischenspeicher
+
+- Einstellungen → **App-Stand**: laufende Version (Service Worker) und
+  Ladezeiten der letzten Seiten auf diesem Gerät (nur lokal, keine
+  Übertragung). Damit lässt sich mit echten Daten prüfen, welche Seite
+  langsam ist und ob das Gerät schon den neuen Stand hat.
+- Werkora-Listen (`anbindung.js`, z. B. Termine/Zeiten, wenn Werkora das
+  Team führt) laufen ebenfalls über den Live-Zwischenspeicher.
+- Messung Startseite mit 300 Projekten, 500 Kunden, 2.000 Zeiten bei
+  4-fach gedrosselter CPU (Demo): Aufbau 0,3–0,5 s – das Rechnen ist nicht
+  der Engpass. Service Worker `kk-v142`.
+
 ## Schnelle Seitenwechsel (Live-Zwischenspeicher)
 
 - Bisher lud jeder Seitenwechsel alle Listen der Seite neu vom Server (die

@@ -48,7 +48,9 @@ import { PORTAL_TAGE, portalInhalt, portalPdfs, pruefwert, dateiId } from './por
 import { rechnungLinkInhalt, paypalMeName, mitBezahllink, onlineZahlung, onlineAnzahlung } from './zahllink.js';
 import { kalender } from './kalender.js';
 import { TERMIN_ARTEN, freieSlots, slotsPruefen, terminLinkInhalt, reservierteSlots, terminAntwortUebernehmen } from './terminwahl.js';
-import { werkora, lexware } from './anbindung.js';
+import { werkora, lexware, werkoraLiveBeenden } from './anbindung.js';
+import { ladezeitenSpeicher, dauerText as ladeDauerText, swVersion } from './ladezeiten.js';
+const ladezeiten = ladezeitenSpeicher();
 import { kundeAusLexware, lexwareKontaktName, vorhandenerKunde, preisAusWerkora, preisAusLexware, preisVorhanden, belegAusWerkora, belegAusLexware, projektAusBelegen, belegVorhanden, belegGruppen } from './import.js';
 import { THEMEN, themaLesen, themaSetzen, themaStart } from './thema.js';
 import { ANFORDERUNG_STATUS, anforderungen, mitStatus, bestellPositionen, passendeArtikel, offeneReste, mitRestStatus } from './materialanforderung.js';
@@ -738,8 +740,9 @@ export function route({ scroll = 0 } = {}) {
   // Runde 36: Eine ältere, langsamere Seite darf eine neuere nicht überschreiben.
   // Endet sie nach der neuesten, wird die neueste Seite erneut aufgebaut.
   const nr = ++routeZaehler;
+  const ladeStart = performance.now();
   Promise.resolve(render()).then(() => {
-    if (nr === routeZaehler) { routeFertig = nr; bereicheVorladen(); }
+    if (nr === routeZaehler) { routeFertig = nr; bereicheVorladen(); ladezeiten.merke(teile[0] === 'p' ? 'projekt' : teile[0] === 'k' ? 'kunde' : teile[0], performance.now() - ladeStart); }
     else if (routeFertig === routeZaehler) { route(); return; }
     else return;
     if (scroll) window.scrollTo(0, scroll);
@@ -2670,8 +2673,24 @@ function menueGruppeHtml(g) {
 function renderEinstellungen() {
   const g = menue().find((x) => x.id === 'einstellungen');
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">Einstellungen</h1>${menueGruppeHtml(g)}
-    <a class="btn sekundaer block" href="#/profil">Konto, Export und Abmelden ›</a>`;
+    <a class="btn sekundaer block" href="#/profil">Konto, Export und Abmelden ›</a>
+    <div class="label" style="margin-top:22px"><span>App-Stand</span></div>
+    <div class="karte" id="app-stand"><p class="mute klein">Wird geladen …</p></div>`;
   zeigeNavZaehler();
+  zeigeAppStand(view.querySelector('#app-stand'));
+}
+
+/** Version und Ladezeiten der letzten Seiten (nur auf diesem Gerät). */
+async function zeigeAppStand(el) {
+  if (!el) return;
+  const v = await swVersion();
+  if (!el.isConnected) return;
+  const zeiten = ladezeiten.liste();
+  const live = store.liveAktiv();
+  el.innerHTML = `
+    <p class="klein" id="app-version">Version: <b>${esc(v?.cache || 'unbekannt (ohne Service Worker)')}</b>${v?.inhalt ? ` <span class="mute">· ${esc(v.inhalt.slice(0, 8))}</span>` : ''}</p>
+    <p class="mute klein">Ladezeiten der letzten Seiten auf diesem Gerät${live.length ? ` · ${live.length} Listen live verbunden` : ''}:</p>
+    ${zeiten.length ? `<table class="tabelle klein" id="app-ladezeiten"><tbody>${zeiten.map((z) => `<tr><td>${esc(new Date(z.am).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }))}</td><td>${esc(z.seite)}</td><td style="text-align:right" class="${z.ms >= 2000 ? 'rot' : ''}">${esc(ladeDauerText(z.ms))}</td></tr>`).join('')}</tbody></table>` : '<p class="mute klein">Noch keine.</p>'}`;
 }
 
 function renderMenueGruppe(id) {
@@ -18249,7 +18268,7 @@ export async function abmeldenSicher() {
   if (fotoQueue) await fotoQueue.leeren().catch(() => {});
   await Promise.race([protokoll.schreibe('abmeldung', { name: rolle?.name || nutzer?.email || '' }), new Promise((ok) => setTimeout(ok, 2000))]);
   localStorage.removeItem('kk-zuletzt-aktiv');
-  googleStopp?.(); googleLokalVergessen(); storeBeenden();
+  googleStopp?.(); googleLokalVergessen(); storeBeenden(); werkoraLiveBeenden();
   await auth.abmelden();
   if (!DEMO_MODUS) {
     // Firestore ist beendet und der Gerätespeicher geleert: neu laden
@@ -21180,7 +21199,7 @@ async function autoAbmelden(minuten) {
   localStorage.removeItem(AKTIV_KEY);
   sessionStorage.setItem('kk-auto-abgemeldet', abmeldenText(minuten));
   stoppeLive();
-  googleStopp?.(); googleLokalVergessen(); storeBeenden();
+  googleStopp?.(); googleLokalVergessen(); storeBeenden(); werkoraLiveBeenden();
   await auth.abmelden();
   location.replace(`${location.pathname}${location.search}#/`);
   location.reload();
