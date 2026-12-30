@@ -787,15 +787,37 @@ async function leseJson(request, max = 8192) {
   try { return JSON.parse((await request.text()).slice(0, max) || '{}'); } catch { return {}; }
 }
 
+// Öffentliche Wege ohne Login (Kundenseite, Anfrageformular, Bezahlen,
+// IDS-Rücksprung): je IP und Weg gebremst über das RATE_LIMITER-Binding des
+// Hauptworkers (10 Anfragen je Minute, siehe wrangler.toml). Fehlt das
+// Binding (z. B. eigener Worker ohne Limiter), bleibt der Weg offen und es
+// wird gewarnt - Kunden sollen nie wegen einer fehlenden Einrichtung nicht
+// bezahlen können. Gibt eine 429-Antwort zurück oder null.
+export const OEFFENTLICHE_WEGE = ['/api/ids/rueckweg', '/api/push/kunde', '/api/push/anfrage', '/api/zahlung/checkout', '/api/zahlung/pruefen'];
+async function oeffentlichGebremst(request, env, pfad, headers = {}) {
+  if (!OEFFENTLICHE_WEGE.includes(pfad)) return null;
+  if (!env.RATE_LIMITER?.limit) { console.warn('Berger KI: kein RATE_LIMITER - öffentlicher Weg ungebremst:', pfad); return null; }
+  const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0].trim() || 'unbekannt';
+  try {
+    const { success } = await env.RATE_LIMITER.limit({ key: `berger-ki:${pfad}:${ip}` });
+    if (success) return null;
+  } catch (err) {
+    console.warn('Berger KI: RATE_LIMITER-Fehler, Weg bleibt offen:', err?.message || err);
+    return null;
+  }
+  return new Response(JSON.stringify({ error: 'Zu viele Anfragen – bitte in einer Minute erneut versuchen.' }), { status: 429, headers: { ...headers, 'content-type': 'application/json; charset=utf-8', 'retry-after': '60' } });
+}
+
 export async function handle(request, env, { fetchFn = fetch, pruefeZugang = null, praefix = '', pushKonto = null, kontoLeser = null } = {}) {
   const url = new URL(request.url);
   // Eingebettet in einen anderen Worker (z. B. unter /berger-ki): Präfix abschneiden
   const pfad = praefix && url.pathname.startsWith(praefix) ? url.pathname.slice(praefix.length) : url.pathname;
   // IDS-Connect-Rücksprung: kommt vom Shop (fremde Herkunft), ohne Login
-  if (pfad === '/api/ids/rueckweg' && (request.method === 'POST' || request.method === 'GET')) return idsRueckweg(request, env, url);
+  if (pfad === '/api/ids/rueckweg' && (request.method === 'POST' || request.method === 'GET')) return (await oeffentlichGebremst(request, env, pfad)) || idsRueckweg(request, env, url);
   const { headers, erlaubt } = corsHeaders(env, request.headers.get('Origin'));
   if (request.method === 'OPTIONS') return new Response(null, { status: erlaubt ? 204 : 403, headers });
   if (!erlaubt) return json(403, { error: 'Herkunft nicht erlaubt.' }, headers);
+  if (request.method === 'POST') { const gebremst = await oeffentlichGebremst(request, env, pfad, headers); if (gebremst) return gebremst; }
 
   // Stripe-Webhook: ohne Login, aber mit Signatur
   if (pfad === '/api/stripe/webhook' && request.method === 'POST') {

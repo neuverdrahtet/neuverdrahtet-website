@@ -452,4 +452,25 @@ await pruefe('B15: Dauerhafte Google-Verbindung - nur Admin/Büro, Dauer-Token v
   } finally { KONTEN['buero-1'] = KG; if (KG === undefined) delete KONTEN['buero-1']; }
 });
 
+await pruefe('B16: Öffentliche Wege (Zahlung, Kundenseite, Anfrage) je IP und Weg gebremst; ohne Limiter offen', async () => {
+  const zaehler = new Map();
+  const RATE_LIMITER = { async limit({ key }) { const n = (zaehler.get(key) || 0) + 1; zaehler.set(key, n); return { success: n <= 3 }; } };
+  const ENVR = { ...ENV, RATE_LIMITER };
+  const mitIp = (pfad, ip) => { const r = anfrage(pfad, { body: { token: 'x' } }); r.headers.set('CF-Connecting-IP', ip); return r; };
+  const st = [];
+  for (let i = 0; i < 4; i++) st.push((await worker.fetch(mitIp('/berger-ki/api/zahlung/pruefen', '1.2.3.4'), ENVR)).status);
+  assert(st.slice(0, 3).every((x) => x !== 429) && st[3] === 429, `4. Anfrage gebremst: ${st}`);
+  const r429 = await worker.fetch(mitIp('/berger-ki/api/zahlung/pruefen', '1.2.3.4'), ENVR);
+  assert(r429.headers.get('retry-after') === '60' && /Zu viele Anfragen/.test((await r429.json()).error), 'Hinweis und Retry-After');
+  assert((await worker.fetch(mitIp('/berger-ki/api/zahlung/pruefen', '5.6.7.8'), ENVR)).status !== 429, 'andere IP nicht betroffen');
+  assert((await worker.fetch(mitIp('/berger-ki/api/push/anfrage', '1.2.3.4'), ENVR)).status !== 429, 'anderer Weg eigener Zähler');
+  assert([...zaehler.keys()].every((k) => k.startsWith('berger-ki:/api/')), `eigene Schlüssel: ${[...zaehler.keys()]}`);
+  // Angemeldete Wege zählen nicht mit
+  const vorher = zaehler.size;
+  await worker.fetch(anfrage('/berger-ki/api/zahlung/status', { tok: await idToken('admin-1'), body: {} }), ENVR);
+  assert(zaehler.size === vorher, 'angemeldeter Weg ohne Bremse');
+  // Ohne Binding bleibt der Weg offen
+  assert((await worker.fetch(mitIp('/berger-ki/api/zahlung/pruefen', '9.9.9.9'), ENV)).status !== 429, 'ohne Limiter offen');
+});
+
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);

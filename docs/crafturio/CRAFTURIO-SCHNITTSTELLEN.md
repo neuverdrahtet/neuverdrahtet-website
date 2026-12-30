@@ -38,7 +38,7 @@ behandelt und vor dem Speichern geprüft.
 | Format | Richtung | Modul | Tests |
 |---|---|---|---|
 | DATEV Buchungsstapel (EXTF 700, Kategorie 21, Version 13, Windows-1252) | Export | `datev.js` | Unit, E2E runde24/25; Lasttest 26.215 Buchungen in 119 ms. Import beim Steuerbüro nicht geprüft (GELB) |
-| XRechnung (UBL/CII) und ZUGFeRD | Export und Empfang | `erechnung*.js` | Unit, E2E `e2e-erechnung.cjs`; KoSIT-Validierung in der CI (Check „kosit“). PDF/A-3b-Hülle nicht validiert (#27) |
+| XRechnung (UBL/CII) und ZUGFeRD | Export und Empfang | `erechnung*.js` | Unit, E2E `e2e-erechnung.cjs`; KoSIT-Validierung in der CI (Check „kosit“); ZUGFeRD-PDF mit Mustang/veraPDF (Check „zugferd-pdf“, PDF/A-3b + XML) |
 | GAEB DA XML 3.x (X81/X83/X86 → X84) | Import/Export | `gaeb.js` | Unit |
 | Datanorm 4 und CSV-Kataloge | Import | `datanorm.js` | Unit |
 | IDS-Connect (WKS/WKE/ADL) | Austausch mit Großhändler-Shop | `ids.js` | Unit; live GRAU |

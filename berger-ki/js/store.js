@@ -65,6 +65,8 @@ function demoStore(uid) {
       return obj;
     },
     async remove(samm, id) { const alle = lies(samm) || {}; delete alle[id]; schreib(samm, alle); },
+    /** Mehrere Dokumente zusammen schreiben (in der Demo nacheinander). */
+    async putMehrere(liste) { for (const [samm, obj] of liste) await this.put(samm, obj); },
     /** Änderungen aus anderen Tabs (storage-Ereignis) melden. */
     beobachte(samm, fn) {
       const h = (e) => {
@@ -186,6 +188,19 @@ async function firestoreStore(uid) {
     async get(samm, id) { const z = live.get(samm, id); return z ? z.wert : einzeln(doc(betriebRef, samm, id)); },
     async put(samm, obj) { live.geschrieben(samm); try { await schreibeMitFrist(setDoc(doc(betriebRef, samm, obj.id), MIT_SERVERZEIT.has(samm) ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj))); } finally { live.geschrieben(samm); } return obj; },
     async remove(samm, id) { live.geschrieben(samm); try { await schreibeMitFrist(deleteDoc(doc(betriebRef, samm, id))); } finally { live.geschrieben(samm); } },
+    /**
+     * Mehrere Dokumente in einem Schreibvorgang (alles oder nichts, auch
+     * ohne Netz: Firestore sendet den Stapel später als Ganzes).
+     */
+    async putMehrere(liste) {
+      const samms = [...new Set(liste.map(([samm]) => samm))];
+      samms.forEach((x) => live.geschrieben(x));
+      try {
+        const batch = writeBatch(db);
+        for (const [samm, obj] of liste) batch.set(doc(betriebRef, samm, obj.id), MIT_SERVERZEIT.has(samm) ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj));
+        await schreibeMitFrist(batch.commit());
+      } finally { samms.forEach((x) => live.geschrieben(x)); }
+    },
     beenden() { live.beenden(); },
     liveAktiv: () => live.aktiv(),
     /** Ob alle Änderungen beim Server sind (wartet höchstens ms). */
@@ -422,13 +437,24 @@ export const store = {
     if (s === 'mitarbeiter') return mitarbeiterStore.put(o);
     if (antraegeGetrennt(s)) return antragStore.put(o);
     if (s !== 'projekte' && s !== 'belege') return impl.put(s, o);
-    // Belegjournal (Runde 26b): Ereignisse aus Vorher/Nachher ableiten
+    // Belegjournal (Runde 26b): Ereignisse aus Vorher/Nachher ableiten und
+    // zusammen mit dem Beleg in einem Schreibvorgang speichern - so kann
+    // kein Eintrag fehlen, wenn die Verbindung genau dazwischen abbricht.
     const vorher = await impl.get(s, o.id).catch(() => null);
-    const r = await impl.put(s, o);
     const eintraege = journalEintraege(vorher, o, s);
-    if (eintraege.length) {
-      await Promise.all(eintraege.map((e) => impl.put(JOURNAL, e))).catch((err) => console.warn('Belegjournal:', err?.message || err));
+    if (eintraege.length && impl.putMehrere) {
+      try {
+        await impl.putMehrere([[s, o], ...eintraege.map((e) => [JOURNAL, e])]);
+        return o;
+      } catch (err) {
+        // Kein Recht aufs Journal (z. B. ältere Rollen): Beleg nicht verlieren
+        if (!keinRecht(err)) throw err;
+        console.warn('Belegjournal:', err?.message || err);
+        return impl.put(s, o);
+      }
     }
+    const r = await impl.put(s, o);
+    if (eintraege.length) await Promise.all(eintraege.map((e) => impl.put(JOURNAL, e))).catch((err) => console.warn('Belegjournal:', err?.message || err));
     return r;
   },
   remove: (s, id) => (s === 'mitarbeiter' ? mitarbeiterStore.remove(id) : antraegeGetrennt(s) ? antragStore.remove(id) : impl.remove(s, id)),

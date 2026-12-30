@@ -6,8 +6,8 @@
 // und die App lädt einmal neu (js/plattform.js). Stand prüft
 // tests/sw-stand.test.mjs, setzen mit: node tools/sw-stand.mjs
 // Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v147';
-const INHALT = '240765e87569c762';
+const CACHE = 'kk-v148';
+const INHALT = 'b0ce6337261f5416';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg', './fonts/Manrope.woff2', './fonts/OFL.txt', './img/crafturio-hell.svg', './img/crafturio-dunkel.svg',

@@ -1702,6 +1702,23 @@ await pruefe('R123: Belegjournal in derselben Transaktion wie die Rechnung', asy
   await assertSucceeds(b.commit(), 'Projekt, Festschreibung und Journal zusammen');
 });
 
+await pruefe('R127: Normales Speichern: Beleg und Journal in einem Schreibvorgang (alles oder nichts)', async () => {
+  const db = bergerDb('buero-1');
+  const P = doc(db, 'bergerKi', 'gemeinsam', 'projekte', 'pj10');
+  await assertSucceeds(setDoc(P, { id: 'pj10', titel: 'Bad' }));
+  const ok = writeBatch(db);
+  ok.set(P, { id: 'pj10', titel: 'Bad', angebot: { nummer: 'AN-J-0010', versendetAm: '2026-12-30' } });
+  ok.set(doc(db, 'bergerKi', 'gemeinsam', 'journal', 'j10'), jEintrag('buero-1', 'j10', { nummer: 'AN-J-0010', belegArt: 'angebot', projektId: 'pj10' }));
+  await assertSucceeds(ok.commit(), 'Projekt und Journal zusammen');
+  // Ungültiger Journal-Eintrag: auch die Projektänderung wird nicht gespeichert
+  const schlecht = writeBatch(db);
+  schlecht.set(P, { id: 'pj10', titel: 'Bad geändert' });
+  schlecht.set(doc(db, 'bergerKi', 'gemeinsam', 'journal', 'j11'), jEintrag('buero-1', 'j11', { ereignis: 'veraendert' }));
+  await assertFails(schlecht.commit(), 'Stapel mit ungültigem Eintrag');
+  const nachher = await getDoc(P);
+  if (nachher.data().titel !== 'Bad') throw new Error('Projekt wurde trotz abgelehntem Stapel geändert');
+});
+
 await pruefe('R124: KI-Protokoll (Runde 32): nur Metadaten, nur Büro/Admin, nie ändern, löschen nur Admin', async () => {
   const db = bergerDb('buero-1');
   const K = (id) => doc(db, 'bergerKi', 'gemeinsam', 'kiprotokoll', id);

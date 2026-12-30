@@ -1,5 +1,15 @@
 # Crafturio – Änderungen
 
+## E-Rechnung geprüft, Belegjournal unteilbar, Bremse für öffentliche Wege
+
+- ZUGFeRD-PDFs (11 Fälle) in der CI aus dem App-Code erzeugt und mit
+  Mustang/veraPDF geprüft: 11 von 11 gültig (PDF/A-3b und XML).
+- Beleg und Belegjournal werden beim Speichern in einem Schreibvorgang
+  gespeichert (Regeltest R127).
+- Öffentliche Wege (Bezahlen, Kundenseite, Anfrage, IDS) je IP gebremst
+  (10 je Minute, Worker-Test B16).
+- Service Worker `kk-v148`.
+
 ## Schneller Start, Krank-Tag, Foto-Prüfsumme, Barrierefreiheit, Arbeitsanleitung
 
 - Schneller erster Start: Liste aus dem Stand vom letzten Mal, Server im

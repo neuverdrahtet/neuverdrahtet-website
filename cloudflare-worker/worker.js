@@ -7016,6 +7016,8 @@ function bergerKiEnv(env, serviceAccount) {
   return {
     ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
     ALLOWED_ORIGINS: env.ALLOWED_ORIGINS,
+    // Bremse für die öffentlichen Berger-KI-Wege (eigene Schlüssel je Weg und IP)
+    RATE_LIMITER: env.RATE_LIMITER,
     MODEL_ID: env.BERGER_KI_MODEL_ID || env.MODEL_ID,
     FIREBASE_PROJECT_ID: serviceAccount?.project_id || 'neuverdrahtet-verwaltung',
     FIREBASE_SERVICE_ACCOUNT_JSON: env.FIREBASE_SERVICE_ACCOUNT_JSON,

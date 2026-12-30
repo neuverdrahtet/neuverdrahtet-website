@@ -117,8 +117,10 @@ jobs:
           for f in zugferd-beispiele/*.pdf; do
             n=$(basename "$f" .pdf)
             java -Xmx1g -jar mustang.jar --no-notices --action validate --source "$f" > "mustang-berichte/$n.xml" 2> "mustang-berichte/$n.log" || true
-            if grep -q '<summary status="valid"' "mustang-berichte/$n.xml"; then echo "GUELTIG   $n"; else echo "UNGUELTIG $n"; fehler=$((fehler+1)); grep -o '<error[^>]*>[^<]*' "mustang-berichte/$n.xml" | head -15; tail -5 "mustang-berichte/$n.log"; fi
+            # gültig = Gesamtergebnis valid UND veraPDF bestätigt PDF/A-3 (nicht nur das XML)
+            if grep -q '<summary status="valid"' "mustang-berichte/$n.xml" && grep -q 'isCompliant="true"' "mustang-berichte/$n.xml" && grep -qi 'PDF/A-3' "mustang-berichte/$n.xml"; then echo "GUELTIG   $n"; else echo "UNGUELTIG $n"; fehler=$((fehler+1)); grep -o '<error[^>]*>[^<]*' "mustang-berichte/$n.xml" | head -15; tail -5 "mustang-berichte/$n.log"; fi
           done
+          echo "--- Bericht 01-standard-19 (Auszug) ---"; head -c 3000 mustang-berichte/01-standard-19.xml; echo
           echo "$(ls zugferd-beispiele/*.pdf | wc -l) PDFs, $fehler ungültig"
           [ "$fehler" -eq 0 ]
       - name: Berichte aufbewahren
