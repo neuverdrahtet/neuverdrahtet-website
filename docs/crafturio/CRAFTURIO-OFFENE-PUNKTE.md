@@ -7,7 +7,7 @@
 | 3 | Anlegen neuer Betriebe (Plattform) | Runde 35, braucht Admin-SDK | offen |
 | 4 | Rechnungen serverseitig festschreiben | Runde 26a: Journal mit Prüfsumme, Sperre in den Regeln (R118–R121) | erledigt |
 | 5 | Backup-Export einschalten | braucht GCS-Bucket und IAM im Google-Cloud-Projekt | **externe Prüfung / Freigabe** |
-| 6 | KoSIT-Validator | braucht Validator-Download (Java) | offen |
+| 6 | KoSIT-Validator | Läuft in der CI (`erechnung-validierung.yml`): 22 Dateien (UBL und CII, 11 Fälle) angenommen | erledigt |
 | 7 | GoBD, Recht, Datenschutz | nur extern bestätigbar, keine Rechts- oder Steuerberatung | **externe Prüfung** |
 | 8 | 10 Ausbaustufen Arbeitsanleitungen | zurückgestellt bis nach P0 | offen |
 | 9 | Browser-E2E ins Repo und in CI | Runde 37: im Repo (`tests-e2e/`); CI-Job siehe #57 | erledigt (Repo) |
@@ -18,18 +18,18 @@
 | 13 | Benutzer-Seite im Browser-Test | nur mit echten Konten erreichbar, nicht im Demo-Modus | offen |
 | 14 | Auf allen Geräten abmelden (Tokens widerrufen) | braucht Firebase-Admin-Rechte für das Worker-Dienstkonto (wie Punkt Custom Claims) | offen, extern |
 | 15 | 2FA-Pflicht auch für Dateien (Storage) | Storage-Regeln lesen kein Firestore; Lösung über Custom Claim `mfa` aus dem Worker | offen |
-| 16 | Protokoll ist clientseitig geschrieben | Einträge sind unveränderlich, aber ein manipulierter Client kann Einträge weglassen; serverseitiges Protokoll braucht Worker/Cloud Functions | offen, bekannt |
+| 16 | Protokoll ist clientseitig geschrieben | Einträge sind unveränderlich, Konto und Serverzeit erzwingen die Regeln; Rechnungsnummern ohne Festschreibung lehnt der Server ab. Ein manipulierter Client kann aber Protokoll- und Journal-Einträge zu sonstigen Ereignissen (Anmeldung, Versand, Zahlung) weglassen. Vollständig serverseitig ginge nur mit Cloud Functions bzw. einem Server im Schreibweg | offen, bekannt |
 | 17 | Automatische Abmeldung ist eine App-Funktion | Ein Firebase-Token bleibt bis zu 1 Std. gültig; serverseitig nicht erzwungen | bekannt |
 | 18 | KI-Budget in Euro statt Tokens | Preise je Modell ändern sich; ohne gepflegte Preisliste wäre ein Euro-Betrag geraten. Budget daher in Tokens | bekannt |
-| 19 | Rate-Limit je IP für Seiten ohne Login (Kundenseite, Anfrage, Zahlung) | Cloudflare-Rate-Limiter-Binding ist nur im Hauptworker (10/Min. für Upload/Siri); für die Berger-KI-Routen nicht eingerichtet | offen |
+| 19 | Rate-Limit je IP für Seiten ohne Login (Kundenseite, Anfrage, Zahlung) | Öffentliche Berger-KI-Wege (Zahlung prüfen/bezahlen, Kunden- und Anfrage-Push, IDS-Rücksprung) je IP und Weg über das RATE_LIMITER-Binding gebremst (10/Min.), Worker-Test B16. Ohne Binding bleibt der Weg offen (Warnung im Log), damit Kunden immer bezahlen können | erledigt (Code), nicht deployt |
 | 20 | Zähler-Dokumente aufräumen | `bergerKiIntern/kiRate-…` entsteht je Konto und Stunde; braucht eine TTL-Regel in der Firestore-Konsole oder einen Aufräumlauf | offen, extern |
 | 21 | Inhalt älterer Abschläge und Gutschriften serverseitig | Die Regeln prüfen nur das jeweils neu angehängte Element und die Länge der Listen. Änderungen an früheren Einträgen zeigt die Prüfansicht als Abweichung, verhindert sie aber nicht (Regeln kennen keine Schleifen) | bekannt |
 | 22 | Neues Projekt mit Archiv oder Abschlägen (Sicherung, Übernahme) | Beim Anlegen prüft die Regel nur `rechnung`. Die App legt die Einträge für alle Belege an, die Regel erzwingt das aber nicht | bekannt |
 | 23 | Journal im Export und in der Sicherung | Seit 26b stehen Festschreibung und Belegjournal in der JSON-Sicherung, das Belegjournal zusätzlich als CSV. Seit 27b gibt es auf der GoBD-Seite einen Datenexport für die Betriebsprüfung (index.xml nach GDPdU plus CSV). Er ist nicht mit Prüfsoftware gegengeprüft | weitgehend erledigt (27b) |
 | 24 | Bestehende Rechnungen im Live-Bestand | Sie haben noch keinen Journal-Eintrag. Ihre Kernfelder sind trotzdem schon gesperrt. Festschreiben unter GoBD → „Festschreibung prüfen“ → „nachträglich festschreiben“, einmal durch das Büro | offen, Bedienung |
 | 25 | Belegjournal vor Runde 26b | Ereignisse vor dem Livegang von 26b sind nicht im Journal; nachtragen lässt sich nichts Verlässliches | bekannt |
-| 26 | Belegjournal außerhalb einer Transaktion | Beim normalen Speichern eines Projekts entsteht der Eintrag direkt nach dem Speichern. Fällt die Verbindung genau dazwischen aus, fehlt er. Rechnung erstellen, Storno und Vertragsabrechnung laufen in einer Transaktion | bekannt |
-| 27 | PDF/A-3b der ZUGFeRD-Datei | Die XML-Daten sind mit KoSIT validiert, die PDF/A-3b-Hülle nicht (veraPDF ist nicht eingebunden) | offen |
+| 26 | Belegjournal außerhalb einer Transaktion | Beim normalen Speichern werden Beleg und Journal-Einträge jetzt in einem Schreibvorgang gespeichert (alles oder nichts, auch ohne Netz), Regeltest R127. Fehlt einem Konto das Recht aufs Journal, wird der Beleg trotzdem gespeichert und gewarnt | erledigt (Code), nicht deployt |
+| 27 | PDF/A-3b der ZUGFeRD-Datei | 11 von 11 ZUGFeRD-PDFs aus dem App-Code mit Mustang (veraPDF) gültig, in der CI bei jeder Änderung an PDF- und E-Rechnungs-Code | erledigt |
 | 28 | Leistungsdatum der Abschlagsrechnung | KoSIT-Hinweis BR-DE-TMP-32 (Warnung, keine Ablehnung): Die Abschlagsrechnung hat keinen Leistungszeitraum. Bei Anzahlungen ist die Leistung meist noch nicht erbracht | bekannt |
 | 29 | Tägliche Sicherung einschalten | Bucket eingetragen (`neuverdrahtet-verwaltung.firebasestorage.app`, Ordner `firestore-backups/`). IAM-Rolle laut Inhaber gesetzt, `BACKUP_EXPORT_AKTIV = "true"`. Offen: ersten Lauf (05:00 UTC, `jarvisJobs/firestore-backup-<datum>`) und Wiederherstellungstest prüfen, erster Wiederherstellungstest (Ablauf in `docs/backup-restore.md`) | **blockiert: Google-Cloud-Zugang** |
 | 30 | Passwort der Betriebssicherung | Geht das Passwort verloren, ist die verschlüsselte Sicherung nicht lesbar – so gewollt. Die App weist beim Export darauf hin | bekannt |

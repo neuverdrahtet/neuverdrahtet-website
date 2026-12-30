@@ -14,7 +14,7 @@
 | Keine Löschung von Belegen | Projekte mit Rechnung, Archiv, Abschlag oder Gutschrift nicht löschbar. Journal nie löschbar | R120, R121 |
 | Kassenbuch unveränderbar | `kasse/{id}`: nur anlegen | bestehende Tests |
 | Zeitpunkt und Urheber | Journal: `am` = Serverzeit, `uid` = angemeldetes Konto | R118 |
-| Protokoll der Belegereignisse | Belegjournal `journal/{id}`: erstellt, angenommen, versendet, Teilzahlung, bezahlt, gemahnt, übergeben, Eingangsrechnung gelöscht. Nur anlegen, löschen erst nach 11 Jahren | R122, R123 |
+| Protokoll der Belegereignisse | Belegjournal `journal/{id}`: erstellt, angenommen, versendet, Teilzahlung, bezahlt, gemahnt, übergeben, Eingangsrechnung gelöscht. Nur anlegen, löschen erst nach 11 Jahren | R122, R123, R127 (Beleg und Journal in einem Schreibvorgang) |
 
 ## Was nur die App prüft (nicht erzwungen)
 
@@ -53,8 +53,14 @@ Netto, kann die Schlussrechnung −0,01 € ausweisen.
 
 Die XML-Daten (XRechnung UBL, ZUGFeRD CII) sind für 11 typische Fälle vom
 KoSIT-Validator angenommen (CI). Der Prüfbericht in der App prüft je
-Rechnung eine Teilmenge der Regeln und sagt das auch so. Offen: PDF/A-3b
-mit veraPDF prüfen.
+Rechnung eine Teilmenge der Regeln und sagt das auch so.
+
+Die fertigen ZUGFeRD-PDFs derselben 11 Fälle entstehen in der CI aus dem
+App-Code (`scripts/zugferd-pdf-beispiele.mjs`, Chromium) und werden mit dem
+Mustang-Validator geprüft, der veraPDF enthält: PDF/A-3b-Hülle und
+eingebettetes XML. Ergebnis am 30.12.2026: 11 von 11 gültig (Mustang-CLI
+2.27.0). Das ist eine technische Prüfung mit verbreiteten Werkzeugen,
+keine Zertifizierung.
 
 ## Datensicherung und Datenzugriff (Runde 27)
 

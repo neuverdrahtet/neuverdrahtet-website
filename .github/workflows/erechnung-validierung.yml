@@ -11,13 +11,25 @@ on:
     paths:
       - 'berger-ki/js/erechnung.js'
       - 'berger-ki/js/logik.js'
+      - 'berger-ki/js/pdf.js'
+      - 'berger-ki/js/zugferd.js'
+      - 'berger-ki/vendor/pdf-lib.min.js'
+      - 'berger-ki/vendor/jspdf*.js'
+      - 'berger-ki/vendor/srgb.icc'
       - 'scripts/erechnung-*.mjs'
+      - 'scripts/zugferd-*.mjs'
       - '.github/workflows/erechnung-validierung.yml'
   pull_request:
     paths:
       - 'berger-ki/js/erechnung.js'
       - 'berger-ki/js/logik.js'
+      - 'berger-ki/js/pdf.js'
+      - 'berger-ki/js/zugferd.js'
+      - 'berger-ki/vendor/pdf-lib.min.js'
+      - 'berger-ki/vendor/jspdf*.js'
+      - 'berger-ki/vendor/srgb.icc'
       - 'scripts/erechnung-*.mjs'
+      - 'scripts/zugferd-*.mjs'
       - '.github/workflows/erechnung-validierung.yml'
   workflow_dispatch: {}
 
@@ -71,4 +83,52 @@ jobs:
           path: |
             kosit-berichte
             erechnung-beispiele
+          retention-days: 30
+
+  # ZUGFeRD-PDF (PDF/A-3b + eingebettetes CII-XML) mit dem Mustang-Validator
+  # (enthält veraPDF für PDF/A und prüft das XML nach EN 16931).
+  zugferd-pdf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Playwright mit Chromium
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+      - name: Mustang-Validator laden (Maven Central)
+        run: |
+          BASIS=https://repo1.maven.org/maven2/org/mustangproject/Mustang-CLI
+          V=$(curl -fsSL "$BASIS/maven-metadata.xml" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
+          echo "Mustang-CLI $V"
+          curl -fsSL -o mustang.jar "$BASIS/$V/Mustang-CLI-$V.jar"
+      - name: ZUGFeRD-PDFs aus dem App-Code erzeugen
+        run: node scripts/zugferd-pdf-beispiele.mjs zugferd-beispiele
+      - name: Validieren (PDF/A-3b und XML)
+        run: |
+          mkdir -p mustang-berichte
+          fehler=0
+          for f in zugferd-beispiele/*.pdf; do
+            n=$(basename "$f" .pdf)
+            java -Xmx1g -jar mustang.jar --no-notices --action validate --source "$f" > "mustang-berichte/$n.xml" 2> "mustang-berichte/$n.log" || true
+            # gültig = Gesamtergebnis valid UND veraPDF bestätigt PDF/A-3 (nicht nur das XML)
+            if grep -q '<summary status="valid"' "mustang-berichte/$n.xml" && grep -q 'isCompliant="true"' "mustang-berichte/$n.xml" && grep -qi 'PDF/A-3' "mustang-berichte/$n.xml"; then echo "GUELTIG   $n"; else echo "UNGUELTIG $n"; fehler=$((fehler+1)); grep -o '<error[^>]*>[^<]*' "mustang-berichte/$n.xml" | head -15; tail -5 "mustang-berichte/$n.log"; fi
+          done
+          echo "--- Bericht 01-standard-19 (Auszug) ---"; head -c 3000 mustang-berichte/01-standard-19.xml; echo
+          echo "$(ls zugferd-beispiele/*.pdf | wc -l) PDFs, $fehler ungültig"
+          [ "$fehler" -eq 0 ]
+      - name: Berichte aufbewahren
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zugferd-pdf-berichte
+          path: |
+            mustang-berichte
+            zugferd-beispiele
           retention-days: 30
