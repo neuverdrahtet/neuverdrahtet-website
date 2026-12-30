@@ -1,7 +1,9 @@
 // App-Sprache für den Mitarbeiter-Zugang. Schlüssel ist der deutsche Text;
 // fehlt eine Übersetzung, bleibt es deutsch. Platzhalter: {name}.
 // Das Büro arbeitet immer auf Deutsch (Sprache bleibt dort „de“).
-import { TEXTE } from './sprachen.js';
+// Übersetzungen (~240 KB) erst laden, wenn eine andere Sprache als Deutsch gebraucht wird
+let TEXTE = {};
+let laden = null;
 
 export const SPRACHEN = [
   ['de', 'Deutsch'], ['en', 'English'], ['pl', 'Polski'], ['ro', 'Română'],
@@ -20,6 +22,16 @@ export function setzeSprache(code) {
   aktiv = CODES.includes(code) ? code : 'de';
   if (typeof document !== 'undefined') document.documentElement.lang = aktiv;
   return aktiv;
+}
+
+/** Sprache setzen und die Übersetzungen nachladen (Deutsch braucht keine). */
+export async function ladeSprache(code) {
+  const c = setzeSprache(code);
+  if (c !== 'de' && !TEXTE[c]) {
+    laden ||= import('./sprachen.js').then((m) => { TEXTE = m.TEXTE; }).catch((err) => { laden = null; throw err; });
+    try { await laden; } catch (err) { console.warn('Übersetzungen nicht geladen:', err?.message || err); }
+  }
+  return c;
 }
 
 /** Übersetzt einen deutschen Text in die aktive Sprache; {platzhalter} werden ersetzt. */

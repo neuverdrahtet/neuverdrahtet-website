@@ -56,6 +56,8 @@ export function belegAusEingabe(e = {}, alt = {}) {
     positionen: Array.isArray(e.positionen) ? e.positionen.slice(0, e.quelle === 'erechnung' ? 100 : 30) : (alt.positionen || []),
     quelle: ['foto', 'pdf', 'postfach', 'hand', 'erechnung'].includes(e.quelle) ? e.quelle : (alt.quelle || 'hand'),
     // Zusatzangaben aus einer E-Rechnung (XRechnung/ZUGFeRD)
+    // Herkunft aus dem Postfach (Gmail-Nachricht und Anhang), damit nichts doppelt übernommen wird
+    ...(e.mail && typeof e.mail === 'object' && e.mail.id ? { mail: { id: text(e.mail.id, 64), anhang: text(e.mail.anhang || '', 120) } } : alt.mail ? { mail: alt.mail } : {}),
     ...(e.eRechnung ? { eRechnung: { format: text(e.eRechnung.format, 40), ustId: text(e.eRechnung.ustId, 30), iban: text(e.eRechnung.iban, 40), verwendungszweck: text(e.eRechnung.verwendungszweck, 140), zahlbetrag: rund(e.eRechnung.zahlbetrag) } } : alt.eRechnung ? { eRechnung: alt.eRechnung } : {}),
   };
 }
@@ -151,4 +153,39 @@ export function belegeCsv(belege, projekte = []) {
     b.reverseCharge ? 'ja' : '', deDatum(b.faelligAm), b.status === 'bezahlt' ? 'bezahlt' : 'offen', deDatum(b.bezahltAm), titel[b.projektId] || '', b.notiz,
   ]);
   return `\ufeff${[kopf, ...zeilen].map((r) => r.map(csvFeld).join(';')).join('\r\n')}\r\n`;
+}
+
+
+// ---------------------------------------------------------------------------
+// Rechnungen im Postfach (Gmail): Suche und Auswahl der noch nicht übernommenen
+// ---------------------------------------------------------------------------
+/** Gmail-Suche nach Mails mit Rechnungs-Anhang (PDF oder XML) der letzten Tage. */
+export function postfachRechnungSuche(tage = 30) {
+  return `has:attachment (filename:pdf OR filename:xml) newer_than:${Math.max(1, Math.min(365, Number(tage) || 30))}d -in:sent -in:chats (rechnung OR invoice OR beleg OR gutschrift OR "e-rechnung" OR xrechnung OR zugferd)`;
+}
+
+const RECHNUNG_NAME = /(rechnung|invoice|rg[-_ ]?\d|re[-_ ]?\d|beleg|gutschrift|xrechnung|zugferd|factur-x)/i;
+
+/** Passende Anhänge einer Nachricht: PDF/XML, bevorzugt mit Rechnungs-Namen. */
+export function rechnungsAnhaenge(anhaenge = []) {
+  const passend = (anhaenge || []).filter((a) => a && (a.mime === 'application/pdf' || /xml/.test(a.mime || '') || /\.(pdf|xml)$/i.test(a.name || '')));
+  const benannt = passend.filter((a) => RECHNUNG_NAME.test(a.name || ''));
+  return benannt.length ? benannt : passend.slice(0, 1);
+}
+
+/** Vorschläge: Nachrichten mit Rechnungs-Anhang, die noch keine Eingangsrechnung sind. */
+export function postfachVorschlaege(nachrichten = [], belege = [], { ignoriert = [] } = {}) {
+  const schon = new Set((belege || []).filter((b) => b?.mail?.id).map((b) => `${b.mail.id}|${b.mail.anhang || ''}`));
+  const schonMail = new Set((belege || []).filter((b) => b?.mail?.id).map((b) => b.mail.id));
+  const weg = new Set(ignoriert || []);
+  const aus = [];
+  for (const n of nachrichten || []) {
+    if (!n?.id || weg.has(n.id)) continue;
+    for (const a of rechnungsAnhaenge(n.anhaenge)) {
+      const key = `${n.id}|${a.anhangId || a.name || ''}`;
+      if (schon.has(key) || (schonMail.has(n.id) && !a.anhangId)) continue;
+      aus.push({ mailId: n.id, anhang: a, von: n.von || '', betreff: n.betreff || '', datum: n.datum || '' });
+    }
+  }
+  return aus;
 }

@@ -253,6 +253,8 @@ export const mail = {
 
 /** Grobe Nachbildung der Gmail-Suche für den Demo-Modus. */
 function demoPasst(n, q) {
+  // Demo: Klammer-Gruppen, Ausschlüsse und Zeitraum der Gmail-Suche nicht nachbilden
+  q = String(q).replace(/\([^)]*\)/g, ' ').replace(/(^|\s)-\S+/g, ' ').replace(/newer_than:\S+/g, ' ');
   const l = n.labelIds || [];
   const kopf = (name) => ((n.payload?.headers || []).find((h) => h.name.toLowerCase() === name)?.value || '').toLowerCase();
   // {from:a to:a} OR {…}: irgendeine Adresse in Von/An

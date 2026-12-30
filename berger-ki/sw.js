@@ -6,8 +6,8 @@
 // und die App lädt einmal neu (js/plattform.js). Stand prüft
 // tests/sw-stand.test.mjs, setzen mit: node tools/sw-stand.mjs
 // Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v151';
-const INHALT = '447f64767aa48d90';
+const CACHE = 'kk-v156';
+const INHALT = 'dc0c1b6b2cfa269b';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg', './fonts/Manrope.woff2', './fonts/OFL.txt', './img/crafturio-hell.svg', './img/crafturio-dunkel.svg',
@@ -41,7 +41,7 @@ const DATEIEN = [
   './js/bausteine.js', './js/bausteinrechner.js',
   './js/arbeitszeit.js',
   './js/verrechnungssatz.js',
-  './js/sepa.js', './js/projektmappe.js', './js/belegsprache.js', './js/zufriedenheit.js', './js/kunde-umfrage.js', './js/kundeninfo.js',
+  './js/sepa.js', './js/schnellzugriff.js', './js/projektmappe.js', './js/belegsprache.js', './js/zufriedenheit.js', './js/kunde-umfrage.js', './js/kundeninfo.js',
   './js/bewertung.js',
   './js/config.js', './js/datanorm.js', './js/datev.js', './js/eingang.js', './js/erechnung.js', './js/erechnung-lesen.js', './js/gaeb.js', './js/geraete.js', './js/girocode.js',
   './js/gobd.js', './js/ids.js', './js/import.js', './js/inventar.js', './js/kalender.js', './js/ki.js', './js/kunde-angebot.js',

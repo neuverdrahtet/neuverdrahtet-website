@@ -1981,3 +1981,17 @@ html.dunkel .marke.gruen { background: #14532d; color: #bbf7d0; }
 /* Hinweis „Neue Version bereit“ (js/plattform.js) */
 .neue-version { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 9999; display: flex; gap: 12px; align-items: center; background: #091B40; color: #fff; padding: 10px 14px; border-radius: 12px; box-shadow: 0 6px 24px rgba(9, 27, 64, .25); font-weight: 600; }
 .neue-version .btn { background: #00CEC6; color: #091B40; border: 0; }
+
+/* Schnellzugriff: Favoriten-Stern im Seitenkopf, Favoriten in der Seitenleiste */
+.topbar .fav-knopf { margin-left: auto; font-size: 20px; line-height: 1; color: var(--mute, #888); }
+.topbar .fav-knopf.an { color: #e0a800; }
+.tabbar .tab-fav .tab-stern { margin-left: auto; font-size: 11px; color: #e0a800; }
+
+/* Toast mit „Rückgängig“ */
+.toast.toast-mit-knopf { pointer-events: auto; display: flex; align-items: center; gap: 14px; background: var(--text); }
+.toast .toast-knopf { background: transparent; border: 1px solid rgba(255,255,255,.6); color: #fff; border-radius: 10px; padding: 6px 12px; font: inherit; font-weight: 600; cursor: pointer; min-height: 36px; }
+.toast .toast-knopf:disabled { opacity: .6; }
+
+/* Vorschaubilder: echtes <img> mit loading=lazy statt CSS-Hintergrund */
+.thumb > img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
+.thumb { overflow: hidden; }

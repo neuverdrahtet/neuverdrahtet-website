@@ -1,5 +1,38 @@
 # Crafturio – Änderungen
 
+## Bedienung: schneller, weniger Klicks
+
+- **Favoriten und „Zuletzt benutzt“**: Stern oben rechts auf jeder Menüseite;
+  Favoriten stehen in der Seitenleiste und mit den zuletzt benutzten Seiten
+  im Menü und in der leeren Suche (nur auf diesem Gerät gespeichert).
+- **Funktionen ein-/ausblenden** je Betrieb: Einstellungen → Module →
+  „Einzelne Funktionen ausblenden“. Daten bleiben erhalten, die Seite ist nur
+  nicht mehr im Menü; Einstellungen bleiben immer sichtbar.
+- **Rückgängig statt Rückfrage** beim Löschen von Aufgaben und Kontakten in
+  der Akte (7 Sekunden). Rechnungen, Kassenbuch und andere festgeschriebene
+  Daten bleiben wie bisher mit Rückfrage bzw. unveränderbar.
+- **Vorschaubilder**: Neue Fotos bekommen ein kleines Vorschaubild (ca. 200 px);
+  Listen (Projekte, Akte, Protokoll) laden dieses statt des Originals und erst
+  beim Scrollen. Ältere Fotos ohne Vorschaubild zeigen weiter das Original.
+- **Übersetzungen nur bei Bedarf**: Die Sprachdatei der Mitarbeiter-App wird
+  nur geladen, wenn eine andere Sprache als Deutsch gewählt ist.
+- **Lexware-Abgleich einmal am Tag**: Beim ersten Öffnen der Startseite am Tag
+  liest die App den Abgleich (nur lesend) und zeigt unter „Braucht dich“, wie
+  viele Zahlungen zu übernehmen sind, Rechnungen fehlen oder abweichen. Danach
+  gilt der gemerkte Stand bis zum nächsten Tag. Übernommen wird nichts
+  automatisch.
+- **Rechnungen im Postfach**: Auf der Seite Eingangsrechnungen sucht die App im
+  verbundenen Gmail (vorhandene Leseberechtigung) nach Mails der letzten
+  45 Tage mit PDF- oder XML-Rechnung und zeigt die noch nicht erfassten.
+  „Übernehmen“ liest E-Rechnungen direkt, sonst per KI, und öffnet das
+  Formular zum Prüfen; die Eingangsrechnung merkt sich die Mail, damit sie
+  nicht erneut angeboten wird. Ohne Klick wird nichts gebucht und keine KI
+  aufgerufen. Einzelne Mails lassen sich ausblenden (nur auf diesem Gerät).
+- **Büro-Arbeitsliste**: gibt es bereits als „Braucht dich“ auf der
+  Startseite (Freigaben, Rechnungsprüfung, Skonto, Mahnlauf, Versand,
+  Nachfassen, Aufgaben …); ergänzt um den Lexware-Hinweis.
+- Messung vorher/nachher: siehe CRAFTURIO-ARCHITEKTUR.md, „Messwerte Handy“.
+
 ## Kassenbon scannen
 
 - Kassenbuch → **📷 Kassenbon scannen** (auch im Formular „Ausgabe“/„Einnahme“):

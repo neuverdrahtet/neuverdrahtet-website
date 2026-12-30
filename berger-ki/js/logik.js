@@ -832,7 +832,7 @@ export function briefAnrede(k) {
 export const AKTE_ARTEN = { foto: 'Foto', dokument: 'Dokument', notiz: 'Notiz' };
 
 /** Neuen Akte-Eintrag anlegen (Datei-Angaben oder Notiztext). */
-export function akteEintrag({ id, art, kundeId = '', projektId = '', mitarbeiterId = '', name = '', mime = '', groesse = 0, pfad = '', url = '', text = '', vorschau = '', ordner = '', fuerTeam = false, jetzt = new Date().toISOString() }) {
+export function akteEintrag({ id, art, kundeId = '', projektId = '', mitarbeiterId = '', name = '', mime = '', groesse = 0, pfad = '', url = '', text = '', vorschau = '', mini = '', ordner = '', fuerTeam = false, jetzt = new Date().toISOString() }) {
   if (!AKTE_ARTEN[art]) throw new Error('Unbekannte Art.');
   if (art === 'notiz' && !String(text).trim()) throw new Error('Bitte einen Text eingeben.');
   if (art !== 'notiz' && !url) throw new Error('Datei fehlt.');
@@ -844,6 +844,8 @@ export function akteEintrag({ id, art, kundeId = '', projektId = '', mitarbeiter
     text: String(text).trim(), erstelltAm: jetzt,
     // kleines JPEG für PDFs (Cloud-Dateien sind dort nicht direkt ladbar)
     ...(vorschau && String(vorschau).startsWith('data:image/') ? { vorschau } : {}),
+    // Mini-Vorschau (ca. 200 px) für Listen und Raster – lädt viel schneller als das Foto
+    ...(mini && String(mini).startsWith('data:image/') && String(mini).length <= 60000 ? { mini } : {}),
     // Dokumentenablage: Ordner und Freigabe für die Baustelle
     ...(ordner ? { ordner: String(ordner).slice(0, 20) } : {}),
     ...(fuerTeam ? { fuerTeam: true } : {}),

@@ -54,6 +54,31 @@ der Gewinn größer. Erster Messversuch war durch den Puffer der Browser-
 Zeitmessung (250 Einträge) gedeckelt – die Zahlen oben sind mit vergrößertem
 Puffer erhoben.
 
+## Messwerte Handy (Runde Bedienung, 30.12.2026)
+
+Gemessen mit `tools/perf-handy.cjs` (kk-Repo): Pixel-ähnliches Gerät,
+4-fach gedrosselte CPU, Demo-Daten, Zeit bis die Seite steht, in ms, Median.
+
+| Seite | vorher | nachher |
+|---|---|---|
+| Start (Heute) | 1.125 | 990 |
+| Projekte | 100 | 94 |
+| Auftrag | 168 | 171 |
+| Kunden | 74 | 77 |
+| Kassenbuch | 47 | 49 |
+| Eingangsrechnungen | 31 | 30 |
+| zurück zu Heute | 83 | 85 |
+| JS-Dateien bis Start | 249 | 249 |
+
+Einordnung: Seitenwechsel lagen schon vorher unter 200 ms; die Unterschiede
+dort liegen im Messrauschen (± 10–20 %). Beim Start fällt die Sprachdatei
+der Mitarbeiter-App weg (lädt nur noch bei anderer Sprache); dafür kommt
+`schnellzugriff.js` hinzu, die Dateizahl bleibt daher gleich. Den größten
+Anteil hat weiterhin `app.js` (≈ 1,6 MB); ein weiteres Aufteilen ist als
+offener Punkt geführt (kein Komplettumbau in dieser Runde). Vorschaubilder
+wirken bei echten Fotos (mehrere MB je Bild); in den Demo-Daten gibt es
+kaum Fotos, die Messung zeigt das daher nicht.
+
 ## Service Worker: Speicher zuerst (nach Runde 37)
 
 Vorher holte der Service Worker bei jedem Start alle App-Dateien aus dem Netz

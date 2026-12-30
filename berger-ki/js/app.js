@@ -108,6 +108,8 @@ import { zipStore } from './zip.js';
 import { betriebspruefungDateien } from './betriebspruefung.js';
 import { RR_HINWEIS, rechtsstand } from './rechtsregeln.js';
 import { DL_HINWEIS, DL_ROLLEN, dienstleisterFuer, avOffen, avEintrag } from './dienstleister.js';
+import { lexHinweis } from './lexabgleich.js';
+import { besuchMerken, favoritSetzen, favoriten, schnellEintraege, zuletzt as zuletztBenutzt } from './schnellzugriff.js';
 import { ordneMenue, ALTE_GRUPPE, BEREICHE_11, MODULE, moduleVorschlag, istKompakt } from './navigation.js';
 import { VR_HINWEIS, MATERIAL as VR_MATERIAL, DOKU as VR_DOKU, regelnAusEingabe, regelnFuerFormular, abweichungen as vrAbweichungen, regelnKurz } from './vertragsregeln.js';
 import { IMPORT_HINWEIS, importVorschau, importAnwenden, kalibrierHinweis, maengelListe, reparaturPositionen } from './geraeteimport.js';
@@ -141,7 +143,7 @@ import { abFaellig, nachtraegeOhneAb, abVermerk, abZuSenden, abGesendet, abMail,
 import { INVENTAR_ARTEN, LAGER_EINHEITEN, inventarAusEingabe, lagerBuchung, entnahmeAlsEinkauf, rueckgabeAlsGutschrift, werkzeugUmsetzen, pruefungErledigt, inventarFaellig, inventarUebersicht, inventarSuche, lagerCsv, KOSTEN_ARTEN, fahrzeugKosten, fahrzeugKostenLoeschen, fahrzeugKostenUebersicht, bestandOrte, umbuchen, fahrzeugSollSetzen, auffuellListe, fahrzeugMaterial } from './inventar.js';
 import { FAHRT_ARTEN, FAHRT_ART_NAME, FELD_NAME, zeitpunkt, HINWEIS_SCHWER, fahrt, aendereFahrt, storniereFahrt, fahrtenVon, naechsterKmStand, pruefeFahrten, fahrtenSummen, fahrtenJahre, fahrtVorschlaege, fahrtenCsv, kmZahl } from './fahrtenbuch.js';
 import { ANFRAGE_QUELLEN, offeneAnfragen, kundeZuAnfrage, kundeAusAnfrage, anfrageTermin, beschreibungAusAnfrage } from './anfragen.js';
-import { esc, toast, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON, datei } from './ui.js';
+import { esc, toast, toastRueckgaengig, miniBild, vorschauImg, sheet, schliesseSheet, beiSheetZu, bestaetigen, bildAlsDataUrl, bildAlsBlob, dataUrlZuBlob, oeffneDatei, formularDaten, ICON, datei } from './ui.js';
 import { plattform } from './plattform.js';
 import { tafelTermin, warteschlange, werkoraTermin, wochenStart, kalenderwoche, wochenZeiten, freigabe, zeitkonto, stundenText, plusTageIso, zeitDatensatz, laufMinuten, zeitenFuerStundennachweis, normalisiereCode, nettoMinuten, BUNDESLAENDER, urlaubskonto, ABWESENHEITEN } from './team.js';
 import { kassenBuchung, kassenBestand } from './kassenbuch.js';
@@ -732,6 +734,7 @@ export function route({ scroll = 0 } = {}) {
     const name = RECHTE.find((x) => x.k === ROUTE_RECHT[teile[0]])?.name || '';
     render = () => { view.innerHTML = `${kopf({ zurueck: '#/menue' })}<h1 class="h1">Keine Berechtigung</h1><p class="mute">Für diese Seite fehlt deinem Konto das Recht „${esc(name)}“. Ein Admin kann es unter Benutzer & Rollen freigeben.</p>`; };
   }
+  if (teile[0] && !['profil', 'einstellungen', 'p', 'k', 'neu'].includes(teile[0]) && menuePunkt(teile[0])) besuchMerken(teile[0]);
   baueNavigation();
   postfachZaehler();
   tabbar.hidden = !tab;
@@ -969,7 +972,7 @@ export async function sendeMail({ text, zitat: z = '', ...rest }) {
  * { alle: true } (Suche, Wegweiser) ist alles dabei.
  */
 function menue({ alle = false } = {}) {
-  return ordneMenue(menueRoh(), { aus: alle ? [] : (betrieb?.moduleAus || []), kompakt: !alle && !mitarbeiterModus && istKompakt(betrieb) });
+  return ordneMenue(menueRoh(), { aus: alle ? [] : (betrieb?.moduleAus || []), ausRouten: alle ? [] : (betrieb?.funktionenAus || []), kompakt: !alle && !mitarbeiterModus && istKompakt(betrieb) });
 }
 /** Kompakt-Ansicht ein/aus (gilt für den ganzen Betrieb, alle Geräte). */
 async function setzeUmfang(umfang) {
@@ -1203,6 +1206,31 @@ function zeigeGruppen() {
   document.querySelectorAll('[data-gruppe]').forEach((k) => k.setAttribute('aria-expanded', String(!zu.has(k.dataset.gruppe))));
   document.querySelectorAll('[data-in-gruppe]').forEach((el) => el.classList.toggle('zu', zu.has(el.dataset.inGruppe)));
 }
+// Favorit an/aus (Stern im Seitenkopf)
+document.addEventListener('click', (e) => {
+  const f = e.target.closest('[data-fav]');
+  if (!f) return;
+  e.preventDefault();
+  const an = favoritSetzen(f.dataset.fav).includes(f.dataset.fav);
+  f.classList.toggle('an', an);
+  f.setAttribute('aria-pressed', String(an));
+  f.textContent = an ? '★' : '☆';
+  f.title = f.ariaLabel = an ? 'Aus den Favoriten nehmen' : 'Zu den Favoriten';
+  navSignatur = '';
+  baueNavigation();
+  toast(an ? 'Zu den Favoriten hinzugefügt – oben im Menü und in der Seitenleiste' : 'Aus den Favoriten genommen', 'ok');
+});
+/** Favoriten und zuletzt benutzte Seiten als Einträge (nur, was im Menü steht bzw. erreichbar ist). */
+function schnellzugriff() {
+  const fav = schnellEintraege(favoriten(), menuePunkt);
+  const favR = new Set(fav.map((x) => x.route));
+  const zul = schnellEintraege(zuletztBenutzt(), menuePunkt).filter((x) => !favR.has(x.route)).slice(0, 4);
+  return { fav, zul };
+}
+const schnellZeile = (e) => `<a class="zeile" href="#/${esc(e.route)}"><span class="aufgabe-icon" aria-hidden="true">${e.icon}</span><span class="zeile-main"><span class="zeile-titel">${esc(e.titel)}</span>${e.gruppe ? `<span class="zeile-sub">${esc(e.gruppe)}</span>` : ''}</span><span class="pfeil">›</span></a>`;
+function schnellHtml({ fav, zul }, { leerHinweis = false } = {}) {
+  return `${fav.length ? `<div class="label">⭐ Favoriten</div><div class="karte" id="schnell-fav" style="margin-bottom:14px">${fav.map(schnellZeile).join('')}</div>` : ''}${zul.length ? `<div class="label">🕘 Zuletzt benutzt</div><div class="karte" id="schnell-zuletzt" style="margin-bottom:14px">${zul.map(schnellZeile).join('')}</div>` : ''}${leerHinweis && !fav.length ? '<p class="mute klein" style="margin:-6px 0 14px">Tipp: Auf jeder Seite mit dem ☆ oben rechts zu den Favoriten hinzufügen.</p>' : ''}`;
+}
 tabbar.addEventListener('click', (e) => {
   const k = e.target.closest('[data-gruppe]');
   if (k) { e.preventDefault(); klappeGruppe(k.dataset.gruppe); return; }
@@ -1244,7 +1272,8 @@ function baueNavigation() {
   const wahl = leisteWahl() || { an: [], aus: [] };
   const kompakt = !mitarbeiterModus && istKompakt(betrieb);
   const sichtbar = (e) => kompakt || wahl.alle || ((LEISTE_KERN.has(e.route) || (wahl.an || []).includes(e.route)) && !(wahl.aus || []).includes(e.route));
-  const sig = JSON.stringify([gruppen.map((g) => g.eintraege.map((e) => e.route)), wahl, kompakt]);
+  const schnell = mitarbeiterModus ? { fav: [], zul: [] } : schnellzugriff();
+  const sig = JSON.stringify([gruppen.map((g) => g.eintraege.map((e) => e.route)), wahl, kompakt, schnell.fav.map((e) => e.route)]);
   if (sig === navSignatur) return;
   navSignatur = sig;
   const zaehler = (e) => (e.route === 'postfach' ? ZAEHLER : e.zaehler ? `<span class="zaehler zaehler-leise" data-nav-zaehler="${e.zaehler}" hidden></span>` : '');
@@ -1252,6 +1281,7 @@ function baueNavigation() {
     <button type="button" class="tab-suche nur-breit" data-nav-suche><span aria-hidden="true">🔍</span><span>Suchen …</span><kbd>Strg K</kbd></button>
     <a href="#/" data-tab="projekte"><span class="tab-icon">☀︎</span><span>Heute</span></a>
     <a href="#/uebersicht" data-tab="uebersicht" class="nur-breit"><span class="tab-icon">▦</span><span>Übersicht</span></a>
+    ${schnell.fav.map((e) => `<a href="#/${e.route}" data-tab="${e.route}" class="nur-breit tab-unter tab-fav"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span><span class="tab-stern" aria-hidden="true">★</span></a>`).join('')}
     <a href="#/kunden" data-tab="kunden" class="nur-schmal"><span class="tab-icon">👤</span><span>Kunden</span></a>
     <a href="#/neu" data-tab="neu" class="tab-neu" data-neu-wahl aria-label="Neu anlegen"><span class="tab-plus">＋</span></a>
     ${gruppen.map((g) => `<button type="button" class="tab-gruppe nur-breit" data-gruppe="${esc(g.titel)}" aria-expanded="true"><span>${esc(g.titel)}</span><span class="gruppe-pfeil" aria-hidden="true">▾</span></button>${g.eintraege.map((e) => `<a href="#/${e.route}" data-tab="${e.route}" data-in-gruppe="${esc(g.titel)}" class="nur-breit tab-unter${sichtbar(e) ? '' : ' selten'}"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span>${zaehler(e)}</a>`).join('')}${g.eintraege.some((e) => !sichtbar(e)) ? `<button type="button" class="tab-mehr nur-breit" data-in-gruppe="${esc(g.titel)}" data-mehr="${esc(g.titel)}" aria-expanded="false">Alle ${g.eintraege.length} anzeigen ▾</button>` : ''}`).join('')}
@@ -1271,7 +1301,9 @@ export function kopf({ zurueck = '#/', rechts = '' } = {}) {
   // Wegweiser: Menü › Bereich, damit klar ist, wo die Seite liegt
   const punkt = zurueck === '#/profil' ? menuePunkt(plattform.pfad().replace(/^#\/?/, '').split('/')[0]) : null;
   const krume = punkt ? `<nav class="krume" aria-label="Pfad"><a href="#/profil">Menü</a><span aria-hidden="true">›</span><span>${esc(punkt.gruppe)}</span></nav>` : '';
-  return `<div class="topbar"><a class="rund" href="${zurueck}" aria-label="Zurück">${ICON.zurueck}</a>${krume}${rechts}</div>`;
+  const seite = mitarbeiterModus ? null : (punkt || menuePunkt(plattform.pfad().replace(/^#\/?/, '').split('/')[0]));
+  const fav = seite && plattform.pfad().replace(/^#\/?/, '').split('/').filter(Boolean).length === 1 ? (() => { const punkt = seite; const an = favoriten().includes(punkt.route); return `<button type="button" class="rund fav-knopf${an ? ' an' : ''}" data-fav="${esc(punkt.route)}" aria-pressed="${an}" aria-label="${an ? 'Aus den Favoriten nehmen' : 'Zu den Favoriten'}" title="${an ? 'Aus den Favoriten nehmen' : 'Zu den Favoriten'}">${an ? '★' : '☆'}</button>`; })() : '';
+  return `<div class="topbar"><a class="rund" href="${zurueck}" aria-label="Zurück">${ICON.zurueck}</a>${krume}${rechts}${fav}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1399,6 +1431,11 @@ function renderModule() {
     <form id="mod-form" class="stack">${modulAuswahlHtml(betrieb.moduleAus || [])}
       <button class="btn block" type="submit">Speichern</button>
     </form>
+    <details class="karte" id="funktionen-aus" style="padding:12px 14px;margin:14px 0"><summary><b>Einzelne Funktionen ausblenden</b> <span class="mute klein">(${(betrieb.funktionenAus || []).length} ausgeblendet)</span></summary>
+      <p class="mute klein">Feiner als Module: einzelne Seiten aus Menü und Seitenleiste nehmen. Gilt für alle Büro-Konten des Betriebs, bleibt über die Suche erreichbar, Daten bleiben erhalten.</p>
+      <form id="fkt-form" class="stack">${menue({ alle: true }).filter((g) => g.id !== 'einstellungen').map((g) => `<h4 style="margin:10px 0 4px">${esc(g.icon)} ${esc(g.titel)}</h4>${g.eintraege.map((e) => `<label class="check"><input type="checkbox" name="fkt" value="${esc(e.route)}" ${(betrieb.funktionenAus || []).includes(e.route) ? '' : 'checked'}> <span>${e.icon} ${esc(e.titel)}</span></label>`).join('')}`).join('')}
+        <button class="btn block" type="submit">Funktionen speichern</button>
+      </form></details>
     <p class="mute klein">Vorschlag für deinen Betrieb (${esc((betrieb.gewerke || []).join(', ') || 'kein Gewerk gewählt')}, ${esc(String(betrieb.mitarbeiterAnzahl ?? '–'))} Mitarbeiter): ${esc(MODULE.filter((m) => !moduleVorschlag({ gewerke: betrieb.gewerke || [], mitarbeiter: betrieb.mitarbeiterAnzahl }).includes(m.id)).map((m) => m.titel).join(', ') || 'nur der Kern')}.</p>`;
   view.querySelector('#mod-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1408,6 +1445,14 @@ function renderModule() {
     navSignatur = '';
     baueNavigation();
     toast('Module gespeichert', 'ok');
+  });
+  view.querySelector('#fkt-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const funktionenAus = [...e.target.querySelectorAll('[name=fkt]')].filter((c) => !c.checked).map((c) => c.value);
+    await speichereBetrieb({ funktionenAus });
+    navSignatur = '';
+    baueNavigation();
+    toast(funktionenAus.length ? `${funktionenAus.length} Funktion${funktionenAus.length === 1 ? '' : 'en'} ausgeblendet` : 'Alle Funktionen sichtbar', 'ok');
   });
 }
 
@@ -1894,6 +1939,13 @@ async function renderProjekte(modus = startModus) {
   const ansicht = localStorage.getItem(ANSICHT_KEY) === 'board' ? 'board' : 'liste';
   setTimeout(() => synchronisiereLinks(projekte).then(() => synchronisiereAnzahlungen(projekte)), 0);
   setTimeout(() => synchronisiereTerminLinks(projekte), 0);
+  // Lexware einmal am Tag im Hintergrund abgleichen (nur lesen) und unter „Braucht dich“ melden
+  if (!mitarbeiterModus && lexware.verfuegbar && darf(ROUTE_RECHT.lexware || 'rechnungen')) setTimeout(() => import('./views/finanzen.js').then((m) => m.lexTaeglich()).then((kurz) => {
+    const host = view.querySelector('#lex-taeglich');
+    const h = lexHinweis(kurz);
+    if (!host || !h) return;
+    host.innerHTML = `<div class="label"><span>Lexware</span></div><div class="karte" style="margin-bottom:14px"><div class="zeile aufgabe${h.warn ? ' warn' : ''}"><a class="zeile-link" href="#/lexware"><span class="aufgabe-icon" aria-hidden="true">⇄</span><span class="zeile-main"><span class="zeile-titel">${esc(h.titel)}</span><span class="zeile-sub">${esc(h.sub)}</span></span><span class="pfeil">›</span></a></div></div>`;
+  }).catch((err) => console.warn('Lexware-Abgleich:', err?.message || err)), 1500);
   setTimeout(() => synchronisiereUmfragen(projekte), 0);
   setTimeout(() => synchronisiereZahlLinks(projekte), 0);
   setTimeout(() => synchronisierePortale(projekte, kunden), 0);
@@ -2034,7 +2086,7 @@ async function renderProjekte(modus = startModus) {
     </div>` : '';
     const layout = startLayout(startLayoutLesen());
     const startTeile = {
-      braucht: brauchtHtml || `<div><div class="label"><span>Braucht dich</span></div><div class="karte leer-karte" style="margin-bottom:22px"><p class="mute">Nichts offen – alles erledigt. ✓</p></div></div>`,
+      braucht: (mitarbeiterModus ? '' : '<div id="lex-taeglich"></div>') + (brauchtHtml || `<div><div class="label"><span>Braucht dich</span></div><div class="karte leer-karte" style="margin-bottom:22px"><p class="mute">Nichts offen – alles erledigt. ✓</p></div></div>`),
       baustelle: `<section class="baustelle-heute" aria-label="Heute auf der Baustelle">
           <div class="label"><span>Heute auf der Baustelle${einsaetzeHeute.length ? ` <small>${einsaetzeHeute.length}</small>` : ''}</span>
             <span class="label-rechts">${teamAktiv.length > 1 ? `<select id="bh-wer" class="klein-select" aria-label="Mitarbeiter wählen"><option value="">Alle Mitarbeiter</option>${teamAktiv.map((m) => `<option value="${esc(m.id)}">${esc(m.name || 'Mitarbeiter')}</option>`).join('')}</select>` : ''}<a href="#/plantafel">Plantafel ›</a></span></div>
@@ -2142,7 +2194,7 @@ async function renderProjekte(modus = startModus) {
     const kunde = kundenById[p.kundeId];
     return `
       <a class="projekt" href="#/p/${encodeURIComponent(p.id)}">
-        <span class="thumb" style="${p.bilder?.[0] ? `background-image:url('${esc(p.bilder[0])}')` : ''}">${p.bilder?.[0] ? '' : '📝'}</span>
+        <span class="thumb">${p.bilder?.[0] ? vorschauImg({ url: p.bilder[0] }) : '📝'}</span>
         <span class="zeile-main">
           <span class="zeile-titel ellipsis">${esc(anzeigeTitel(p))}</span>
           <span class="zeile-sub ellipsis">${ueberfaelligIds.has(p.id) ? '⚠ überfällig · ' : ''}${p.laeuft ? '⏱ läuft · ' : ''}${kunde ? `${esc(kundenName(kunde))} · ` : ''}${esc(STATUS[p.status] || p.status)}${istArchiviert(p) ? ' · 📦 Archiv' : ''} · ${esc(relativesDatum(p.geaendertAm))}</span>
@@ -2592,7 +2644,7 @@ async function sucheSheet() {
     const q = feld.value.trim();
     if (!q) {
       const zuletzt = projekte.filter((p) => !p._geloescht).sort((a, b) => String(b.geaendertAm || '').localeCompare(String(a.geaendertAm || ''))).slice(0, 6);
-      host.innerHTML = zuletzt.length ? `<div class="label">Zuletzt bearbeitet</div><div class="karte">${zuletzt.map((p) => `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc([kundenName(kById[p.kundeId]), STATUS[p.status]].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : '<p class="mute">Tippe, um zu suchen.</p>';
+      host.innerHTML = schnellHtml(schnellzugriff()) + (zuletzt.length ? `<div class="label">Zuletzt bearbeitet</div><div class="karte">${zuletzt.map((p) => `<a class="zeile" href="#/p/${encodeURIComponent(p.id)}"><span class="zeile-main"><span class="zeile-titel">${esc(anzeigeTitel(p))}</span><span class="zeile-sub">${esc([kundenName(kById[p.kundeId]), STATUS[p.status]].filter(Boolean).join(' · '))}</span></span><span class="pfeil">›</span></a>`).join('')}</div>` : '<p class="mute">Tippe, um zu suchen.</p>');
       return;
     }
     const tr = suche(q, { projekte: projekte.filter((p) => !p._geloescht), kunden: kunden.filter((k) => !k._geloescht) });
@@ -6618,11 +6670,13 @@ function kontaktSheet(kunde, alt, { art = 'anruf-rein', projekte = [] } = {}) {
     } catch (err) { toast(err.message, 'fehler'); }
   });
   s.querySelector('#kt-weg')?.addEventListener('click', async () => {
-    if (!(await bestaetigen('Diesen Kontakt löschen?', { ja: 'Löschen', gefahr: true }))) return;
+    // Rückgängig statt Rückfrage (Kontakt lässt sich vollständig wiederherstellen)
+    const vorher = await store.get('akte', alt.id).catch(() => null) || alt;
     await store.remove('akte', alt.id);
     ansichtVeraltet = true;
     schliesseSheet();
     route({ scroll: window.scrollY });
+    toastRueckgaengig('Kontakt gelöscht', async () => { await store.put('akte', vorher); ansichtVeraltet = true; route({ scroll: window.scrollY }); });
   });
 }
 
@@ -6714,11 +6768,13 @@ export async function aufgabeSheet(alt = null, vorgabe = {}) {
     if (a.erledigtAm) { await store.put('aufgaben', aufgabeWiederOeffnen(a)); ansichtVeraltet = true; schliesseSheet(); route({ scroll: window.scrollY }); } else { schliesseSheet(); aufgabeAbhaken(a); }
   });
   s.querySelector('#auf-weg')?.addEventListener('click', async () => {
-    if (!(await bestaetigen('Aufgabe löschen?', { ja: 'Löschen', gefahr: true }))) return;
+    // Rückgängig statt Rückfrage (Aufgabe lässt sich vollständig wiederherstellen)
+    const alt = await store.get('aufgaben', a.id).catch(() => null) || a;
     await store.remove('aufgaben', a.id);
     ansichtVeraltet = true;
     schliesseSheet();
     route({ scroll: window.scrollY });
+    toastRueckgaengig(`Aufgabe „${a.titel || ''}“ gelöscht`, async () => { await store.put('aufgaben', alt); ansichtVeraltet = true; route({ scroll: window.scrollY }); });
   });
 }
 
@@ -8065,7 +8121,7 @@ export async function anlageSheet(kundeId, anlageId) {
         const fid = uid();
         const name = `Typenschild ${anlageName(neu)}.jpg`.slice(0, 110);
         const { pfad, url } = await dateien.hochladen(fid, name, blob, 'image/jpeg');
-        await store.put('akte', akteEintrag({ id: fid, art: 'foto', kundeId, name, mime: 'image/jpeg', groesse: blob.size, pfad, url }));
+        await store.put('akte', akteEintrag({ id: fid, art: 'foto', kundeId, name, mime: 'image/jpeg', groesse: blob.size, pfad, url, mini: await miniBild(file) }));
         neu.fotoId = fid;
       }
       await speichere((k) => mitAnlage(k, neu));
@@ -8212,7 +8268,7 @@ async function renderPlan(id, planId) {
     const fid = uid();
     const vorschau = dateien.inline ? '' : await bildAlsDataUrl(file, { maxSeite: 900, qualitaet: 0.6 });
     const { pfad, url } = await dateien.hochladen(fid, `${name.slice(0, 60)}.jpg`, blob, 'image/jpeg');
-    const e = akteEintrag({ id: fid, art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: `${name.slice(0, 60)}.jpg`, mime: 'image/jpeg', groesse: blob.size, pfad, url, vorschau });
+    const e = akteEintrag({ id: fid, art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name: `${name.slice(0, 60)}.jpg`, mime: 'image/jpeg', groesse: blob.size, pfad, url, vorschau, mini: await miniBild(file) });
     await store.put('akte', e);
     akte.set(fid, e);
     return fid;
@@ -8787,7 +8843,7 @@ async function maengelSheet(p) {
       const id = uid();
       const name = `Mangel ${m.text.slice(0, 40)}.jpg`;
       const { pfad, url } = await dateien.hochladen(id, name, blob, 'image/jpeg');
-      const eintrag = akteEintrag({ id, art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name, mime: 'image/jpeg', groesse: blob.size, pfad, url });
+      const eintrag = akteEintrag({ id, art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name, mime: 'image/jpeg', groesse: blob.size, pfad, url, mini: await miniBild(f) });
       await store.put('akte', eintrag);
       if (markiert !== 'ohne') await speichereMarkierung(eintrag, markiert).catch((err) => toast(`Markierung: ${err.message}`, 'fehler'));
       await neuLaden((x) => ({ ...x, maengel: x.maengel.map((y) => (y.id === m.id ? { ...y, fotoId: id } : y)) }));
@@ -11369,7 +11425,7 @@ async function renderProtokoll(id, prId) {
         ${fotos.length ? `<div class="prot-galerie">${fotos.map((f) => {
           const e = akte.get(f.id);
           return `<button type="button" class="prot-foto" data-foto="${esc(f.id)}" aria-label="Foto ${f.nr} ansehen">
-            <span class="thumb gross" ${e?.url ? `style="background-image:url('${esc(e.url)}')"` : ''}>${e?.url ? '' : '?'}</span>
+            <span class="thumb gross">${e?.url ? vorschauImg(e) : '?'}</span>
             <span class="prot-foto-text"><b>${f.nr}</b> ${esc(f.text || f.bezugText || 'Foto')}</span></button>`;
         }).join('')}</div>` : '<p class="mute klein" style="margin:0">Fotos zu Prüfpunkten und Zeilen über 📷 aufnehmen – oder hier allgemeine Fotos hinzufügen. Sie erscheinen im PDF und in der Projektakte.</p>'}
         ${zu ? '' : '<button type="button" class="btn sekundaer block" data-foto-neu="" style="margin-top:10px">📷 Foto hinzufügen</button>'}
@@ -11387,7 +11443,7 @@ async function renderProtokoll(id, prId) {
         const fid = uid();
         const name = `${[v.titel.slice(0, 40), fotoBezugText(pr(), bezug).slice(0, 40)].filter(Boolean).join(' ')}.jpg`;
         const { pfad, url } = await dateien.hochladen(fid, name, blob, 'image/jpeg');
-        const eintrag = akteEintrag({ id: fid, art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name, mime: 'image/jpeg', groesse: blob.size, pfad, url, vorschau });
+        const eintrag = akteEintrag({ id: fid, art: 'foto', projektId: p.id, kundeId: p.kundeId || '', name, mime: 'image/jpeg', groesse: blob.size, pfad, url, vorschau, mini: await miniBild(f) });
         try { await store.put('akte', eintrag); } catch (err) { await dateien.loeschen(pfad).catch(() => {}); throw err; }
         akte.set(fid, eintrag);
         neu.push({ id: fid, bezug, text: '', am: new Date().toISOString() });
@@ -13649,8 +13705,8 @@ export function akteAbschnitt(eintraege, { kiFotos = [], projektNamen = null, or
       <h2 class="h2">Fotos, Dokumente & Notizen <small>${anzahl || ''}</small></h2>
       ${ordner ? '<p class="mute klein" style="margin-top:-6px">Dokumente landen automatisch im passenden Ordner. Antippen zum Umbenennen, Verschieben oder für die Mitarbeiter freigeben.</p>' : ''}
       ${fotos.length || kiFotos.length ? `<div class="fotos">
-        ${fotos.map((e) => `<button type="button" class="thumb gross" data-akte="${esc(e.id)}" style="background-image:url('${esc(e.url)}')" aria-label="Foto anzeigen"></button>`).join('')}
-        ${kiFotos.map((f, i) => `<button type="button" class="thumb gross" data-ki="${i}" style="background-image:url('${esc(f.url)}')" aria-label="Foto anzeigen"></button>`).join('')}
+        ${fotos.map((e) => `<button type="button" class="thumb gross" data-akte="${esc(e.id)}" aria-label="Foto anzeigen">${vorschauImg(e)}</button>`).join('')}
+        ${kiFotos.map((f, i) => `<button type="button" class="thumb gross" data-ki="${i}" aria-label="Foto anzeigen">${vorschauImg(f)}</button>`).join('')}
       </div>` : ''}
       ${doks.length && ordner ? `<div class="dok-ordner">${nachOrdnern(doks).map((g) => `
         <details class="karte dok-gruppe" open data-ordner="${esc(g.id)}"><summary><b>📁 ${esc(g.titel)}</b> <small class="mute">${g.eintraege.length}</small></summary>${g.eintraege.map((e) => dokZeile(e, projekt)).join('')}</details>`).join('')}</div>`
@@ -13714,7 +13770,7 @@ export async function ladeDateienHoch(files, kontext) {
         }
         const id = uid();
         const { pfad, url } = await dateien.hochladen(id, name, blob, mime);
-        const eintrag = akteEintrag({ id, art: istBild ? 'foto' : 'dokument', ...kontext, name, mime, groesse: blob.size, pfad, url, ordner: !istBild && !kontext.mitarbeiterId ? ordnerVorschlag(name) : '' });
+        const eintrag = akteEintrag({ id, art: istBild ? 'foto' : 'dokument', ...kontext, name, mime, groesse: blob.size, pfad, url, mini: istBild ? await miniBild(f) : '', ordner: !istBild && !kontext.mitarbeiterId ? ordnerVorschlag(name) : '' });
         try { await store.put('akte', eintrag); } catch (err) { await dateien.loeschen(pfad).catch(() => {}); throw err; }
         if (markiert && markiert !== 'ohne') await speichereMarkierung(eintrag, markiert).catch((err) => toast(`Markierung: ${err.message}`, 'fehler'));
         ok++;
@@ -14075,6 +14131,7 @@ async function renderProfil() {
       ${betrieb.logoDataUrl ? `<img class="avatar" src="${esc(betrieb.logoDataUrl)}" alt="Logo">` : `<div class="avatar">${esc(initialen || '?')}</div>`}
       <div><strong>${esc(betrieb.firmenname || 'Mein Betrieb')}</strong><span class="mute">${esc(nutzer.demo ? 'Demo-Modus' : nutzer.email || nutzer.anzeige || '')}</span></div>
     </div>
+    ${schnellHtml(schnellzugriff(), { leerHinweis: true })}
     <div class="label">KI-Kalkulationen</div>
     <div class="kontingent" id="kontingent" style="margin-bottom:22px"><span class="mute">Lade Kontingent …</span></div>
     <div class="menue-kacheln"><a class="menue-kachel" href="#/uebersicht"><span class="mk-icon" aria-hidden="true">▦</span><b>Übersicht</b><span class="mk-sub">Alle Projekte · Umsatz · Forderungen</span></a>${menue().map((g) => `<a class="menue-kachel" href="#/profil/${g.id}"><span class="mk-icon" aria-hidden="true">${g.icon}</span><b>${esc(g.titel)}</b><span class="mk-sub">${esc(g.eintraege.slice(0, 3).map((e) => e.kurz || e.titel).join(' · '))}${g.eintraege.length > 3 ? ' …' : ''}</span>${g.eintraege.some((e) => e.route === 'postfach') ? ZAEHLER : ''}</a>`).join('')}</div>
@@ -15994,7 +16051,7 @@ async function eRechnungAusDatei(file) {
   return null;
 }
 
-export async function belegMitKi(file, { projektId = '', quelle = '', lieferant = '' } = {}) {
+export async function belegMitKi(file, { projektId = '', quelle = '', lieferant = '', mail: herkunft = null } = {}) {
   // E-Rechnung (XRechnung/ZUGFeRD): Angaben direkt aus der Datei, ohne KI
   let er = null;
   try { er = await eRechnungAusDatei(file); } catch (err) { toast(err.message, 'fehler'); return; }
@@ -16003,6 +16060,7 @@ export async function belegMitKi(file, { projektId = '', quelle = '', lieferant 
     try { vorlage = belegVorlageAusERechnung(er.d, { erlaubteSaetze: BELEG_STEUERSAETZE }); } catch (err) { toast(err.message, 'fehler'); return; }
     const kontext = await belegKontext();
     vorlage.eRechnung = { format: er.d.format, ustId: er.d.lieferantUstId, iban: er.d.iban, verwendungszweck: er.d.verwendungszweck, zahlbetrag: er.d.zahlbetrag };
+    if (herkunft) { vorlage.mail = herkunft; vorlage.quelle = 'erechnung'; }
     vorlage.projektId = projektId || projektVorschlag(vorlage, kontext.projekte, kontext.kunden)?.id || '';
     const name = file.name || (istXmlDatei(file) ? 'e-rechnung.xml' : 'rechnung.pdf');
     const datei = { dataUrl: '', blob: file, name, quelle: 'erechnung' };
@@ -16021,7 +16079,7 @@ export async function belegMitKi(file, { projektId = '', quelle = '', lieferant 
   }
   if (!warte.isConnected) return; // Nutzer hat abgebrochen
   const kontext = await belegKontext();
-  const vorlage = { ...(erkannt || {}), lieferant: erkannt?.lieferant || lieferant, quelle: datei.quelle };
+  const vorlage = { ...(erkannt || {}), lieferant: erkannt?.lieferant || lieferant, quelle: datei.quelle, ...(herkunft ? { mail: herkunft } : {}) };
   if (projektId) vorlage.projektId = projektId;
   else if (erkannt) vorlage.projektId = projektVorschlag(erkannt, kontext.projekte, kontext.kunden)?.id || '';
   belegSheet(null, kontext, { vorlage, datei, erkannt: !!erkannt });
@@ -16192,7 +16250,7 @@ export function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, 
         eingabe = { ...eingabe, bauabzug: { betrag: r.betrag, auszahlung: r.auszahlung, anmeldenBis: r.anmeldenBis } };
       }
     }
-    const neuBeleg = belegAusEingabe({ ...eingabe, positionen: positionen.length ? positionen : undefined, kommission: d.kommission, quelle: d.quelle, eRechnung: d.eRechnung }, { ...(beleg || {}), id });
+    const neuBeleg = belegAusEingabe({ ...eingabe, positionen: positionen.length ? positionen : undefined, kommission: d.kommission, quelle: d.quelle, eRechnung: d.eRechnung, mail: d.mail }, { ...(beleg || {}), id });
     if (neu) {
       const doppelt = belegDoppelt(neuBeleg, belege);
       if (doppelt && !warnungGezeigt) {
