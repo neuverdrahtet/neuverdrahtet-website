@@ -48,7 +48,7 @@
 | 43 | Historische Preise | Herkunft „vergleichbarer Auftrag“ wird erkannt (Feld `ausAuftrag`), aber noch nicht automatisch vorgeschlagen | offen |
 | 44 | Cockpit: Kosten aus Buchhaltung | Fix-/Personalkosten stammen aus den in der App erfassten Belegen; ein DATEV-/Lexware-Import der Buchhaltung würde das Ergebnis vervollständigen | offen |
 | 45 | Simulator: Annahmen | Anwesenheit 83 % der bezahlten Stunden ist eine Faustregel; besser aus Stundensatz-Rechner übernehmen | offen |
-| 46 | Beweissicherung Fotos | SHA-256 der Originaldatei beim Hochladen speichern (heute nur Name/Liste im Export); Originale liegen im Storage | offen |
+| 46 | Beweissicherung Fotos | SHA-256 beim Hochladen im Akte-Eintrag, „Echtheit prüfen“ vergleicht (`pruefsumme.js`, Tests). Dateien vor der Einführung haben keine Prüfsumme; Fotos aus der Mitarbeiter-App erst, wenn das Büro sie in die Akte übernimmt, im selben Gerät. Kein qualifizierter Zeitstempel | erledigt (Code), nicht deployt |
 | 47 | Kündigungsakte: Anwalts-Freigabe | Texte zu § 648/§ 648a BGB und § 8 VOB/B sollten von einem Fachanwalt gegengelesen werden | offen |
 | 48 | Beistellung in Bestellvorschlägen | erledigt: Bestellvorschlag aus der Materialliste lässt Beistellungen aus, Materialliste kennzeichnet sie | erledigt |
 | 49 | Plattform: echte Abrechnung | Stripe-Abos/Rechnungsversand bewusst nicht aktiviert – braucht gesonderte Freigabe, Preise, AGB, Widerrufsbelehrung | offen (gesperrt) |
@@ -57,12 +57,14 @@
 | 52 | Plattform: Fehler & Status automatisch | Fehlermeldungen der App und Systemstatus werden noch nicht automatisch gesammelt; heute von Hand | offen |
 | 53 | Plattform-Admin einrichten | Regeln sind mit PR #415 deployt. Offen: Eintrag `plattformAdmins/<uid>` von Hand in der Firebase-Konsole anlegen (kann bewusst nur dort gesetzt werden) | offen (manuell) |
 | 54 | Weitere Zerlegung app.js | 31 Seiten mit geteiltem Zustand und der Projekt-/Kundenkern bleiben in app.js; Zustand in eigenes Modul verlagern | offen |
-| 55 | Barrierefreiheit | Systematische Prüfung (axe) und Korrekturen noch nicht erfolgt | offen |
+| 55 | Barrierefreiheit | axe-core (WCAG 2.1 A/AA) über die Hauptseiten, hell/dunkel, Desktop/Handy: 0 Verstöße nach Korrekturen (Plantafel-Zeilen, Fortschrittsbalken, Kontraste); dauerhaft als `e2e-barrierefrei.cjs`. Bedienung mit Bildschirmleser und Tastatur nicht von Hand geprüft | erledigt (automatisch geprüft), nicht deployt |
 | 56 | Firestore-Lesekosten | Seitenwechsel lesen seit dem Live-Zwischenspeicher nicht mehr neu; der erste Aufruf lädt Listen weiter vollständig; Abfragen mit where/limit und Pagination für große Bestände | offen |
-| 57 | Browser-Tests in der CI | `tests-e2e/` läuft lokal (`npm run test:e2e`, ca. 30–40 Min.); ein CI-Job fehlt noch. Tests sind zeitabhängig und sollten allein laufen | offen |
+| 57 | Browser-Tests in der CI | GitHub Actions im kk-Repo (`.github/workflows/tests.yml`): Unit-Tests und Browser-Tests in 4 Teilen bei jedem Push | erledigt |
 | 58 | Parallele Rechnungsnummern auf der Website | Wiederholung bei Konflikten ist in beiden App-Kopien aktiv (`wiederholen.js`); der Emulator-Test dazu steht bisher nur im kk-Repo (`tests-regeln`), nicht in `firestore-tests/` der Website | offen |
-| 59 | Offline-Synchronisation gegen echtes Firestore | Zeiterfassung ohne Netz ist in der Demo getestet; das Nachsenden nach Netzrückkehr gegen echtes Firestore nur per Unit-Test der Warteschlange | offen |
+| 59 | Offline-Synchronisation gegen echtes Firestore | Gegen den Firestore-Emulator geprüft (`tools/messung-live/offline.cjs`, 7/7). Ein Lauf gegen das echte Firestore mit echtem Funkloch steht aus | erledigt (Emulator) |
 | 60 | Partnerauftrag per KI | Erkennungsqualität mit echten Screenshots/PDFs der Auftraggeber prüfen (Worker-Test nutzt simulierte KI) | offen (fachlich) |
 | 61 | Service Worker nur unter https | Die App meldet den Service Worker nur unter https an (richtig für den Betrieb); der Offline-Test meldet ihn auf 127.0.0.1 selbst an | bekannt |
-| 62 | Tätigkeit „Krank“ in Zeiteinträgen | Zeiteinträge (Sammlung zeiten) liest jedes Büro-Konto; die Tätigkeit „Krank“ verrät den Grund. Trennung bräuchte eigene Zeiten-Dokumente | offen |
+| 62 | Tätigkeit „Krank“ in Zeiteinträgen | Neue Einträge: mit getrennter Personalakte Krank-Tag in der Akte statt Tätigkeit (`krankzeit.js`, Tests). Bestehende Zeiteinträge mit „Krank“ bleiben unverändert (abgerechnete Monate) | teilweise erledigt (Code), nicht deployt |
 | 63 | Krank-Trennung gegen echtes Firestore | Regeln im Emulator geprüft (R126), Speicherlogik per Unit-Test; ein Lauf der App gegen echtes Firestore mit zwei Konten (mit/ohne Personalakte) steht aus | offen (manuell) |
+| 64 | Arbeitsanleitung Ausbau, Rest | Erledigt: Hinweis bzw. Sperre der Abnahme bei offenen Sicherheitspunkten (Büro und Mitarbeiter-App), Nachweis als PDF. Offen: Foto-Pflicht mit Foto je 📷-Schritt, Messwerte je Schritt, Leistungsstand aus der Checkliste, Dauer lernen, Material → Packliste, Sprachbefehl | teilweise erledigt |
+| 65 | Schneller Start: veralteter Stand | Bis der Server-Stand da ist (bei schlechtem Netz einige Sekunden), zeigt die erste Seite den Stand vom letzten Mal; wer in dieser Zeit einen Eintrag aus einer Liste bearbeitet, arbeitet mit diesem Stand. Die Seite wird neu aufgebaut, sobald Neueres da ist | bekannt |

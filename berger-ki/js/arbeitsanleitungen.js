@@ -305,6 +305,35 @@ export function anleitungExtraWeg(p, punktId) {
   return { ...p, anleitung: { ...a, extra: (a.extra || []).filter((e) => e.id !== punktId), stand } };
 }
 
+/**
+ * Vor der Abnahme: offene Sicherheitspunkte (⚠) und Foto-Punkte (📷).
+ * teile: anleitung(p).teile oder das Baustellen-Dokument (gleiches Format).
+ * sperre: Betrieb hat „Abnahme erst nach allen Sicherheitspunkten“ eingeschaltet.
+ */
+export function offenVorAbnahme(teile = [], { istAn = (pt) => !!pt.erledigt, sperre = false } = {}) {
+  const alle = (teile || []).flatMap((t) => (t.phasen || []).flatMap((ph) => ph.punkte || []));
+  const sicherheit = alle.filter((pt) => pt.warn && !istAn(pt)).map((pt) => pt.text);
+  const fotos = alle.filter((pt) => pt.foto && !istAn(pt)).map((pt) => pt.text);
+  return { sicherheit, fotos, gesperrt: !!sperre && sicherheit.length > 0, hinweis: sicherheit.length + fotos.length > 0 };
+}
+
+/**
+ * Nachweis als Tabelle (PDF): je Schritt Abschnitt, Text, Stand, wann, wer.
+ * Ohne Emoji (PDF-Schrift), Sicherheits- und Fotopunkte als Kennzeichen.
+ */
+export function anleitungNachweisZeilen(a) {
+  const zeit = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}${iso.length > 10 ? ` ${iso.slice(11, 16)}` : ''}` : '');
+  const zeilen = [];
+  for (const t of a?.teile || []) {
+    for (const ph of t.phasen) {
+      for (const x of ph.punkte) {
+        zeilen.push([`${t.name} – ${ph.titel}`, `${x.warn ? '[Sicherheit] ' : x.foto ? '[Foto] ' : ''}${x.text}`, x.erledigt ? 'erledigt' : 'offen', zeit(x.am), x.von || '']);
+      }
+    }
+  }
+  return zeilen;
+}
+
 /** Alle Haken zurücksetzen (z. B. nächster Wartungstermin). */
 export const anleitungNeu = (p) => ({ ...p, anleitung: { ...(p.anleitung || {}), stand: {} } });
 

@@ -1,5 +1,20 @@
 # Crafturio – Änderungen
 
+## Schneller Start, Krank-Tag, Foto-Prüfsumme, Barrierefreiheit, Arbeitsanleitung
+
+- Schneller erster Start: Liste aus dem Stand vom letzten Mal, Server im
+  Hintergrund, Seite wird bei Abweichung neu aufgebaut. Emulator: erster
+  Aufruf „Heute“ nach Neustart 4,7 s → 0,3 s.
+- Startseite holt ungelesene Mails höchstens einmal je Minute.
+- Offline-Speichern gegen den Firestore-Emulator geprüft (7/7).
+- „Krank“ in der Zeiterfassung → Krank-Tag in der Personalakte (mit
+  getrennter Personalakte).
+- Fotos und Dokumente: SHA-256 beim Hochladen, „Echtheit prüfen“.
+- Barrierefreiheit: axe-Prüfung 0 Verstöße (hell/dunkel), neuer Browser-Test.
+- Arbeitsanleitung: Hinweis/Sperre der Abnahme bei offenen
+  Sicherheitspunkten, Nachweis als PDF.
+- kk-Repo: Unit- und Browser-Tests in GitHub Actions. Service Worker `kk-v147`.
+
 ## App-Stand und Werkora-Listen im Zwischenspeicher
 
 - Einstellungen → **App-Stand**: laufende Version (Service Worker) und
