@@ -97,6 +97,8 @@ export function kassenBuchung(d, { id, nr, eintraege = [], heute, jetzt = new Da
     id, nr, datum: d.datum, art: d.art, betrag, steuersatz, text: text || 'Anfangsbestand',
     belegNr: String(d.belegNr || '').trim().slice(0, 40), projektId: String(d.projektId || ''), erfasstAm: jetzt, erfasstVon: String(von || '').slice(0, 80),
   };
+  const bon = kassenbonDatei(d.beleg);
+  if (bon) e.beleg = bon;
   pruefeBestand([...eintraege, e]);
   return e;
 }
@@ -181,4 +183,34 @@ export function kassenCsv(eintraege, { von = '0000-00-00', bis = '9999-99-99' } 
     KASSE_ARTEN[e.art].steuer ? `${e.steuersatz} %` : '', zahlCsv(e.saldo), e.stornoVon ? nrById[e.stornoVon] ?? '' : '', String(e.erfasstAm || '').slice(0, 19).replace('T', ' '), e.erfasstVon || '',
   ]);
   return `\ufeff${[kopf, ...zeilen].map((z) => z.map(csvFeld).join(';')).join('\r\n')}\r\n`;
+}
+
+/** Foto/PDF des Kassenbons an der Buchung: nur Ablage-Angaben, gekürzt. */
+export function kassenbonDatei(b) {
+  if (!b || typeof b !== 'object' || typeof b.url !== 'string' || !b.url) return null;
+  const t = (v, n) => String(v ?? '').slice(0, n);
+  const r = { url: t(b.url, 2000), pfad: t(b.pfad, 300), name: t(b.name, 120), mime: t(b.mime, 60) };
+  if (/^[0-9a-f]{64}$/.test(String(b.sha256 || ''))) r.sha256 = b.sha256;
+  return r;
+}
+
+/** Was die KI vom Kassenbon gelesen hat → Formularwerte fürs Kassenbuch (Bruttobetrag, Satz, Datum ≤ heute). */
+export function kassenbonVorschlag(erkannt, { heute } = {}) {
+  if (!erkannt || typeof erkannt !== 'object') return {};
+  const n = (v) => {
+    if (typeof v === 'number') return v;
+    const t = String(v ?? '').trim();
+    return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
+  };
+  const brutto = [n(erkannt.brutto), n(erkannt.netto) + n(erkannt.steuer || 0)].find((x) => Number.isFinite(x) && x > 0);
+  const r = {};
+  if (brutto) r.betrag = brutto.toFixed(2).replace('.', ',');
+  const satz = n(erkannt.steuersatz);
+  if (Number.isFinite(satz)) r.steuersatz = String(KASSE_STEUERSAETZE.reduce((a, b) => (Math.abs(b - satz) < Math.abs(a - satz) ? b : a)));
+  if (isoOk(erkannt.datum) && (!heute || erkannt.datum <= heute)) r.datum = erkannt.datum;
+  const text = String(erkannt.lieferant || '').trim();
+  if (text) r.text = text.slice(0, 200);
+  const nr = String(erkannt.rechnungsnummer || '').trim();
+  if (nr) r.belegNr = nr.slice(0, 40);
+  return r;
 }

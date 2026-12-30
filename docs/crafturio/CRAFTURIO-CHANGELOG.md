@@ -1,5 +1,16 @@
 # Crafturio – Änderungen
 
+## Kassenbon scannen
+
+- Kassenbuch → **📷 Kassenbon scannen** (auch im Formular „Ausgabe“/„Einnahme“):
+  Foto oder PDF des Bons; bei Ausgaben trägt die KI Betrag (brutto), Datum,
+  Steuersatz, Geschäft und Bon-Nummer ein – zum Prüfen vor dem Buchen.
+  Liest die KI nichts, bleibt der Bon trotzdem an der Buchung.
+- Der Bon wird mit der Buchung gespeichert (mit SHA-256), ist in der Liste
+  markiert und im Detail zu öffnen; Buchung und Bon bleiben unveränderbar
+  (Regeltest R128).
+- Service Worker `kk-v150`.
+
 ## Lexware-Abgleich und Einnahmen-Überschuss-Rechnung
 
 - Finanzen → **Lexware-Abgleich**: Zahlungen aus Lexware übernehmen (mit

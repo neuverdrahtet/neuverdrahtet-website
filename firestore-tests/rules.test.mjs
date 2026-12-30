@@ -1217,6 +1217,18 @@ await pruefe('R97: Kassenbuch: Büro legt Buchungen an, ändern und löschen ist
   await assertFails(getDoc(B(bergerDb('kunde-1'), 'k1')), 'Kunde liest nicht');
 });
 
+await pruefe('R128: Kassenbuch: Kassenbon (Foto) an der Buchung, nur Ablage-Angaben', async () => {
+  const B = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'kasse', id);
+  const buchung = (id, d = {}) => ({ id, nr: 1, datum: '2026-12-21', art: 'ausgabe', betrag: 23.8, steuersatz: 19, text: 'Baumarkt', belegNr: '', projektId: '', erfasstAm: '2026-12-21T10:00:00.000Z', erfasstVon: 'Büro', ...d });
+  const buero = bergerDb('buero-1');
+  const bon = { url: 'https://example.invalid/bon.jpg', pfad: 'berger-ki/kasse-x/bon.jpg', name: 'Kassenbon.jpg', mime: 'image/jpeg', sha256: 'a'.repeat(64) };
+  await assertSucceeds(setDoc(B(buero, 'b1'), buchung('b1', { beleg: bon })));
+  await assertFails(setDoc(B(buero, 'b2'), buchung('b2', { beleg: { ...bon, url: '' } })), 'ohne URL');
+  await assertFails(setDoc(B(buero, 'b3'), buchung('b3', { beleg: { ...bon, geheim: 1 } })), 'Zusatzfeld im Bon');
+  await assertFails(setDoc(B(buero, 'b4'), buchung('b4', { beleg: 'https://x' })), 'Bon kein Objekt');
+  await assertFails(updateDoc(B(buero, 'b1'), { beleg: { url: 'https://anders' } }), 'Bon nachträglich ändern');
+});
+
 await pruefe('R98: Subunternehmer: Büro verwaltet, Mitarbeiter und Kunden haben keinen Zugriff', async () => {
   const S = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'subunternehmer', id);
   const sub = { id: 's1', name: 'Fliesen Müller', freistellung: { nummer: 'FB-1', gueltigBis: '2027-06-30' }, nachweise: [] };
