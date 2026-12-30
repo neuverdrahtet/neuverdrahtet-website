@@ -58,7 +58,7 @@
 | 53 | Plattform-Admin einrichten | Regeln sind mit PR #415 deployt. Offen: Eintrag `plattformAdmins/<uid>` von Hand in der Firebase-Konsole anlegen (kann bewusst nur dort gesetzt werden) | offen (manuell) |
 | 54 | Weitere Zerlegung app.js | 31 Seiten mit geteiltem Zustand und der Projekt-/Kundenkern bleiben in app.js; Zustand in eigenes Modul verlagern | offen |
 | 55 | Barrierefreiheit | Systematische Prüfung (axe) und Korrekturen noch nicht erfolgt | offen |
-| 56 | Firestore-Lesekosten | Listen werden vollständig geladen; Abfragen mit where/limit und Pagination für große Bestände | offen |
+| 56 | Firestore-Lesekosten | Seitenwechsel lesen seit dem Live-Zwischenspeicher nicht mehr neu; der erste Aufruf lädt Listen weiter vollständig; Abfragen mit where/limit und Pagination für große Bestände | offen |
 | 57 | Browser-Tests in der CI | `tests-e2e/` läuft lokal (`npm run test:e2e`, ca. 30–40 Min.); ein CI-Job fehlt noch. Tests sind zeitabhängig und sollten allein laufen | offen |
 | 58 | Parallele Rechnungsnummern auf der Website | Wiederholung bei Konflikten ist in beiden App-Kopien aktiv (`wiederholen.js`); der Emulator-Test dazu steht bisher nur im kk-Repo (`tests-regeln`), nicht in `firestore-tests/` der Website | offen |
 | 59 | Offline-Synchronisation gegen echtes Firestore | Zeiterfassung ohne Netz ist in der Demo getestet; das Nachsenden nach Netzrückkehr gegen echtes Firestore nur per Unit-Test der Warteschlange | offen |

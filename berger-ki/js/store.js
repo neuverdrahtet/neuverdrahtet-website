@@ -10,6 +10,7 @@ import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from '../v
 import { app } from './auth.js';
 import { personalTeilen, personalZusammen } from './rollen.js';
 import { antragSpeicher } from './krankgetrennt.js';
+import { liveSammlungen } from './livecache.js';
 import { geraetKurz, PROTOKOLL_ARTEN } from './sitzung.js';
 import { festschreibungen, SAMMLUNG as FEST } from './festschreibung.js';
 import { belegEreignisse, eingangEreignisse, SAMMLUNG as JOURNAL } from './journal.js';
@@ -151,13 +152,21 @@ async function firestoreStore(uid) {
   const daten = (d) => { const o = d.data(); if (o && d.metadata?.hasPendingWrites) Object.defineProperty(o, AUSSTEHEND, { value: true }); return o; };
   const einzeln = (r) => leseMitFrist(() => getDoc(r), () => getDocFromCache(r)).then((s) => (s.exists() ? daten(s) : null));
   const mehrere = (q) => leseMitFrist(() => getDocs(q), () => getDocsFromCache(q)).then((s) => s.docs.map(daten));
+  // Live-Zwischenspeicher (livecache.js): Seitenwechsel lesen ohne Server-Anfrage
+  const live = liveSammlungen({
+    beobachten: (samm, weiter, fehler) => onSnapshot(collection(betriebRef, samm), { includeMetadataChanges: true }, weiter, fehler),
+    lesen: (samm) => { const q = collection(betriebRef, samm); return leseMitFrist(() => getDocs(q), () => getDocsFromCache(q)); },
+    umwandeln: (snap) => snap.docs.map(daten),
+    docVon: (snap, id) => { const d = snap.docs.find((x) => x.id === id); return d ? daten(d) : null; },
+  });
   return {
     async getBetrieb() { return einzeln(betriebRef); },
     async setBetrieb(d) { await schreibeMitFrist(setDoc(betriebRef, sauber(d), { merge: true })); },
-    async list(samm) { return mehrere(collection(betriebRef, samm)); },
-    async get(samm, id) { return einzeln(doc(betriebRef, samm, id)); },
-    async put(samm, obj) { await schreibeMitFrist(setDoc(doc(betriebRef, samm, obj.id), MIT_SERVERZEIT.has(samm) ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj))); return obj; },
-    async remove(samm, id) { await schreibeMitFrist(deleteDoc(doc(betriebRef, samm, id))); },
+    async list(samm) { return live.list(samm); },
+    async get(samm, id) { const z = live.get(samm, id); return z ? z.wert : einzeln(doc(betriebRef, samm, id)); },
+    async put(samm, obj) { live.geschrieben(samm); try { await schreibeMitFrist(setDoc(doc(betriebRef, samm, obj.id), MIT_SERVERZEIT.has(samm) ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj))); } finally { live.geschrieben(samm); } return obj; },
+    async remove(samm, id) { live.geschrieben(samm); try { await schreibeMitFrist(deleteDoc(doc(betriebRef, samm, id))); } finally { live.geschrieben(samm); } },
+    beenden() { live.beenden(); },
     /** Ob alle Änderungen beim Server sind (wartet höchstens ms). */
     async allesUebertragen(ms = 1500) { return (await mitFrist(waitForPendingWrites(db), ms)).fertig; },
     /**
@@ -184,6 +193,8 @@ async function firestoreStore(uid) {
     async transaktion(lesen, fn) {
       // Transaktionen (fortlaufende Nummern) gehen nur mit Netz
       if (!online()) throw new Error(OHNE_NETZ);
+      const beschrieben = new Set();
+      const fertig = () => { for (const samm of beschrieben) live.geschrieben(samm); };
       return mitWiederholung(() => runTransaction(db, async (tx) => {
         const b = await tx.get(betriebRef);
         const docs = [];
@@ -191,9 +202,10 @@ async function firestoreStore(uid) {
         const { betrieb, schreiben = [], wert } = await fn(b.exists() ? b.data() : {}, docs);
         if (betrieb) tx.set(betriebRef, sauber(betrieb), { merge: true });
         // Journal (Festschreibung): Konto und Zeit setzt der Server (Regel prüft beides)
+        for (const [samm] of schreiben) { beschrieben.add(samm); live.geschrieben(samm); }
         for (const [samm, obj] of schreiben) tx.set(doc(betriebRef, samm, obj.id), MIT_SERVERZEIT.has(samm) ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj));
         return wert;
-      }));
+      })).finally(fertig);
     },
     dateien,
     async loescheAlles() {
@@ -228,6 +240,8 @@ function gemeinsameId() {
  */
 export async function initStore(uid, { bestand = null } = {}) {
   const mache = (id) => (DEMO_MODUS ? demoStore(id) : firestoreStore(id));
+  // Live-Verbindungen des vorigen Bestands schließen
+  impl?.beenden?.(); persoenlich?.beenden?.();
   eigeneUid = uid;
   if (bestand) {
     bestandId = bestand;
@@ -247,6 +261,9 @@ export async function initStore(uid, { bestand = null } = {}) {
  */
 export const BETRIEB_MUSTER = /^b-[A-Za-z0-9_-]{8,40}$/;
 export const eigenerBetrieb = (b) => (typeof b === 'string' && BETRIEB_MUSTER.test(b) ? b : null);
+
+/** Live-Verbindungen schließen und Zwischenspeicher leeren (Abmelden). */
+export function storeBeenden() { impl?.beenden?.(); persoenlich?.beenden?.(); }
 
 /** Bestand, in dem dieses Konto gerade arbeitet (für Link-Dokumente). */
 export function aktuellerBetrieb() { return bestandId || eigeneUid || ''; }
