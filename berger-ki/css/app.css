@@ -1995,3 +1995,13 @@ html.dunkel .marke.gruen { background: #14532d; color: #bbf7d0; }
 /* Vorschaubilder: echtes <img> mit loading=lazy statt CSS-Hintergrund */
 .thumb > img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
 .thumb { overflow: hidden; }
+
+/* Seitenleiste anpassen: Gruppen/Seiten verschieben */
+.leiste-kopf, .leiste-zeile { display: flex; align-items: center; gap: 6px; }
+.leiste-kopf { margin: 16px 0 6px; }
+.leiste-zeile { margin: 4px 0; padding: 2px 0; }
+.leiste-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leiste-zeile select { flex: none; width: auto; max-width: 48%; min-height: 36px; }
+.leiste-pfeil { flex: none; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--linie, #d9dee7); background: var(--karte, #fff); color: inherit; font-size: 16px; cursor: pointer; }
+.leiste-pfeil:disabled { opacity: .3; cursor: default; }
+.leiste-pfeil:focus-visible { outline: 2px solid var(--akzent, #00c2c7); outline-offset: 2px; }

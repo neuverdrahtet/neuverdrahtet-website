@@ -110,7 +110,7 @@ import { RR_HINWEIS, rechtsstand } from './rechtsregeln.js';
 import { DL_HINWEIS, DL_ROLLEN, dienstleisterFuer, avOffen, avEintrag } from './dienstleister.js';
 import { lexHinweis } from './lexabgleich.js';
 import { besuchMerken, favoritSetzen, favoriten, schnellEintraege, zuletzt as zuletztBenutzt } from './schnellzugriff.js';
-import { ordneMenue, ALTE_GRUPPE, BEREICHE_11, MODULE, moduleVorschlag, istKompakt } from './navigation.js';
+import { ordneMenue, ALTE_GRUPPE, BEREICHE_11, MODULE, moduleVorschlag, istKompakt, leisteOrdnen, leisteBereinigen, verschiebe } from './navigation.js';
 import { VR_HINWEIS, MATERIAL as VR_MATERIAL, DOKU as VR_DOKU, regelnAusEingabe, regelnFuerFormular, abweichungen as vrAbweichungen, regelnKurz } from './vertragsregeln.js';
 import { IMPORT_HINWEIS, importVorschau, importAnwenden, kalibrierHinweis, maengelListe, reparaturPositionen } from './geraeteimport.js';
 import { MORAL_AMPEL, kundenMoral, anzahlungVorschlag } from './zahlungsmoral.js';
@@ -431,6 +431,7 @@ async function ladeBetrieb() {
   starteOffline();
   pushEmpfang();
   if (mitarbeiterModus) { betrieb = null; return; }
+  leisteLaden().catch(() => {});
   if (eigeneKonten()) await ladeVerbindungen().catch((err) => console.warn('Verbindungen:', err?.message || err));
   // Google (Gmail, Kalender) beim Start still verbinden und verbunden halten,
   // wenn eine dauerhafte Verbindung beim Server liegt (googledauer.js)
@@ -1268,8 +1269,8 @@ function zeigeNavZaehler() {
   });
 }
 function baueNavigation() {
-  const gruppen = menue().filter((g) => g.id !== 'einstellungen');
   const wahl = leisteWahl() || { an: [], aus: [] };
+  const gruppen = (mitarbeiterModus ? menue() : leisteOrdnen(menue(), wahl)).filter((g) => g.id !== 'einstellungen');
   const kompakt = !mitarbeiterModus && istKompakt(betrieb);
   const sichtbar = (e) => kompakt || wahl.alle || ((LEISTE_KERN.has(e.route) || (wahl.an || []).includes(e.route)) && !(wahl.aus || []).includes(e.route));
   const schnell = mitarbeiterModus ? { fav: [], zul: [] } : schnellzugriff();
@@ -1286,7 +1287,7 @@ function baueNavigation() {
     <a href="#/neu" data-tab="neu" class="tab-neu" data-neu-wahl aria-label="Neu anlegen"><span class="tab-plus">＋</span></a>
     ${gruppen.map((g) => `<button type="button" class="tab-gruppe nur-breit" data-gruppe="${esc(g.titel)}" aria-expanded="true"><span>${esc(g.titel)}</span><span class="gruppe-pfeil" aria-hidden="true">▾</span></button>${g.eintraege.map((e) => `<a href="#/${e.route}" data-tab="${e.route}" data-in-gruppe="${esc(g.titel)}" class="nur-breit tab-unter${sichtbar(e) ? '' : ' selten'}"><span class="tab-icon">${e.icon}</span><span>${esc(e.kurz || e.titel)}</span>${zaehler(e)}</a>`).join('')}${g.eintraege.some((e) => !sichtbar(e)) ? `<button type="button" class="tab-mehr nur-breit" data-in-gruppe="${esc(g.titel)}" data-mehr="${esc(g.titel)}" aria-expanded="false">Alle ${g.eintraege.length} anzeigen ▾</button>` : ''}`).join('')}
     ${mitarbeiterModus ? '' : `<button type="button" class="tab-mehr nur-breit" data-umfang="${kompakt ? 'voll' : 'kompakt'}" style="padding-left:12px">${kompakt ? '➕ Alle Funktionen einblenden' : '➖ Kompakt-Ansicht'}</button>`}
-    ${kompakt ? '' : '<button type="button" class="tab-mehr nur-breit" data-leiste-anpassen style="padding-left:12px">⚙ Seitenleiste anpassen</button>'}
+    ${mitarbeiterModus ? '' : '<button type="button" class="tab-mehr nur-breit" data-leiste-anpassen style="padding-left:12px">⚙ Seitenleiste anpassen</button>'}
     <a href="#/einstellungen" data-tab="einstellungen" class="nur-breit tab-einst"><span class="tab-icon">⚙</span><span>Einstellungen</span></a>
     <a href="#/profil" data-tab="profil" class="tab-menue"><span class="tab-icon">☰</span><span>Menü</span>${menue().some((g) => g.eintraege.some((e) => e.route === 'postfach')) ? '<span class="zaehler nur-schmal" data-pf-zaehler hidden></span>' : ''}</a>`;
   zeigeGruppen();
@@ -2764,8 +2765,9 @@ function renderMenueGruppe(id) {
   // Alte Gruppen-Links (bis Runde 28, z. B. #/profil/arbeit) führen in den neuen Bereich
   const neu = BEREICHE_11.some((b) => b.id === id) ? id : ALTE_GRUPPE[id];
   // Ausgeblendete Module fehlen auch hier; ist der ganze Bereich ausgeblendet, zeigt der direkte Link ihn trotzdem
-  const g = menue().find((x) => x.id === neu) || menue({ alle: true }).find((x) => x.id === neu);
-  if (!g) { geheZu('#/profil'); return; }
+  const g0 = menue().find((x) => x.id === neu) || menue({ alle: true }).find((x) => x.id === neu);
+  if (!g0) { geheZu('#/profil'); return; }
+  const g = leisteOrdnen([g0], leisteWahl(), { weg: false })[0] || g0;
   view.innerHTML = `${kopf({ zurueck: '#/profil' })}<h1 class="h1">${g.icon} ${esc(g.titel)}</h1>${menueGruppeHtml(g)}`;
   zeigeNavZaehler();
   postfachZaehler();
@@ -14134,7 +14136,7 @@ async function renderProfil() {
     ${schnellHtml(schnellzugriff(), { leerHinweis: true })}
     <div class="label">KI-Kalkulationen</div>
     <div class="kontingent" id="kontingent" style="margin-bottom:22px"><span class="mute">Lade Kontingent …</span></div>
-    <div class="menue-kacheln"><a class="menue-kachel" href="#/uebersicht"><span class="mk-icon" aria-hidden="true">▦</span><b>Übersicht</b><span class="mk-sub">Alle Projekte · Umsatz · Forderungen</span></a>${menue().map((g) => `<a class="menue-kachel" href="#/profil/${g.id}"><span class="mk-icon" aria-hidden="true">${g.icon}</span><b>${esc(g.titel)}</b><span class="mk-sub">${esc(g.eintraege.slice(0, 3).map((e) => e.kurz || e.titel).join(' · '))}${g.eintraege.length > 3 ? ' …' : ''}</span>${g.eintraege.some((e) => e.route === 'postfach') ? ZAEHLER : ''}</a>`).join('')}</div>
+    <div class="menue-kacheln"><a class="menue-kachel" href="#/uebersicht"><span class="mk-icon" aria-hidden="true">▦</span><b>Übersicht</b><span class="mk-sub">Alle Projekte · Umsatz · Forderungen</span></a>${leisteOrdnen(menue(), leisteWahl(), { weg: false }).map((g) => `<a class="menue-kachel" href="#/profil/${g.id}"><span class="mk-icon" aria-hidden="true">${g.icon}</span><b>${esc(g.titel)}</b><span class="mk-sub">${esc(g.eintraege.slice(0, 3).map((e) => e.kurz || e.titel).join(' · '))}${g.eintraege.length > 3 ? ' …' : ''}</span>${g.eintraege.some((e) => e.route === 'postfach') ? ZAEHLER : ''}</a>`).join('')}</div>
     ${gemeinsam() ? '<p class="hinweis-band" style="margin:0 0 18px">👥 Gemeinsamer Datenbestand: Alle Admin- und Büro-Konten sehen und bearbeiten dieselben Projekte, Kunden und Belege. Rechnungsnummern werden fortlaufend für alle vergeben.</p>' : ''}
     <div class="label">Konto</div>
     <div class="karte">
@@ -21200,6 +21202,9 @@ function wasNeuSheet() {
 }
 
 const LEISTE_KEY = 'kk-leiste';
+// Eigene Seitenleiste je Konto: auf dem Gerät gemerkt (sofort da) und im
+// Betrieb unter leisten/{uid} gespeichert (auf allen Geräten gleich).
+const leisteKey = () => (nutzer?.uid ? `${LEISTE_KEY}:${nutzer.uid}` : LEISTE_KEY);
 /** Kerneinträge je Gruppe, die immer sichtbar sind (Rest hinter „Alle anzeigen“). */
 const LEISTE_KERN = new Set([
   'auftraege', 'cockpit', 'kundendienst', 'plantafel', 'aufgaben', 'tour',
@@ -21211,23 +21216,80 @@ const LEISTE_KERN = new Set([
   'routinen', 'eingang', 'kasse', 'bank', 'liquiditaet', 'auswertung', 'datev',
   'archiv', 'firmennachweise', 'datenschutz', 'gobd',
 ]);
-const leisteWahl = () => { try { return JSON.parse(localStorage.getItem(LEISTE_KEY) || 'null'); } catch { return null; } };
+const leisteWahl = () => {
+  try { return leisteBereinigen(JSON.parse(localStorage.getItem(leisteKey()) || localStorage.getItem(LEISTE_KEY) || 'null')); } catch { return null; }
+};
+function leisteMerken(v) {
+  try { if (v) localStorage.setItem(leisteKey(), JSON.stringify(v)); else localStorage.removeItem(leisteKey()); localStorage.removeItem(LEISTE_KEY); } catch { /* privat */ }
+  navSignatur = '';
+  try { baueNavigation(); } catch (err) { console.warn('Seitenleiste:', err?.message || err); }
+}
+/** Gespeicherte Leiste des Kontos laden (nach der Anmeldung); weicht sie ab, Leiste neu bauen. */
+async function leisteLaden() {
+  if (!nutzer?.uid || mitarbeiterModus) return;
+  const d = await store.get('leisten', nutzer.uid).catch(() => null);
+  if (!d) return;
+  const v = d.standard ? null : leisteBereinigen(d);
+  if (JSON.stringify(v) !== JSON.stringify(leisteWahl())) leisteMerken(v);
+}
+async function leisteSpeichern(v) {
+  leisteMerken(v);
+  if (!nutzer?.uid) return;
+  try { await store.put('leisten', { id: nutzer.uid, ...(v || { standard: true }), geaendertAm: new Date().toISOString() }); } catch (err) { console.warn('Seitenleiste speichern:', err?.message || err); toast('Auf diesem Gerät gespeichert – für andere Geräte gerade nicht möglich.', 'fehler'); }
+}
 
 function leisteAnpassenSheet() {
-  const w = leisteWahl() || { an: [], aus: [] };
-  const gruppen = menue();
+  const w = leisteWahl() || { an: [], aus: [], weg: [], gruppen: [], seiten: {} };
+  const kompakt = istKompakt(betrieb);
+  const roh = menue().filter((g) => g.id !== 'einstellungen');
+  let gruppen = leisteOrdnen(roh, w, { weg: false });
+  const stand = {};
+  for (const g of gruppen) for (const e of g.eintraege) {
+    stand[e.route] = (w.weg || []).includes(e.route) ? 'weg' : (w.alle || ((LEISTE_KERN.has(e.route) || w.an.includes(e.route)) && !w.aus.includes(e.route))) ? 'an' : 'mehr';
+  }
   const s = sheet(`<h3>Seitenleiste anpassen</h3>
-    <p class="mute" style="margin-top:-8px">Was in der Seitenleiste immer sichtbar ist. Der Rest steht hinter „Alle … anzeigen“, in der Suche (Strg K) und auf den Gruppenseiten. Gilt für dieses Gerät.</p>
-    <div class="leiste-wahl">${gruppen.map((g) => `<h4>${esc(g.icon)} ${esc(g.titel)}</h4>${g.eintraege.map((e) => { const an = (LEISTE_KERN.has(e.route) || w.an.includes(e.route)) && !w.aus.includes(e.route); return `<label class="check"><input type="checkbox" data-leiste="${esc(e.route)}" ${an ? 'checked' : ''}> ${esc(e.icon)} ${esc(e.kurz || e.titel)}</label>`; }).join('')}`).join('')}</div>
-    <div class="reihe" style="margin-top:12px;gap:8px"><button type="button" class="btn" id="leiste-ok">Speichern</button><button type="button" class="btn sekundaer" id="leiste-alle">Alles zeigen</button><button type="button" class="btn sekundaer" id="leiste-std">Standard</button></div>`);
-  const setze = (v) => { if (v) localStorage.setItem(LEISTE_KEY, JSON.stringify(v)); else localStorage.removeItem(LEISTE_KEY); navSignatur = ''; schliesseSheet(); baueNavigation(); };
-  s.querySelector('#leiste-ok').addEventListener('click', () => {
-    const an = []; const aus = [];
-    s.querySelectorAll('[data-leiste]').forEach((c) => { const kern = LEISTE_KERN.has(c.dataset.leiste); if (c.checked && !kern) an.push(c.dataset.leiste); if (!c.checked && kern) aus.push(c.dataset.leiste); });
-    setze({ an, aus });
+    <p class="mute" style="margin-top:-8px">Deine eigene Leiste: Gruppen und Seiten mit ↑ ↓ verschieben, je Seite wählen, ob sie immer sichtbar ist, hinter „Alle … anzeigen“ steht oder ganz ausgeblendet ist. Gilt nur für dich, auf allen deinen Geräten. Ausgeblendetes findest du weiter über die Suche (Strg K) und im Menü.${kompakt ? ' In der Kompakt-Ansicht gelten Reihenfolge und Ausblenden; „Alle … anzeigen“ gibt es dort nicht.' : ''}</p>
+    <div class="leiste-wahl" id="leiste-liste"></div>
+    <div class="reihe" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="leiste-ok">Speichern</button><button type="button" class="btn sekundaer" id="leiste-alle">Alles zeigen</button><button type="button" class="btn sekundaer" id="leiste-std">Standard</button></div>`);
+  const liste = s.querySelector('#leiste-liste');
+  const pfeil = (attr, wert, richtung, aus, label) => `<button type="button" class="leiste-pfeil" ${attr}="${esc(wert)}" data-richtung="${richtung}" ${aus ? 'disabled' : ''} aria-label="${esc(label)}">${richtung < 0 ? '↑' : '↓'}</button>`;
+  const zeichne = () => {
+    liste.innerHTML = gruppen.map((g, gi) => `<div class="leiste-gruppe" data-lg="${esc(g.id)}">
+      <h4 class="leiste-kopf"><span class="leiste-name">${esc(g.icon)} ${esc(g.titel)}</span>${pfeil('data-lg-schiebe', g.id, -1, gi === 0, `${g.titel} nach oben`)}${pfeil('data-lg-schiebe', g.id, 1, gi === gruppen.length - 1, `${g.titel} nach unten`)}</h4>
+      ${g.eintraege.map((e, ei) => `<div class="leiste-zeile"><span class="leiste-name">${esc(e.icon)} ${esc(e.kurz || e.titel)}</span>
+        <select data-leiste="${esc(e.route)}" aria-label="${esc(e.kurz || e.titel)}: Anzeige"><option value="an" ${stand[e.route] === 'an' ? 'selected' : ''}>Immer sichtbar</option>${kompakt ? '' : `<option value="mehr" ${stand[e.route] === 'mehr' ? 'selected' : ''}>Unter „Alle anzeigen“</option>`}<option value="weg" ${stand[e.route] === 'weg' ? 'selected' : ''}>Ausblenden</option></select>
+        ${pfeil('data-ls-schiebe', e.route, -1, ei === 0, `${e.kurz || e.titel} nach oben`)}${pfeil('data-ls-schiebe', e.route, 1, ei === g.eintraege.length - 1, `${e.kurz || e.titel} nach unten`)}</div>`).join('')}</div>`).join('');
+  };
+  zeichne();
+  liste.addEventListener('change', (ev) => { const sel = ev.target.closest('[data-leiste]'); if (sel) stand[sel.dataset.leiste] = sel.value; });
+  liste.addEventListener('click', (ev) => {
+    const gb = ev.target.closest('[data-lg-schiebe]');
+    const sb = ev.target.closest('[data-ls-schiebe]');
+    if (gb) {
+      const reihe = verschiebe(gruppen.map((g) => g.id), gb.dataset.lgSchiebe, Number(gb.dataset.richtung));
+      gruppen = reihe.map((id) => gruppen.find((g) => g.id === id));
+    } else if (sb) {
+      const r = sb.dataset.lsSchiebe;
+      gruppen = gruppen.map((g) => (g.eintraege.some((e) => e.route === r) ? { ...g, eintraege: verschiebe(g.eintraege.map((e) => e.route), r, Number(sb.dataset.richtung)).map((x) => g.eintraege.find((e) => e.route === x)) } : g));
+    } else return;
+    zeichne();
+    const ziel = liste.querySelector(`[${gb ? 'data-lg-schiebe' : 'data-ls-schiebe'}="${CSS.escape(gb ? gb.dataset.lgSchiebe : sb.dataset.lsSchiebe)}"][data-richtung="${(gb || sb).dataset.richtung}"]`);
+    (ziel && !ziel.disabled ? ziel : liste.querySelector(`[${gb ? 'data-lg-schiebe' : 'data-ls-schiebe'}="${CSS.escape(gb ? gb.dataset.lgSchiebe : sb.dataset.lsSchiebe)}"]:not([disabled])`))?.focus();
   });
-  s.querySelector('#leiste-alle').addEventListener('click', () => setze({ alle: true, an: [], aus: [] }));
-  s.querySelector('#leiste-std').addEventListener('click', () => setze(null));
+  const fertig = (v) => { schliesseSheet(); leisteSpeichern(v); };
+  s.querySelector('#leiste-ok').addEventListener('click', () => {
+    const an = []; const aus = []; const weg = [];
+    for (const [r, v] of Object.entries(stand)) {
+      const kern = LEISTE_KERN.has(r);
+      if (v === 'weg') weg.push(r);
+      else if (v === 'an' && !kern) an.push(r);
+      else if (v === 'mehr' && kern) aus.push(r);
+    }
+    const seiten = Object.fromEntries(gruppen.map((g) => [g.id, g.eintraege.map((e) => e.route)]));
+    fertig(leisteBereinigen({ an, aus, weg, gruppen: gruppen.map((g) => g.id), seiten }));
+  });
+  s.querySelector('#leiste-alle').addEventListener('click', () => fertig({ alle: true, an: [], aus: [], weg: [], gruppen: [], seiten: {} }));
+  s.querySelector('#leiste-std').addEventListener('click', () => fertig(null));
 }
 
 // ---------------------------------------------------------------------------

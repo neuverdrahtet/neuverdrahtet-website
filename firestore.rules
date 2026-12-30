@@ -787,6 +787,24 @@ service cloud.firestore {
           && request.resource.data.id == id;
       }
 
+      // Eigene Seitenleiste je Konto (Reihenfolge, ausgeblendete Seiten): nur
+      // das eigene Dokument (ID = eigene uid), nur Büro-Konten, feste Felder.
+      match /leisten/{nid} {
+        function leisteOk(d) {
+          return d.keys().hasOnly(['id', 'alle', 'standard', 'an', 'aus', 'weg', 'gruppen', 'seiten', 'geaendertAm'])
+            && d.id == nid
+            && d.get('alle', false) is bool && d.get('standard', false) is bool
+            && d.get('an', []) is list && d.get('an', []).size() <= 200
+            && d.get('aus', []) is list && d.get('aus', []).size() <= 200
+            && d.get('weg', []) is list && d.get('weg', []).size() <= 200
+            && d.get('gruppen', []) is list && d.get('gruppen', []).size() <= 20
+            && d.get('seiten', {}) is map && d.get('seiten', {}).size() <= 20
+            && d.get('geaendertAm', '') is string && d.get('geaendertAm', '').size() <= 40;
+        }
+        allow read, delete: if bergerKiZugriff() && nid == request.auth.uid;
+        allow create, update: if bergerKiZugriff() && nid == request.auth.uid && leisteOk(request.resource.data);
+      }
+
       // KI-Protokoll (Crafturio Runde 32): nur Metadaten eines KI-Aufrufs (Aktion,
       // Art und Menge der Daten, Ergebnis, Dauer) – keine Inhalte. Anlegen nur
       // Büro/Admin mit eigener ID, nie ändern; löschen nur Admin (Aufbewahrung).

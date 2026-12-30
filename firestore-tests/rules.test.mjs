@@ -1231,6 +1231,24 @@ await pruefe('R128: Kassenbuch: Kassenbon (Foto) und Kostenart an der Buchung', 
   await assertFails(setDoc(B(buero, 'b6'), buchung('b6', { kostenart: 'urlaub' })), 'unbekannte Kostenart');
 });
 
+await pruefe('R129: Eigene Seitenleiste: nur das eigene Dokument, nur Büro, feste Felder', async () => {
+  const L = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'leisten', id);
+  const leiste = (id, d = {}) => ({ id, an: ['tour'], aus: [], weg: ['vermietung'], gruppen: ['finanzen', 'auftraege'], seiten: { finanzen: ['kasse', 'eingang'] }, geaendertAm: '2026-12-30T10:00:00.000Z', ...d });
+  const buero = bergerDb('buero-1');
+  await assertSucceeds(setDoc(L(buero, 'buero-1'), leiste('buero-1')));
+  await assertSucceeds(getDoc(L(buero, 'buero-1')));
+  await assertSucceeds(setDoc(L(buero, 'buero-1'), { id: 'buero-1', standard: true, geaendertAm: '2026-12-30T11:00:00.000Z' }));
+  await assertFails(setDoc(L(buero, 'admin-1'), leiste('admin-1')), 'fremdes Dokument schreiben');
+  await assertSucceeds(setDoc(L(bergerDb('admin-1'), 'admin-1'), leiste('admin-1')));
+  await assertFails(getDoc(L(buero, 'admin-1')), 'fremde Leiste lesen');
+  await assertFails(setDoc(L(buero, 'buero-1'), leiste('buero-1', { rolle: 'admin' })), 'Zusatzfeld');
+  await assertFails(setDoc(L(buero, 'buero-1'), leiste('buero-1', { weg: 'alles' })), 'weg keine Liste');
+  await assertFails(setDoc(L(buero, 'buero-1'), leiste('anders')), 'falsche ID im Feld');
+  await assertFails(setDoc(L(bergerDb('mitarbeiter-2'), 'mitarbeiter-2'), leiste('mitarbeiter-2')), 'Mitarbeiter nicht');
+  await assertFails(getDoc(L(bergerDb('kunde-1'), 'buero-1')), 'Kunde liest nicht');
+  await assertSucceeds(deleteDoc(L(buero, 'buero-1')));
+});
+
 await pruefe('R98: Subunternehmer: Büro verwaltet, Mitarbeiter und Kunden haben keinen Zugriff', async () => {
   const S = (db, id) => doc(db, 'bergerKi', 'gemeinsam', 'subunternehmer', id);
   const sub = { id: 's1', name: 'Fliesen Müller', freistellung: { nummer: 'FB-1', gueltigBis: '2027-06-30' }, nachweise: [] };
