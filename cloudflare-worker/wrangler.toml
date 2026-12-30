@@ -47,7 +47,7 @@ BACKUP_INTERVALL = "taeglich"
 # Firebase-Storage-Bucket dieses Projekts (siehe Firebase-Konsole -> Storage
 # -> Dateien, Bucket-Name meist "<projekt-id>.firebasestorage.app" oder
 # "<projekt-id>.appspot.com").
-BACKUP_GCS_BUCKET = "<GCS-BUCKET-NAME>"
+BACKUP_GCS_BUCKET = "neuverdrahtet-verwaltung.firebasestorage.app"
 
 # Cloudflare Service Bindings zu den beiden anderen, separat deployten
 # Worker-zu-Worker-Anbindungen (Google-Büro + KI-Bürokraft, siehe

@@ -77,6 +77,13 @@ await pruefe('S10: eingeloggt -> unbekannter Pfad (kein Präfix passt) wird abge
   await assertFails(getBytes(ref(nutzerStorage, 'irgendein-unbekannter-pfad/x')));
 });
 
+await pruefe('S10b: Sicherungsordner firestore-backups/ ist für App-Konten weder lesbar noch beschreibbar', async () => {
+  await assertFails(getBytes(ref(nutzerStorage, 'firestore-backups/2026-12-30/all_namespaces/all_kinds/output-0')));
+  await assertFails(uploadBytes(ref(nutzerStorage, 'firestore-backups/2026-12-30/x'), bild, { contentType: 'image/jpeg' }));
+  await assertFails(deleteObject(ref(nutzerStorage, 'firestore-backups/2026-12-30/x')));
+  await assertFails(getBytes(ref(gastStorage, 'firestore-backups/2026-12-30/x')));
+});
+
 await pruefe('S11: eingeloggt -> Lesen eines bekannten, bereits hochgeladenen Pfads erlaubt', async () => {
   await assertSucceeds(getBytes(ref(nutzerStorage, 'ausgaben/beleg1')));
 });
