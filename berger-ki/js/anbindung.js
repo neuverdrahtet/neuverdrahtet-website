@@ -6,7 +6,8 @@
 // Im Demo-Modus lässt sich beides mit ?anbindung=demo simulieren (für Tests):
 // Werkora liegt dann in localStorage, Lexware-Aufrufe werden nur protokolliert.
 import { CONFIG, DEMO_MODUS } from './config.js';
-import { getFirestore, doc, getDoc, getDocs, setDoc, collection, getDocFromCache } from '../vendor/firebase/firebase-firestore.js';
+import { getFirestore, doc, getDoc, getDocs, setDoc, collection, getDocFromCache, getDocsFromCache, onSnapshot } from '../vendor/firebase/firebase-firestore.js';
+import { liveSammlungen } from './livecache.js';
 import { leseMitFrist } from './offline.js';
 import { app } from './auth.js';
 import { verbindung } from './verbindungen.js';
@@ -35,17 +36,31 @@ function demoWerkora() {
   };
 }
 
+let werkoraBeenden = () => {};
+/** Live-Verbindungen zu Werkora schließen (Abmelden). */
+export function werkoraLiveBeenden() { werkoraBeenden(); }
+
 function firestoreWerkora() {
   const db = () => getFirestore(app());
   const sauber = (o) => JSON.parse(JSON.stringify(o));
+  const daten = (d) => ({ ...d.data(), id: d.id });
+  // Live-Zwischenspeicher (livecache.js): wiederholte Abfragen (Startseite) ohne Server-Anfrage
+  const live = liveSammlungen({
+    beobachten: (s, weiter, fehler) => onSnapshot(collection(db(), s), { includeMetadataChanges: true }, weiter, fehler),
+    lesen: (s) => { const q = collection(db(), s); return leseMitFrist(() => getDocs(q), () => getDocsFromCache(q)); },
+    umwandeln: (snap) => snap.docs.map(daten),
+    docVon: (snap, id) => { const d = snap.docs.find((x) => x.id === id); return d ? daten(d) : null; },
+  });
+  werkoraBeenden = () => live.beenden();
   return {
-    async liste(s) { return (await getDocs(collection(db(), s))).docs.map((d) => ({ ...d.data(), id: d.id })); },
+    async liste(s) { return live.list(s); },
     async lies(s, id) { const r = doc(db(), s, id); const d = await leseMitFrist(() => getDoc(r), () => getDocFromCache(r)); return d.exists() ? { ...d.data(), id: d.id } : null; },
     // Werkora-Regeln verlangen bei kunden/angebote eine echte Wer-Zuordnung
     // (geaendertVon = eigenes Konto, erstelltVon unverändert).
     async schreibe(s, obj, uid) {
       const alt = await this.lies(s, obj.id);
-      await setDoc(doc(db(), s, obj.id), sauber({ ...obj, geaendertVon: uid, geaendertAm: new Date().toISOString(), erstelltVon: alt?.erstelltVon || uid }));
+      live.geschrieben(s);
+      try { await setDoc(doc(db(), s, obj.id), sauber({ ...obj, geaendertVon: uid, geaendertAm: new Date().toISOString(), erstelltVon: alt?.erstelltVon || uid })); } finally { live.geschrieben(s); }
     },
   };
 }

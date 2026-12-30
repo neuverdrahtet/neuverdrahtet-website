@@ -167,6 +167,7 @@ async function firestoreStore(uid) {
     async put(samm, obj) { live.geschrieben(samm); try { await schreibeMitFrist(setDoc(doc(betriebRef, samm, obj.id), MIT_SERVERZEIT.has(samm) ? { ...sauber(obj), uid: eigeneUid, am: serverTimestamp() } : sauber(obj))); } finally { live.geschrieben(samm); } return obj; },
     async remove(samm, id) { live.geschrieben(samm); try { await schreibeMitFrist(deleteDoc(doc(betriebRef, samm, id))); } finally { live.geschrieben(samm); } },
     beenden() { live.beenden(); },
+    liveAktiv: () => live.aktiv(),
     /** Ob alle Änderungen beim Server sind (wartet höchstens ms). */
     async allesUebertragen(ms = 1500) { return (await mitFrist(waitForPendingWrites(db), ms)).fertig; },
     /**
@@ -438,6 +439,8 @@ export const store = {
     return n;
   },
   loescheAlles: () => impl.loescheAlles(),
+  /** Sammlungen mit Live-Verbindung (Anzeige App-Stand). */
+  liveAktiv: () => impl?.liveAktiv?.() || [],
   /** Ob alle Änderungen beim Server sind (Demo: immer). */
   allesUebertragen: (ms) => (impl?.allesUebertragen ? impl.allesUebertragen(ms) : Promise.resolve(true)),
 };
