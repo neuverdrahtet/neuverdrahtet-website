@@ -77,7 +77,7 @@ jobs:
           node scripts/erechnung-kosit-auswerten.mjs kosit-berichte "$(ls erechnung-beispiele/*.xml | wc -l)"
       - name: Berichte aufbewahren
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kosit-berichte
           path: |
@@ -125,7 +125,7 @@ jobs:
           [ "$fehler" -eq 0 ]
       - name: Berichte aufbewahren
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: zugferd-pdf-berichte
           path: |
