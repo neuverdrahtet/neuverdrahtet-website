@@ -1,7 +1,6 @@
 // Produktive Stunden: Zeiten auf Aufträgen gegen Fahrt, Lager/Werkstatt, Büro
 // und Sonstiges – für den Betrieb und je Mitarbeiter, mit Vergleich zum
 // nicht verrechenbaren Anteil aus dem Stundensatz-Rechner.
-import { UEBERSETZUNGEN } from './sprachen.js';
 import { laufMinuten } from './team.js';
 
 export const ZEIT_ARTEN = [
@@ -13,7 +12,8 @@ export const ZEIT_ARTEN = [
 ];
 
 // Stichwörter je Art; dazu die Übersetzungen der Vorschläge der Mitarbeiter-App
-const uebersetzt = (de) => (UEBERSETZUNGEN.find((z) => z[0] === de) || [de]).map((x) => String(x).toLowerCase());
+// Für diese Vorschläge gibt es (noch) keine Übersetzungszeilen in sprachen.js; Test prüft das (sprache.test.mjs)
+const uebersetzt = (de) => [String(de).toLowerCase()];
 const STICHWORTE = {
   fahrt: ['fahrt', 'anfahrt', 'rückfahrt', 'unterwegs', 'tour', 'stau', ...uebersetzt('Fahrt')],
   lager: ['lager', 'werkstatt', 'material', 'großhandel', 'grosshandel', 'einkauf', 'aufräumen', 'fahrzeug', 'tanken', 'werkzeug', ...uebersetzt('Material holen'), ...uebersetzt('Werkstatt')],

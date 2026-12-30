@@ -24,6 +24,42 @@ export function toast(text, art = 'info') {
   setTimeout(() => { el.classList.remove('sichtbar'); setTimeout(() => el.remove(), 250); }, art === 'fehler' ? 5000 : 3000);
 }
 
+/**
+ * Meldung mit „Rückgängig“ (statt Rückfrage vorher). Nur für Dinge, die sich
+ * vollständig wiederherstellen lassen – nie für Rechnungen, Kassenbuch o. Ä.
+ * rueckgaengig: async () => {} stellt den alten Stand wieder her.
+ */
+export function toastRueckgaengig(text, rueckgaengig, { ms = 7000 } = {}) {
+  let host = document.getElementById('toasts');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'toasts';
+    host.className = 'toasts';
+    host.setAttribute('aria-live', 'polite');
+    document.body.appendChild(host);
+  }
+  while (host.children.length >= 2) host.firstElementChild.remove();
+  const el = document.createElement('div');
+  el.className = 'toast toast-ok toast-mit-knopf';
+  const t = document.createElement('span');
+  t.textContent = text;
+  const k = document.createElement('button');
+  k.type = 'button';
+  k.className = 'toast-knopf';
+  k.textContent = 'Rückgängig';
+  el.append(t, k);
+  host.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('sichtbar'));
+  const weg = () => { el.classList.remove('sichtbar'); setTimeout(() => el.remove(), 250); };
+  const timer = setTimeout(weg, ms);
+  k.addEventListener('click', async () => {
+    clearTimeout(timer);
+    k.disabled = true;
+    try { await rueckgaengig(); weg(); toast('Wiederhergestellt', 'ok'); } catch (err) { weg(); toast(`Wiederherstellen fehlgeschlagen: ${err?.message || err}`, 'fehler'); }
+  });
+  return el;
+}
+
 /** Bottom-Sheet öffnen; liefert das Sheet-Element. */
 export function sheet(html) {
   schliesseSheet();
@@ -101,6 +137,17 @@ export function bildAlsDataUrl(file, { maxSeite = 1024, qualitaet = 0.65, format
 }
 
 /** Bild verkleinern und als JPEG-Blob liefern. */
+/** Mini-Vorschau (ca. 200 px) als data-URL für Listen; leer, wenn es nicht klappt. */
+export function miniBild(file) {
+  return bildAlsDataUrl(file, { maxSeite: 200, qualitaet: 0.6 }).catch(() => '');
+}
+
+/** Vorschaubild für Listen: lädt erst, wenn es sichtbar wird; nimmt die Mini-Vorschau, wenn vorhanden. */
+export function vorschauImg(e, alt = '') {
+  const src = e?.mini || e?.url || '';
+  return src ? `<img src="${esc(src)}" alt="${esc(alt)}" loading="lazy" decoding="async">` : '';
+}
+
 export async function bildAlsBlob(file, optionen) {
   return dataUrlZuBlob(await bildAlsDataUrl(file, optionen));
 }

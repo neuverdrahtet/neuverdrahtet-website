@@ -150,6 +150,31 @@ Pause). Danach: 12 parallele Rechnungen → 12 verschiedene, lückenlose
 Nummern; 3 parallele mit den Standardwerten der App → 13, 14, 15. Ein echter
 Rechtefehler wird nach den Versuchen weitergereicht (Unit-Test).
 
+## 7a. Nutzertest (von Hand, mit echten Personen)
+
+Ziel: sehen, wo Chef, Büro und Monteur hängen bleiben. Je Person 15–20 Min.,
+nur zuschauen, nicht helfen; notieren, wo gezögert, falsch geklickt oder
+nachgefragt wird, und die Zeit je Aufgabe.
+
+Büro / Chef (Handy und PC):
+1. Neuen Kunden anlegen und ein Angebot mit drei Positionen erstellen.
+2. Das Angebot als Auftrag annehmen und einem Monteur für morgen einplanen.
+3. Eine Lieferantenrechnung fotografieren und dem Auftrag zuordnen.
+4. Unter Eingangsrechnungen eine Rechnung aus dem Postfach übernehmen.
+5. Einen Kassenbon scannen und buchen.
+6. Zwei oft genutzte Seiten als Favorit (Stern) markieren und wiederfinden.
+7. Auf der Startseite unter „Braucht dich“ den obersten Punkt erledigen.
+8. Eine Aufgabe löschen und mit „Rückgängig“ zurückholen.
+
+Monteur (Mitarbeiter-App, Handy):
+1. Einstempeln, den heutigen Auftrag öffnen, ein Foto machen.
+2. Material aus dem Fahrzeug abbuchen.
+3. Abnahme mit Unterschrift des Kunden machen.
+4. Ausstempeln und Tagesabschluss.
+
+Auswertung: je Aufgabe „ohne Hilfe geschafft ja/nein“, Zeit, Stolperstelle.
+Ergebnisse bitte zurückmelden; daraus wird die nächste Runde abgeleitet.
+
 ## 8. Nicht prüfbar in dieser Umgebung (GRAU)
 
 - Echte KI-Antworten (Anthropic), echte Stripe-Zahlungen, echtes Lexware Office,

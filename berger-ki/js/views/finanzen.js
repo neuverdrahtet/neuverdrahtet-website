@@ -1,7 +1,9 @@
 // Seiten des Bereichs „finanzen“ – aus app.js ausgelagert (Runde 36), wird beim ersten Aufruf nachgeladen.
 import { AFA_HINWEIS, AFA_KATEGORIEN, AFA_METHODEN, GWG_GRENZE, afaAusEingabe, afaCsv, afaKategorieVon, afaPdf, afaVon, anlagenverzeichnis } from '../afa.js';
 import { AMPEL as AMPEL_GRENZE, deckungsbeitragAuswertung, deckungsbeitragCsv } from '../deckungsbeitrag.js';
-import { BELEG_ARTEN, belegUebersicht, belegeCsv, mitBelegEinkaeufen, projektVorschlag, sortiereBelege } from '../eingang.js';
+import { BELEG_ARTEN, belegUebersicht, belegeCsv, mitBelegEinkaeufen, postfachRechnungSuche, postfachVorschlaege, projektVorschlag, sortiereBelege } from '../eingang.js';
+import { mail } from '../mail.js';
+import { adresse as mailAdresse, base64urlBytes, kopfWert, nachrichtAnhaenge } from '../postfach.js';
 import { BV_ARTEN, BV_HINWEIS, BV_ICON, BV_INTERVALL_NAME, BV_NAME, aktuellesEnde, bvAusEingabe, bvFesteKosten, bvFristen, bvTitel, bvUebersicht, kuendigungText, plusMonate as plusMonateBv } from '../betriebsvertraege.js';
 import { BWA_HINWEIS, KOSTENARTEN, bwa, bwaCsv, bwaVergleich, fixkosten } from '../bwa.js';
 import { FIX_INTERVALLE, LIQ_WOCHEN, festePosition, liquiditaetsFazit, liquiditaetsPosten, liquiditaetsWochen, zahlungsVerzug } from '../liquiditaet.js';
@@ -15,7 +17,7 @@ import { SICH_ARTEN, SICH_HINWEIS, sicherheitenUebersicht } from '../buergschaft
 import { UST_HINWEIS, UST_ZEITRAUM, VERSTEUERUNG, ustCsv, ustJahr, ustZeilen } from '../ustvorschau.js';
 import { ZAHL_GRUPPEN, alsBezahlt, skontoSetzen, ueberweisungXml, zahlungAusEingabe, zahlungsvorschlag } from '../zahlungsvorschlag.js';
 import { abgleichUebersicht, leseCamtSaldo, leseKontoauszug, zuordnen } from '../bank.js';
-import { LEX_STATUS_TEXT, abgleich as lexAbgleich, abgleichEingang, kategorieVorschlag, lexwareEinkaufsbeleg, lexwareLink, zahlDatum } from '../lexabgleich.js';
+import { LEX_STATUS_TEXT, LEX_TAEGLICH_KEY, lexHeuteFaellig, lexKurz, abgleich as lexAbgleich, abgleichEingang, kategorieVorschlag, lexwareEinkaufsbeleg, lexwareLink, zahlDatum } from '../lexabgleich.js';
 import { lexware } from '../anbindung.js';
 import { kostenartVon } from '../bwa.js';
 import { EUR_HINWEIS, eur, eurCsv, eurZeilen } from '../eur.js';
@@ -963,6 +965,49 @@ let eingangFilter = 'alle';
 
 const BELEG_ART_NAME = Object.fromEntries(BELEG_ARTEN);
 
+// Rechnungen im Postfach: Gmail nach Mails mit PDF-/XML-Rechnung durchsuchen und
+// die noch nicht übernommenen anbieten. Übernommen wird nur auf Klick (KI liest,
+// Kostenart und Auftrag werden vorgeschlagen, vor dem Speichern prüfbar).
+const PF_IGNORIERT = 'kk-postfach-rechnung-ignoriert';
+const pfIgnoriert = () => { try { return JSON.parse(localStorage.getItem(PF_IGNORIERT) || '[]'); } catch { return []; } };
+let pfCache = null;
+async function zeigePostfachRechnungen(host, belege) {
+  if (!host) return;
+  if (!pfCache || Date.now() - pfCache.zeit > 5 * 60000) {
+    const { nachrichten } = await mail.liste({ q: postfachRechnungSuche(45), max: 15 });
+    const voll = [];
+    for (let i = 0; i < nachrichten.length; i += 5) voll.push(...await Promise.all(nachrichten.slice(i, i + 5).map((n) => mail.nachricht(n.id))));
+    pfCache = { zeit: Date.now(), liste: voll.map((n) => {
+      const von = mailAdresse(kopfWert(n, 'From'));
+      return { id: n.id, anhaenge: nachrichtAnhaenge(n), von: von.name || von.email, email: von.email, betreff: kopfWert(n, 'Subject'), datum: Number(n.internalDate) ? new Date(Number(n.internalDate)).toISOString().slice(0, 10) : '' };
+    }) };
+  }
+  if (!host.isConnected) return;
+  const vorschlaege = postfachVorschlaege(pfCache.liste, belege, { ignoriert: pfIgnoriert() });
+  if (!vorschlaege.length) { host.innerHTML = '<p class="mute klein">📨 Keine neuen Rechnungen im Postfach (letzte 45 Tage).</p>'; return; }
+  host.innerHTML = `<h2 class="h2">📨 Rechnungen im Postfach <small>${vorschlaege.length}</small></h2>
+    <p class="mute klein" style="margin-top:-6px">Mails mit PDF- oder E-Rechnung, die noch nicht erfasst sind. „Übernehmen“ liest die Rechnung (E-Rechnung direkt, sonst KI), schlägt Kostenart und Auftrag vor – du prüfst vor dem Speichern.</p>
+    <div class="karte" style="margin-bottom:14px">${vorschlaege.map((v, i) => `<div class="zeile" data-pf-zeile="${i}"><span class="aufgabe-icon" aria-hidden="true">📎</span>
+      <span class="zeile-main"><span class="zeile-titel">${esc(v.von || 'Unbekannt')}${v.betreff ? ` <small class="mute">${esc(v.betreff.slice(0, 80))}</small>` : ''}</span><span class="zeile-sub">${esc([v.anhang.name, v.datum ? formatDatum(v.datum) : ''].filter(Boolean).join(' · '))}</span></span>
+      <span class="reihe" style="gap:6px;flex:none"><button type="button" class="btn klein" data-pf-nehmen="${i}">Übernehmen</button><button type="button" class="btn klein sekundaer" data-pf-weg="${i}" aria-label="Ignorieren">✕</button></span></div>`).join('')}</div>`;
+  host.querySelectorAll('[data-pf-nehmen]').forEach((b) => b.addEventListener('click', async () => {
+    const v = vorschlaege[Number(b.dataset.pfNehmen)];
+    b.disabled = true;
+    try {
+      const daten = v.anhang.daten || await mail.anhang(v.mailId, v.anhang.anhangId);
+      const mime = v.anhang.mime === 'application/octet-stream' && /\.xml$/i.test(v.anhang.name) ? 'application/xml' : v.anhang.mime;
+      const datei = new File([base64urlBytes(daten)], v.anhang.name, { type: mime });
+      await belegMitKi(datei, { quelle: 'postfach', lieferant: String(v.von || '').slice(0, 120), mail: { id: v.mailId, anhang: v.anhang.anhangId || v.anhang.name } });
+    } catch (err) { toast(err.message || 'Anhang nicht lesbar', 'fehler'); }
+    b.disabled = false;
+  }));
+  host.querySelectorAll('[data-pf-weg]').forEach((b) => b.addEventListener('click', () => {
+    const v = vorschlaege[Number(b.dataset.pfWeg)];
+    try { localStorage.setItem(PF_IGNORIERT, JSON.stringify([...pfIgnoriert(), v.mailId].slice(-300))); } catch { /* privat */ }
+    b.closest('[data-pf-zeile]')?.remove();
+  }));
+}
+
 export async function renderEingang() {
   const { projekte, kunden, belege } = await belegKontext();
   const heute = heuteIso();
@@ -987,6 +1032,7 @@ export async function renderEingang() {
       <label class="btn block" style="margin:0">📷 Rechnung erfassen<input type="file" id="eg-datei" hidden accept="image/*,application/pdf,.xml,application/xml,text/xml"></label>
       <button type="button" class="btn sekundaer block" id="eg-hand" style="margin:0">＋ Ohne KI</button>
     </div>
+    ${!mitarbeiterModus && mail.postfachBereit() ? '<div id="eg-postfach"><p class="mute klein">📨 Suche Rechnungen im Postfach …</p></div>' : ''}
     ${belege.length ? `<div class="chips" style="margin-bottom:10px">${[['alle', 'Alle'], ['offen', 'Offen'], ['bezahlt', 'Bezahlt'], ['ohne', `Ohne Projekt${u.ohneProjekt ? ` (${u.ohneProjekt})` : ''}`]].map(([k, l]) => `<button type="button" class="chip ${eingangFilter === k ? 'aktiv' : 'grau'}" data-eg-filter="${k}">${esc(l)}</button>`).join('')}</div>` : ''}
     ${liste.length ? `<div class="karte">${liste.map((b) => {
       const p = projektById[b.projektId];
@@ -1006,6 +1052,10 @@ export async function renderEingang() {
     if (f) belegMitKi(f);
   });
   view.querySelector('#eg-hand').addEventListener('click', async () => belegSheet(null, await belegKontext()));
+  if (!mitarbeiterModus && mail.postfachBereit()) zeigePostfachRechnungen(view.querySelector('#eg-postfach'), belege).catch((err) => {
+    const host = view.querySelector('#eg-postfach');
+    if (host) host.innerHTML = `<p class="mute klein">📨 Postfach nicht lesbar: ${esc(err.message || String(err))}</p>`;
+  });
   view.querySelectorAll('[data-eg-filter]').forEach((b) => b.addEventListener('click', () => { eingangFilter = b.dataset.egFilter; route(); }));
   view.querySelectorAll('[data-beleg]').forEach((b) => b.addEventListener('click', async () => belegSheet(belege.find((x) => x.id === b.dataset.beleg), await belegKontext())));
   view.querySelector('#eg-csv')?.addEventListener('click', async () => {
@@ -1943,6 +1993,22 @@ async function lexLaden() {
   const eingang = abgleichEingang(belege, einkauf);
   const daten = await lexZahlDaten([...ausgang.zahlung.map((x) => x.lex.id), ...eingang.bezahlt.map((x) => x.lex.id)]);
   lexStand = { ausgang, eingang, daten, am: new Date().toISOString(), anzahl: { verkauf: verkauf.length, einkauf: einkauf.length } };
+  // Kurzfassung für „Braucht dich“ aktuell halten (auch nach Übernahmen)
+  try { localStorage.setItem(LEX_TAEGLICH_KEY, JSON.stringify({ tag: heuteIso(), kurz: lexKurz(ausgang, eingang), am: lexStand.am })); } catch { /* privat */ }
+}
+
+/**
+ * Täglicher Abgleich im Hintergrund (Startseite): liest höchstens einmal am Tag
+ * je Gerät aus Lexware und merkt sich die Kurzfassung. Ändert nichts – weder in
+ * Crafturio noch in Lexware. Danach ist die Abgleich-Seite sofort gefüllt.
+ */
+export async function lexTaeglich({ heute = heuteIso(), speicher = globalThis.localStorage } = {}) {
+  if (mitarbeiterModus || !lexware.verfuegbar) return null;
+  let gemerkt = null;
+  try { gemerkt = JSON.parse(speicher?.getItem(LEX_TAEGLICH_KEY) || 'null'); } catch { gemerkt = null; }
+  if (!lexHeuteFaellig(gemerkt, heute)) return gemerkt.kurz;
+  await lexLaden();
+  return lexKurz(lexStand.ausgang, lexStand.eingang);
 }
 
 export async function renderLexware() {

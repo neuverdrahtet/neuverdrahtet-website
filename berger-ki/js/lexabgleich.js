@@ -161,3 +161,34 @@ export function abgleichEingang(belege = [], lexListe = []) {
   }
   return g;
 }
+
+// ---------------------------------------------------------------------------
+// Täglicher Abgleich (nur lesen): höchstens einmal am Tag je Gerät, Ergebnis
+// als Kurzfassung für „Braucht dich“. Übernommen wird weiter nur auf Klick.
+// ---------------------------------------------------------------------------
+export const LEX_TAEGLICH_KEY = 'kk-lex-taeglich';
+
+/** Kurzfassung eines Abgleichs (Zahlen je Thema). */
+export function lexKurz(ausgang, eingang) {
+  const n = (l) => (Array.isArray(l) ? l.length : 0);
+  return {
+    zahlungen: n(ausgang?.zahlung) + n(eingang?.bezahlt),
+    fehlt: n(ausgang?.fehlt) + n(eingang?.fehlt),
+    abweichungen: n(ausgang?.betrag) + n(ausgang?.nurCrafturioBezahlt) + n(ausgang?.storniertLexware) + n(ausgang?.storniertCrafturio),
+  };
+}
+
+/** Ist heute schon abgeglichen? (gemerkt: { tag, kurz, am }) */
+export function lexHeuteFaellig(gemerkt, heute) {
+  return !gemerkt || typeof gemerkt !== 'object' || gemerkt.tag !== heute;
+}
+
+/** Text für „Braucht dich“ oder null, wenn nichts zu tun ist. */
+export function lexHinweis(kurz) {
+  if (!kurz) return null;
+  const teile = [];
+  if (kurz.zahlungen) teile.push(`${kurz.zahlungen} ${kurz.zahlungen === 1 ? 'Zahlung' : 'Zahlungen'} zu übernehmen`);
+  if (kurz.fehlt) teile.push(`${kurz.fehlt} ${kurz.fehlt === 1 ? 'Beleg fehlt' : 'Belege fehlen'} in Lexware`);
+  if (kurz.abweichungen) teile.push(`${kurz.abweichungen} ${kurz.abweichungen === 1 ? 'Abweichung' : 'Abweichungen'}`);
+  return teile.length ? { titel: kurz.zahlungen ? 'In Lexware bezahlt – Zahlungen übernehmen' : 'Lexware-Abgleich prüfen', sub: teile.join(' · '), warn: !!kurz.zahlungen } : null;
+}

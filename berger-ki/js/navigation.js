@@ -115,7 +115,7 @@ export const istKompakt = (betrieb) => (betrieb?.umfang || 'kompakt') !== 'voll'
  * aus: ausgeblendete Modul-IDs. kompakt: nur KOMPAKT_ROUTEN (Einstellungen immer ganz).
  * Gibt [{ id, icon, titel, eintraege }] ohne leere Bereiche zurück.
  */
-export function ordneMenue(roh, { aus = [], kompakt = false } = {}) {
+export function ordneMenue(roh, { aus = [], ausRouten = [], kompakt = false } = {}) {
   const alle = [];
   const gesehen = new Set();
   for (const g of roh || []) {
@@ -126,6 +126,8 @@ export function ordneMenue(roh, { aus = [], kompakt = false } = {}) {
     }
   }
   const versteckt = new Set(MODULE.filter((m) => aus.includes(m.id)).flatMap((m) => modulRouten(m, alle)));
+  // Einzelne Funktionen ausblenden (betrieb.funktionenAus); Einstellungen bleiben immer
+  alle.forEach((e) => { if (e.bereich !== 'einstellungen' && (ausRouten || []).includes(e.route)) versteckt.add(e.route); });
   if (kompakt) alle.forEach((e) => { if (e.bereich !== 'einstellungen' && !KOMPAKT_ROUTEN.includes(e.route)) versteckt.add(e.route); });
   const erst = (b) => (e) => (e.route === BEREICH_ERSTE[b.id] ? 0 : 1);
   return BEREICHE_11.map((b) => ({ ...b, eintraege: alle.filter((e) => e.bereich === b.id && !versteckt.has(e.route)).sort((x, y) => erst(b)(x) - erst(b)(y)) }))

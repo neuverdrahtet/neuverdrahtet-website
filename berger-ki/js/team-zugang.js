@@ -55,7 +55,7 @@ import { SCHUTZKLASSEN, bewerteGeraet } from './geraete.js';
 import { SCHULUNG_STATUS } from './weiterbildung.js';
 import { wochenDaten, bestaetigbar, wochenzettelMeldung } from './wochenzettel.js';
 import { LEITFAEDEN, FEHLERSUCHE_HINWEIS, EFK_HINWEIS, leitfaden, gehe, fehlersucheText } from './fehlersuche.js';
-import { t as tx, SPRACHEN, sprache, setzeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl, gebiet } from './sprache.js';
+import { t as tx, SPRACHEN, sprache, setzeSprache, ladeSprache, speichereSprache, gespeicherteSprache, wochentag, zahl, gebiet } from './sprache.js';
 import { nichtAngetroffenMeldung } from './nichtangetroffen.js';
 import {
   stempelStart, stempelStopp, laufMinuten, mindestPause, zeitDatensatz, nettoMinuten, stundenText,
@@ -88,7 +88,7 @@ const terminText = (t) => `${formatDatum(t.datum)}${t.von ? `, ${tx('{zeit} Uhr'
 export async function renderTeamZugang({ view, teile, nutzer, rolle, gemeinsam, eigen = false, abmelden, fotoQueue = null }) {
   const maId = rolle?.mitarbeiterId;
   const name = rolle?.name || nutzer.email;
-  setzeSprache(gespeicherteSprache());
+  await ladeSprache(gespeicherteSprache());
   if (!view.dataset.pushGebunden) {
     view.dataset.pushGebunden = '1';
     view.addEventListener('click', (e) => {
