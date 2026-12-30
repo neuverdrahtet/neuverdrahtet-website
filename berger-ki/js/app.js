@@ -587,6 +587,8 @@ export function route({ scroll = 0 } = {}) {
     netzanmeldungen: [renderNetzanmeldungen, ''],
     arbeitsschutz: [renderArbeitsschutz, ''],
     bank: [renderBank, ''],
+    lexware: [renderLexware, ''],
+    eur: [renderEur, ''],
     datev: [renderDatev, ''],
     kasse: [renderKasse, ''],
     liquiditaet: [renderLiquiditaet, ''],
@@ -1110,10 +1112,12 @@ function menueRoh() {
       !mitarbeiterModus && { route: 'zahlungen', icon: '💸', titel: 'Zahlungsvorschlag', sub: 'Offene Lieferantenrechnungen nach Skonto und Fälligkeit, SEPA-Überweisungsdatei, als bezahlt buchen' },
       { route: 'kasse', icon: '💶', titel: 'Kassenbuch', sub: 'Barkasse: Einnahmen und Ausgaben, Kassensturz, Monats-PDF und DATEV' },
       { route: 'bank', icon: '🏦', titel: 'Zahlungsabgleich', sub: 'Kontoauszug laden, Zahlungen Rechnungen zuordnen und als bezahlt buchen' },
+      !mitarbeiterModus && lexware.verfuegbar && { route: 'lexware', icon: '⇄', titel: 'Lexware-Abgleich', sub: 'Zahlungen aus Lexware übernehmen, fehlende Rechnungen und Eingangsrechnungen buchen, Abweichungen finden' },
       !mitarbeiterModus && { route: 'bankmappe', icon: '🏦', titel: 'Bankmappe fürs Kreditgespräch', kurz: 'Bankmappe', sub: 'Umsatz 12 Monate mit Vorjahr, Auftragsbestand, Forderungen, Verbindlichkeiten, Liquidität – als PDF' },
       !mitarbeiterModus && { route: 'buergschaften', icon: '📜', titel: 'Bürgschaften & Sicherheiten', kurz: 'Bürgschaften', sub: 'Vertragserfüllung, Gewährleistung, Sicherheitseinbehalt je Auftrag, Avalrahmen belegt/frei, Rückforderung mit Schreiben' },
       !mitarbeiterModus && { route: 'bglohnnachweis', icon: '🛡', titel: 'BG-Lohnnachweis', kurz: 'BG-Lohnnachweis', sub: 'Entgelt und Stunden je Gefahrtarifstelle aus Lohn und Zeiten, Frist 16.02., Vorjahresvergleich, CSV/PDF' },
       { route: 'liquiditaet', icon: '📈', titel: 'Liquiditätsvorschau', kurz: 'Liquidität', sub: 'Kontostand der nächsten Wochen aus offenen Rechnungen, Eingangsrechnungen, Verträgen und festen Kosten' },
+      !mitarbeiterModus && { route: 'eur', icon: '📒', titel: 'Einnahmen-Überschuss-Rechnung', kurz: 'EÜR', sub: 'Gewinn nach Zahlungsdatum aus Rechnungen, Eingangsrechnungen, Kasse und AfA – CSV und PDF fürs Steuerbüro' },
       !mitarbeiterModus && { route: 'ust', icon: '📊', titel: 'Umsatzsteuer-Vorschau', kurz: 'USt-Vorschau', sub: 'Zahllast je Monat oder Quartal nach 19 %, 7 %, 0 % und § 13b – mit Prüfhinweisen und PDF' },
       { route: 'betriebsvertraege', icon: '📑', titel: 'Verträge & Versicherungen', kurz: 'Betriebsverträge', sub: 'Beiträge, Laufzeiten, Kündigungsfristen mit Erinnerung, Fixkosten' },
       !mitarbeiterModus && { route: 'chefcockpit', icon: '🎯', titel: 'Chef-Cockpit', kurz: 'Cockpit', sub: 'Kennzahlen mit Rechenweg, Unternehmenssimulator (Mitarbeiter, Stundensatz, Fahrzeug …) und Verlustwarnungen je Auftrag' },
@@ -7647,6 +7651,8 @@ async function renderBausteinrechner(...a) { return (await import('./views/finan
 async function renderStundensatz(...a) { return (await import('./views/finanzen.js')).renderStundensatz(...a); }
 async function renderEingang(...a) { return (await import('./views/finanzen.js')).renderEingang(...a); }
 async function renderBank(...a) { return (await import('./views/finanzen.js')).renderBank(...a); }
+async function renderLexware(...a) { return (await import('./views/finanzen.js')).renderLexware(...a); }
+async function renderEur(...a) { return (await import('./views/finanzen.js')).renderEur(...a); }
 async function renderDatev(...a) { return (await import('./views/finanzen.js')).renderDatev(...a); }
 async function renderKasse(...a) { return (await import('./views/finanzen.js')).renderKasse(...a); }
 async function renderLiquiditaet(...a) { return (await import('./views/finanzen.js')).renderLiquiditaet(...a); }
@@ -16053,6 +16059,9 @@ export function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, 
     ${vorschau ? `<img src="${esc(vorschau)}" alt="Rechnung" style="max-width:100%;max-height:220px;object-fit:contain;border-radius:10px;margin-bottom:10px">` : ''}
     ${datei && !vorschau ? `<p class="mute klein">📄 ${esc(datei.name)}</p>` : ''}
     ${d.datei?.url ? `<button type="button" class="btn sekundaer block" id="bf-ansehen" style="margin-bottom:10px">${d.quelle === 'erechnung' ? '🧾 E-Rechnung ansehen' : '📄 Beleg ansehen'}</button>` : ''}
+    ${!neu && lexware.verfuegbar && !mitarbeiterModus ? (d.lexwareId
+    ? `<p class="zahl-status ok"><span>✓ In Lexware gebucht</span><b>${esc(formatDatum(d.lexwareAm || ''))}</b></p>`
+    : `<div class="reihe" id="bf-lex" style="margin-bottom:10px"><label class="feld" style="margin:0"><span>Lexware-Kategorie</span><select id="bf-lexkat"><option value="">wird geladen …</option></select></label><button type="button" class="btn sekundaer" id="bf-lexbuchen" style="margin:0;align-self:end" disabled>In Lexware buchen</button></div>`) : ''}
     <form id="bf">
       <label class="feld"><span>Lieferant</span><input name="lieferant" value="${esc(d.lieferant || '')}" placeholder="z. B. Elektrogroßhandel" required></label>
       <div class="reihe">
@@ -16232,6 +16241,30 @@ export function belegSheet(beleg, { projekte, kunden, belege }, { vorlage = {}, 
     schliesseSheet();
     rechnungPruefSheet(beleg, { bestellungen, lieferanten });
   });
+  const lexKat = s.querySelector('#bf-lexkat');
+  if (lexKat) {
+    lexware.kategorien().then(async (kategorien) => {
+      const { kategorieVorschlag } = await import('./lexabgleich.js');
+      const { kostenartVon } = await import('./bwa.js');
+      const wahl = kategorieVorschlag(d, kategorien, kostenartVon(d));
+      const gruppen = {};
+      for (const k of kategorien.filter((x) => x.type === 'outgo')) (gruppen[k.groupName || 'Sonstige'] = gruppen[k.groupName || 'Sonstige'] || []).push(k);
+      lexKat.innerHTML = Object.entries(gruppen).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((k) => `<option value="${esc(k.id)}" ${k.id === wahl ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
+      s.querySelector('#bf-lexbuchen').disabled = false;
+    }).catch((err) => { lexKat.innerHTML = '<option value="">nicht erreichbar</option>'; console.warn('Lexware-Kategorien:', err.message); });
+    s.querySelector('#bf-lexbuchen').addEventListener('click', async (ev) => {
+      const knopf = ev.currentTarget;
+      knopf.disabled = true; knopf.textContent = 'Wird übertragen …';
+      try {
+        const { eingangAnLexware } = await import('./views/finanzen.js');
+        const r = await eingangAnLexware([beleg], () => lexKat.value);
+        if (r.fehler.length) throw new Error(r.fehler[0]);
+        toast(r.ohneDatei ? 'In Lexware gebucht – ohne Beleg-Datei, bitte dort anhängen' : 'In Lexware gebucht (mit Beleg-Datei)', r.ohneDatei ? 'fehler' : 'ok');
+        schliesseSheet();
+        route();
+      } catch (err) { toast(err.message || 'Übertragung fehlgeschlagen', 'fehler'); knopf.disabled = false; knopf.textContent = 'In Lexware buchen'; }
+    });
+  }
   s.querySelector('#bf-ansehen')?.addEventListener('click', async () => {
     // Gespeicherte XRechnung (XML): lesbar anzeigen statt den Quelltext zu öffnen
     if (d.quelle === 'erechnung' && /xml/i.test(`${d.datei.mime} ${d.datei.name}`)) {

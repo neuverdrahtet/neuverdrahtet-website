@@ -117,6 +117,66 @@ await pruefe('B8: Belegdetails nur mit gültigen ids, höchstens 10', async () =
   assert(r1.status === 400 && r2.status === 400 && aufrufe.length === 0, `${r1.status}/${r2.status}`);
 });
 
+const KAT = '97704fd4-0e83-4c5b-a09c-1b4289644d10';
+const einkauf = {
+  type: 'purchaseinvoice', voucherNumber: 'GH-1', voucherDate: '2026-12-01', dueDate: '2026-12-15', taxType: 'net', useCollectiveContact: true,
+  totalGrossAmount: 119, totalTaxAmount: 19, voucherItems: [{ amount: 100, taxAmount: 19, taxRatePercent: 19, categoryId: KAT }], remark: 'Crafturio: Großhandel',
+};
+
+await pruefe('B9: Eingangsrechnung -> POST /vouchers (purchaseinvoice) + Datei an den Beleg', async () => {
+  const res = await worker.fetch(req({ action: 'purchase-voucher-create', voucher: einkauf, fileBase64: btoa('%PDF-1.4'), fileMime: 'application/pdf', fileName: 'gh-1.pdf' }), env);
+  const d = await res.json();
+  assert(res.status === 200 && d.voucherId === 'neu-id-1' && !d.dateiFehler, JSON.stringify(d));
+  assert(aufrufe.length === 2 && /\/v1\/vouchers$/.test(aufrufe[0].url) && aufrufe[0].method === 'POST', aufrufe.map((a) => a.url).join());
+  const gesendet = JSON.parse(aufrufe[0].body);
+  assert(gesendet.type === 'purchaseinvoice' && gesendet.version === 0, aufrufe[0].body);
+  assert(/\/v1\/vouchers\/neu-id-1\/files$/.test(aufrufe[1].url), aufrufe[1].url);
+});
+
+await pruefe('B10: Einkaufsbeleg: Ausgangsrechnung, fremde Kategorie-Form, Steuersatz oder fehlende Nummer -> 400', async () => {
+  const falsch = [
+    { ...einkauf, type: 'salesinvoice' },
+    { ...einkauf, voucherItems: [{ ...einkauf.voucherItems[0], categoryId: '../x' }] },
+    { ...einkauf, voucherItems: [{ ...einkauf.voucherItems[0], taxRatePercent: 16 }] },
+    { ...einkauf, voucherNumber: '' },
+    { ...einkauf, useCollectiveContact: false },
+    { ...einkauf, dueDate: 'morgen' },
+  ];
+  for (const v of falsch) {
+    const res = await worker.fetch(req({ action: 'purchase-voucher-create', voucher: v }), env);
+    assert(res.status === 400, `Status ${res.status} für ${JSON.stringify(v).slice(0, 80)}`);
+  }
+  assert(aufrufe.length === 0, 'Lexware wurde aufgerufen');
+});
+
+await pruefe('B11: Abgleich-Liste, Zahlungen, Kategorien: nur lesend, schlanke Felder, ids geprüft', async () => {
+  const vorher = globalThis.fetch;
+  const envSchnell = { ...env, LEX_PAUSE_MS: 0 };
+  globalThis.fetch = async (url, opts = {}) => {
+    aufrufe.push({ url: String(url), method: opts.method || 'GET' });
+    const u = String(url);
+    if (u.includes('/voucherlist')) return new Response(JSON.stringify({ content: [{ id: 'v1', voucherType: 'salesinvoice', voucherNumber: 'RE-1', voucherStatus: 'paid', totalAmount: 119, openAmount: 0, contactName: 'X', geheim: 'nein' }], last: true }), { status: 200 });
+    if (u.includes('/payments/')) return new Response(JSON.stringify({ paymentStatus: 'balanced', openAmount: 0, paymentItems: [{ paymentItemType: 'manualPayment', postingDate: '2026-12-09T00:00:00.000+01:00', amount: 119 }] }), { status: 200 });
+    if (u.endsWith('/posting-categories')) return new Response(JSON.stringify([{ id: KAT, name: 'Materialeinkauf', type: 'outgo', groupName: 'Material/Waren', splitAllowed: true, contactRequired: false }, { id: 'x', name: 'Privat', type: 'private' }]), { status: 200 });
+    return new Response('{}', { status: 404 });
+  };
+  try {
+    const l = await (await worker.fetch(req({ action: 'abgleich-liste', art: 'verkauf' }), envSchnell)).json();
+    assert(l.belege.length === 1 && l.belege[0].voucherNumber === 'RE-1' && !('geheim' in l.belege[0]), JSON.stringify(l));
+    assert(/voucherType=salesinvoice,salescreditnote,invoice,creditnote&voucherStatus=any/.test(aufrufe[0].url), aufrufe[0].url);
+    await worker.fetch(req({ action: 'abgleich-liste', art: 'einkauf' }), envSchnell);
+    assert(/voucherType=purchaseinvoice,purchasecreditnote&/.test(aufrufe[1].url), aufrufe[1].url);
+    const z = await (await worker.fetch(req({ action: 'payments', ids: ['11111111-2222-3333-4444-555555555555'] }), envSchnell)).json();
+    assert(z.zahlungen[0].paymentItems[0].postingDate.startsWith('2026-12-09'), JSON.stringify(z));
+    const k = await (await worker.fetch(req({ action: 'posting-categories' }), envSchnell)).json();
+    assert(k.kategorien.length === 1 && k.kategorien[0].name === 'Materialeinkauf', JSON.stringify(k));
+    assert(aufrufe.every((a) => a.method === 'GET'), 'nur lesende Aufrufe');
+    const r1 = await worker.fetch(req({ action: 'payments', ids: ['../profile'] }), envSchnell);
+    const r2 = await worker.fetch(req({ action: 'abgleich-liste', art: 'alles' }), envSchnell);
+    assert(r1.status === 400 && r2.status === 400, `${r1.status}/${r2.status}`);
+  } finally { globalThis.fetch = vorher; }
+});
+
 globalThis.fetch = echtesFetch;
 console.log(`\n--- Ergebnis: ${bestanden} bestanden, ${fehlgeschlagen} fehlgeschlagen ---`);
 if (fehlgeschlagen) process.exit(1);

@@ -30,8 +30,26 @@ behandelt und vor dem Speichern geprüft.
   App-Secret in `einstellungen/global`; nur aktiv, wenn `config.js` es einschaltet.
 - Nur **Entwürfe** (Kontakte, Belege); kein Festschreiben aus Crafturio.
 - Der Worker lässt nur die Form durch, die Crafturio erzeugt (kein freier Durchgriff).
-- Tests: `tests/anbindung.test.mjs` (Demo protokolliert nur), Worker-Tests
-  `test_berger_ki_aktionen.mjs` 8/8. Live: GRAU.
+- Lexware-Abgleich (Finanzen → Lexware-Abgleich): liest die Belegliste
+  (`GET /voucherlist`, Ausgangs- und Eingangsbelege), Zahlungen
+  (`GET /payments/{id}`) und Buchungskategorien (`GET /posting-categories`).
+  Zeigt: in Lexware bezahlt (Übernahme mit Zahlungsdatum aus Lexware),
+  fehlt in Lexware, Betrag weicht ab, Storno abweichend, nur in Lexware.
+  Links auf den Beleg in Lexware über den dokumentierten Permalink
+  (`app.lexware.de/permalink/vouchers/view/{id}`).
+- Eingangsrechnungen → Lexware: Einkaufsbeleg (`POST /vouchers`, Typ
+  `purchaseinvoice`, Sammelkontakt, netto) mit Buchungskategorie (Vorschlag je
+  Kostenart, § 13b → „Bauleistungen §13b“ ohne Steuer) und Beleg-Datei
+  (`POST /vouchers/{id}/files`, bis 5 MB). Einzeln aus der Eingangsrechnung
+  oder gesammelt im Abgleich. Bestehende Lexware-Belege werden nie geändert.
+- Feldnamen der Belegliste und der Kategorien am 30.12.2026 lesend gegen die
+  echte Lexware-Schnittstelle geprüft (nur Feldnamen, keine Daten
+  übernommen). Das Anlegen eines Einkaufsbelegs und die Zahlungsabfrage sind
+  nur mit Test-Doubles geprüft – den ersten echten Beleg bitte in Lexware
+  kontrollieren (besonders § 13b).
+- Tests: `tests/anbindung.test.mjs` (Demo protokolliert nur),
+  `tests/lexabgleich.test.mjs`, E2E `e2e-lexware.cjs`, Worker-Tests
+  `test_berger_ki_aktionen.mjs` 11/11. Live: GRAU.
 
 ## Dateiformate (Import/Export)
 

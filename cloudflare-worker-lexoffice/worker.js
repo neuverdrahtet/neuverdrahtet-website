@@ -258,6 +258,31 @@ function pruefeVerkaufsbeleg(v) {
   return '';
 }
 
+/** Einkaufsbeleg aus Crafturio (Eingangsrechnung): nur purchaseinvoice/-creditnote, jede Position mit Kategorie. */
+function pruefeEinkaufsbeleg(v) {
+  if (!v || typeof v !== 'object') return 'Feld "voucher" fehlt.';
+  if (!['purchaseinvoice', 'purchasecreditnote'].includes(v.type)) return 'Nur Eingangsrechnungen und -gutschriften erlaubt.';
+  if (!['net', 'gross'].includes(v.taxType)) return 'Ungültige Steuerart.';
+  if (!v.voucherNumber || typeof v.voucherNumber !== 'string' || v.voucherNumber.length > 60 || !DATUM.test(v.voucherDate || '')) return 'Belegnummer oder -datum fehlt.';
+  if (v.dueDate !== undefined && !DATUM.test(v.dueDate)) return 'Ungültiges Fälligkeitsdatum.';
+  if (!v.contactId && v.useCollectiveContact !== true) return 'Kontakt fehlt.';
+  if (!Array.isArray(v.voucherItems) || !v.voucherItems.length || v.voucherItems.length > 10) return 'Belegpositionen fehlen (1 bis 10).';
+  if (v.voucherItems.some((i) => !LEX_ID.test(i?.categoryId || '') || !(Number(i.amount) > 0) || ![0, 7, 19].includes(Number(i.taxRatePercent)))) return 'Ungültige Belegposition.';
+  if (!(Number(v.totalGrossAmount) > 0) || Number(v.totalGrossAmount) > 10000000) return 'Betrag fehlt.';
+  return '';
+}
+
+/** Belegliste für den Abgleich in Crafturio: nur die Felder, die der Abgleich braucht. */
+async function abgleichListe(env, art) {
+  const typ = art === 'einkauf' ? 'purchaseinvoice,purchasecreditnote' : 'salesinvoice,salescreditnote,invoice,creditnote';
+  const liste = await fetchBelegliste(env, typ);
+  return liste.map((v) => ({
+    id: v.id, voucherType: v.voucherType, voucherNumber: v.voucherNumber || '', voucherStatus: v.voucherStatus,
+    voucherDate: v.voucherDate || '', dueDate: v.dueDate || '', totalAmount: v.totalAmount, openAmount: v.openAmount,
+    contactName: v.contactName || '', archived: !!v.archived,
+  }));
+}
+
 /** Hängt eine Datei (Rechnungs-PDF) an einen bestehenden Beleg (POST /vouchers/{id}/files). */
 async function uploadDateiZuBeleg(env, voucherId, { bytes, mime, fileName }) {
   const form = new FormData();
@@ -435,6 +460,50 @@ export default {
             await uploadDateiZuBeleg(env, beleg.id, { bytes: base64ToBytes(body.fileBase64), mime: body.fileMime || 'application/pdf', fileName: body.fileName || 'rechnung.pdf' });
           } catch (err) {
             dateiFehler = err.message || 'PDF konnte nicht angehängt werden.';
+          }
+        }
+        return json({ voucherId: beleg?.id, dateiFehler });
+      }
+
+      if (body.action === 'posting-categories') {
+        const liste = await lexofficeFetch(env, '/posting-categories');
+        const kategorien = (Array.isArray(liste) ? liste : []).filter((k) => k.type === 'outgo' || k.type === 'income')
+          .map((k) => ({ id: k.id, name: k.name, groupName: k.groupName || '', type: k.type, splitAllowed: !!k.splitAllowed }));
+        return json({ kategorien });
+      }
+
+      if (body.action === 'abgleich-liste') {
+        if (!['verkauf', 'einkauf'].includes(body.art)) return json({ error: 'art muss verkauf oder einkauf sein.' }, 400);
+        return json({ belege: await abgleichListe(env, body.art) });
+      }
+
+      if (body.action === 'payments') {
+        const ids = Array.isArray(body.ids) ? body.ids : [];
+        if (!ids.length || ids.length > 10 || !ids.every((id) => typeof id === 'string' && LEX_ID.test(id))) return json({ error: '1–10 gültige ids nötig.' }, 400);
+        const zahlungen = [];
+        const fehler = [];
+        for (const [i, id] of ids.entries()) {
+          if (i) await pause(env);
+          try {
+            const z = await lexofficeFetch(env, `/payments/${id}`);
+            zahlungen.push({ id, paymentStatus: z?.paymentStatus || '', openAmount: z?.openAmount, paidDate: z?.paidDate || '', paymentItems: (z?.paymentItems || []).map((p) => ({ paymentItemType: p.paymentItemType, postingDate: p.postingDate, amount: p.amount })) });
+          } catch (e) { fehler.push({ id, error: e.message }); }
+        }
+        return json({ zahlungen, fehler });
+      }
+
+      if (body.action === 'purchase-voucher-create') {
+        const fehler = pruefeEinkaufsbeleg(body.voucher);
+        if (fehler) return json({ error: fehler }, 400);
+        const beleg = await lexofficeFetch(env, '/vouchers', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body.voucher, version: 0 }),
+        });
+        let dateiFehler = '';
+        if (beleg?.id && body.fileBase64) {
+          try {
+            await uploadDateiZuBeleg(env, beleg.id, { bytes: base64ToBytes(body.fileBase64), mime: body.fileMime || 'application/pdf', fileName: body.fileName || 'beleg.pdf' });
+          } catch (err) {
+            dateiFehler = err.message || 'Datei konnte nicht angehängt werden.';
           }
         }
         return json({ voucherId: beleg?.id, dateiFehler });

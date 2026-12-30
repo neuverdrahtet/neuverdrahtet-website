@@ -6,8 +6,8 @@
 // und die App lädt einmal neu (js/plattform.js). Stand prüft
 // tests/sw-stand.test.mjs, setzen mit: node tools/sw-stand.mjs
 // Die Liste prüft tests/offline.test.mjs.
-const CACHE = 'kk-v148';
-const INHALT = 'b0ce6337261f5416';
+const CACHE = 'kk-v149';
+const INHALT = 'fa3ff0f5dd8b214d';
 const DATEIEN = [
   './', './index.html', './angebot.html', './termin.html', './rechnung.html', './portal.html', './umfrage.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon.svg', './fonts/Manrope.woff2', './fonts/OFL.txt', './img/crafturio-hell.svg', './img/crafturio-dunkel.svg',
@@ -19,7 +19,7 @@ const DATEIEN = [
   './js/auftragsart.js', './js/verluste.js', './js/bausteinlernen.js', './js/pflichtfotos.js', './js/materialbedarf.js', './js/deckungsbeitrag.js', './js/zusatzabnahme.js', './js/wochenplan.js', './js/krankmeldung.js', './js/messwerte.js', './js/werkzeugausgabe.js', './js/preisalarm.js', './js/uebergabe.js', './js/auftragsbestaetigung.js', './js/abfahrt.js', './js/berichtsheft.js', './js/qualifikation.js', './js/terminbuchung.js', './js/pakete.js', './js/lagerhueter.js', './js/fotobericht.js', './js/auslagen.js', './js/notdienst.js', './js/sicherheit.js', './js/foerderung.js', './js/empfehlung.js', './js/retouren.js', './js/fehlersuche.js', './js/schluessel.js', './js/zugangshinweise.js', './js/psa.js', './js/schaden.js', './js/einarbeitung.js', './js/gutscheine.js', './js/ideen.js', './js/rueckrufe.js', './js/entsorgung.js', './js/leihgeraete.js', './js/reservierung.js', './js/betriebsvertraege.js', './js/gespraeche.js', './js/referenzen.js', './js/inventur.js', './js/zip.js', './js/jahresuebergabe.js', './js/geraetevorort.js', './js/bonus.js', './js/weiterbildung.js', './js/angebotsfreigabe.js', './js/reparatur.js',
   './js/rechnungspruefung.js',
   './js/zahlungsvorschlag.js',
-  './js/ustvorschau.js',
+  './js/ustvorschau.js', './js/lexabgleich.js', './js/eur.js',
   './js/preischeck.js',
   './js/wochenzettel.js',
   './js/betriebsurlaub.js',

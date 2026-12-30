@@ -14,6 +14,10 @@ import { SICH_ARTEN, SICH_HINWEIS, sicherheitenUebersicht } from '../buergschaft
 import { UST_HINWEIS, UST_ZEITRAUM, VERSTEUERUNG, ustCsv, ustJahr, ustZeilen } from '../ustvorschau.js';
 import { ZAHL_GRUPPEN, alsBezahlt, skontoSetzen, ueberweisungXml, zahlungAusEingabe, zahlungsvorschlag } from '../zahlungsvorschlag.js';
 import { abgleichUebersicht, leseCamtSaldo, leseKontoauszug, zuordnen } from '../bank.js';
+import { LEX_STATUS_TEXT, abgleich as lexAbgleich, abgleichEingang, kategorieVorschlag, lexwareEinkaufsbeleg, lexwareLink, zahlDatum } from '../lexabgleich.js';
+import { lexware } from '../anbindung.js';
+import { kostenartVon } from '../bwa.js';
+import { EUR_HINWEIS, eur, eurCsv, eurZeilen } from '../eur.js';
 import { anzeigeTitel, auswertung, formatDatum, formatEuro, formatMenge, heuteIso, kundenName, mitarbeiterNamen, offenePosten, projektErgebnisse, rundeCent, skontoVon, stundenzettel, stundenzettelCsv } from '../logik.js';
 import { bauabzug } from '../subunternehmer.js';
 import { baustein as bausteinAusEingabe, bausteinPreis } from '../bausteine.js';
@@ -1812,5 +1816,194 @@ export async function renderBgLohnnachweis(jahrRoh) {
       await speichereAkte(m, eigen, { bgTarifstelle: String(d.tarif || '').trim().slice(0, 10), bgSonderzahlung: { ...(m.bgSonderzahlung || {}), [jahr]: Number(String(d.sonder || '').replace(/\./g, '').replace(',', '.')) || 0 } });
       schliesseSheet(); route();
     });
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Lexware-Abgleich: Crafturio (Rechnungen, Eingangsrechnungen) gegen die
+// Buchhaltung in Lexware Office. Liest nur; geschrieben wird erst auf Klick,
+// in Lexware nur neue Belege (keine Änderung bestehender).
+// ---------------------------------------------------------------------------
+let lexStand = null;
+
+async function lexZahlDaten(ids) {
+  const daten = {};
+  for (let i = 0; i < ids.length; i += 10) {
+    const r = await lexware.zahlungen(ids.slice(i, i + 10)).catch(() => ({ zahlungen: [] }));
+    for (const z of r.zahlungen || []) daten[z.id] = zahlDatum(z);
+  }
+  return daten;
+}
+
+async function lexLaden() {
+  const [projekte, belege] = await Promise.all([store.list('projekte'), store.list('belege').catch(() => [])]);
+  const aktiv = projekte.filter((p) => !p._geloescht);
+  const verkauf = await lexware.abgleichListe('verkauf');
+  const einkauf = await lexware.abgleichListe('einkauf');
+  const ausgang = lexAbgleich(aktiv, verkauf, { heute: heuteIso() });
+  const eingang = abgleichEingang(belege, einkauf);
+  const daten = await lexZahlDaten([...ausgang.zahlung.map((x) => x.lex.id), ...eingang.bezahlt.map((x) => x.lex.id)]);
+  lexStand = { ausgang, eingang, daten, am: new Date().toISOString(), anzahl: { verkauf: verkauf.length, einkauf: einkauf.length } };
+}
+
+export async function renderLexware() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  if (!lexware.verfuegbar) {
+    view.innerHTML = `${kopf({ zurueck: '#/menue' })}<h1 class="h1">Lexware-Abgleich</h1><p class="mute">Lexware Office ist nicht verbunden (Einstellungen → Verbindungen).</p>`;
+    return;
+  }
+  const zeile = (titel, sub, betrag, rechts = '') => `<div class="zeile"><span class="zeile-main"><span class="zeile-titel">${titel}</span><span class="zeile-sub">${sub}</span></span>${betrag !== '' ? `<span class="betrag">${esc(betrag)}</span>` : ''}${rechts}</div>`;
+  const link = (id) => `<a class="btn klein sekundaer" href="${esc(lexwareLink(id))}" target="_blank" rel="noopener">Lexware ↗</a>`;
+  const projektLink = (x) => `<a class="btn klein sekundaer" href="#/p/${encodeURIComponent(x.projekt.id)}">Öffnen</a>`;
+  const st = lexStand;
+  const a = st?.ausgang, e = st?.eingang;
+  const gruppe = (titel, liste, html, extra = '') => (liste.length ? `<h2 class="h2">${titel} <small>${liste.length}</small></h2>${extra}<div class="karte">${liste.map(html).join('')}</div>` : '');
+  const offen = st ? a.zahlung.length + e.bezahlt.length + a.fehlt.length + e.fehlt.length + a.nurCrafturioBezahlt.length + a.betrag.length + a.storniertLexware.length + a.storniertCrafturio.length : 0;
+  view.innerHTML = `${kopf({ zurueck: '#/menue' })}
+    <h1 class="h1">Lexware-Abgleich</h1>
+    <p class="mute">Vergleicht Rechnungen und Eingangsrechnungen in Crafturio mit der Buchhaltung in Lexware Office: Was fehlt dort, was ist dort schon bezahlt, wo weichen Beträge ab. Crafturio liest dafür nur; in Lexware werden auf Klick ausschließlich neue Belege angelegt, bestehende nie geändert.</p>
+    <button type="button" class="btn block" id="lx-laden" style="margin-bottom:14px">${st ? '↻ Neu abgleichen' : '⇄ Jetzt abgleichen'}</button>
+    ${st ? `<p class="mute klein">Stand ${esc(formatDatum(st.am.slice(0, 10)))} ${esc(st.am.slice(11, 16))} · ${st.anzahl.verkauf} Ausgangs- und ${st.anzahl.einkauf} Eingangsbelege in Lexware gelesen</p>
+    <div class="kacheln">
+      <div class="kachel ${a.zahlung.length + e.bezahlt.length ? 'warn' : ''}"><span class="kachel-titel">Zahlungen zu übernehmen</span><b>${a.zahlung.length + e.bezahlt.length}</b><span class="kachel-sub">in Lexware bezahlt</span></div>
+      <div class="kachel ${a.fehlt.length + e.fehlt.length ? 'warn' : ''}"><span class="kachel-titel">Fehlt in Lexware</span><b>${a.fehlt.length + e.fehlt.length}</b><span class="kachel-sub">noch nicht gebucht</span></div>
+      <div class="kachel"><span class="kachel-titel">Stimmt</span><b>${a.stimmt + e.stimmt}</b><span class="kachel-sub">ohne Abweichung</span></div>
+    </div>
+    ${!offen && !a.nurLexware.length ? '<div class="leer"><div class="leer-icon">✓</div><p>Crafturio und Lexware stimmen überein.</p></div>' : ''}
+    ${gruppe('In Lexware bezahlt – in Crafturio übernehmen', [...a.zahlung, ...e.bezahlt], (x) => x.projekt
+      ? zeile(`${esc(x.nummer)} <small class="mute">${x.art === 'abschlag' ? 'Abschlag' : 'Rechnung'}</small>`, esc(`${x.voll ? 'voll bezahlt' : `Teilzahlung, danach offen ${formatEuro(rundeCent(x.offen - x.betrag))}`} · am ${formatDatum(st.daten[x.lex.id] || heuteIso())}`), formatEuro(x.betrag), link(x.lex.id))
+      : zeile(`🧾 ${esc(x.beleg.lieferant || 'Eingangsrechnung')} <small class="mute">${esc(x.beleg.rechnungsnummer || '')}</small>`, esc(`bezahlt am ${formatDatum(st.daten[x.lex.id] || heuteIso())}`), formatEuro(x.beleg.brutto), link(x.lex.id)),
+      '<button type="button" class="btn block" id="lx-zahlungen" style="margin-bottom:10px">✓ Alle Zahlungen übernehmen</button>')}
+    ${gruppe('Rechnungen fehlen in Lexware', a.fehlt, (x) => zeile(esc(x.nummer), esc(`${formatDatum(x.beleg.datum)} · ${x.art === 'abschlag' ? 'Abschlag' : 'Rechnung'} – im Beleg auf „In Lexware buchen“ tippen (mit PDF)`), formatEuro(x.gesamt), projektLink(x)))}
+    ${gruppe('Eingangsrechnungen fehlen in Lexware', e.fehlt, (x) => zeile(`🧾 ${esc(x.beleg.lieferant || 'Eingangsrechnung')} <small class="mute">${esc(x.beleg.rechnungsnummer || '')}</small>`, esc(`${formatDatum(x.beleg.datum)}${x.beleg.datei?.url ? ' · mit Beleg-Datei' : ' · ohne Datei'}`), formatEuro(x.beleg.brutto)),
+      '<button type="button" class="btn block sekundaer" id="lx-eingang" style="margin-bottom:10px">⇪ Alle mit vorgeschlagener Kategorie an Lexware</button><p class="mute klein">Kategorie je Kostenart (Material → Materialeinkauf, Fremdleistung → Fremdleistungen bzw. Bauleistungen §13b …). Einzeln wählen: Eingangsrechnung öffnen → „In Lexware buchen“.</p>')}
+    ${gruppe('In Crafturio bezahlt – in Lexware noch offen', a.nurCrafturioBezahlt, (x) => zeile(esc(x.nummer), esc(`in Lexware offen ${formatEuro(x.offenLexware)} – Zahlung dort zuordnen`), formatEuro(x.gesamt), link(x.lex.id)))}
+    ${gruppe('Betrag weicht ab', a.betrag, (x) => zeile(esc(x.nummer), esc(`Crafturio ${formatEuro(x.gesamt)} · Lexware ${formatEuro(x.lex.totalAmount)} (${x.differenz > 0 ? '+' : ''}${formatEuro(x.differenz)})`), '', link(x.lex.id)))}
+    ${gruppe('In Lexware storniert, in Crafturio nicht', a.storniertLexware, (x) => zeile(esc(x.nummer), 'In Crafturio stornieren oder in Lexware prüfen', formatEuro(x.gesamt), link(x.lex.id)))}
+    ${gruppe('In Crafturio storniert, in Lexware offen', a.storniertCrafturio, (x) => zeile(esc(x.nummer), esc(`in Lexware offen ${formatEuro(x.offenLexware)} – Stornorechnung in Lexware buchen`), formatEuro(x.gesamt), link(x.lex.id)))}
+    ${gruppe('Nur in Lexware', a.nurLexware, (x) => zeile(esc(x.nummer || 'ohne Nummer'), esc(`${formatDatum(String(x.lex.voucherDate || '').slice(0, 10))} · ${x.lex.contactName || ''} · ${LEX_STATUS_TEXT[x.lex.voucherStatus] || x.lex.voucherStatus}`), formatEuro(x.lex.totalAmount), link(x.lex.id)), '<p class="mute klein">Belege, die direkt in Lexware geschrieben wurden. Übernehmen: Verbindungen → Daten übernehmen.</p>')}` : '<p class="mute">Der Abgleich liest die Ausgangs- und Eingangsbelege aus Lexware. Lexware erlaubt etwa zwei Abrufe pro Sekunde – bei vielen Belegen dauert es einen Moment.</p>'}`;
+  const knopf = view.querySelector('#lx-laden');
+  knopf.addEventListener('click', async () => {
+    knopf.disabled = true; knopf.textContent = 'Lexware wird gelesen …';
+    try { await lexLaden(); route(); } catch (err) { toast(err.message || 'Abgleich fehlgeschlagen', 'fehler'); knopf.disabled = false; knopf.textContent = '⇄ Jetzt abgleichen'; }
+  });
+  view.querySelector('#lx-zahlungen')?.addEventListener('click', async (ev) => {
+    ev.target.disabled = true;
+    let n = 0;
+    try {
+      for (const x of st.ausgang.zahlung) {
+        const r = await bucheEingang(x.projekt.id, x.nummer, { datum: st.daten[x.lex.id] || heuteIso(), betrag: x.betrag, name: 'Zahlung laut Lexware', quelle: 'lexware' }, { skontoAuto: false });
+        if (r) n++;
+      }
+      for (const x of st.eingang.bezahlt) {
+        const b = await store.get('belege', x.beleg.id);
+        if (!b || b.status === 'bezahlt') continue;
+        const datum = st.daten[x.lex.id] || heuteIso();
+        await store.put('belege', { ...b, status: 'bezahlt', bezahltAm: datum, zahlung: { datum, betrag: b.brutto, name: 'Zahlung laut Lexware', quelle: 'lexware' }, geaendertAm: new Date().toISOString() });
+        n++;
+      }
+      toast(`${n} Zahlung${n === 1 ? '' : 'en'} aus Lexware übernommen`, 'ok');
+      await lexLaden();
+    } catch (err) { toast(err.message || 'Übernahme fehlgeschlagen', 'fehler'); }
+    route();
+  });
+  view.querySelector('#lx-eingang')?.addEventListener('click', async (ev) => {
+    if (!(await bestaetigen(`${st.eingang.fehlt.length} Eingangsrechnung${st.eingang.fehlt.length === 1 ? '' : 'en'} als Einkaufsbeleg an Lexware übertragen (mit Beleg-Datei, Kategorie nach Kostenart)?`, { ja: 'Übertragen', gefahr: false }))) return;
+    ev.target.disabled = true;
+    try {
+      const kategorien = await lexware.kategorien();
+      const r = await eingangAnLexware(st.eingang.fehlt.map((x) => x.beleg), (b) => kategorieVorschlag(b, kategorien, kostenartVon(b)));
+      toast(`${r.ok} übertragen${r.ohneDatei ? `, ${r.ohneDatei} ohne Datei` : ''}${r.fehler.length ? ` · ${r.fehler.length} fehlgeschlagen: ${r.fehler[0]}` : ''}`, r.fehler.length ? 'fehler' : 'ok');
+      await lexLaden();
+    } catch (err) { toast(err.message || 'Übertragung fehlgeschlagen', 'fehler'); }
+    route();
+  });
+}
+
+/** Eingangsrechnungen als Einkaufsbeleg an Lexware (mit Datei), lexwareId am Beleg merken. */
+export async function eingangAnLexware(liste, kategorieFuer) {
+  const r = { ok: 0, ohneDatei: 0, fehler: [] };
+  for (const alt of liste) {
+    try {
+      const b = await store.get('belege', alt.id) || alt;
+      if (b.lexwareId) continue;
+      const categoryId = kategorieFuer(b);
+      const voucher = lexwareEinkaufsbeleg(b, categoryId);
+      let datei = null;
+      if (b.datei?.url) {
+        try { const res = await fetch(b.datei.url); if (res.ok) datei = { blob: await res.blob(), name: b.datei.name || 'beleg.pdf' }; } catch { /* ohne Datei */ }
+      }
+      const { voucherId, dateiFehler } = await lexware.bucheEingang(voucher, datei);
+      if (!datei || dateiFehler) r.ohneDatei++;
+      await store.put('belege', { ...b, lexwareId: voucherId, lexwareAm: heuteIso(), lexwareKategorie: categoryId, geaendertAm: new Date().toISOString() });
+      r.ok++;
+    } catch (err) { r.fehler.push(`${alt.lieferant || ''} ${alt.rechnungsnummer || ''}: ${err.message}`.trim()); }
+  }
+  return r;
+}
+
+// ---------------------------------------------------------------------------
+// EÜR nach Zahlungsdatum (eigene Buchhaltung, Stufe 1)
+// ---------------------------------------------------------------------------
+export async function renderEur() {
+  if (mitarbeiterModus) { nurBuero(); return; }
+  const heute = heuteIso();
+  const st = renderEur.stand ||= { jahr: Number(heute.slice(0, 4)) };
+  const [projekte, belege, kasse, inventar] = await Promise.all([store.list('projekte'), store.list('belege').catch(() => []), store.list('kasse').catch(() => []), store.list('inventar').catch(() => [])]);
+  const ust = betrieb.eurUst?.[st.jahr] || {};
+  const r = eur({ projekte, belege, kasse, inventar, jahr: st.jahr, ust, betrieb });
+  const zeilen = eurZeilen(r);
+  const jahre = [Number(heute.slice(0, 4)), Number(heute.slice(0, 4)) - 1];
+  const feldWert = (v) => (v ? Number(v).toFixed(2).replace('.', ',') : '');
+  view.innerHTML = `${kopf({ zurueck: '#/menue' })}
+    <h1 class="h1">Einnahmen-Überschuss-Rechnung</h1>
+    <p class="mute">Gewinn nach Zahlungsdatum (§ 4 Abs. 3 EStG): bezahlte Rechnungen und Abschläge, bezahlte Eingangsrechnungen, Kassenbuch und Abschreibungen aus dem Inventar. Umsatzsteuer zählt wie in der Anlage EÜR mit: eingenommene als Einnahme, gezahlte Vorsteuer und Zahlungen ans Finanzamt als Ausgabe.</p>
+    <div class="segment" role="radiogroup" aria-label="Jahr">${jahre.map((j) => `<label><input type="radio" name="eur-jahr" value="${j}" ${j === st.jahr ? 'checked' : ''}><span>${j}</span></label>`).join('')}</div>
+    <div class="kacheln" style="margin-top:10px">
+      <div class="kachel"><span class="kachel-titel">Einnahmen</span><b>${esc(formatEuro(r.einnahmen.summe))}</b><span class="kachel-sub">brutto, zugeflossen</span></div>
+      <div class="kachel"><span class="kachel-titel">Ausgaben</span><b>${esc(formatEuro(r.ausgaben.summe))}</b><span class="kachel-sub">brutto, abgeflossen + AfA</span></div>
+      <div class="kachel"><span class="kachel-titel">${r.gewinn >= 0 ? 'Gewinn' : 'Verlust'}</span><b id="eur-gewinn" class="${r.gewinn < 0 ? 'rot' : 'gruen'}">${esc(formatEuro(r.gewinn))}</b><span class="kachel-sub">vor Steuerbüro-Korrekturen</span></div>
+    </div>
+    <div class="karte" id="eur-tabelle">${zeilen.map(([bereich, text, betrag]) => `<div class="lohn-zeile"><span>${bereich === 'Summe' || bereich === 'Ergebnis' ? `<b>${esc(text)}</b>` : `${esc(text)} <small class="mute">${esc(bereich)}</small>`}</span><b>${esc(formatEuro(betrag))}</b></div>`).join('')}</div>
+    ${r.kleinunternehmer ? '' : `<h2 class="h2">Umsatzsteuer mit dem Finanzamt ${st.jahr}</h2>
+    <form id="eur-ust" class="reihe">
+      <label class="feld"><span>Gezahlt (Vorauszahlungen, Nachzahlung)</span><input name="gezahlt" inputmode="decimal" value="${esc(feldWert(ust.gezahlt))}" placeholder="0,00"></label>
+      <label class="feld"><span>Erstattet</span><input name="erstattet" inputmode="decimal" value="${esc(feldWert(ust.erstattet))}" placeholder="0,00"></label>
+      <button class="btn sekundaer" style="align-self:end">Speichern</button>
+    </form>
+    <p class="mute klein">Was im Jahr tatsächlich ans Finanzamt ging oder zurückkam (Kontoauszug). Die Zahllast je Monat zeigt die Umsatzsteuer-Vorschau.</p>`}
+    ${r.hinweise.length ? `<h2 class="h2">Bitte prüfen <small>${r.hinweise.length}</small></h2><div class="karte">${r.hinweise.map((h) => `<div class="zeile"><span class="zeile-main"><span class="zeile-sub">${esc(h.text)}</span></span>${h.belegId ? `<button type="button" class="btn klein sekundaer" data-eur-anlage="${esc(h.belegId)}">Anlagegut</button><button type="button" class="btn klein sekundaer" data-eur-ok="${esc(h.belegId)}">Ist Ausgabe</button>` : ''}</div>`).join('')}</div>` : '<p class="hinweis-band ok">✓ Keine Auffälligkeiten.</p>'}
+    <div class="stack" style="margin-top:12px">
+      <button type="button" class="btn sekundaer block" id="eur-csv">⤓ EÜR mit allen Posten als CSV</button>
+      <button type="button" class="btn sekundaer block" id="eur-pdf">📄 EÜR als PDF für das Steuerbüro</button>
+    </div>
+    <p class="mute klein">${esc(EUR_HINWEIS)}</p>`;
+  view.querySelectorAll('[name="eur-jahr"]').forEach((x) => x.addEventListener('change', () => { st.jahr = Number(x.value); route(); }));
+  view.querySelector('#eur-ust')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = formularDaten(ev.target);
+    const zahl = (v) => { const n = Number(String(v || '').replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) && n >= 0 ? rundeCent(n) : 0; };
+    await speichereBetrieb({ eurUst: { ...(betrieb.eurUst || {}), [st.jahr]: { gezahlt: zahl(d.gezahlt), erstattet: zahl(d.erstattet) } } });
+    toast('Gespeichert', 'ok');
+    route();
+  });
+  const markiere = (feld) => async (ev) => {
+    const b = await store.get('belege', ev.currentTarget.dataset[feld === 'eurAnlage' ? 'eurAnlage' : 'eurOk']);
+    if (!b) return;
+    await store.put('belege', { ...b, [feld]: true, geaendertAm: new Date().toISOString() });
+    route();
+  };
+  view.querySelectorAll('[data-eur-anlage]').forEach((x) => x.addEventListener('click', markiere('eurAnlage')));
+  view.querySelectorAll('[data-eur-ok]').forEach((x) => x.addEventListener('click', markiere('eurPruefungOk')));
+  view.querySelector('#eur-csv').addEventListener('click', () => plattform.speichere(new Blob([eurCsv(r)], { type: 'text/csv;charset=utf-8' }), `EUER_${st.jahr}.csv`));
+  view.querySelector('#eur-pdf').addEventListener('click', () => pdfSheet({
+    titel: 'Einnahmen-Überschuss-Rechnung', untertitel: String(st.jahr), kunde: null,
+    erzeuge: async () => (await import('../pdf.js')).tabellePdf({
+      betrieb, titel: `Einnahmen-Überschuss-Rechnung ${st.jahr}`, untertitel: 'Vorbereitung nach Zahlungsdatum (§ 4 Abs. 3 EStG)',
+      kopf: ['Bereich', 'Bezeichnung', 'Betrag'],
+      zeilen: zeilen.map(([a, b, c]) => [a, b, formatEuro(c)]),
+      spalten: { 2: { halign: 'right' } },
+      hinweis: [EUR_HINWEIS, ...r.hinweise.map((h) => `Prüfen: ${h.text}`)].join('\n'), dateiname: `EUER_${st.jahr}.pdf`,
+    }),
   }));
 }

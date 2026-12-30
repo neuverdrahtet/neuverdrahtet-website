@@ -169,12 +169,27 @@ async function demoLexware(action, params) {
     return { belege: d[params.voucherType].filter((b) => params.ids.includes(b.id)), fehler: [] };
   }
   const log = JSON.parse(localStorage.getItem('kk-demo-lexware') || '[]');
+  if (action === 'posting-categories') {
+    return { kategorien: [['97704fd4-0e83-4c5b-a09c-1b4289644d10', 'Materialeinkauf', 'Material/Waren'], ['efa82f43-fd85-11e1-a21f-0800200c9a66', 'Fremdleistungen', 'Fremdleistungen'], ['3ce7ec19-4828-4469-ac31-754a495cdbf1', 'Bauleistungen §13b', 'Fremdleistungen'], ['efa82f47-fd85-11e1-a21f-0800200c9a66', 'Fahrzeugkosten', 'Fahrzeug'], ['d5249d10-fd90-11e1-a21f-0800200c9a66', 'Werkzeuge und Kleingeräte', 'Sonstige Ausgaben'], ['16d04a21-fd91-11e1-a21f-0800200c9a66', 'Bürobedarf', 'Sonstige Ausgaben'], ['16d04a28-fd91-11e1-a21f-0800200c9a66', 'Sonstige Ausgaben', 'Sonstige Ausgaben']]
+      .map(([id, name, groupName]) => ({ id, name, groupName, type: 'outgo', splitAllowed: true })) };
+  }
+  if (action === 'abgleich-liste' || action === 'payments') {
+    // Demo: was Crafturio gebucht hat, steht in Lexware; Status je Beleg über kk-demo-lexware-status überschreibbar
+    let status = {};
+    try { status = JSON.parse(localStorage.getItem('kk-demo-lexware-status') || '{}'); } catch { /* leer */ }
+    const heute = new Date().toISOString().slice(0, 10);
+    if (action === 'payments') return { zahlungen: params.ids.map((id) => ({ id, paymentItems: [{ postingDate: `${status[id]?.bezahltAm || heute}T00:00:00.000+01:00` }] })), fehler: [] };
+    const art = params.art === 'einkauf' ? 'purchase-voucher-create' : 'sales-voucher-create';
+    return { belege: log.map((l, i) => ({ l, id: `demo-beleg-${i + 1}` })).filter(({ l }) => l.action === art).map(({ l, id }) => ({
+      id, voucherType: l.voucher.type, voucherNumber: l.voucher.voucherNumber, voucherDate: l.voucher.voucherDate, totalAmount: l.voucher.totalGrossAmount, openAmount: l.voucher.totalGrossAmount, voucherStatus: 'open', ...(status[id] || {}),
+    })) };
+  }
   log.push({ action, ...params });
   localStorage.setItem('kk-demo-lexware', JSON.stringify(log));
   if (action === 'contacts') return { contacts: log.filter((l) => l.action === 'contact-create').map((l, i) => ({ id: `demo-kontakt-${i + 1}`, ...l.contact })) };
   if (action === 'contact-create') return { id: `demo-kontakt-${log.filter((l) => l.action === 'contact-create').length}` };
   if (action === 'quotation-draft') return { id: `demo-angebot-${log.length}` };
-  if (action === 'sales-voucher-create') return { voucherId: `demo-beleg-${log.length}`, dateiFehler: '' };
+  if (action === 'sales-voucher-create' || action === 'purchase-voucher-create') return { voucherId: `demo-beleg-${log.length}`, dateiFehler: '' };
   return {};
 }
 
@@ -213,6 +228,16 @@ export const lexware = {
   alleArtikel: async () => (await lexwareAufruf('articles')).artikel || [],
   belegliste: async (voucherType) => (await lexwareAufruf('voucherlist', { voucherType })).vouchers || [],
   belegdetails: async (voucherType, ids) => lexwareAufruf('voucher-details', { voucherType, ids }),
+  kategorien: async () => (await lexwareAufruf('posting-categories')).kategorien || [],
+  abgleichListe: async (art) => (await lexwareAufruf('abgleich-liste', { art })).belege || [],
+  zahlungen: async (ids) => lexwareAufruf('payments', { ids }),
+  /** Eingangsrechnung als Einkaufsbeleg; datei = { blob, name } (Original-Beleg aus der Ablage) */
+  async bucheEingang(voucher, datei) {
+    const zuGross = datei?.blob && datei.blob.size > 5 * 1024 * 1024;
+    const extra = datei?.blob && !zuGross ? { fileBase64: await blobBase64(datei.blob), fileMime: datei.blob.type || 'application/pdf', fileName: datei.name || 'beleg.pdf' } : {};
+    const r = await lexwareAufruf('purchase-voucher-create', { voucher, ...extra });
+    return zuGross ? { ...r, dateiFehler: 'Datei größer als 5 MB – bitte in Lexware von Hand anhängen.' } : r;
+  },
   async bucheRechnung(voucher, pdf) {
     const extra = pdf ? { fileBase64: await blobBase64(pdf.blob), fileMime: 'application/pdf', fileName: pdf.dateiname } : {};
     return lexwareAufruf('sales-voucher-create', { voucher, ...extra });
