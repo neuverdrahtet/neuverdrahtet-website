@@ -39,7 +39,7 @@ JARVIS_DISPATCH_AKTIV = "true"
 # Ohne abgeschlossene Einrichtung bewusst auf "false" lassen - der Export
 # würde sonst bei jedem Lauf fehlschlagen (Job landet dann täglich als
 # "failed" in jarvisJobs/ai_action_log, aber es passiert nichts Schlimmeres).
-BACKUP_EXPORT_AKTIV = "false"
+BACKUP_EXPORT_AKTIV = "true"
 # Crafturio Runde 27a: "taeglich" (Standard) oder "woechentlich" (nur sonntags).
 # Wirkt erst, wenn BACKUP_EXPORT_AKTIV = "true" ist.
 BACKUP_INTERVALL = "taeglich"
