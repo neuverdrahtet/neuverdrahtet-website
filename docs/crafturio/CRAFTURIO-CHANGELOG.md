@@ -1,5 +1,20 @@
 # Crafturio – Änderungen
 
+## Lexware-Abgleich und Einnahmen-Überschuss-Rechnung
+
+- Finanzen → **Lexware-Abgleich**: Zahlungen aus Lexware übernehmen (mit
+  Zahlungsdatum aus Lexware, Teilzahlungen), fehlende Rechnungen und
+  Eingangsrechnungen, abweichende Beträge, Stornos, Belege nur in Lexware.
+- Eingangsrechnungen als Einkaufsbeleg mit Buchungskategorie und Beleg-Datei
+  an Lexware (einzeln oder gesammelt), § 13b mit eigener Kategorie.
+- Lexware-Worker: neue lesende Aktionen (Belegliste für den Abgleich,
+  Zahlungen, Kategorien) und Einkaufsbeleg; Tests 11/11.
+- Finanzen → **Einnahmen-Überschuss-Rechnung**: Gewinn nach Zahlungsdatum aus
+  Rechnungen, Abschlägen, Eingangsrechnungen, Kasse und AfA, mit USt-Zahlungen
+  ans Finanzamt, Prüfhinweisen (Anlagegut?), CSV und PDF. Vorbereitung, keine
+  Steuererklärung.
+- Service Worker `kk-v149`.
+
 ## E-Rechnung geprüft, Belegjournal unteilbar, Bremse für öffentliche Wege
 
 - ZUGFeRD-PDFs (11 Fälle) in der CI aus dem App-Code erzeugt und mit
